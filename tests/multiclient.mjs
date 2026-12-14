@@ -12,7 +12,7 @@ const require = createRequire(import.meta.url);
 let playwright; try { playwright = require('playwright'); } catch { playwright = await import('playwright'); }
 const { chromium, devices } = playwright;
 
-const PORT = 8099, BASE = `http://127.0.0.1:${PORT}/?nosplash=1&nofs=1&peerhost=127.0.0.1&peerport=9000&turn=off&test=1`, CODE = 'TESTQ';
+const PORT = 8099, BASE = `http://127.0.0.1:${PORT}/?nosplash=1&nofs=1&peerhost=127.0.0.1&peerport=9000&turn=off&test=1&hostwait=${25 * Math.max(1, +process.env.TEST_SLOW || 1)}`, CODE = 'TESTQ';
 mkdirSync('tests/out', { recursive: true });
 const peer = spawn(process.execPath, ['tools/peerserver.cjs'], { stdio: 'ignore' });
 const http = serve('dist', PORT);
@@ -69,6 +69,7 @@ try {
   const seen = id => kit(host, id => { const P = KIT.game.players.get(id); return P && P.last ? [P.last.x, P.last.z] : null; }, f1id);
   // hold W until the player has walked 1.5 m on their own screen, however slow the machine draws
   const own = () => kit(f1, () => { const f = KIT.game.me.feet(); return [f.x, f.z]; });
+  await waitFor(host, id => { const P = KIT.game.players.get(id); return !!(P && P.last); }, f1id); // the host has this player's first state
   const before = await seen(), own0 = await own(); await f1.bringToFront(); await f1.keyboard.down('KeyW');
   await waitFor(f1, o => { const f = KIT.game.me.feet(); return Math.hypot(f.x - o[0], f.z - o[1]) > 1.5; }, own0);
   const diag = await kit(f1, () => [document.activeElement && document.activeElement.tagName, document.hasFocus(), [...KIT.input._keys].join('+')].join(' '));
@@ -121,6 +122,7 @@ try {
   const f2 = friends[1]; await f2.bringToFront(); await f2.keyboard.press('Escape');
   ok('Esc opens the pause menu', await waitFor(f2, () => !document.getElementById('nk-pause').classList.contains('hide'), null, 10000));
   await f2.click('#nk-psettings', CLICK);
+  await f2.waitForSelector('#nk-settings input[data-k="fov"]', { timeout: 15000 * SLOW }); // slow runners draw the panel a few frames later
   await f2.$eval('#nk-settings input[data-k="fov"]', e => { e.value = 90; e.dispatchEvent(new Event('input', { bubbles: true })); });
   ok('Changing field of view in Settings changes the camera', await kit(f2, () => KIT.game.cam.fov === 90 && JSON.parse(localStorage.getItem('nk-settings')).fov === 90));
   await f2.click('#nk-settings [data-close]', CLICK); await f2.click('#nk-resume', CLICK);
@@ -153,6 +155,9 @@ try {
   // ---- leaving ----
   await friends[3].context().close();
   ok('When a player closes the tab the host and others drop them', await waitFor(host, () => KIT.net.players.size === 6 && KIT.game.players.size === 6) && await waitFor(friends[0], () => KIT.game.players.size === 6));
+  // ---- the host crashes: players are told once the host has been silent for hostwait (12 s for real, longer here as SwiftShader stalls) ----
+  const hostCdp = await host.context().newCDPSession(host); hostCdp.send('Page.crash').catch(() => { });
+  ok('When the host crashes, players are told the connection dropped', await waitFor(friends[0], () => !KIT.net.online, 45000));
 } catch (e) { ok('Test run finished without crashing', false, e.message); }
 
 ok('No page threw an error', errors.length === 0, errors.slice(0, 3).join(' | '));

@@ -29,6 +29,8 @@ async function peerOpts() {
   return o;
 }
 
+const HOST_WAIT = (+QS.get('hostwait') || 12) * 1000;
+
 export class Net {
   constructor() {
     this.host = false; this.online = false; this.code = ''; this.myId = 'solo';
@@ -112,6 +114,9 @@ export class Net {
   // ----- client -----
   async joinRoom(code, me) {
     this.host = false; this.online = true; this.code = code.toUpperCase().trim();
+    // the host pings every 1.5 s: if nothing at all arrives for 12 s (?hostwait=s to change it), the host's tab closed or crashed (WebRTC can take 30 s+ to notice)
+    clearInterval(this._watch); this._hostSeen = performance.now();
+    this._watch = setInterval(() => { if (this.online && !this.host && this._welcome === null && performance.now() - this._hostSeen > HOST_WAIT) { this.online = false; clearInterval(this._watch); this.emit('close', 'The host left or the connection dropped.'); } }, 1000);
     const welcome = new Promise((res, rej) => { this._welcome = res; this._refuse = rej; setTimeout(() => rej('Could not reach that room. Check the code, or ask the host to make a new room.'), 15000); });
     if (this.transport === 'local') {
       this.myId = 'c-' + Math.random().toString(36).slice(2, 8);
@@ -142,6 +147,7 @@ export class Net {
   _fresh(from, m) { if (!m.q) return true; const last = this.seqIn.get(from) || 0; if (m.q <= last) return false; this.seqIn.set(from, m.q); return true; }
   _clientGot(m, fast) {
     if (!m || typeof m !== 'object') return;
+    this._hostSeen = performance.now();
     if (fast && !this._fresh('host', m)) return;
     switch (m.t) {
       case '_welcome': this.myId = m.id; this._welcome && this._welcome(this.code); this._welcome = null; return;
@@ -167,7 +173,7 @@ export class Net {
 
   leave() {
     try { if (!this.host && this.online) this.send({ t: '_bye' }); } catch (e) { }
-    clearInterval(this._pinger); this.online = false; // first, so closing the connections below is not reported as the host dropping
+    clearInterval(this._pinger); clearInterval(this._watch); this.online = false; // first, so closing the connections below is not reported as the host dropping
     try { this.bc && this.bc.close(); } catch (e) { }
     try { this.peer && this.peer.destroy(); } catch (e) { }
     this.bc = this.peer = this.hostConn = this.fastConn = null; this.conns.clear(); this.seqIn.clear(); this.online = false; this.host = false; this.started = false; this.players.clear();

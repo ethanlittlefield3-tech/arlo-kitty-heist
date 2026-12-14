@@ -53,7 +53,7 @@ const ITEMS = [
   // the table (top 0.75)
   ['plate', 2.3, 0.75, 1.3], ['cup', 2.95, 0.75, 1.9], ['glass', 3.15, 0.75, 1.3], ['pan', 2.6, 0.75, 1.8],
   // the open shelf (top 1.47)
-  ['glass', -3.4, 1.47, -2.76], ['mug', -2.9, 1.47, -2.76], ['wine', -2.4, 1.47, -2.76], ['bowl', -1.85, 1.47, -2.77],
+  ['glass', -3.4, 1.47, -2.88], ['mug', -2.9, 1.47, -2.88], ['wine', -2.5, 1.47, -2.88], ['bowl', -2.15, 1.47, -2.88],
   // on top of the fridge (1.85) and the upper cabinets (2.2): the big points
   ['plant', 2.05, 1.85, -2.62], ['wine', -0.8, 2.2, -2.68], ['plate', 0.4, 2.2, -2.7],
 ];
@@ -84,7 +84,7 @@ export function createGame({ renderer, physics, net, input, quality, hud, settin
     const painted = map => new THREE.MeshStandardMaterial({ color: 0xffffff, map });
     const floorM = painted(PAINT.tiles([6, 4.5])), wallM = painted(PAINT.wallpaper([10, 3])), tileM = painted(PAINT.tiles([16, 1.1], '#ffffff', '#cfeee6'));
     const cabM = mat(0x7fc6b9), topM = painted(PAINT.wood([4, 1])), islandM = mat(0xffc4d6), woodM = painted(PAINT.wood([1, 1], '#b07a4a')), lineM = mat(0x5fa89b), metalM = new THREE.MeshStandardMaterial({ color: 0xd8dde2, metalness: 0.7, roughness: 0.3 }), blackM = mat(0x1d1f24, 0.5);
-    const box = (w, h, d, x, y, z, m, solid = true) => { const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); b.position.set(x, y, z); b.castShadow = b.receiveShadow = true; lvl.add(b); if (solid) physics.staticBox({ mesh: b }); return b; };
+    const box = (w, h, d, x, y, z, m, solid = true) => { const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); b.position.set(x, y, z); b.castShadow = w * h * d > 0.002; b.receiveShadow = true; lvl.add(b); if (solid) physics.staticBox({ mesh: b }); return b; };
     // floor, walls, ceiling
     box(8, 0.2, 6, 0, -0.1, 0, floorM);
     box(8, 2.6, 0.2, 0, 1.3, -3.1, wallM); box(8, 2.6, 0.2, 0, 1.3, 3.1, wallM); box(0.2, 2.6, 6, -4.1, 1.3, 0, wallM); box(0.2, 2.6, 6, 4.1, 1.3, 0, wallM);
@@ -187,7 +187,7 @@ export function createGame({ renderer, physics, net, input, quality, hud, settin
     m.c.forEach((c, i) => { const C = G.crates[i]; if (C) C.interp.push(c, now); });
   });
   net.on('roster', () => G.running && syncRoster());
-  net.on('join', id => { if (G.running && net.started) net.sendTo(id, { t: 'start', seed: G.seed, dur: Math.max(5, (G.endAt - performance.now()) / 1000) }); });
+  net.on('join', id => { if (G.running && net.started) { net.sendTo(id, { t: 'start', seed: G.seed, dur: Math.max(5, (G.endAt - performance.now()) / 1000) }); net.sendTo(id, { t: 'score', s: G.scores }); } });
   net.on('join', id => G.running && net.host && net.broadcast({ t: 'feed', html: `<b>${esc(name(id))}</b> slinked in` }));
   net.on('leave', id => G.running && net.host && net.broadcast({ t: 'feed', html: `${esc(G.names[id] || 'A cat')} wandered off` }));
   const esc = s => String(s).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
@@ -346,7 +346,10 @@ export function createGame({ renderer, physics, net, input, quality, hud, settin
     const hit = physics.ray({ x: tx, y: ty, z: tz }, { x: camRay.x, y: camRay.y, z: camRay.z }, G.camD + 0.2, G.me.col);
     const want = hit && !G.crates.some(C => C.body === hit.body) ? Math.max(0.25, hit.toi - 0.12) : G.camD;
     G.camNow = G.camNow ? Math.min(want, G.camNow + dt * 2.5) : want; if (want < G.camNow) G.camNow = want;
-    cam.position.set(tx + camRay.x * G.camNow, ty + camRay.y * G.camNow, tz + camRay.z * G.camNow); cam.lookAt(tx, ty, tz);
+    cam.position.set(tx + camRay.x * G.camNow, ty + camRay.y * G.camNow, tz + camRay.z * G.camNow);
+    cam.lookAt(tx, ty, tz);
+    // backed into a wall: hide my own cat rather than fill the screen with fur (the view turns into the cat's eyes)
+    { const mine = G.players.get(net.myId); if (mine) mine.cat.setVisible(G.camNow > 0.45); }
     if (G.shake > 0 && G.shakeOn) { cam.position.x += (Math.random() - 0.5) * G.shake * 0.1; cam.position.y += (Math.random() - 0.5) * G.shake * 0.1; } G.shake = Math.max(0, G.shake - dt * 2);
     if (f.y < -5) G.me.teleport(...mine.spawn); // fell out of the world
     if ((sweepT -= dt) < 0) { sweepT = 0.5; look.sweep(); } // late library loads and new cats get the toon look
