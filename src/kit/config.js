@@ -4,9 +4,9 @@ export const QS = new URLSearchParams(location.search);
 export const CONFIG = {
   title: 'ARLO’S KITTY HEIST',       // shown under the studio splash and on the lobby
   gameId: 'nk-arlo-kitty-heist',       // unique per game: room ids are "<gameId>-<code>" on the PeerJS broker
-  maxPlayers: 7,                 // the studio's target: up to 7 friends, the host included
+  maxPlayers: 4,                 // a heist crew is 1 to 4 cats (Ethan's call); the kit's default is 7
   joinMidGame: true,             // false: the room locks when the host presses Start
-  couch: true,                   // phones as controllers: the host's room shows a QR code that opens pad.html (see kit/couch.js)
+  couch: false,                  // phones as controllers: the host's room shows a QR code that opens pad.html (see kit/couch.js)
   tickRate: 20,                  // host snapshots a second (20 is plenty with interpolation)
   // the studio's model library (assets/library, browse it at viewer.html). A game can delete its own copy and load
   // the kit's instead: 'https://ethanlittlefield3-tech.github.io/nunchuck-kit/assets/library/'

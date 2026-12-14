@@ -1,21 +1,41 @@
 # Arlo's Kitty Heist: Nine Lives
 
-A co-op cat heist game by Nunchuck Studios for up to **7 friends**, on PC, Xbox controller and phone. Arlo, an orange cat, leads a crew of house cats with a secret side life.
+A co-op cat heist game by Nunchuck Studios for **1 to 4 friends**, on PC, Xbox controller and phone. Arlo, an orange cat, leads a crew of house cats with a secret side life.
 
-**Phase 1 (this build): Kitchen Chaos.** The humans just left. Each cat has 2 minutes to knock everything off the counters, the shelf, the fridge and the cabinets. The higher a thing falls, the more it scores, and glasses, plates and mugs shatter.
+**Phase 2 (this build): the first heist.** It is night at the Suburb House. Get in through the cat flap, find the Golden Tuna Can and carry it back out to the yard. The house is put together from rooms in a new order every heist, and the can hides in the pantry, on top of the wardrobe or on the owner's nightstand.
+
+- **The owner** sleeps upstairs. Crashes, meows, zoomies and the Roomba's beeping fill the House noise bar; when it is full (or something loud happens close to the bed) the owner gets up with a flashlight and comes to look. Stay out of the light, behind furniture or up high.
+- **The Roomba** roams the ground floor. If it spots a cat on the floor it chases and beeps. Paw it as a ghost, or shove it as Biscuit, to send it spinning.
+- **Nine lives**, shared by the crew. A caught cat costs one life and turns into a ghost. Ghosts float, scout and can bat small things, and a friend can purr one back to life once per heist. Lives left carry over to the next house.
+- **Grabbing the can wakes the whole house**: every lamp comes on and the owner hunts faster. Run for the cat flap.
+
+| Cat | Trick |
+| --- | --- |
+| Arlo | **Squeeze**: slips under locked doors and unlocks them |
+| Biscuit | **Shove**: heavy enough to hold the pantry plate alone, shoves things, flips the Roomba |
+| Zip | **Climb**: runs up bookcases, fridges and wardrobes |
+| Shade | **Vanish**: unseen in the dark, and can vanish for 4 seconds |
+
+Each cat can be picked by one player only. Any cat can finish the house: vents go around locked doors, two cats or the flour sack hold the pantry plate, and boxes make stairs.
 
 | Action | Keyboard and mouse | Xbox controller | Phone |
 | --- | --- | --- | --- |
 | Move / look | WASD / mouse | Left stick / right stick | Left thumb / drag right side |
-| Jump | Space | A | JUMP |
-| Swat | Left click or V | RT | SWAT |
-| Zoomies (sprint) | R | LB | ZOOM |
-| Sneak | Shift | LT | SNEAK |
+| Jump (ghost: float up) | Space | A | JUMP |
+| Paw (swat, pick up or drop the can, lamps) | Left click or V | RT | PAW |
+| Zoomies (sprint, loud) | R | LB | ZOOM |
+| Sneak (ghost: float down) | Shift | LT | SNEAK |
 | Meow | Q | Y | MEOW |
+| Trick | E | X | TRICK |
+| Purr a ghost back | Hold F | Hold B | Hold TRICK beside the ghost |
 
 - `src/cat.js`: the cats, built from shapes in code (fur patterns, blinking eyes, physics tail) and their moves.
-- `src/look.js`: the storybook toon look: toon materials with three flat bands, ink outlines (off on Low quality) and painted canvas textures. A night version comes with the heists.
-- `src/game.js`: the kitchen, the things to knock over, scoring and the round.
+- `src/look.js`: the storybook toon look: toon materials with three flat bands, ink outlines (off on Low quality) and painted canvas textures, in a day and a night version.
+- `src/house.js`: the Suburb House, built from a seed: rooms, doorways, stairs, the locked door and its vent, the pantry and its plate, furniture, lamps, the yard, and the map the guards walk.
+- `src/guards.js`: the owner and the Roomba: how they look, hear, see, chase and catch. Only the host runs their brains.
+- `src/game.js`: the heist: picking cats, tricks, the things to knock over, noise, lives and ghosts, the can, the getaway and the results.
+- Test switches on the link: `?seed=7` (the same house every time), `?calm=1` (guards stay put), `?autopick=1` (skip the cat picker), `?hostwait=20` (seconds before a silent host counts as gone). `KIT.game.test` has hooks for the tests.
+- `npm test` here is a headless room of 4 (30 checks). The kit's phone-as-controller mode is switched off for this game.
 - The scope with every decision is the "Arlo's Kitty Heist: Nine Lives, scope" doc in the studio project.
 
 Built on the studio's kit. Everything below is the kit's own guide.

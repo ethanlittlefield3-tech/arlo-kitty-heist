@@ -80,7 +80,8 @@ export function createLobby({ net, input, settings, onStart, onLeave }) {
     const link = net.inviteLink();
     try { if (IS_TOUCH && navigator.share) await navigator.share({ title: CONFIG.title, text: `Join my ${CONFIG.title} room: ${net.code}`, url: link }); else { await navigator.clipboard.writeText(link); $('nk-invite').textContent = 'Copied!'; setTimeout(() => $('nk-invite').textContent = 'Copy invite link', 1500); } } catch (e) { prompt('Send this link to your friends:', link); }
   };
-  $('nk-start').onclick = () => { const seed = Math.floor(Math.random() * 1e9); net.started = true; net.broadcast({ t: 'start', seed }); };
+  $('nk-start').onclick = () => { const seed = +QS.get('seed') || Math.floor(Math.random() * 1e9); // ?seed=N: the same level every time, for tests and screenshots
+    net.started = true; net.broadcast({ t: 'start', seed }); };
   net.on('hostmsg', m => { if (m.t === 'start') { L.hide(); onStart({ seed: m.seed, dur: m.dur, solo: false }); } });
   $('nk-leave').onclick = () => { net.leave(); showHome(); onLeave && onLeave(); };
   root.addEventListener('nk-back', () => { if (!room.classList.contains('hide')) $('nk-leave').click(); });
