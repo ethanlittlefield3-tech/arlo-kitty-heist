@@ -1,3 +1,26 @@
+# Arlo's Kitty Heist: Nine Lives
+
+A co-op cat heist game by Nunchuck Studios for up to **7 friends**, on PC, Xbox controller and phone. Arlo, an orange cat, leads a crew of house cats with a secret side life.
+
+**Phase 1 (this build): Kitchen Chaos.** The humans just left. Each cat has 2 minutes to knock everything off the counters, the shelf, the fridge and the cabinets. The higher a thing falls, the more it scores, and glasses, plates and mugs shatter.
+
+| Action | Keyboard and mouse | Xbox controller | Phone |
+| --- | --- | --- | --- |
+| Move / look | WASD / mouse | Left stick / right stick | Left thumb / drag right side |
+| Jump | Space | A | JUMP |
+| Swat | Left click or V | RT | SWAT |
+| Zoomies (sprint) | R | LB | ZOOM |
+| Sneak | Shift | LT | SNEAK |
+| Meow | Q | Y | MEOW |
+
+- `src/cat.js`: the cats, built from shapes in code (fur patterns, blinking eyes, physics tail) and their moves.
+- `src/game.js`: the kitchen, the things to knock over, scoring and the round.
+- The scope with every decision is the "Arlo's Kitty Heist: Nine Lives, scope" doc in the studio project.
+
+Built on the studio's kit. Everything below is the kit's own guide.
+
+---
+
 # Nunchuck Kit
 
 The starter kit for every Nunchuck Studios game: browser games for up to **7 friends**, from one link, on **PC** (mouse and keyboard), **Xbox controller** and **phone** (touch).

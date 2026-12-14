@@ -56,7 +56,7 @@ document.addEventListener('pointerlockchange', () => { if (!document.pointerLock
   }
   window.KIT = { net, couch, game, input, quality, physics, lobby, settings, hud, CONFIG }; // for the console and the headless tests
   // the prompts change with the device in use: keys, controller buttons or touch labels
-  const hints = () => { hint.innerHTML = `${input.device === 'touch' ? 'Left thumb moves · right thumb looks' : input.device === 'pad' ? '<kbd class="gp gs">LS</kbd> move · <kbd class="gp gs">RS</kbd> look' : '<kbd>WASD</kbd> move · <kbd>Mouse</kbd> look'} · ${input.glyph('jump')} jump · ${input.glyph('shove')} shove · ${input.glyph('sprint')} run`; };
+  const hints = () => { hint.innerHTML = `${input.device === 'touch' ? 'Left thumb moves · right thumb looks' : input.device === 'pad' ? '<kbd class="gp gs">LS</kbd> move · <kbd class="gp gs">RS</kbd> look' : '<kbd>WASD</kbd> move · <kbd>Mouse</kbd> look'} · ${input.glyph('jump')} jump · ${input.glyph('swat')} swat · ${input.glyph('sneak')} sneak · ${input.glyph('sprint')} zoomies · ${input.glyph('meow')} meow`; };
   input.onDevice(hints); hints();
   let last = performance.now();
   const frame = now => {

@@ -1,7 +1,7 @@
 // ---------- headless multi-client test: a full room of 7 on one machine ----------
 // Starts a local PeerJS broker and a static server, opens a host and 6 friends in headless Chromium
 // (4 on mouse and keyboard, 1 phone with touch, 1 with a fake Xbox controller), checks a full room turns
-// an 8th away, starts the match, and checks movement, crates and leaving all sync.
+// an 8th away, starts the match, and checks movement, knocked-over things and leaving all sync.
 // Usage: npm test  (or: node tests/multiclient.mjs after npm run build). Screenshots land in tests/out/.
 // Headless Chromium draws with SwiftShader (software), so expect ~10 fps: judge speed by draw calls, not fps.
 import { createRequire } from 'node:module';
@@ -85,9 +85,9 @@ try {
   await pad.bringToFront(); await kit(pad, () => { window.__pad.axes[1] = -1; }); await pad.waitForTimeout(3000 * SLOW); await kit(pad, () => { window.__pad.axes[1] = 0; });
   const p1 = await kit(pad, () => { const f = KIT.game.me.feet(); return [f.x, f.z]; });
   ok('An Xbox controller stick walks the player', Math.hypot(p1[0] - p0[0], p1[1] - p0[1]) > 1, `${Math.hypot(p1[0] - p0[0], p1[1] - p0[1]).toFixed(2)} m, device ${await kit(pad, () => KIT.input.device)}`);
-  await kit(pad, () => { window.__pad.buttons[0].pressed = true; }); await pad.waitForTimeout(150 * SLOW);
-  const padJump = await kit(pad, () => KIT.game.me.vy); await kit(pad, () => { window.__pad.buttons[0].pressed = false; });
-  ok('The A button jumps', padJump > 0 || !(await kit(pad, () => KIT.game.me.grounded)));
+  await kit(pad, () => { window.__pad.buttons[0].pressed = true; });
+  const padJump = await waitFor(pad, () => KIT.game.me.vy > 0 || !KIT.game.me.grounded, null, 5000); await kit(pad, () => { window.__pad.buttons[0].pressed = false; });
+  ok('The A button jumps', padJump);
 
   // ---- phone: touch stick and the JUMP button ----
   ok('A phone shows the touch controls', await kit(phone, () => document.getElementById('nk-touch').classList.contains('on') && document.body.dataset.device === 'touch'));
@@ -100,12 +100,14 @@ try {
   ok('The touch stick walks the player', Math.hypot(t1[0] - t0[0], t1[1] - t0[1]) > 1, Math.hypot(t1[0] - t0[0], t1[1] - t0[1]).toFixed(2) + ' m');
   await phone.screenshot({ path: 'tests/out/phone.png' });
 
-  // ---- crates: the host knocks one, everyone sees it land in the same place ----
-  await kit(host, () => KIT.game.crates[0].body.applyImpulse({ x: 60, y: 60, z: 0 }, true)); await host.waitForTimeout(2500 * SLOW);
-  const hc = await kit(host, () => { const t = KIT.game.crates[0].body.translation(); return [t.x, t.y, t.z]; });
-  const cc = await kit(friends[2], () => { const t = KIT.game.crates[0].m.position; return [t.x, t.y, t.z]; });
+  // ---- things on the counters: the host knocks one off, everyone sees it land in the same place ----
+  const ki = await kit(host, () => KIT.game.crates.findIndex(c => !c.K.brk)); // something that bounces rather than shatters
+  await kit(host, i => KIT.game.crates[i].body.applyImpulse({ x: 0, y: 0.5, z: 0.4 }, true), ki); await host.waitForTimeout(1000 * SLOW);
+  await waitFor(host, i => { const v = KIT.game.crates[i].body.linvel(); return Math.hypot(v.x, v.y, v.z) < 0.02; }, ki, 10000); await host.waitForTimeout(800 * SLOW); // until it settles
+  const hc = await kit(host, i => { const t = KIT.game.crates[i].body.translation(); return [t.x, t.y, t.z]; }, ki);
+  const cc = await kit(friends[2], i => { const t = KIT.game.crates[i].m.position; return [t.x, t.y, t.z]; }, ki);
   const cd = Math.hypot(hc[0] - cc[0], hc[1] - cc[1], hc[2] - cc[2]);
-  ok('Crates the host simulates land in the same place for everyone', cd < 0.3, cd.toFixed(3) + ' m apart');
+  ok('Things the host simulates land in the same place for everyone', cd < 0.3, cd.toFixed(3) + ' m apart');
 
   // ---- quality and draw calls ----
   await kit(host, () => KIT.quality.set('high')); await host.waitForTimeout(500 * SLOW);
@@ -115,7 +117,7 @@ try {
 
   // ---- HUD, settings, pause ----
   const hudOk = await Promise.all(all.map(p => kit(p, () => !document.getElementById('nk-hudkit').classList.contains('hide') && document.querySelectorAll('.nk-bar').length === 2 && !!document.querySelector('.nk-cstrip b'))));
-  ok('Every player sees health and heat bars and a compass', hudOk.every(Boolean), hudOk.map(Number).join(''));
+  ok('Every player sees the zoomies and noise bars and a compass', hudOk.every(Boolean), hudOk.map(Number).join(''));
   const f2 = friends[1]; await f2.bringToFront(); await f2.keyboard.press('Escape');
   ok('Esc opens the pause menu', await waitFor(f2, () => !document.getElementById('nk-pause').classList.contains('hide'), null, 10000));
   await f2.click('#nk-psettings', CLICK);
@@ -134,11 +136,11 @@ try {
 
   // ---- scoring and the results screen ----
   await host.bringToFront();
-  await kit(host, () => { KIT.game.me.teleport(-4.4, 0, 0.6); KIT.game.yaw = 0; }); await host.waitForTimeout(400 * SLOW);
-  await host.keyboard.press('KeyE');
-  await waitFor(host, () => ((KIT.game.scores[KIT.net.myId] || {}).score || 0) > 0, null, 15000); await host.waitForTimeout(800 * SLOW);
+  await kit(host, () => KIT.game.testSpot()); await host.waitForTimeout(400 * SLOW);
+  await host.keyboard.press('KeyV');
+  await waitFor(host, () => ((KIT.game.scores[KIT.net.myId] || {}).score || 0) > 0, null, 15000); await host.waitForTimeout(3000 * SLOW); // let everything swatted finish falling
   const hs = await kit(host, () => (KIT.game.scores[KIT.net.myId] || {}).score || 0), seenScore = await kit(friends[4], id => (KIT.game.scores[id] || {}).score || 0, await kit(host, () => KIT.net.myId));
-  ok('A shove that moves crates scores, and everyone sees the score', hs > 0 && seenScore === hs, `${hs} points`);
+  ok('Swatting a glass off the counter scores, and everyone sees the score', hs > 0 && seenScore === hs, `${hs} points`);
   await kit(host, () => { KIT.game.endAt = performance.now(); });
   const res = await Promise.all(all.map(p => waitFor(p, () => document.querySelectorAll('#nk-results tbody tr').length === 7, null, 8000)));
   ok('When the clock runs out every player sees the results with all 7', res.every(Boolean), res.map(Number).join(''));

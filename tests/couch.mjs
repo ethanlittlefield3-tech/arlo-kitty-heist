@@ -1,5 +1,5 @@
 // ---------- headless test: phones as controllers (couch mode) ----------
-// A TV host opens a room and shows a QR code; two phones open pad.html from it, join, and steer and shove
+// A TV host opens a room and shows a QR code; two phones open pad.html from it, join, and steer and swat
 // their characters on the host's screen. Usage: npm test (or node tests/couch.mjs after npm run build).
 import { createRequire } from 'node:module';
 import { spawn } from 'node:child_process';
@@ -41,7 +41,7 @@ try {
   const p1 = await open('phone1', phoneUrl('Thumbs'), { ...devices['Pixel 7 landscape'] });
   const p2 = await open('phone2', phoneUrl('Pocket'), { ...devices['iPhone 13'] });
   ok('Both phones join the room as controllers', await waitFor(tv, () => [...KIT.net.players.values()].filter(p => p.pad).length === 2));
-  ok('Each phone gets the game\'s buttons', (await Promise.all([p1, p2].map(p => waitFor(p, () => document.querySelectorAll('#pbtns button').length === 3)))).every(Boolean));
+  ok('Each phone gets the game\'s five buttons: jump, swat, zoomies, sneak, meow', (await Promise.all([p1, p2].map(p => waitFor(p, () => document.querySelectorAll('#pbtns button').length === 5)))).every(Boolean));
   ok('The TV lobby marks them as phones', await waitFor(tv, () => (document.getElementById('nk-list').textContent.match(/phone/g) || []).length === 2));
   await p1.screenshot({ path: 'tests/out/couch-phone.png' });
 
@@ -59,9 +59,9 @@ try {
   const after = await phonePos(tv, 'Thumbs');
   ok('Holding the phone\'s stick walks its character on the TV', moved, `${before} -> ${after}`);
 
-  // a quick tap on SHOVE is counted even if it is shorter than one packet
+  // a quick tap on SWAT is counted even if it is shorter than one packet
   await p2.evaluate(() => { const b = document.querySelector('#pbtns button:nth-child(2)'), o = { bubbles: true, pointerId: 7, pointerType: 'touch' }; b.dispatchEvent(new PointerEvent('pointerdown', o)); b.dispatchEvent(new PointerEvent('pointerup', o)); });
-  ok('A quick tap on SHOVE shoves on the TV', await waitFor(tv, () => { const p = [...KIT.net.players.values()].find(p => p.name === 'Pocket'); const s = p && KIT.game.scores[p.id]; return s && s.shoves >= 1; }));
+  ok('A quick tap on SWAT swats on the TV', await waitFor(tv, () => { const p = [...KIT.net.players.values()].find(p => p.name === 'Pocket'); const s = p && KIT.game.scores[p.id]; return s && s.swats >= 1; }));
   ok('The phone shows its score from the TV', await waitFor(p2, () => /Score/.test(document.getElementById('pmsg').textContent)));
   ok('Phones are not sent the game\'s snapshots', (await p1.evaluate(() => window.__snaps)) === 0);
   await tv.screenshot({ path: 'tests/out/couch-tv-match.png' });

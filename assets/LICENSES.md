@@ -15,3 +15,4 @@ CC0 needs no credit, but we credit anyway: it costs nothing and it is how we kno
 | `library/textures/` (13 sets: diff, nor, rough at 1K JPG) | [Poly Haven textures](https://polyhaven.com/textures): asphalt_02, dirty_carpet, grass_ground, herringbone_concrete_tile_03, interior_tiles, linoleum_brown, oak_veneer_01, polystyrene, red_brick, rocky_terrain_02, rounded_square_tiled_wall, tatami_mat, white_stucco | Poly Haven | CC0 1.0. Shrunk from 4K, normals in OpenGL layout |
 | `library/hdri/` (meadow_2, relax_inn_seaview_suite: 1K .hdr + preview) | [Poly Haven HDRIs](https://polyhaven.com/hdris) | Poly Haven | CC0 1.0. Shrunk from 4K EXR. The 4K originals stay in the project files |
 | `library/catalog.json` | Written by `node tools/catalog.mjs` | Nunchuck Studios | Ours |
+| `sounds/` (11 OGG: glass, plate, soft, tin, bell, wood and footstep sounds) | [Impact Sounds](https://kenney.nl/assets/impact-sounds) | Kenney | CC0 1.0 |

@@ -30,3 +30,5 @@ export function sfx(name, gain = 1, rate = 1) {
     g.gain.setValueAtTime(vol * gain, t); g.gain.exponentialRampToValueAtTime(0.0001, t + dur); o.connect(g).connect(A.master); o.start(t); o.stop(t + dur + 0.02);
   }
 }
+// the audio context and the master volume node, for sounds a game makes itself (null until the first gesture)
+export function audioOut() { const c = ctx(); return c ? [c, A.master] : [null, null]; }

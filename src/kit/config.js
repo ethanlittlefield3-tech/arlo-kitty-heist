@@ -2,8 +2,8 @@
 export const QS = new URLSearchParams(location.search);
 
 export const CONFIG = {
-  title: 'KIT PLAYGROUND',       // shown under the studio splash and on the lobby
-  gameId: 'nk-playground',       // unique per game: room ids are "<gameId>-<code>" on the PeerJS broker
+  title: 'ARLO’S KITTY HEIST',       // shown under the studio splash and on the lobby
+  gameId: 'nk-arlo-kitty-heist',       // unique per game: room ids are "<gameId>-<code>" on the PeerJS broker
   maxPlayers: 7,                 // the studio's target: up to 7 friends, the host included
   joinMidGame: true,             // false: the room locks when the host presses Start
   couch: true,                   // phones as controllers: the host's room shows a QR code that opens pad.html (see kit/couch.js)
