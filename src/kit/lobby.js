@@ -64,7 +64,7 @@ export function createLobby({ net, input, settings, onStart, onLeave }) {
   };
   $('nk-join').onclick = join; $('nk-code').addEventListener('keydown', e => { if (e.key === 'Enter') join(); });
   $('nk-code').addEventListener('input', e => { e.target.value = e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''); });
-  $('nk-solo').onclick = () => { enterFullscreenOnPhone(); net.solo(me); L.hide(); onStart({ seed: Math.floor(Math.random() * 1e9), solo: true }); };
+  $('nk-solo').onclick = () => { enterFullscreenOnPhone(); net.solo(me); L.hide(); onStart({ seed: +QS.get('seed') || Math.floor(Math.random() * 1e9), solo: true }); };
 
   // the room
   const roster = () => {

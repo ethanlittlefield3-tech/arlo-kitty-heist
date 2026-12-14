@@ -83,7 +83,11 @@ export function buildHouse(seed, { physics, TEST = false } = {}) {
   }
   // the treat: in the pantry, on top of the study wardrobe, or on the owner's nightstand
   const spot = ['pantry', 'wardrobe', 'nightstand'][Math.floor(R() * 3)]; H.spot = spot;
-  if (spot === 'wardrobe') { const study = H.rooms.find(o => o.type === 'study'), e = edges.find(e => e.tree && e.child === study); if (e) e.kind = 'locked'; }
+  if (spot === 'wardrobe') { const study = H.rooms.find(o => o.type === 'study'), e = edges.find(e => e.tree && e.child === study);
+    if (e) { // lock the way in, and wall up any loop doorway into the study or the rooms behind it
+      e.kind = 'locked'; const behind = new Set([study]); let grew = true; while (grew) { grew = false; for (const x of edges) if (x.tree && behind.has(x.parent) && !behind.has(x.child)) { behind.add(x.child); grew = true; } }
+      for (const x of edges) if (!x.tree && x.kind === 'open' && behind.has(x.a) !== behind.has(x.b)) x.kind = 'wall';
+    } }
   else { const cand = edges.filter(e => e.tree && e.kind === 'open' && e.a.f === 1 && e.child.type !== 'bedroom'); if (cand.length) cand[Math.floor(R() * cand.length)].kind = 'locked'; } // a locked shortcut upstairs, for Arlo
   for (const e of edges) {
     const [sa, sb] = e.axis === 'z' ? ['E', 'W'] : ['S', 'N'];
@@ -184,7 +188,7 @@ export function buildHouse(seed, { physics, TEST = false } = {}) {
   // one piece of furniture: a solid box, drawn as a library model when it loads (a coloured box until then, and in the tests)
   function piece(o, p, h, color, model, { y0 = 0, items = 0, kinds, climb = 0, keepBox = false } = {}) {
     const y = o.y + y0, m = box(p.sx, h, p.sz, p.x, y, p.z, solid(color), { group: model && !TEST ? live : lvl });
-    if (model && !TEST) H.models.push({ path: 'kenney-furniture/' + model + '.glb', box: m, size: [p.sx, h, p.sz], rot: p.rot, keepBox });
+    if (model && !TEST) H.models.push({ path: 'kenney-furniture/' + model + '.glb', box: m, size: [p.sx, h, p.sz], rot: p.rot, keepBox, f: o.f });
     const top = y + h;
     for (let i = 0; i < items; i++) H.items.push([kinds[Math.floor(R() * kinds.length)], p.x + (R() - 0.5) * Math.max(0, p.sx - 0.2), top, p.z + (R() - 0.5) * Math.max(0, p.sz - 0.2)]);
     if (climb) H.climbs.push({ x: p.x, z: p.z, y, top, r: Math.max(p.sx, p.sz) / 2 + 0.45, f: o.f });
@@ -195,9 +199,9 @@ export function buildHouse(seed, { physics, TEST = false } = {}) {
     const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, hgt, 6), solid(0x2a2228)); pole.position.y = hgt / 2; g.add(pole);
     const shadeM = new THREE.MeshStandardMaterial({ color: 0xffd9a0, emissive: 0xffb15a, emissiveIntensity: on ? 0.9 : 0 }); shadeM.userData.noLine = 1;
     const shade = new THREE.Mesh(new THREE.CylinderGeometry(floorLamp ? 0.14 : 0.1, floorLamp ? 0.22 : 0.15, floorLamp ? 0.26 : 0.18, 14, 1, true), shadeM); shade.position.y = hgt; shade.material.side = THREE.DoubleSide; g.add(shade);
-    const light = new THREE.PointLight(0xffb066, on ? 6 : 0, 6, 1.6); light.position.y = hgt; g.add(light);
+    const pw = floorLamp ? 6 : 1.4, light = new THREE.PointLight(0xffb066, on ? pw : 0, floorLamp ? 6 : 5, floorLamp ? 1.6 : 1.3); // a table lamp sits right by a wall: softer, so it glows and does not wash the wall out light.position.y = hgt; g.add(light);
     if (floorLamp && physics) solidBox({ size: [0.12, hgt, 0.12], pos: [x, y + hgt / 2, z] });
-    H.lamps.push({ i: H.lamps.length, x, y, z, f: o.f, on, light, shadeM, r: 2.4, room: o.i });
+    H.lamps.push({ i: H.lamps.length, x, y, z, f: o.f, on, light, shadeM, pw, r: floorLamp ? 2.4 : 2, room: o.i });
   };
   const KITCHEN_THINGS = ['glass', 'mug', 'plate', 'wine', 'ketchup', 'carton', 'apple', 'banana', 'cup', 'can'], SHELF_THINGS = ['mug', 'glass', 'bowl', 'plant', 'cup', 'wine'], TABLE_THINGS = ['plate', 'glass', 'cup', 'apple', 'mug'];
 
@@ -276,7 +280,7 @@ export function buildHouse(seed, { physics, TEST = false } = {}) {
   for (const e of edges) if (e.node != null) { link(e.node, e.a.node); link(e.node, e.b.node); }
   const sb = H.nodes.push({ ...H.stairs.bottom, f: 0 }) - 1, st = H.nodes.push({ ...H.stairs.top, f: 1 }) - 1, stl = H.nodes.push({ x: H.stairs.top.x, y: STOREY, z: H.stairs.top.z + 0.9, f: 1 }) - 1;
   const hb = H.nodes.push({ x: hall.x + 1.75, y: 0, z: hall.z - 0.5, f: 0 }) - 1;
-  H.adj.push([], [], [], []); link(hall.node, hb); link(hb, sb); link(sb, st); link(st, stl); link(stl, landing.node);
+  H.adj.push([], [], [], []); H.stairNodes = [sb, st, stl, hb]; link(hall.node, hb); link(hb, sb); link(sb, st); link(st, stl); link(stl, landing.node);
   H.roomAt = (x, y, z) => { const f = y > STOREY - 0.5 ? 1 : 0; return H.rooms.find(o => o.f === f && Math.abs(x - o.x) <= 2 && Math.abs(z - o.z) <= 2) || null; };
   H.path = (from, to) => { // node indices, by breadth-first search
     const prev = new Map([[from, -1]]), q = [from]; while (q.length) { const n = q.shift(); if (n === to) break; for (const m of H.adj[n]) if (!prev.has(m)) { prev.set(m, n); q.push(m); } }
@@ -284,7 +288,7 @@ export function buildHouse(seed, { physics, TEST = false } = {}) {
   };
   H.nodeOf = (x, y, z) => { const o = H.roomAt(x, y, z); return o ? o.node : hall.node; };
   H.lit = (x, y, z) => H.lamps.some(l => l.on && Math.abs(l.y - y) < 2.2 && Math.hypot(l.x - x, l.z - z) < l.r);
-  H.setLamp = (i, on) => { const l = H.lamps[i]; if (!l || l.on === on) return; l.on = on; l.light.intensity = on ? 6 : 0; l.shadeM.emissiveIntensity = on ? 0.9 : 0; };
+  H.setLamp = (i, on) => { const l = H.lamps[i]; if (!l || l.on === on) return; l.on = on; l.light.intensity = on ? l.pw : 0; l.shadeM.emissiveIntensity = on ? 0.9 : 0; };
   H.setDoor = (i, open) => {
     const d = H.doors[i]; if (!d || d.open === open) return; d.open = open;
     if (d.body) d.body.collider(0).setEnabled(!open);
@@ -298,12 +302,21 @@ export function buildHouse(seed, { physics, TEST = false } = {}) {
 
   const merged = mergeStatic(lvl); merged.traverse(o => { if (o.isMesh) o.receiveShadow = true; }); root.add(merged); H.level = merged;
   // library models for the big pieces: each scaled into its box
-  if (!TEST) for (const it of H.models) lib(it.path).then(obj => {
+  // They cast no shadows, and once all are in, each floor's furniture is merged into one mesh per colour (far fewer draw calls)
+  const fur = H.fur = [new THREE.Group(), new THREE.Group()]; root.add(fur[0], fur[1]);
+  const jobs = TEST ? [] : H.models.map(it => lib(it.path).then(obj => {
     const b = new THREE.Box3().setFromObject(obj), s = b.getSize(new THREE.Vector3());
     const turned = Math.abs(Math.sin(it.rot)) > 0.5, [w, h, d] = turned ? [it.size[2], it.size[1], it.size[0]] : it.size;
     obj.scale.set(w / s.x, h / s.y, d / s.z); obj.rotation.y = it.rot; obj.updateMatrixWorld(true);
     const b2 = new THREE.Box3().setFromObject(obj), c = b2.getCenter(new THREE.Vector3()); obj.position.set(it.box.position.x - c.x, it.box.position.y - it.size[1] / 2 - b2.min.y, it.box.position.z - c.z);
-    live.add(obj); if (!it.keepBox) it.box.visible = false;
-  }).catch(() => { });
+    obj.traverse(o => { if (o.isMesh) { o.castShadow = false; o.receiveShadow = true; } }); fur[it.f].add(obj); if (!it.keepBox) it.box.visible = false;
+  }).catch(() => { }));
+  if (jobs.length) Promise.all(jobs).then(() => {
+    for (const g of fur) {
+      const shared = new Map(); // the same colour in two models is the same material
+      g.traverse(o => { if (!o.isMesh || Array.isArray(o.material)) return; const m = o.material, k = [m.type, m.color ? m.color.getHex() : 0, m.map ? m.map.uuid : '', m.transparent ? m.opacity : 1, m.side].join('|'); if (!shared.has(k)) shared.set(k, m); o.material = shared.get(k); });
+      const one = mergeStatic(g); one.traverse(o => { if (o.isMesh) { o.castShadow = false; o.receiveShadow = true; } }); g.clear(); g.add(one);
+    }
+  });
   return H;
 }

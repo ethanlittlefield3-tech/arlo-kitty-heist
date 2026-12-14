@@ -463,6 +463,9 @@ body.nk-ingame #ak-top{display:block}
     G.camNow = G.camNow ? Math.min(want, G.camNow + dt * 2.5) : want; if (want < G.camNow) G.camNow = want;
     cam.position.set(tx + camRay.x * G.camNow, ty + camRay.y * G.camNow, tz + camRay.z * G.camNow); cam.lookAt(tx, ty, tz);
     if (mine) mine.cat.setVisible(G.camNow > 0.45); // backed into a wall: the view turns into the cat's eyes
+    // only the floor the camera is on draws its furniture and loose things (from the stairs and the landing you see both)
+    const cy = cam.position.y, seeUp = cy > STOREY - 1, camRoom = cy > STOREY - 1 ? H.roomAt(cam.position.x, STOREY, cam.position.z) : null, seeDown = cy < STOREY + 0.2 || !camRoom || camRoom.type === 'landing';
+    H.fur[0].visible = seeDown; H.fur[1].visible = seeUp; for (const C of G.crates) if (!C.gone) C.m.visible = C.m.position.y > STOREY - 0.3 ? seeUp : seeDown;
     if (alive && G.vanishT > 0 && mine) setSkin(mine, 'hide');
     if (G.shake > 0 && G.shakeOn) { cam.position.x += (Math.random() - 0.5) * G.shake * 0.1; cam.position.y += (Math.random() - 0.5) * G.shake * 0.1; } G.shake = Math.max(0, G.shake - dt * 2);
     if (alive && f.y < -5 && mine) G.me.teleport(...spawnOf(mine)); // fell out of the world

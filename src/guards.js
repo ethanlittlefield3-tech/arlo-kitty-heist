@@ -40,6 +40,10 @@ export function createOwner({ scene, physics, TEST }) {
   // the flashlight: a spotlight from the chest, its pool is the owner's sight cone on the floor
   const flash = new THREE.SpotLight(0xfff1c8, 0, 10, 0.5, 0.45, 1.2); flash.position.set(0, 1.25, 0.15); body.add(flash);
   const aim = new THREE.Object3D(); aim.position.set(0, 0, 4); body.add(aim); flash.target = aim;
+  // asleep: a lump under a quilt with a head on the pillow (the walking figure shows once the owner is up)
+  const asleep = new THREE.Group(); asleep.visible = false; root.add(asleep);
+  const quilt = new THREE.Mesh(new THREE.SphereGeometry(1, 18, 12), new THREE.MeshStandardMaterial({ color: 0x86a6e6 })); quilt.scale.set(0.44, 0.27, 0.72); quilt.position.set(0, 0.02, 0.2); asleep.add(quilt);
+  const nod = new THREE.Mesh(new THREE.SphereGeometry(0.14, 14, 10), pj); nod.position.set(0, 0.12, -0.62); asleep.add(nod);
   const mark = badge(); mark.position.y = 2.05; root.add(mark);
   O.collider = physics ? physics.world.createRigidBody(physics.RAPIER.RigidBodyDesc.kinematicPositionBased().setTranslation(0, -40, 0)) : null;
   if (O.collider) physics.world.createCollider(physics.RAPIER.ColliderDesc.capsule(0.6, 0.25), O.collider);
@@ -49,6 +53,7 @@ export function createOwner({ scene, physics, TEST }) {
     if (st === 'sleep' && H.bed) { // lying on the bed, head on the pillow
       const b = H.bed, f = b.foot; root.position.set(f.x, b.y, f.z); root.rotation.set(0, Math.atan2(f.x - b.x, f.z - b.z), 0); body.rotation.set(-Math.PI / 2, 0, 0); body.position.set(0, 0.14 + Math.sin(O.t * 1.4) * 0.012, 0.8);
     } else { root.position.set(s.x, s.y, s.z); root.rotation.set(0, s.yaw, 0); body.rotation.set(0, 0, 0); body.position.set(0, 0, 0); }
+    asleep.visible = st === 'sleep'; body.visible = !asleep.visible; if (asleep.visible) quilt.scale.y = 0.27 + Math.sin(O.t * 1.4) * 0.012; // breathing
     flash.intensity = st === 'sleep' || st === 'wake' ? 0 : 40;
     if (O.anim) { O.anim.play(st === 'chase' ? 'Run' : st === 'scoop' ? 'PickUp' : st === 'walk' || st === 'return' || st === 'patrol' ? 'Walk' : st === 'search' ? 'Idle' : 'Idle'); O.anim.update(dt); }
     else { // the stand-in bobs as it walks
@@ -87,7 +92,9 @@ const ang = (a, b) => Math.abs(((a - b + Math.PI * 3) % (Math.PI * 2)) - Math.PI
 const onFloor = G => Math.abs(G.y - Math.round(G.y / STOREY) * STOREY) < 0.05;
 function walkTo(G, H, x, y, z, ok) { // set a path of nodes to a point
   const mid = !onFloor(G) && G.path && G.path.length ? H.nodes.indexOf(G.path[0]) : -1; // half way up the stairs: finish them first
-  const room = H.roomAt(x, y, z), from = mid >= 0 ? mid : H.nodeOf(G.x, G.y + 0.3, G.z), to = room ? room.node : H.nodeOf(0, 0, 99), p = H.path(from, to), n = H.nodes[to];
+  let from = mid >= 0 ? mid : H.nodeOf(G.x, G.y + 0.3, G.z);
+  if (mid < 0) for (const i of H.stairNodes || []) { const s = H.nodes[i]; if (Math.abs(s.y - G.y) < 0.3 && Math.hypot(s.x - G.x, s.z - G.z) < 0.35) from = i; } // standing at the stairs: leave by their own way, not through the wall
+  const room = H.roomAt(x, y, z), to = room ? room.node : H.nodeOf(0, 0, 99), p = H.path(from, to), n = H.nodes[to];
   G.path = (mid >= 0 ? p : p.slice(1)).map(i => H.nodes[i]); if (room && G.path.length && G.path[G.path.length - 1] === n) G.path.pop(); // straight from the doorway to the spot
   G.goal = room ? { x: Math.max(room.x - 1.5, Math.min(room.x + 1.5, x)), y: room.y, z: Math.max(room.z - 1.5, Math.min(room.z + 1.5, z)) } : { x: n.x, y: n.y, z: n.z };
 }
@@ -114,7 +121,7 @@ export function ownerBrain(O, H, dt, { cats, noises, alert, ray }) {
   // sight: the flashlight cone, plus anyone in a lamp's pool or right up close
   const eye = { x: O.x, y: O.y + 1.5, z: O.z }; let best = null, bestD = 1e9;
   for (const c of cats) {
-    if (!c.alive) continue; const dx = c.x - O.x, dz = c.z - O.z, dy = c.y - O.y, d = Math.hypot(dx, dz); if (Math.abs(dy) > 2.2 || d > 10) continue;
+    if (!c.alive) continue; const dx = c.x - O.x, dz = c.z - O.z, dy = c.y - O.y, d = Math.hypot(dx, dz); if (Math.abs(dy) > 3.3 || d > 10) continue;
     const a = ang(Math.atan2(dx, dz), O.yaw), lamp = H.lit(c.x, c.y, c.z), flash = d < 7 && a < 0.5, near = d < 1.3 && a < 1.7;
     let see = flash || (lamp && a < 1.1) || near;
     if (c.shade && !lamp && d > 1.3) see = false; // Shade in the dark
@@ -131,10 +138,12 @@ export function ownerBrain(O, H, dt, { cats, noises, alert, ray }) {
     const c = cats.find(c => c.id === O.target && c.alive);
     if (!c) { set('search'); O.huh = 0.5; return out; }
     if (best && best.id === c.id) O.seenT = 0; else O.seenT += dt;
-    if (O.seenT > 3) { set('search'); O.huh = 0.6; return out; }
+    if (O.seenT < 1.5 && !c.vanish) O.lastSeen = { x: c.x, y: c.y, z: c.z }; // for a moment the owner still knows which way the cat ran
+    if (O.seenT > 12) { set('search'); O.huh = 0.6; return out; }
     const tgt = O.seenT === 0 ? c : O.lastSeen, same = onFloor(O) && Math.abs(tgt.y - O.y) < 1.6 && H.roomAt(O.x, O.y + 0.3, O.z) === H.roomAt(tgt.x, tgt.y + 0.3, tgt.z);
     if (same) { O.path = []; O.goal = { x: tgt.x, y: null, z: tgt.z }; } else if (!O.path.length || O.stT > 0.6) { walkTo(O, H, tgt.x, tgt.y, tgt.z); O.stT = 0; }
-    stepPath(O, 2.5 * (alert ? 1.1 : 1), dt);
+    const there = stepPath(O, 2.5 * (alert ? 1.1 : 1), dt);
+    if (there && O.seenT > 0.6) { set('search'); O.huh = 0.6; return out; } // reached the last place the cat was seen: look around there
     const dx = c.x - O.x, dz = c.z - O.z, dy = c.y - O.y;
     if (Math.hypot(dx, dz) < 0.62 && dy > -0.4 && dy < 1.45) { out.caught = c.id; set('scoop'); O.huh = 0.3; }
     return out;

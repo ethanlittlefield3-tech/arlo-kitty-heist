@@ -45,7 +45,7 @@ document.addEventListener('pointerlockchange', () => { if (!document.pointerLock
   game = createGame({ renderer, physics, net, input, quality, hud, settings, couch });
   game.onQuality(quality.level, quality.L(), true); game.onSettings(settings.get()); fit();
   const hint = document.getElementById('nk-hud');
-  const lobby = createLobby({ net, input, settings, onStart: opts => { game.start(opts); fit(); hint.classList.remove('hide'); hud.show(true); }, onLeave: why => { if (!game.running) return; if (!why) { location.href = location.pathname; return; } lostScreen(why); } });
+  const lobby = createLobby({ net, input, settings, onStart: opts => { game.start(opts); fit(); hint.classList.remove('hide'); hints(); hud.show(true); }, onLeave: why => { if (!game.running) return; if (!why) { location.href = location.pathname; return; } lostScreen(why); } });
   // the host left or the link dropped mid-match: say so, and go back to the menu only when the player presses the button
   function lostScreen(why) {
     game.stop(); hud.show(false); hint.classList.add('hide'); lobby.hide();
@@ -56,7 +56,9 @@ document.addEventListener('pointerlockchange', () => { if (!document.pointerLock
   }
   window.KIT = { net, couch, game, input, quality, physics, lobby, settings, hud, CONFIG }; // for the console and the headless tests
   // the prompts change with the device in use: keys, controller buttons or touch labels
-  const hints = () => { hint.innerHTML = `${input.device === 'touch' ? 'Left thumb moves · right thumb looks' : input.device === 'pad' ? '<kbd class="gp gs">LS</kbd> move · <kbd class="gp gs">RS</kbd> look' : '<kbd>WASD</kbd> move · <kbd>Mouse</kbd> look'} · ${input.glyph('jump')} jump · ${input.glyph('swat')} paw · ${input.glyph('sneak')} sneak · ${input.glyph('sprint')} zoomies · ${input.glyph('meow')} meow · ${input.glyph('trick')} trick`; };
+  let hintT = 0; // the strip fades after a while (sooner on phones, whose buttons carry their own names) and comes back when the device changes
+  const hints = () => { const touch = input.device === 'touch'; hint.style.transition = 'opacity .6s'; hint.style.opacity = 1; clearTimeout(hintT); hintT = setTimeout(() => { hint.style.opacity = 0; }, touch ? 6000 : 25000);
+    hint.innerHTML = touch ? 'Left thumb moves · right thumb looks' : `${input.device === 'pad' ? '<kbd class="gp gs">LS</kbd> move · <kbd class="gp gs">RS</kbd> look' : '<kbd>WASD</kbd> move · <kbd>Mouse</kbd> look'} · ${input.glyph('jump')} jump · ${input.glyph('swat')} paw · ${input.glyph('sneak')} sneak · ${input.glyph('sprint')} zoomies · ${input.glyph('meow')} meow · ${input.glyph('trick')} trick`; };
   input.onDevice(hints); hints();
   let last = performance.now();
   const frame = now => {
