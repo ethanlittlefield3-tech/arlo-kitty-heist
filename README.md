@@ -14,6 +14,7 @@ A co-op cat heist game by Nunchuck Studios for up to **7 friends**, on PC, Xbox 
 | Meow | Q | Y | MEOW |
 
 - `src/cat.js`: the cats, built from shapes in code (fur patterns, blinking eyes, physics tail) and their moves.
+- `src/look.js`: the storybook toon look: toon materials with three flat bands, ink outlines (off on Low quality) and painted canvas textures. A night version comes with the heists.
 - `src/game.js`: the kitchen, the things to knock over, scoring and the round.
 - The scope with every decision is the "Arlo's Kitty Heist: Nine Lives, scope" doc in the studio project.
 

@@ -8,8 +8,9 @@ import { Interp } from './kit/net.js';
 import { mergeStatic } from './kit/quality.js';
 import { showResults } from './kit/ui.js';
 import { sfx, loadSound, audioOut } from './kit/audio.js';
-import { lib, libMaterial, libSky } from './kit/assets.js';
+import { lib } from './kit/assets.js';
 import { CREW, MOTIONS, makeCat, meowSound } from './cat.js';
+import { createLook, PAINT } from './look.js';
 
 const ROUND = +(new URLSearchParams(location.search).get('round') || 120); // seconds a round lasts
 
@@ -61,15 +62,17 @@ const SND = { glass: ['impactGlass_heavy_000', 'impactGlass_light_001'], plate: 
 export function createGame({ renderer, physics, net, input, quality, hud, settings, couch }) {
   const G = { scene: new THREE.Scene(), cam: new THREE.PerspectiveCamera(70, 1, 0.03, 60), players: new Map(), crates: [], t: 0, snapT: 0, sendT: 0, yaw: 0.6, pitch: -0.3, face: 0, running: false, zoom: 1, tired: false, noise: 0, idle: 0, shake: 0, scores: {}, endAt: 0, over: false, camD: 1.25 };
   const { scene, cam } = G; const { world, RAPIER } = physics;
-  scene.background = new THREE.Color(0xf6d8c4); scene.fog = new THREE.Fog(0xf6d8c4, 14, 30);
+  scene.background = new THREE.Color(0xfff1d6); scene.fog = new THREE.Fog(0xfff1d6, 14, 30);
+  renderer.toneMapping = THREE.NoToneMapping; // toon colors stay as painted
+  const look = G.look = createLook(renderer, scene); let sweepT = 0;
   if (!TEST) for (const [k, list] of Object.entries(SND)) list.forEach((f, i) => loadSound(`${k}${i}`, `assets/sounds/${f}.ogg`).catch(() => { }));
   const play = (k, gain = 1) => { const n = SND[k] ? SND[k].length : 0; if (n) sfx(`${k}${Math.floor(Math.random() * n)}`, gain, 0.9 + Math.random() * 0.2); else sfx('thud', gain); };
 
-  // light: a warm morning sun through the window, a soft fill, and the ceiling lamp
-  scene.add(new THREE.HemisphereLight(0xfff2e0, 0x8a6a50, 1.1));
-  const sun = new THREE.DirectionalLight(0xffe2b8, 2.6); sun.position.set(-7, 6, 2); sun.castShadow = true;
+  // light: a warm morning sun through the window, a soft fill, and the ceiling lamp (toon bands read best with gentle light)
+  scene.add(new THREE.HemisphereLight(0xffffff, 0x9a8c7a, 1.5));
+  const sun = new THREE.DirectionalLight(0xfff0d8, 1.7); sun.position.set(-7, 6, 2); sun.castShadow = true;
   Object.assign(sun.shadow.camera, { left: -6, right: 6, top: 6, bottom: -6, near: 1, far: 20 }); sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.02; scene.add(sun, sun.target);
-  const lamp = new THREE.PointLight(0xffd6a0, 5, 7, 1.5); lamp.position.set(0, 2.4, 0); scene.add(lamp);
+  const lamp = new THREE.PointLight(0xffd6a0, 2, 7, 1.5); lamp.position.set(0, 2.4, 0); scene.add(lamp);
   G.onQuality = (level, L, shChanged) => {
     sun.shadow.mapSize.set(L.map, L.map); if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; }
     if (shChanged) scene.traverse(o => { if (o.material) o.material.needsUpdate = true; });
@@ -78,9 +81,9 @@ export function createGame({ renderer, physics, net, input, quality, hud, settin
   // ----- the kitchen: 8 m by 6 m, the same on every machine -----
   G.build = seed => {
     const R = rng(seed), lvl = new THREE.Group(), deco = new THREE.Group(), mat = (c, r = 0.8) => new THREE.MeshStandardMaterial({ color: c, roughness: r });
-    const tex = (n, o, c) => TEST ? mat(c) : libMaterial(n, o);
-    const floorM = tex('oak_veneer_01', { repeat: [5, 4] }, 0xc89a68), wallM = tex('white_stucco', { repeat: [3, 1.2], color: 0xffe9dc }, 0xffe9dc), tileM = tex('rounded_square_tiled_wall', { repeat: [8, 1] }, 0xdff0f0);
-    const cabM = mat(0xf3efe6), topM = mat(0x3b3f4a, 0.4), islandM = mat(0x8fb39a), woodM = mat(0xb07a4a, 0.6), lineM = mat(0xc9c2b4), metalM = new THREE.MeshStandardMaterial({ color: 0xd8dde2, metalness: 0.7, roughness: 0.3 }), blackM = mat(0x1d1f24, 0.5);
+    const painted = map => new THREE.MeshStandardMaterial({ color: 0xffffff, map });
+    const floorM = painted(PAINT.tiles([6, 4.5])), wallM = painted(PAINT.wallpaper([10, 3])), tileM = painted(PAINT.tiles([16, 1.1], '#ffffff', '#cfeee6'));
+    const cabM = mat(0x7fc6b9), topM = painted(PAINT.wood([4, 1])), islandM = mat(0xffc4d6), woodM = painted(PAINT.wood([1, 1], '#b07a4a')), lineM = mat(0x5fa89b), metalM = new THREE.MeshStandardMaterial({ color: 0xd8dde2, metalness: 0.7, roughness: 0.3 }), blackM = mat(0x1d1f24, 0.5);
     const box = (w, h, d, x, y, z, m, solid = true) => { const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); b.position.set(x, y, z); b.castShadow = b.receiveShadow = true; lvl.add(b); if (solid) physics.staticBox({ mesh: b }); return b; };
     // floor, walls, ceiling
     box(8, 0.2, 6, 0, -0.1, 0, floorM);
@@ -103,12 +106,12 @@ export function createGame({ renderer, physics, net, input, quality, hud, settin
     box(0.58, 0.012, 0.5, 0.1, 0.906, -2.7, blackM, false); for (const [dx, dz] of [[-0.14, -0.1], [0.14, -0.1], [-0.14, 0.12], [0.14, 0.12]]) box(0.16, 0.004, 0.16, 0.1 + dx, 0.914, -2.7 + dz, mat(0x45474f), false);
     box(0.4, 0.01, 0.7, -3.7, 0.905, -0.9, metalM, false); box(0.04, 0.3, 0.04, -3.92, 1.05, -0.9, metalM, false); box(0.2, 0.04, 0.04, -3.83, 1.2, -0.9, metalM, false);
     // the fridge: a solid block (the cats' launch pad to the cabinets)
-    box(0.9, 1.85, 0.7, 2.05, 0.925, -2.65, mat(0xe8eef2, 0.35)); box(0.03, 0.5, 0.04, 1.68, 1.3, -2.28, metalM, false); box(0.88, 0.01, 0.01, 2.05, 1.1, -2.295, lineM, false);
+    box(0.9, 1.85, 0.7, 2.05, 0.925, -2.65, mat(0xfff4e6, 0.35)); box(0.03, 0.5, 0.04, 1.68, 1.3, -2.28, metalM, false); box(0.88, 0.01, 0.01, 2.05, 1.1, -2.295, lineM, false);
     // upper cabinets and the open shelf
     box(3.0, 0.7, 0.35, 0.1, 1.85, -2.825, cabM); for (let i = 1; i < 5; i++) box(0.012, 0.62, 0.01, -1.4 + i * 0.6, 1.85, -2.645, lineM, false);
     box(2.0, 0.04, 0.24, -2.6, 1.45, -2.88, woodM); for (const x of [-3.5, -1.7]) box(0.03, 0.1, 0.2, x, 1.39, -2.9, metalM, false);
     // the window above the left counter, with daylight behind it
-    box(0.04, 1.0, 1.6, -3.99, 1.65, -0.9, new THREE.MeshBasicMaterial({ color: 0xbfe6ff }), false);
+    box(0.04, 1.0, 1.6, -3.99, 1.65, -0.9, new THREE.MeshBasicMaterial({ map: PAINT.sky() }), false);
     for (const [y, h, z, d] of [[1.15, 0.06, -0.9, 1.7], [2.15, 0.06, -0.9, 1.7], [1.65, 1.0, -1.72, 0.06], [1.65, 1.0, -0.08, 0.06], [1.65, 1.0, -0.9, 0.04]]) box(0.08, h, d, -3.96, y, z, mat(0xffffff), false);
     // the table and two chairs
     box(1.3, 0.05, 0.85, 2.6, 0.725, 1.6, woodM); for (const [dx, dz] of [[-0.58, -0.36], [0.58, -0.36], [-0.58, 0.36], [0.58, 0.36]]) box(0.05, 0.7, 0.05, 2.6 + dx, 0.35, 1.6 + dz, woodM);
@@ -126,7 +129,6 @@ export function createGame({ renderer, physics, net, input, quality, hud, settin
       put('kenney-furniture/kitchenCoffeeMachine.glb', [0.25, 0.35, 0.25], [-0.4, 0.9, -2.8]); physics.staticBox({ size: [0.25, 0.35, 0.25], pos: [-0.4, 1.075, -2.8] });
       put('kenney-furniture/kitchenMicrowave.glb', [0.5, 0.3, 0.35], [-1.7, 1.47, -2.85]);
       put('kenney-furniture/pottedPlant.glb', [0.45, 0.9, 0.45], [3.6, 0, 2.6]); physics.staticBox({ size: [0.35, 0.5, 0.35], pos: [3.6, 0.25, 2.6] });
-      libSky(renderer, scene, 'relax_inn_seaview_suite', { intensity: 0.35 }).catch(e => console.warn('[game] sky', e));
     } else { physics.staticBox({ size: [0.25, 0.35, 0.25], pos: [-0.4, 1.075, -2.8] }); physics.staticBox({ size: [0.35, 0.5, 0.35], pos: [3.6, 0.25, 2.6] }); }
     // the microwave sits on the shelf: keep it solid there
     physics.staticBox({ size: [0.5, 0.3, 0.3], pos: [-1.7, 1.62, -2.85] });
@@ -223,7 +225,7 @@ export function createGame({ renderer, physics, net, input, quality, hud, settin
   function crashFx(m) {
     const C = G.crates[m.i]; if (!C) return; const me = G.me && G.me.feet(), d = me ? Math.hypot(me.x - m.x, me.z - m.z) : 3;
     play(C.K.snd, Math.max(0.25, 1.2 - d * 0.12)); G.shake = Math.max(G.shake, 0.25 / (1 + d)); if (m.by === net.myId) { input.rumble(0.5, 0.3, 120); hud.hit(); }
-    if (C.K.brk) { C.gone = true; C.m.visible = false; const smat = new THREE.MeshStandardMaterial({ color: C.K.c, roughness: 0.2, metalness: 0.1 }); for (let k = 0; k < 10; k++) { const s = new THREE.Mesh(shardG, smat); s.position.set(m.x, Math.max(0.03, m.y), m.z); s.userData.v = new THREE.Vector3((Math.random() - 0.5) * 2.5, 1.5 + Math.random() * 2, (Math.random() - 0.5) * 2.5); s.userData.life = 2.5; scene.add(s); shards.push(s); } }
+    if (C.K.brk) { C.gone = true; C.m.visible = false; const smat = look.apply(new THREE.Mesh(shardG, new THREE.MeshStandardMaterial({ color: C.K.c }))).material; for (let k = 0; k < 10; k++) { const s = new THREE.Mesh(shardG, smat); s.position.set(m.x, Math.max(0.03, m.y), m.z); s.userData.v = new THREE.Vector3((Math.random() - 0.5) * 2.5, 1.5 + Math.random() * 2, (Math.random() - 0.5) * 2.5); s.userData.life = 2.5; scene.add(s); shards.push(s); } }
     if (m.by) hud.feed(`<b>${esc(name(m.by))}</b> ${C.K.brk ? 'smashed' : 'knocked down'} a ${C.kind} <b>+${m.pts}</b>`);
   }
   function meowAt(P) { const [ac, out] = audioOut(); const me = G.me && G.me.feet(), p = P.g.position, d = me ? Math.hypot(me.x - p.x, me.z - p.z) : 2; meowSound(ac, out, P.crew.size, Math.max(0.08, 0.45 - d * 0.05)); }
@@ -347,7 +349,8 @@ export function createGame({ renderer, physics, net, input, quality, hud, settin
     cam.position.set(tx + camRay.x * G.camNow, ty + camRay.y * G.camNow, tz + camRay.z * G.camNow); cam.lookAt(tx, ty, tz);
     if (G.shake > 0 && G.shakeOn) { cam.position.x += (Math.random() - 0.5) * G.shake * 0.1; cam.position.y += (Math.random() - 0.5) * G.shake * 0.1; } G.shake = Math.max(0, G.shake - dt * 2);
     if (f.y < -5) G.me.teleport(...mine.spawn); // fell out of the world
-    renderer.render(scene, cam); G.lastDraws = renderer.info.render.calls;
+    if ((sweepT -= dt) < 0) { sweepT = 0.5; look.sweep(); } // late library loads and new cats get the toon look
+    G.lastDraws = look.render(scene, cam, quality.level);
   };
   G.stop = () => { G.running = false; document.body.classList.remove('nk-ingame'); input.wantLock = false; input.showTouch(false); input.unlockPointer(); };
   G.onSettings = S => { cam.fov = S.fov; cam.updateProjectionMatrix(); G.shakeOn = S.shake; };

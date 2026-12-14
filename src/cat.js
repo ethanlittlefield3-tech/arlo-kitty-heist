@@ -67,7 +67,7 @@ export function makeCat(d, { lite = false } = {}) {
     ears.push(ear);
     const eye = new THREE.Group(); eye.position.set(0.072 * s, 0.025, 0.122); eye.rotation.y = 0.35 * s; head.add(eye);
     const white = new THREE.Mesh(S(0.05, 20, 14), toon(0xfdf8e8)); white.scale.z = 0.62; eye.add(white);
-    const iris = new THREE.Mesh(new THREE.CircleGeometry(0.036, 20), new THREE.MeshStandardMaterial({ color: d.iris, roughness: 0.3, emissive: d.iris, emissiveIntensity: d.coat < 0x404040 ? 0.35 : 0 })); iris.position.z = 0.032; eye.add(iris);
+    const iris = new THREE.Mesh(new THREE.CircleGeometry(0.036, 20), new THREE.MeshStandardMaterial({ color: d.iris, roughness: 0.3, emissive: d.iris, emissiveIntensity: d.coat < 0x404040 ? 0.35 : 0 })); iris.material.userData.noLine = 1; iris.position.z = 0.032; eye.add(iris);
     const pupil = new THREE.Mesh(new THREE.CircleGeometry(0.024, 16), new THREE.MeshBasicMaterial({ color: 0x0a0508 })); pupil.scale.x = 0.42; pupil.position.z = 0.0325; eye.add(pupil);
     const glint = new THREE.Mesh(new THREE.CircleGeometry(0.009, 10), new THREE.MeshBasicMaterial({ color: 0xffffff })); glint.position.set(0.01, 0.014, 0.0335); eye.add(glint);
     const lid = new THREE.Mesh(new THREE.SphereGeometry(0.053, 20, 10, 0, Math.PI * 2, 0, Math.PI / 2), coat); lid.scale.set(1, 0.15, 0.68); lid.position.y = 0.002; eye.add(lid); lids.push(lid); lid.userData.keep = 1;
