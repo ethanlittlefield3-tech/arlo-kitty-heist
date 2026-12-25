@@ -5,8 +5,8 @@ extends RefCounted
 
 enum Is { STANDS, SWINGS, HELD }
 
-const THIGH := 5.4
-const SHIN := 6.0
+const THIGH := 5.7
+const SHIN := 6.4
 const ANKLE := 1.2             ## the ankle over the sole
 const LIFT := 2.4
 
@@ -99,7 +99,9 @@ func pose(body: Transform3D) -> void:
 	var far := clampf(to.length(), 1.2, THIGH + SHIN - 0.02)
 	var u := to.normalized()
 	# The knee stays in the plane of the leg, on the outer side.
-	var side := body.basis * out
+	# The lower the body, the higher the knees: they never go into the street.
+	var high := clampf(1.0 - (h.y - at.y - 2.0) / 7.0, 0.0, 1.0)
+	var side := body.basis * out + Vector3.UP * high * 1.3
 	side = (side - u * side.dot(u)).normalized()
 	var along := (THIGH * THIGH - SHIN * SHIN + far * far) / (2.0 * far)
 	var off := sqrt(maxf(THIGH * THIGH - along * along, 0.0))

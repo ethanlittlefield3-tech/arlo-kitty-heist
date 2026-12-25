@@ -15,7 +15,7 @@ signal acted(what: StringName)
 
 enum Do { WALK, STOMP, SLAM, VOLLEY, SHAKE, CALL, KNEEL, STRAIN }
 
-const STAND := 10.6            ## the deck's middle over the street
+const STAND := 11.3            ## the deck's middle over the street
 const KNELT := 5.4
 const DECK := Vector3(11.0, 2.2, 13.0)
 const DECK_TOP := 1.1
@@ -76,6 +76,7 @@ var _fall_lean := Vector2.ZERO
 var _under := {}
 var _hums: Array[RefCounted] = []
 var _told := {}
+var _worker: Node             ## who last got a column out
 var _petals: Array[Node3D] = []
 
 
@@ -130,6 +131,8 @@ func _build() -> void:
 		# Only other robots push it. Rubble and walls feel it, it does not feel them.
 		p.collision_mask = Layers.ROBOTS
 		p.touch_min = 2500.0
+		p.hold_accel = 5000.0
+		p.hold_spin = 4000.0
 	house = LandlordHouse.new()
 	house.name = "House"
 	add_child(house)
@@ -782,7 +785,8 @@ func _pose(dt: float) -> void:
 
 
 func _lose_support(s: LandlordSupport) -> void:
-	var who := s.by
+	var who := s.by if is_instance_valid(s.by) else (_worker if is_instance_valid(_worker) else null)
+	_worker = who
 	var way := core.global_basis * s.way
 	Fx.play(&"landlord_support_off", s.global_transform * s.center_of_mass, 2.0, way)
 	s.set_meta(&"by", who)
@@ -824,11 +828,11 @@ func _part_hurt(part_hit: RobotPart, hit: Hit) -> float:
 		return 0.0
 	part_hit.armor = 0.0 if again else (0.55 if heavy else 0.25)
 	if part_hit is LandlordSupport:
-		part_hit.weak_scale = 0.35
+		part_hit.weak_scale = 0.0 if again else 0.35
 		(part_hit as LandlordSupport).knocked(hit.amount, hit.by)
 	elif part_hit == heart:
 		if heart_open > 0.5:
-			part_hit.weak_scale = 1.8
+			part_hit.weak_scale = 0.0 if again else 1.8
 		else:
 			part_hit.armor = 0.05
 	else:
@@ -1020,6 +1024,9 @@ func _physics_process(dt: float) -> void:
 	if _crushed:
 		_fall_v = minf(_fall_v + 9.0 * dt, 24.0)
 		_lean_now = _lean_now.lerp(_fall_lean, 1.0 - exp(-dt * 1.6))
+		# The feet slide out from under it.
+		for l in legs:
+			l.at += (core.global_basis * Vector3(l.out.x * 1.6, 0, l.out.z)).slide(Vector3.UP).normalized() * minf(_fall_v, 6.0) * 0.62 * dt
 	else:
 		_lean_now.y = 0.02 * sin(_clock * 40.0)
 	core.linear_velocity = core.linear_velocity.move_toward(Vector3(0, -_fall_v + _bounce_v * 0.5, 0), 40.0 * dt)

@@ -99,9 +99,9 @@ func shapes(id: StringName) -> Array:
 				_box(Vector3(4.6, 2.6, 1.6), Vector3(0, -0.3, -7.1)),
 			]
 		&"thigh":
-			return [_box(Vector3(1.8, 5.6, 2.0), Vector3(0, -2.6, 0))]
+			return [_box(Vector3(1.8, 5.9, 2.0), Vector3(0, -2.75, 0))]
 		&"shin":
-			return [_box(Vector3(1.4, 5.8, 1.6), Vector3(0, -2.8, 0))]
+			return [_box(Vector3(1.4, 6.2, 1.6), Vector3(0, -3.0, 0))]
 		&"foot":
 			return [_box(Vector3(3.0, 0.8, 3.4), Vector3(0, -0.8, 0)), _box(Vector3(1.8, 0.7, 2.0), Vector3(0, -0.2, 0))]
 		&"tray":
