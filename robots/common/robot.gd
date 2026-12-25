@@ -268,13 +268,16 @@ func add_part(id: StringName, mass: float, on: RobotPart, rest: Transform3D, loo
 	return p
 
 
+## Null once it is gone for good: a part that came off is cleared away after a while.
 func part(id: StringName) -> RobotPart:
-	return _by_id.get(id)
+	var p: Variant = _by_id.get(id)
+	return p if is_instance_valid(p) else null
 
 
 ## True while that part is still on.
 func has(id: StringName) -> bool:
-	return id in _by_id and not _by_id[id].loose
+	var p: Variant = _by_id.get(id)
+	return is_instance_valid(p) and not (p as RobotPart).loose
 
 
 func set_target(node: Node3D) -> void:
