@@ -1,7 +1,7 @@
 extends Node
 ## The Landlord in the real city against somebody who stands still; tells every few seconds what it
 ## does. tools/godot/godot --headless --path . --fixed-fps 60 res://tests/landlord/watch.tscn -- --secs=60 --at=start|x,y,z
-## --boss=x,y,z puts it somewhere else, --do=slam|stomp|volley makes it do that after --in=2 seconds.
+## --boss=x,y,z puts it somewhere else, --do=slam|stomp|volley|die makes it do that after --in=2 seconds.
 
 var r: Landlord
 var exo: Node3D
@@ -26,7 +26,10 @@ func _ready() -> void:
 	for i in int(float(Game.args.get("secs", "60"))) * 60:
 		await get_tree().physics_frame
 		if force and i == int(float(Game.args.get("in", "2")) * 60.0):
-			r._start(Landlord.Do[force])
+			if force == "DIE":
+				r.die(null)
+			else:
+				r._start(Landlord.Do[force])
 		if i % 180 == 0 and is_instance_valid(r) and not r.dead:
 			var d := exo.global_position - r.core.global_position
 			print("%3d s  at %s  player %.0f m away, %.0f up  want %.1f m/s  roof %.1f  rest %.1f  map %s  hull %.2f  house %.2f  hits %s" % [i / 60,
