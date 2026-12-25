@@ -6,6 +6,7 @@ extends Node
 
 const CELL := 3.0
 const HALF := 38               ## Cells from the middle: 114 m.
+const RIM := 36                ## Further out nobody drives: at 118 m stands the force field.
 const A_TICK := 150            ## Places looked at in one tick.
 const LOW := 0.75
 const HIGH := 4.4
@@ -84,6 +85,8 @@ func _physics_process(_dt: float) -> void:
 
 
 func _is_shut(space: PhysicsDirectSpaceState3D, c: Vector2i) -> bool:
+	if maxi(absi(c.x), absi(c.y)) > RIM:
+		return true
 	_ask.transform.origin = Vector3(c.x * CELL, (LOW + HIGH) * 0.5, c.y * CELL)
 	for r in space.intersect_shape(_ask, 4):
 		var b := r.collider as BreakBody

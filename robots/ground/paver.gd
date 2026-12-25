@@ -33,7 +33,9 @@ const SHOES := 34                      ## In a belt.
 const JAM_TIME := 2.4
 const MOUTH := Vector3(0, 0, 4.1)      ## Where the wall leaves the mould, on the street.
 const WALK := 5.0
+const HURRY := 8.5                     ## Far off it comes faster.
 const RUN := 10.5
+const ROOM := 4.6                      ## Metres it needs over its middle to lay a wall: less, and it brings the ceiling down on itself.
 const CHOKES := 240.0                  ## Kilograms in its throat that stop it: one of its own flaps is enough.
 const LEAST := 40.0                    ## Lighter bits it grinds up and never feels.
 const BITE := 1.3                      ## Metres round: what is larger lies on top and keeps the flaps open.
@@ -58,7 +60,6 @@ var _lift_speed := 3.0
 var _lay_wait := 1.5
 var _wave_wait := 5.0
 var _charge_wait := 8.0
-var _hit_wait := 0.0
 var _ring := Vector3.ZERO
 var _ring_r := 13.0
 var _ring_way := 1.0
@@ -308,6 +309,8 @@ func _calm_down() -> void:
 	_lift_to = 0.0
 	_lift_speed = 1.6
 	_end_cast()
+	if doing == DAZED:
+		_from_the_wall()
 	_begin(PROWL)
 
 
@@ -353,20 +356,23 @@ func _prowl(dt: float) -> void:
 	if feet_left() < feet.size():
 		_crawl(to, dt)
 		return
+	if _backs > 0.0:
+		drive_to(to, WALK, dt)
+		return
 	var high := to.y - (core.global_position.y - 1.9)
 	var same_floor := absf(high) < 7.0
 	if high > 5.0 and has(&"drum"):
 		_bring_down(to, dt)
-	elif d < 9.0 and absf(b) < 0.7 and _wave_wait < 3.0:
+	elif d < 12.0 and absf(b) < 0.7 and _wave_wait < 3.0:
 		_begin(WAVE)
 	elif _charge_wait <= 0.0 and d > 13.0 and d < 48.0 and absf(b) < 0.5 and has(&"drum") and _sees(to):
 		_begin(CHARGE)
-	elif _lay_wait <= 0.0 and d > 7.0 and d < 34.0 and same_floor and has(&"mould") and _room_for_ring(to):
+	elif _lay_wait <= 0.0 and d > 7.0 and d < 34.0 and same_floor and has(&"mould") and not _under_a_roof(0.0) and _room_for_ring(to):
 		_begin_lay(to)
 	elif _wave_wait <= 0.0 and d < 30.0 and absf(b) < 0.25 and has(&"drum") and _sees(to):
 		_begin(WAVE)
 	elif d > 11.0:
-		drive_to(to, WALK, dt)
+		drive_to(to, HURRY if d > 32.0 else WALK, dt)
 	else:
 		gas = 0.0
 		turn = clampf(b * 2.0, -1.0, 1.0)
@@ -484,10 +490,13 @@ func _bring_down(to: Vector3, dt: float) -> void:
 		return
 	var d := far(_prey)
 	if d > 11.0 and d < 45.0 and absf(bearing(_prey)) < 0.35 and _sees(_prey):
-		if _charge_wait <= 6.0:
+		if _charge_wait <= 8.5:
 			_begin(CHARGE)
 		else:
-			stop()
+			# It takes a longer run while it waits.
+			gas = -2.5 if d < 30.0 else 0.0
+			turn = clampf(bearing(_prey) * 2.0, -1.0, 1.0)
+			sway.rev(1.0)
 	elif d < 14.0:
 		# Too near to gather speed.
 		gas = -WALK
@@ -504,6 +513,12 @@ func _sees(at: Vector3) -> bool:
 
 
 # ---------------------------------------------- it drives round you and leaves a wall
+
+
+## The ceiling hangs too low there, so many metres ahead of it.
+func _under_a_roof(on: float) -> bool:
+	var at := core.global_position + ahead() * on
+	return not Phys.ray(self, at, at + Vector3.UP * ROOM, Layers.WORLD).is_empty()
 
 
 func _room_for_ring(mid: Vector3) -> bool:
@@ -547,6 +562,7 @@ func _lay(dt: float) -> void:
 		_cast()
 	var shut := t > 1.0 and DriveMap.of(self).is_shut(aim) and walls.in_box(AABB(Vector3(-2, 0, -2), Vector3(4, 4, 4)), Transform3D(Basis.IDENTITY, aim)) == null if walls else false
 	_stuck = _stuck + dt if absf(pace_now) < 0.6 else 0.0
+	shut = shut or _n % 10 == 0 and _under_a_roof(5.0)
 	if _ring_left <= 0.0 or t > 9.0 or shut or _stuck > 1.2 or not has(&"mould"):
 		_stuck = 0.0
 		_lay_wait = randf_range(9.0, 13.0)
@@ -648,7 +664,7 @@ func _wave(_dt: float) -> void:
 		_slammed = true
 		_slam(_goes_at)
 	if t > up + 1.15:
-		_wave_wait = randf_range(6.0, 9.0)
+		_wave_wait = randf_range(4.5, 6.5)
 		_calm_down()
 
 
@@ -694,10 +710,12 @@ func _shock(at: Vector3, radius: float, points: float) -> void:
 		var k := clampf(1.2 - off.length() / radius, 0.2, 1.0)
 		off.y = 0.0
 		var dir := (off.normalized() + Vector3.UP * 0.8).normalized()
-		if b.is_in_group(&"player") or Phys.robot_of(b):
-			# The suit is a character body: it has no weight to ask for.
-			var kg := 450.0 if b.is_in_group(&"player") else Phys.mass(b)
-			Hit.deal(b, Hit.make(Hit.SLAM, points * k, b.global_position, dir, self, self, minf(kg * 10.0 * k, 30000.0), 0.4 * k))
+		if b.is_in_group(&"player"):
+			# Hardly touched, he is left for the slabs that follow.
+			if points * k >= 9.0:
+				strike(b, points * k, b.global_position, dir, 4500.0 * k, self)
+		elif Phys.robot_of(b):
+			Hit.deal(b, Hit.make(Hit.SLAM, points * k, b.global_position, dir, self, self, minf(Phys.mass(b) * 10.0 * k, 30000.0), 0.4 * k))
 		elif Phys.movable(b) and b is RigidBody3D:
 			GadgetKit.shove(b, dir * k * minf(8.0, 12000.0 / maxf(Phys.mass(b), 1.0)))
 
@@ -735,7 +753,7 @@ func _charge(dt: float) -> void:
 		if _was_fast > 6.0 and pace_now < _was_fast - 4.5:
 			_crash()
 			return
-	if t > 5.0 or (t > 1.6 and absf(b) > 1.5 and far(to) > 4.0) or (t > 2.4 and pace_now < 1.0):
+	if t > 7.0 or (t > 1.6 and absf(b) > 1.5 and far(to) > 4.0) or (t > 2.4 and pace_now < 1.0):
 		_charge_wait = randf_range(9.0, 13.0)
 		_prey = Vector3.INF
 		_calm_down()
@@ -764,8 +782,8 @@ func _crash() -> void:
 	stun(OPEN_MOST)
 
 
-func _on_stunned(_seconds: float) -> void:
-	if doing in [LAY, WAVE, CHARGE]:
+func _on_stunned(seconds: float) -> void:
+	if doing in [LAY, WAVE, CHARGE] and seconds >= SHRUGS:
 		_end_cast()
 		_begin(DAZED)
 	_lift_to = 0.0
@@ -774,8 +792,7 @@ func _on_stunned(_seconds: float) -> void:
 # ------------------------------------------------------------ what the roller meets
 
 
-func _run_over(dt: float) -> void:
-	_hit_wait -= dt
+func _run_over() -> void:
 	if pace_now < 2.5 or not has(&"drum") or _n % 2 == 1:
 		return
 	var s := BoxShape3D.new()
@@ -796,11 +813,12 @@ func _run_over(dt: float) -> void:
 		done.append(who)
 		if b.is_in_group(&"player"):
 			# Who flies in over the roller is not under it.
-			if _hit_wait <= 0.0 and b.global_position.y < q.transform.origin.y - 0.1:
-				_hit_wait = 0.9
-				var h := Hit.make(Hit.SLAM, 8.0 + pace_now * 3.0, b.global_position, way + Vector3.UP * 0.55, self, part(&"drum"), 450.0 * (5.0 + pace_now * 0.9))
-				Hit.deal(b, h)
-				Fx.play(&"robot_step", b.global_position, 1.6, -way)
+			if b.global_position.y < q.transform.origin.y - 0.1:
+				var points := remap(clampf(pace_now, 3.0, RUN), 3.0, RUN, 16.0, 38.0) if doing == CHARGE else clampf(7.0 + pace_now * 1.2, 10.0, 17.0)
+				if strike(b, points, b.global_position, way + Vector3.UP * 0.55, 450.0 * (5.0 + pace_now * 0.9), part(&"drum")):
+					Fx.play(&"robot_step", b.global_position, 1.6, -way)
+					if doing == CHARGE:
+						_hit_wait = ONE_RUN
 		elif bot and Phys.mass(b) < 4000.0:
 			Hit.deal(b, Hit.make(Hit.CRUSH, 40.0 + pace_now * 14.0, b.global_position, Vector3.DOWN + way * 0.4, self, part(&"drum"), 0.0, 1.0))
 		elif b is BigCar:
@@ -854,8 +872,9 @@ func _mind_throat() -> void:
 		# Also what a cable or a hand still holds: that is how you feed it.
 		if b == null or b.freeze or b.has_meta(&"stay") or b.mass > 1600.0 or GadgetKit.radius(b) > BITE:
 			continue
-		# What its own slam throws up does not choke it, unless somebody caught that and threw it back.
-		if doing == WAVE and (not b.has_meta(&"by") or b.get_meta(&"by") == self):
+		# What its own work throws up or shakes loose does not choke it, unless somebody caught that and
+		# threw it back.
+		if doing in [LAY, WAVE] and (not b.has_meta(&"by") or b.get_meta(&"by") == self):
 			continue
 		var kg: float = (b as Debris).kg if b is Debris else b.mass
 		var at := b.global_position
@@ -942,7 +961,7 @@ func _move(dt: float) -> void:
 	if doing == SET:
 		core.linear_velocity *= Vector3(0.6, 1.0, 0.6)
 		core.angular_velocity *= 0.6
-	_run_over(dt)
+	_run_over()
 	_mind_throat()
 
 

@@ -89,8 +89,8 @@ func _throw_up() -> void:
 		var at := b.global_position
 		at.y = foot.origin.y + 0.4
 		if b.is_in_group(&"player"):
-			var h := Hit.make(Hit.SLAM, POINTS, at, Vector3.UP + side * 0.35, maker, self, 450.0 * 11.5)
-			Hit.deal(b, h)
+			if maker is Vehicle:
+				(maker as Vehicle).strike(b, POINTS, at, Vector3.UP + side * 0.35, 450.0 * 11.5, self)
 		elif Phys.robot_of(b):
 			var kg := Phys.mass(b)
 			var h := Hit.make(Hit.SLAM, 45.0, at, Vector3.UP + side * 0.3, maker, self, minf(kg * 8.0, 30000.0), 0.8)
