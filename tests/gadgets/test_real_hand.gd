@@ -10,6 +10,7 @@ func run() -> void:
 	await _a_little_early()
 	await _flick()
 	await _through_the_lump()
+	await _out_of_the_air()
 	await all_done()
 
 
@@ -190,3 +191,29 @@ func _through_the_lump() -> void:
 	check(belt.puck.state == GravityPuck.Is.REST, "and the puck is spent")
 	await ticks(50)
 	check(not is_instance_valid(r) or r.dead or r.hull < hull - 60.0, "It goes into the robot behind (%.0f of %.0f points left)" % [r.hull if is_instance_valid(r) else 0.0, hull])
+
+
+## A slam throws up what lies around, and the open palm takes it out of the air, also far to the sides
+## (half of the ring lies behind the exo).
+func _out_of_the_air() -> void:
+	await start(Vector3(0, 14, 0))
+	exo.global_position.y = 14.0
+	for i in 10:
+		var a := TAU * i / 10.0
+		var d := 2.5 + 1.8 * (i % 3)
+		crate(Vector3(cos(a) * d, 0.4, sin(a) * d), 60.0 + 30.0 * (i % 4), 0.7)
+	exo.eye.pitch = -1.2
+	press(&"pile")
+	await ticks(20)
+	press(&"pile", false)
+	var t := 0
+	while not exo.on_foot and t < 120:
+		await ticks(1)
+		t += 1
+	exo.eye.pitch = 0.0
+	await ticks(4)
+	press(&"guard")
+	await ticks(36)
+	check(belt.palm.held.size() >= 4, "Slam, then guard: what flew up hangs on the hand (%d of 10)" % belt.palm.held.size())
+	press(&"guard", false)
+	await ticks(20)

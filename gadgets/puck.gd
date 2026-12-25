@@ -264,7 +264,11 @@ func blown(_from: Vector3, _way: Vector3, power: float) -> void:
 	for c in _lump:
 		if c.rid.is_valid():
 			skip.append(c.rid)
-	var v := GadgetKit.throw_at(exo, at, lerpf(WAVE_SLOW, WAVE_FAST, power), skip)
+	var fast := lerpf(WAVE_SLOW, WAVE_FAST, power)
+	var v := GadgetKit.throw_at(exo, at, fast, skip)
+	# On the way it draws together, so that most of it is on one spot when it gets there.
+	var hit := GadgetKit.pick(exo, 160.0, Layers.WORLD | Layers.LOOSE | Layers.ROBOTS, 1.3, skip)
+	var draw := clampf(0.8 * fast / maxf(at.distance_to(hit.position), 1.0), 0.8, 4.0) if not hit.is_empty() else 0.8
 	Fx.play(&"puck_push", at, clampf(1.0 + held * 0.05, 1.0, 2.5), v)
 	for c in _lump:
 		if not c.same():
@@ -272,7 +276,7 @@ func blown(_from: Vector3, _way: Vector3, power: float) -> void:
 		var off := GadgetKit.middle(c.body) - at
 		if off.length() > LUMP + c.size + 1.0:
 			continue
-		var to := (v - off * 1.5) * lerpf(1.0, 0.7, c.heft)
+		var to := (v - off * draw) * lerpf(1.0, 0.7, c.heft)
 		if c.kg > GadgetKit.SWING_MAX:
 			to *= clampf(GadgetKit.SWING_MAX / c.kg, 0.12, 1.0)
 		GadgetKit.way(c.body, &"puck", 2.5)
