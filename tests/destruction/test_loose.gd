@@ -62,11 +62,11 @@ func run() -> void:
 	var ball := RigidBody3D.new()
 	var s := CollisionShape3D.new()
 	s.shape = SphereShape3D.new()
-	(s.shape as SphereShape3D).radius = 0.9
+	(s.shape as SphereShape3D).radius = 0.6
 	ball.add_child(s)
 	ball.mass = 3500.0
 	y.add_child(ball)
-	ball.global_position = Vector3(-4.25, 2.2, -16.0)
+	ball.global_position = Vector3(8.35, 2.2, -16.0)
 	Wreck.adopt(ball, &"metal")
 	ball.max_contacts_reported = 8
 	await ticks(1)

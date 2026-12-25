@@ -84,8 +84,10 @@ func blast(at: Vector3, radius: float, amount: float, push := 0.0, by: Node = nu
 	var home := Game.home()
 	blasted.emit(at, radius, amount, push, by)
 	Fx.play(&"blast", at, clampf(radius / 5.0, 0.4, 4.0))
+	_busy += 1
 	for b: Breakable in houses.duplicate():
 		b.strike(b._home().affine_inverse() * at, Vector3.UP, amount, radius, null, -1, true)
+	_done()
 	var done: Array[Node] = []
 	for n in Phys.around(home, at, radius, Layers.PLAYER | Layers.ROBOTS | Layers.LOOSE | Layers.SHOTS, 96):
 		var away := n.global_position - at
@@ -222,6 +224,28 @@ func wake(area: AABB) -> void:
 	for b in others:
 		if b.sleeping and area.grow(2.0).has_point(b.global_position):
 			b.sleeping = false
+
+## Bodies whose shapes changed go back into the physics. Inside this script's own tick and in a
+## blast that waits until the end, because a storey that is hit ten times then is rebuilt once;
+## a blow from somebody else is done with at once, so nobody walks through a wall that is away.
+var _outside: Array[Node] = []
+var _busy := 0
+
+func reenter(b: Node) -> void:
+	if _busy == 0:
+		b.call(&"back")
+	elif not _outside.has(b):
+		_outside.append(b)
+
+func _done() -> void:
+	_busy -= 1
+	if _busy > 0:
+		return
+	var l := _outside
+	_outside = []
+	for b in l:
+		if is_instance_valid(b):
+			b.call(&"back")
 
 ## Wakes one piece. The engine tells nobody when a script wakes a body, and a piece that is not in
 ## `moving` does not move in the picture.
@@ -625,6 +649,8 @@ func retire(d: Debris) -> void:
 	d.collision_layer = 0
 	d.collision_mask = 0
 	d.freeze = true
+	d._space = RID()
+	d._deep = 0
 	if d.get_parent():
 		d.get_parent().remove_child(d)
 	_pool.append(d)
@@ -634,10 +660,12 @@ func retire(d: Debris) -> void:
 func _physics_process(dt: float) -> void:
 	now += dt
 	_made = 0
+	_busy += 1
 	for b: Breakable in houses.duplicate():
 		b.tick(dt)
 	_blows(dt)
 	_tidy()
+	_done()
 
 const HARD := 2.6              ## A change of speed (m/s) in one tick that counts as a blow.
 const HEAVY := 25000.0         ## From this many kg on a loose block goes through what is too weak for it.
@@ -714,7 +742,7 @@ func _calm(d: Debris, v: Vector3, crowd: bool) -> void:
 	# No taking turns here: only when all that is quiet sleeps in the same tick does none of it wake
 	# its neighbours again.
 	var st := PhysicsServer3D.body_get_direct_state(d.get_rid())
-	if st.get_contact_count() == 0:
+	if st == null or st.get_contact_count() == 0:
 		return
 	if d.kg > HEAVY:
 		if d.quiet > 1.0:
@@ -823,6 +851,7 @@ func _blow(b: RigidBody3D, v0: Vector3, w0: Vector3, v1: Vector3) -> void:
 	var points := Hit.crush_points(heavy, speed)
 	Fx.thud(at, b.mass, speed, b.get_meta(&"surface", &"concrete"))
 	var broke_it := false
+	var took := 0.0
 	var t: float = d.struck if d else float(b.get_meta(&"struck", 0.0))
 	if points > 4.0 and now >= t and is_instance_valid(other):
 		var h := Hit.make(Hit.CRUSH, points, at, vc, _who(b), b)
@@ -830,7 +859,7 @@ func _blow(b: RigidBody3D, v0: Vector3, w0: Vector3, v1: Vector3) -> void:
 		h.shape = st.get_contact_collider_shape(best)
 		h.radius = _girth(b) + 0.4                 # The hole has to let it through.
 		if not (other is Debris and (other as Debris).mass < b.mass * 0.25):
-			Hit.deal(other, h)
+			took = Hit.deal(other, h)
 		broke_it = h.broke
 		var again := now + (0.03 if broke_it else 0.12)
 		if d: d.struck = again
@@ -843,8 +872,10 @@ func _blow(b: RigidBody3D, v0: Vector3, w0: Vector3, v1: Vector3) -> void:
 		d.house.crash(d, at, speed)
 		if not is_instance_valid(d) or d.house == null:
 			return
-	if broke_it and is_instance_valid(b):
-		b.linear_velocity = v0 * 0.7
+	if broke_it and is_instance_valid(b) and not b.freeze:
+		# What it cost to break that is gone, the rest is still speed.
+		var had := maxf(0.5 * b.mass * speed * speed / 3000.0, 0.1)
+		b.linear_velocity = v0 * clampf(sqrt(clampf(1.0 - took / had, 0.0, 1.0)), 0.35, 0.95)
 		b.angular_velocity = w0.lerp(b.angular_velocity, 0.4)
 
 ## Half as wide as it is, the way it goes through a wall.
@@ -897,7 +928,7 @@ func _plough(d: Debris, v0: Vector3, w0: Vector3, v1: Vector3, dt: float) -> voi
 	# weight and a fall from ten metres is twenty times that.
 	var force := d.kg * (1.0 + stop.length_squared() / 7.2)
 	# Lying still it does not grind itself and the heap under it to dust.
-	var patient := 1.0 if stop.length_squared() > 1.0 or v0.length_squared() > 0.5 else 4.0
+	var patient := 1.0 if stop.length_squared() > 1.6 or v0.length_squared() > 1.6 else 4.0
 	patient *= 1.0 + clampf((now - d.born - 5.0) * 0.4, 0.0, 3.0)
 	var at := PackedVector3Array()
 	var mine := PackedInt32Array()

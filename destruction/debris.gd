@@ -73,19 +73,26 @@ func has_part(shape: int) -> bool:
 func part_info(shape: int) -> Dictionary:
 	return house.info(el[shape]) if house and shape >= 0 and shape < el.size() else {}
 
+## Out of the physics while its shapes change, back in at the end of the tick: see BreakBody.
 var _space := RID()
 var _deep := 0
 
 func open() -> void:
 	_deep += 1
-	if _deep == 1 and is_inside_tree():
+	if not _space.is_valid() and is_inside_tree():
 		_space = get_world_3d().space
 		PhysicsServer3D.body_set_space(get_rid(), RID())
 
 func close() -> void:
 	_deep -= 1
 	if _deep == 0 and _space.is_valid():
-		PhysicsServer3D.body_set_space(get_rid(), _space)
+		Wreck.reenter(self)
+
+## Back in the physics now: before somebody pushes it.
+func back() -> void:
+	if _space.is_valid() and _deep == 0:
+		if is_inside_tree():
+			PhysicsServer3D.body_set_space(get_rid(), _space)
 		_space = RID()
 		sleeping = false
 		Wreck.rouse(self)
