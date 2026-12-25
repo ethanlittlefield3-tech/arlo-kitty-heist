@@ -289,6 +289,7 @@ func bar(p0: Vector3, p1: Vector3, w: float, d := -1.0, bevel := 0.0) -> CityMes
 # ---- the result
 
 func mesh() -> ArrayMesh:
+	Loading.go_on()                  # the loading picture gets its turn; nothing in play
 	var m := ArrayMesh.new(); var all := []
 	for key in [&"solid", &"foliage", &"screen", &"cloth", &"net", &"glass"]:
 		var q: Buf = bufs.get(key)

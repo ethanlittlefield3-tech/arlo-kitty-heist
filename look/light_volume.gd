@@ -59,6 +59,8 @@ const SURFACE: Array[Color] = [
 static var now: LightVolume
 static var _lasting: LightVolume        # the one that outlives restarts
 static var _more_lamps: Array[Array] = []
+## On the lowest quality it waits until a real card has said what it costs there: `--volume=low` has it.
+static var on_low := false
 static var _too_much := false           # the lowest quality could not carry it: not again in this run of the game
 
 var settled := false
@@ -182,6 +184,7 @@ func _let_go() -> void:
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	on = str(Game.args.get("volume", "1")) != "0"
+	on_low = on_low or str(Game.args.get("volume", "1")) == "low"
 	Wreck.changed.connect(_on_changed)
 	Quality.changed.connect(_on_level)
 	_start.call_deferred()              # the buildings go up in this same frame
@@ -192,7 +195,7 @@ func wanted() -> bool:
 	_held_was = mini(_held_was, Quality.held)      # that count begins again with every loading
 	if Quality.level == Quality.LOW and (Quality.held >= _held_was + 2 or Quality.scale < 0.55):
 		_too_much = true
-	return on and not (_too_much and Quality.level == Quality.LOW)
+	return on and (Quality.level != Quality.LOW or (on_low and not _too_much))
 
 func _on_level(_level: int) -> void:
 	_held_was = Quality.held

@@ -560,8 +560,10 @@ func _throw_puck(at: Vector3) -> void:
 ## Too heavy to come along, but not to feel it: the magnet drags at its arms and its barrels, and
 ## it has to lean away from it.
 func _lean_from_palm(_dt: float) -> bool:
-	var palm := _belt().palm
-	var hand: Vector3 = palm.call(&"_palm")
+	var belt := _belt()
+	if belt == null:
+		return false
+	var hand: Vector3 = belt.palm.call(&"_palm")
 	aim_off = maxf(aim_off, 0.24)
 	pace = minf(pace, 0.7)
 	_motion(&"strain", [hand, 0.55])

@@ -162,5 +162,5 @@ func cancel(gone := false) -> void:
 		var b: Breakable.Bits = h.bits.get(e >> 6)
 		if b and b.where[e & 63] == s:
 			Wreck.set_chunk(b.base + (e & 63), s, 0.0, minf(b.hurt[e & 63] / (h.kind[e >> 6].hp * Breakable.CHUNK_HP), 1.0) * 0.5, 0.0)
-	Wreck.put_back(d)
+	Wreck.put_back(d, gone)
 	d = null

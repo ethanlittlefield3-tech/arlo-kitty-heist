@@ -12,7 +12,8 @@ extends RefCounted
 ##
 ## Meanwhile pieces leave the block or are cut up, but nothing is ever added to it. So a group that
 ## has run out of neighbours stays apart whatever happens. And what hung on to a piece that left
-## during the search is found by the next one, which starts round that piece (`Debris.lost`).
+## during the search is found by the next one, which starts round that piece (`Debris.lost`). It has
+## to start in what this one ended with as well (`mark`).
 
 const NONE: Array[Array] = []
 
@@ -24,7 +25,8 @@ var knew := false                            ## and whether the block was known 
 var _h: Breakable
 var _d: Debris
 var _s := 0
-var _rounds := 0                             # how many of the lost ones have been gone round
+var _left := PackedInt32Array()              # the lost ones that it goes round,
+var _rounds := 0                             # and how many of them it has
 var _found := {}                             # element -> the search that found it
 var _queue := PackedInt32Array()
 var _lead := PackedInt32Array()              # searches that met: who speaks for whom
@@ -47,26 +49,27 @@ func _init(h: Breakable, d: Debris) -> void:
 	lost = d.lost.duplicate()
 	d.sure = true
 	d.lost = PackedInt32Array()
-	if not knew:
-		lost = PackedInt32Array()
+	if knew and lost.size() <= d.count():
+		_left = lost
+	else:                                        # or it lost more than it has left: go through that
 		for p in d.parts:
 			_find(p * 64)
 		for e in d.bits:
 			_find(e + 1)
-	if lost.is_empty():
+	if _left.is_empty():
 		_line_up()
 
 ## Goes on, at most `looks` pieces further. Answers how many it took.
 func go(looks: int) -> int:
 	var was := looked
 	var most := looked + looks
-	while _rounds < lost.size():
+	while _rounds < _left.size():
 		if looked >= most:
 			return looked - was
-		_go_round(lost[_rounds])
+		_go_round(_left[_rounds])
 		_rounds += 1
 		looked += 1
-		if _rounds == lost.size():
+		if _rounds == _left.size():
 			_line_up()
 	while _going > 1:
 		if looked >= most:
@@ -193,6 +196,19 @@ func _meet(g: int, o: int) -> int:
 	if small == _big:
 		_big = into
 	return into
+
+## A piece of the last search, which was not gone round to the end: that and all that no search came
+## to are left together, because they did hang together. But if pieces left the block meanwhile, what
+## nobody came to may have hung on to those alone. The next search goes round them, and would never
+## come across this group. (As in Debris.lost: below 0, it is still here.)
+func mark() -> PackedInt32Array:
+	for e in _queue:
+		var g: int = _found[e]
+		while _lead[g] != g:
+			g = _lead[g]
+		if g == _big and _is_here(e):
+			return PackedInt32Array([-64 * ((e >> 6) + 1)])
+	return PackedInt32Array()
 
 ## The pieces that no longer hang on to the rest of the block, as [parts, chunks] each. The
 ## heaviest group stays, so it is not in the answer.

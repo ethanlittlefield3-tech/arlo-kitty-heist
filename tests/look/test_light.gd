@@ -39,6 +39,9 @@ func run() -> void:
 
 	var was := [Quality.level, Quality.held, Quality.scale, LightVolume._too_much]
 	Quality.level = Quality.LOW
+	LightVolume.on_low = false
+	check(not l.wanted(), "On the lowest quality the light waits until it has been measured on a real card")
+	LightVolume.on_low = true
 	Quality.scale = 0.77
 	Quality.held = 3
 	l._on_level(Quality.LOW)
@@ -53,7 +56,7 @@ func run() -> void:
 	Quality.level = Quality.HIGH
 	l._share()
 	check(l.wanted() and few * 2 < l._per_frame, "a better quality keeps it, and gives it more time after a hit (%d blocks, not %d)" % [l._per_frame, few])
-	Quality.level = was[0]; Quality.held = was[1]; Quality.scale = was[2]; LightVolume._too_much = was[3]
+	Quality.level = was[0]; Quality.held = was[1]; Quality.scale = was[2]; LightVolume._too_much = was[3]; LightVolume.on_low = false
 	l._pace = 0.0
 	l._per_frame = 10
 

@@ -102,30 +102,20 @@ func lose(n: int) -> void:
 			if not gone.has(x) and gone.size() < n and rng.randf() < 0.8:
 				gone.append(x)
 		i += 1
-	var whole := PackedInt32Array()
-	var loose := PackedInt32Array()
-	for e in gone:
-		if (e & 63) == 0: whole.append(e >> 6)
-		else: loose.append(e - 1)
-	b._take_out(d, whole, loose)
-	for p in whole:
-		b.state[p] = Breakable.GONE
-	for e in loose:
-		(b.bits[e >> 6] as Breakable.Bits).where[e & 63] = -1
-
-## The block breaks its back. In play the half that goes is made ready over a few ticks; here at once.
-func snap() -> void:
-	b._snap(d)
-	for half: NewBlock in Wreck.making.duplicate():
-		for i in 60:
-			if Wreck.making.has(half):
-				half.work()
+	without(gone)
 
 func run() -> void:
 	for id: StringName in [&"tower", &"halden"]:
 		await house(id)
 		await halves(id)
 		await while_it_breaks(id)
+		await breaks_twice(id)
+		await starts_over(id)
+
+## The upper half of a block that breaks its back is made ready first, for a few ticks: one of them.
+func on_with_it() -> void:
+	for n: NewBlock in Wreck.making.duplicate():
+		n.work()
 
 ## A block that breaks its back is two blocks that nobody has looked at yet. Each needs a look only
 ## along the break, and again that has to find what looking at everything finds.
@@ -142,7 +132,9 @@ func halves(id: StringName) -> void:
 			lose(1 + rng.randi() % 20)
 		var before := Wreck.live.duplicate()
 		var had := d.count()
-		snap()
+		b._snap(d)
+		while not Wreck.making.is_empty():
+			on_with_it()
 		if d.count() == had:
 			break
 		cuts += 1
@@ -181,6 +173,7 @@ func halves(id: StringName) -> void:
 ## that hangs on to nothing.
 func while_it_breaks(id: StringName) -> void:
 	rng.seed = 5
+	seed(5)
 	var y := await up(id)
 	var between := 0
 	var snaps := 0
@@ -195,10 +188,10 @@ func while_it_breaks(id: StringName) -> void:
 			break
 		if d.hang:
 			between += 1
+		on_with_it()
 		if i % 23 == 11:
-			var had := d.count()
-			snap()
-			snaps += int(d.count() < had)
+			b._snap(d)
+			snaps += int(not Wreck.making.is_empty())
 		else:
 			lose(1 + rng.randi() % 14 if i % 9 else 60)
 			if d.house and d.count() > 0 and rng.randf() < 0.3 and not d.parts.is_empty():
@@ -210,14 +203,7 @@ func while_it_breaks(id: StringName) -> void:
 				var t := Time.get_ticks_usec()
 				b.look_on(o, 12)
 				us = maxi(us, Time.get_ticks_usec() - t)
-	for i in 4000:
-		var busy := false
-		for o in bodies():
-			if o.hang or o.torn > 0.0:
-				busy = true
-				b.look_on(o, 40)
-		if not busy:
-			break
+	look_to_the_end()
 	var bad := 0
 	var n := 0
 	for o in bodies():
@@ -229,6 +215,105 @@ func while_it_breaks(id: StringName) -> void:
 	check(bad == 0, "%s: afterwards nothing holds a piece that hangs on to nothing (%d of %d do)" % [id, bad, n])
 	y.queue_free()
 	await ticks(2)
+
+## A block breaks in two between two storeys, and before the search has come far, it does so again
+## two storeys further down. None of the three parts may stay with another.
+func breaks_twice(id: StringName) -> void:
+	rng.seed = 3
+	seed(3)
+	var y := await up(id)
+	b.look_on(d, 1 << 30)                    # it is known to hang together before
+	var top := 0
+	for p in d.parts:
+		top = maxi(top, b.level[p])
+	without(fence(here(), above(top / 2 + 1)))
+	b._come_apart(d)
+	b.look_on(d, 30)
+	check(d.hang != null, "%s: the search for the first break is not through yet" % id)
+	without(fence(here(), above(top / 2 - 1)))
+	b._come_apart(d)
+	var big := 0
+	for g: PackedInt32Array in slowly():
+		big += int(g.size() > 100)
+	look_to_the_end()
+	var bad := 0
+	for o in bodies():
+		d = o
+		bad += int(slowly().size() != 1)
+	check(big > 1, "%s: it broke into big parts (%d)" % [id, big])
+	check(bad == 0, "%s: a block that breaks again during the search is not left in two parts (%d are)" % [id, bad])
+	y.queue_free()
+	await ticks(2)
+
+## The player starts over while the upper half of a block is made ready: the scene goes, and with it
+## the body that was to be that half.
+func starts_over(id: StringName) -> void:
+	var y := await up(id)
+	b._snap(d)
+	check(Wreck.making.size() == 1, "%s: its back breaks" % id)
+	var it: NewBlock = Wreck.making[0]
+	while not it.inside:
+		on_with_it()
+	check(it.d.is_inside_tree(), "%s: the upper half is in the scene already" % id)
+	y.free()
+	await ticks(2)
+	check(Wreck.making.is_empty(), "%s: with the scene goes what was to break off" % id)
+	var gone := 0
+	for i in Wreck._pool.size():
+		gone += int(not is_instance_valid(Wreck._pool[i]))
+	check(gone == 0, "%s: and the next game gets none of its bodies (%d of %d)" % [id, gone, Wreck._pool.size()])
+
+func above(storey: int) -> Dictionary:
+	var out := {}
+	for e: int in here():
+		if b.level[e >> 6] > storey:
+			out[e] = true
+	return out
+
+## The pieces of the block that it is about.
+func here() -> Dictionary:
+	var all := {}
+	for p in d.parts:
+		all[p * 64] = true
+	for e in d.bits:
+		all[e + 1] = true
+	return all
+
+## What lies against them.
+func fence(all: Dictionary, inside: Dictionary) -> PackedInt32Array:
+	var out := {}
+	for e: int in inside:
+		for x in joined(e, all):
+			if not inside.has(x):
+				out[x] = true
+	return PackedInt32Array(out.keys())
+
+## [parts, chunks]
+func sorted(list: Array) -> Array:
+	var whole := PackedInt32Array()
+	var loose := PackedInt32Array()
+	for e: int in list:
+		if (e & 63) == 0: whole.append(e >> 6)
+		else: loose.append(e - 1)
+	return [whole, loose]
+
+func without(gone: PackedInt32Array) -> void:
+	var g := sorted(Array(gone))
+	b._take_out(d, g[0], g[1])
+	for p: int in g[0]:
+		b.state[p] = Breakable.GONE
+	for e: int in g[1]:
+		(b.bits[e >> 6] as Breakable.Bits).where[e & 63] = -1
+
+func look_to_the_end() -> void:
+	for i in 4000:
+		var busy := false
+		for o in bodies():
+			if o.hang or o.torn > 0.0:
+				busy = true
+				b.look_on(o, 40)
+		if not busy:
+			return
 
 func bodies() -> Array[Debris]:
 	var out: Array[Debris] = []

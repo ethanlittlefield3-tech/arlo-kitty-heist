@@ -32,6 +32,7 @@ static func points(m: Mesh) -> int:
 
 
 static func mesh(a: Array, mat: Material) -> ArrayMesh:
+	Loading.go_on()                  # the loading picture gets its turn; nothing in play
 	var m := ArrayMesh.new()
 	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a)
 	m.surface_set_material(0, mat)
@@ -51,6 +52,7 @@ static func _bare(a: Array) -> void:
 ## what was cut out. `most`: look at no more than so many triangles, from the start of the mesh.
 ## Seats and what else is inside (`BigShape.inside`) is never cut: it stays in the car.
 static func take(a: Array, planes: Array[Plane], area: AABB, mine: Callable, most := 1 << 30) -> Array:
+	Loading.go_on()
 	_bare(a)
 	var v: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
 	var n: PackedVector3Array = a[Mesh.ARRAY_NORMAL]
