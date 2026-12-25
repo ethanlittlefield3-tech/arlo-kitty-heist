@@ -68,14 +68,14 @@ func _more(dt: float) -> void:
 ## The door is shut against its frame, or lies on the street: it claps to one side only.
 func _gate() -> void:
 	var gate := joint(&"door")
-	var open: float = robot.get(&"door")
-	if open >= 0.98 and _door < 0.98:
+	var down: float = robot.get(&"door")
+	if down >= 0.98 and _door < 0.98:
 		gate.rv.x = -3.4
-	elif open < 0.02 and _door >= 0.02:
+	elif down < 0.02 and _door >= 0.02:
 		gate.rv.x = 1.6
 		joint(&"hive").rv.x -= 0.5
-	_door = open
-	if open < 0.02 and gate.r.x < 0.0 or open >= 0.98 and gate.r.x > 0.0:
+	_door = down
+	if down < 0.02 and gate.r.x < 0.0 or down >= 0.98 and gate.r.x > 0.0:
 		gate.r.x = 0.0
 		gate.rv.x *= -0.35
 
