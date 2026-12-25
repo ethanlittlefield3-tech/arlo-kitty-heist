@@ -53,7 +53,7 @@ func _warm_up() -> void:
 	Hud.say("Warm-up. %s skips it." % Controls.key(&"sandbox"), 5.0)
 	var exo := Game.exo
 	await _learn(&"jump", "Jump, twice", exo, &"jumped", func(kind: Variant = null) -> bool: return str(kind) == "double" or kind == null, 14.0)
-	await _learn(&"thrust", "Burst", exo, &"thrusted", Callable(), 12.0)
+	await _learn(&"thrust", "Dash", exo, &"thrusted", Callable(), 12.0)
 	await _learn(&"grapple", "Hook a wall", exo, &"grapple_bit", Callable(), 16.0)
 	await _learn(&"pile", "Hit something", exo, &"pile_hit", Callable(), 14.0)
 	await _learn(&"guard", "Block", exo, &"plate_up", Callable(), 10.0)

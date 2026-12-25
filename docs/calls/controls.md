@@ -10,7 +10,8 @@ What you look at and what you hold decide what a press does. Never a second butt
 | `pile` | left button | RT | right hand: ends a robot that is done for, else throws what the hook or the left hand holds, else hits. Held: a ram, or winds the hook up |
 | `guard` | F, side button, Ctrl, C | RB | left hand: tears off what can come off, else the plate goes up and the palm opens. Let go: it all flies back |
 | `grapple` | right button | LT | held: a sound wall pulls you to it, what is loose or cracked comes to you |
-| `jump`, `thrust` | Space, Shift | A, LB | |
+| `jump` | Space | A | twice in the air |
+| `thrust` ("Dash") | Shift | LB | one dash, one of three, however long it is held. None left: nothing but a sign |
 | `tether`, `puck`, `resonator` | Q, E, R | X, Y, B | the three gadgets, a press each |
 
 `Controls.MANUAL` is the whole manual in eight lines; use the same words everywhere.
@@ -27,6 +28,10 @@ Moves read nothing themselves. The exo fills `exo.raw` (what is pressed), `Hands
 
 A press belongs to its job until it is let go. A press up to 0.25 s early, or while the hand is busy, still counts.
 
+A full left hand keeps what it has: a car just caught stays in it when a door passes the crosshair. Only scraps under 400 kg fall for the arm of a robot that reels, and they fall, they are not thrown.
+
+A throw goes to what is under the crosshair (`GadgetKit.throw_at`), whatever the thing leans on. What hangs behind the wall you look at flies on, away from you.
+
 **A new move for a hand**: answer `offer(hand)` as `robots/finish/hands.gd` does: `{what, body, at, name}` or `{}`; then `go(offer)` gets the press and `busy()` says how long both hands are taken.
 
 ## What the player sees
@@ -41,21 +46,23 @@ A press belongs to its job until it is let go. A press up to 0.25 s early, or wh
 | arrow | something hangs on the hook or is in the hand: it will fly |
 | four wedges round the point | a robot at its end: finish it |
 | claw on a part | it can be torn off |
+| three flames under the point | the dashes that are left: for a second after each dash. Shaking, all out: a press asked for one and there is none |
 
 Left hand left, right hand right, inside 34 pixels (at 1080 lines). The button stands beside its sign until it was used three times (`user://hands.cfg`).
 
 - `add_child(AimMark.new())`: that is all a display has to do. `quiet = true` while a prompt is up. `forget()` shows every button again.
-- `KeyIcon.make(action, how, height)`: a button as a drawing, for the device in hand; `how` is `STILL`, `TAP`, `HOLD`, `LET_GO`, or `KeyIcon.usual(action)`. `KeyIcon.paint(canvas, at, height, action, how, seconds, alpha)` draws it inside your own `_draw`.
+- `KeyIcon.make(action, how, height)`: a button as a drawing, for the device in hand; `how` is `STILL`, `TAP`, `HOLD`, `LET_GO`, or `KeyIcon.usual(action)`. `KeyIcon.paint(canvas, at, height, action, how, seconds, alpha)` draws it inside your own `_draw`. `KeyIcon.for_words(action, text)` picks `how` from the words beside it.
 
 ## Words
 A prompt: 6 words at most, 3 are better, no "press" and no "hold" (the drawing shows that). A robot's tip: one line of 8 words. `tests/controls/test_words.gd` reads the game's own files and says which line is too long.
 
 ## A controller
 - `PadFeel.move()` and `Controls.look(exo, dt)`: round dead zones, fine in the middle, fast at the rim. Over a robot, a loose thing or an edge the turn slows, and while the player steers it goes along with a share of the target's own movement. It never turns by itself.
-- `Controls.rumble.knock(heavy, light, seconds)`, `.hum(what, heavy, light)`. Blows, landings, catches, throws and being hurt do it already.
+- `Controls.rumble.knock(heavy, light, seconds)`, `.hum(what, heavy, light)`. Blows, landings, catches, throws, dashes and being hurt do it already.
 - Settings, read live: `pad_speed`, `invert_y`, `aim_help` (0 to 1), `rumble` (0 to 1), `plate_hold` (off: press once for the guard, once more to let go).
 
 ## Trying it
 - `HandsCase` (tests/controls/hands_case.gd) presses the real buttons in an empty yard: `press`, `down`, `up`, `aim_at`.
 - `bash tests/exo/drive.sh ../../controls/city_course /tmp/out --from=warmup_1 [--dry]` plays them in the real city, with pictures or without.
+- `../../controls/dash_course` shows the three flames.
 - `bash scripts/shot.sh res://tests/controls/mark_look.tscn out.png --state=hit --play=1.6` shows one sign (go, bring, hit, ram, throw, tear, finish, take).

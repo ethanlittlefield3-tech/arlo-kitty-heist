@@ -12,7 +12,7 @@ const ACTIONS := {
 	"look_up":      {"name": "Look", "axis": [JOY_AXIS_RIGHT_Y, -1.0]},
 	"look_down":    {"name": "Look", "axis": [JOY_AXIS_RIGHT_Y, 1.0]},
 	"jump":         {"name": "Jump", "keys": [KEY_SPACE], "pad": [JOY_BUTTON_A]},
-	"thrust":       {"name": "Thrust", "keys": [KEY_SHIFT, KEY_V], "mouse": [MOUSE_BUTTON_XBUTTON2], "pad": [JOY_BUTTON_LEFT_SHOULDER, JOY_BUTTON_LEFT_STICK]},
+	"thrust":       {"name": "Dash", "keys": [KEY_SHIFT, KEY_V], "mouse": [MOUSE_BUTTON_XBUTTON2], "pad": [JOY_BUTTON_LEFT_SHOULDER, JOY_BUTTON_LEFT_STICK]},
 	"grapple":      {"name": "Grapple", "mouse": [MOUSE_BUTTON_RIGHT], "axis": [JOY_AXIS_TRIGGER_LEFT, 1.0]},
 	"pile":         {"name": "Piledriver", "mouse": [MOUSE_BUTTON_LEFT], "axis": [JOY_AXIS_TRIGGER_RIGHT, 1.0]},
 	# One button for the left hand: plate, palm and tearing things off. core/hands.gd decides which.
@@ -35,7 +35,7 @@ const ACTIONS := {
 ## be explained; the same words are used wherever the game speaks of a button.
 const MANUAL: Array[Array] = [
 	[&"jump", "Jump, twice"],
-	[&"thrust", "Burst"],
+	[&"thrust", "Dash, three times"],
 	[&"grapple", "Hold: hook"],
 	[&"pile", "Hit, throw. Hold: ram"],
 	[&"guard", "Hold: block, catch, grab"],
