@@ -302,6 +302,61 @@ static func _lot9(f: CityFrame) -> void:
 				var on := PackedInt32Array([below]) if below >= 0 else PackedInt32Array()
 				if below < 0: below = f.p.add(_legs(), f.side_xf(i, 0, k, q[0], 0.55), CityPart.STAIR, 0); on = PackedInt32Array([below])
 				below = f.p.add(scaffold(4.6, cloth), f.side_xf(i, l, k, q[0], 0.55), CityPart.STAIR, l, on)
+	# the work platform on the eighth floor, where the game begins: a tongue of steel to leap from, boards round the edge
+	var d := CityLot9.DECK
+	f.p.add(tongue(), f.side_xf(3, d, 0, CityFrame.N), CityPart.STAIR, d, f.under(3, d, 0)); f.p.add(kerb(), f.side_xf(3, d, 0, CityFrame.E), CityPart.PROP, d, f.under(3, d, 0))
+	for q in [[2, 0, CityFrame.N], [1, 0, CityFrame.N], [3, 1, CityFrame.E], [3, 1, CityFrame.S]]: f.p.add(guard(6.9), f.side_xf(q[0], d, q[1], q[2], -0.12), CityPart.PROP, d, f.under(q[0], d, q[1]))
+	for z in [-2.9, 2.9]:
+		var x := f.side_xf(3, d, 0, CityFrame.N, -0.12); x.origin += x.basis.x * z; f.p.add(guard(1.1), x, CityPart.PROP, d, f.under(3, d, 0))
+	put(flood(), d, -5.6, -4.4, -2.3); put(flood(), d, 12.6, -1.0, -0.9)
+
+## A loading platform that sticks out of a floor: runs out along +z, its plate level with the floor.
+static func tongue() -> StringName:
+	if _has(&"rf_tongue"): return &"rf_tongue"
+	var m := CityMesher.new(); m.mat(&"metal", CityKit.SAFETY)
+	for s in [-1.0, 1.0]:
+		m.box(Vector3(s * 2.15, -0.17, 2.35), Vector3(0.20, 0.36, 4.7), 0.02)
+		for z in [0.12, 1.55, 3.0, 4.55]: m.box(Vector3(s * 2.15, 0.56, z), Vector3(0.07, 1.12, 0.07), 0.0)
+		for y in [0.42, 0.78, 1.12]: m.box(Vector3(s * 2.15, y, 2.34), Vector3(0.05, 0.05, 4.5), 0.0)
+		m.bar(Vector3(s * 2.0, -0.35, 4.0), Vector3(s * 2.0, -3.6, 0.1), 0.14)
+	m.mat(&"metal", CityKit.DARK)
+	for z in [0.4, 1.8, 3.2, 4.5]: m.box(Vector3(0, -0.20, z), Vector3(4.1, 0.24, 0.14), 0.0)
+	m.mat(&"tread", CityKit.COOL).box(Vector3(0, -0.02, 2.35), Vector3(4.12, 0.06, 4.7), 0.0)
+	for i in 14: m.mat(&"plaster", CityKit.SAFETY if i % 2 == 0 else Color(0.03, 0.03, 0.035)).box(Vector3(-1.95 + 0.3 * i, 0.012, 4.5), Vector3(0.3, 0.02, 0.36), 0.0)
+	for s in [-1.0, 1.0]: m.mat(&"plaster", Color(0.70, 0.13, 0.03)).box(Vector3(s * 2.16, 0.66, 2.34), Vector3(0.02, 0.62, 2.7), 0.0)
+	m.solid(Vector3(0, -0.17, 2.35), Vector3(4.4, 0.36, 4.7)).solid(Vector3(-2.15, 0.56, 2.35), Vector3(0.1, 1.12, 4.6)).solid(Vector3(2.15, 0.56, 2.35), Vector3(0.1, 1.12, 4.6))
+	return CityKit.put(m.piece(&"rf_tongue", &"steel", 1400.0, 120.0, Vector3i(2, 1, 2)))
+
+## An edge without boards: a striped sill, low enough to look and to leap over.
+static func kerb() -> StringName:
+	if _has(&"rf_kerb"): return &"rf_kerb"
+	var m := CityMesher.new()
+	for i in 14: m.mat(&"plaster", Color(0.80, 0.42, 0.03) if i % 2 == 0 else Color(0.03, 0.03, 0.035)).box(Vector3(-3.25 + 0.5 * i, 0.07, -0.12), Vector3(0.5, 0.14, 0.2), 0.0)
+	m.solid(Vector3(0, 0.07, -0.12), Vector3(7.0, 0.14, 0.2))
+	return CityKit.put(m.piece(&"rf_kerb", &"wood", 40.0, 10.0, Vector3i(4, 1, 1), 160.0))
+
+## Boards on posts along an open edge.
+static func guard(w: float) -> StringName:
+	var id := StringName("rf_guard_%d" % roundi(w * 100))
+	if _has(id): return id
+	var m := CityMesher.new(); m.mat(&"metal", GALV); var n := maxi(1, roundi(w / 2.3))
+	for i in n + 1: m.box(Vector3(-w / 2 + 0.05 + (w - 0.1) * i / n, 0.6, 0), Vector3(0.05, 1.2, 0.05), 0.0)
+	m.mat(&"wood", Color(0.86, 0.70, 0.48), 0.0, true)
+	for y in [0.10, 0.62, 1.12]: m.box(Vector3(0, y, -0.045), Vector3(w, 0.18, 0.035), 0.0)
+	for i in n: m.mat(&"plaster", Color(0.70, 0.13, 0.03) if i % 2 == 0 else Color(0.62, 0.60, 0.56)).box(Vector3(-w / 2 + w * (i + 0.5) / n, 1.12, -0.066), Vector3(w / n * 0.5, 0.18, 0.01), 0.0)
+	m.solid(Vector3(0, 0.6, 0), Vector3(w, 1.2, 0.1))
+	return CityKit.put(m.piece(id, &"wood", 9.0 * w, 8.0, Vector3i(n, 1, 1), 160.0))
+
+## A site lamp on three legs: two heads, looking along +z and a little down.
+static func flood() -> StringName:
+	if _has(&"rf_flood"): return &"rf_flood"
+	var m := CityMesher.new().fine(0.09, 0.06); m.mat(&"metal", CityKit.SAFETY)
+	for i in 3: m.bar(Vector3(0, 1.3, 0), Vector3(cos(TAU * i / 3) * 0.75, 0.0, sin(TAU * i / 3) * 0.75), 0.05)
+	m.tube(Vector3(0, 0.4, 0), Vector3(0, 3.0, 0), 0.05, 0.04, 8).box(Vector3(0, 3.0, 0), Vector3(1.2, 0.06, 0.06), 0.0)
+	for x in [-0.4, 0.4]:
+		m.push(Transform3D(Basis(Vector3.RIGHT, 0.32), Vector3(x, 3.05, 0.05))); m.mat(&"metal", CityKit.DARK).box(Vector3(0, 0, 0.05), Vector3(0.62, 0.42, 0.22), 0.03); m.mat(&"plaster", Color(1.0, 0.93, 0.80), 5.0).box(Vector3(0, 0, 0.165), Vector3(0.52, 0.32, 0.01), 0.0); m.pop()
+	m.solid(Vector3(0, 1.5, 0), Vector3(0.5, 3.0, 0.5))
+	return CityKit.put(m.piece(&"rf_flood", &"steel", 60.0, 12.0, Vector3i.ONE, 160.0))
 
 ## The feet of the scaffolding: the storey on the ground.
 static func _legs() -> StringName:
