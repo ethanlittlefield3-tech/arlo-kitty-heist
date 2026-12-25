@@ -293,6 +293,8 @@ func _unhandled_input(e: InputEvent) -> void:
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and mode != &"title" and is_instance_valid(exo) and not get_tree().paused and not Game.args.has("quit"):
+		if Menu.has_method(&"is_open") and Menu.call(&"is_open"):
+			return                       # the end card is up: nothing runs that has to wait
 		_pause()
 
 func _pause() -> void:
