@@ -28,6 +28,8 @@ signal died(hit: Hit)
 @export var size := 1.0
 
 var hull := 300.0
+## No blow takes it below this for now (flyer.gd: `chain_most`).
+var hull_floor := -INF
 var dead := false
 ## True once it has seen the player.
 var alert := false
@@ -178,7 +180,7 @@ func _part_hurt(part: RobotPart, hit: Hit) -> float:
 		_wave_kind = hit.kind
 	part.hp -= hit.amount
 	part.set_scorch(clampf(1.0 - part.hp / part.max_hp, 0.0, 1.0))
-	hull -= lost
+	hull = maxf(hull - lost, minf(hull, hull_floor))
 	var power := clampf(hit.amount / 100.0, 0.3, 3.0)
 	if part.weak:
 		Fx.play(&"robot_weak_hit", hit.at, power, -hit.dir)

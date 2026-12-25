@@ -38,10 +38,9 @@ const CRASH_MOST := 78.0
 const SWING_MOST := 110.0
 const CRASH_REST := 0.5
 const CRASH_LONG := 1.8
-## One heavy blow into an opening takes at most this share of the hull, and one into the bare battery
-## that: it takes two or three openings, not one.
+## One heavy blow into an opening takes at most this share of the hull, one into the bare battery that.
 const OPEN_MOST := 0.40
-const BATTERY_MOST := 0.5
+const BATTERY_MOST := 0.42
 ## Each rotor can push this share of the whole weight.
 const ROTOR_PUSH := 0.55
 const AIM_TIME := 0.9
@@ -132,6 +131,7 @@ var _bothered := 0.0       # seconds: somebody hit, holds or rides it, so what i
 var _crash_age := 9.0      # seconds since the last crash began, and since its last knock
 var _crash_rest := 9.0
 var _crash_left := 0.0     # what this crash may still cost the hull
+var _flew := Vector3.ZERO  # how fast it was a tick ago
 var _braced := 0.0         # so long it loses no other rotor
 var _crash_pod := false    # it already cost a rotor
 
@@ -140,6 +140,7 @@ func _init() -> void:
 	super()
 	hud_name = "HORNET"
 	max_hull = 260.0
+	chain_most = 0.42
 	size = 1.3
 	lift = ROTOR_PUSH * 4.0
 	agility = 8.0
@@ -315,6 +316,9 @@ func _brain(dt: float) -> void:
 		_panic(dt)
 		return
 	_watch(dt)
+	if _on_hook and doing in [Do.CIRCLE, Do.HIDE, Do.COOL]:
+		_dash = Vector3.ZERO
+		_begin(Do.TOW)
 	if calm and doing == Do.CIRCLE:
 		brake()
 		face(aim_point() - core.global_position)
@@ -578,7 +582,7 @@ func _tow() -> void:
 	var me := core.global_position
 	if _on_hook == null or not is_instance_valid(_on_hook):
 		_dash = Vector3.ZERO
-		_begin(Do.CIRCLE, 0.8)
+		_begin(Do.CIRCLE, _rest)
 		return
 	var away := me - _on_hook.global_position
 	if _dash == Vector3.ZERO:
@@ -601,7 +605,7 @@ func _tow() -> void:
 	Fx.play(&"hornet_dodge", me, 1.0, -off)
 	_on_hook = null
 	_dash = Vector3.ZERO
-	_begin(Do.CIRCLE, 0.8)
+	_begin(Do.CIRCLE, 0.4)
 
 
 ## Not by the wall he swings or throws it into: that crash is what the last opening was good for.
@@ -637,11 +641,8 @@ func _by_hand(on: bool) -> void:
 
 func _hooked(_part: RobotPart, by: Node, kind: StringName) -> void:
 	if kind == &"grapple" and by == target and swings_for() == 0.0:
+		# It does not let that spoil its aim: a hook now and then would keep it from ever firing.
 		_on_hook = target
-		_dash = Vector3.ZERO
-		if doing in [Do.AIM, Do.BURST, Do.ROCKETS]:
-			attack_over()
-		_begin(Do.TOW)
 	elif doing == Do.AIM:
 		_begin(Do.CIRCLE, 1.5)
 
@@ -968,6 +969,7 @@ func _move(dt: float) -> void:
 		_braced -= dt
 		if _braced <= 0.0:
 			_by_hand(is_open())
+	_flew = core.linear_velocity
 	_crash_age += dt
 	_crash_rest += dt
 	_bothered = maxf(_bothered - dt, 5.0 if tied() or _ridden > 0.0 or _puck else 0.0)
@@ -1056,7 +1058,10 @@ func _part_hurt(part: RobotPart, hit: Hit) -> float:
 	if hit.by == Game.exo and hit.by:
 		_bothered = 5.0
 	var amount := hit.amount
-	if hit.kind == Hit.CRUSH:
+	if hit.kind == Hit.SLAM and hit.stun < 1.0:
+		# Flying into it with the plate up shakes it, and no more: it takes a slam from above.
+		hit.stun = minf(hit.stun, OPENS_FROM - 0.05)
+	if hit.kind == Hit.CRUSH or hit.kind == Hit.SHOCK and (is_hauled or _wary > SWING_REST - 2.5):
 		hit.amount = _of_crash(part, amount)
 	elif is_open() and hit.by_player() and hit.kind in [Hit.PILE, Hit.SPIKE] and (hit.heavy or amount >= HEAVY_BLOW):
 		var most := BATTERY_MOST if part == _battery and part.weak else OPEN_MOST
@@ -1105,6 +1110,9 @@ func _of_crash(part: RobotPart, amount: float) -> float:
 func _part_hit(part: RobotPart, other: Node3D, impulse: float, at: Vector3, speed: float) -> void:
 	if dead or part.loose:
 		return
+	if not other.is_in_group(&"loose"):
+		# A blow sends a light part off its place much faster than the machine it hangs on.
+		speed = minf(speed, _flew.length() + 10.0)
 	var i := POD_IDS.find(part.id)
 	var dir := (part.global_position - at).normalized()
 	if other.is_in_group(&"player"):

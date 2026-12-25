@@ -30,6 +30,10 @@ var turn_rate := 2.0
 ## It works out `control` and `flung` by itself.
 var steers_itself := false
 
+## One opening and all that comes of it (the blow, the swing, the crash, the fall) costs it at most
+## this share of its hull. It counts anew when it was in step for a second. 1: no such limit.
+var chain_most := 1.0
+
 # How it is doing.
 ## 0..1: how well it holds itself in the air. Nothing on the grapple's hook, back within a second.
 var control := 1.0
@@ -52,6 +56,8 @@ var _fly_near := INF           # the closest it came on this way round, and when
 var _fly_near_at := 0
 var _fly_probe: PhysicsShapeQueryParameters3D
 var _fly_eye := randf() * 0.15
+var _stood := 9.0              # seconds in step without a break or a hard blow
+var _hull_was := 0.0
 
 
 func _init() -> void:
@@ -199,6 +205,11 @@ func _physics_process(dt: float) -> void:
 		if _fly_eye <= 0.0 and is_instance_valid(core):
 			_fly_eye = 0.15
 			sight = is_instance_valid(target) and sees(core.global_position, aim_point())
+		var hard := hull < _hull_was - max_hull * 0.2
+		_hull_was = hull
+		_stood = 0.0 if hard or is_open() or is_hauled or flung else _stood + dt
+		if chain_most < 1.0 and _stood > 1.0:
+			hull_floor = hull - max_hull * chain_most if hull01() > NEARLY_DONE else -INF
 	super(dt)
 
 

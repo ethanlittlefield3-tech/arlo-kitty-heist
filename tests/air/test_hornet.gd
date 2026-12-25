@@ -263,9 +263,9 @@ func battery() -> void:
 	check(h.hull > 250.0, "A jab on the shut hatch hardly counts (hull %d)" % h.hull)
 	await until(func() -> bool: return h.doing == Hornet.Do.COOL and h._open > 0.9, 16.0)
 	Hit.deal(h.part(&"Battery"), Hit.make(Hit.SPIKE, 260.0, h.core.global_position + Vector3.UP, Vector3.DOWN, Game.exo))
-	check(alive() and absf(h.hull - 130.0) < 12.0, "A spike in the open battery takes half of it (hull %d of 260)" % h.hull)
+	check(alive() and absf(h.hull - 145.0) < 12.0, "A spike in the open battery takes 42 percent of it (hull %d of 260)" % h.hull)
 	Hit.deal(h.part(&"Battery"), Hit.make(Hit.SPIKE, 260.0, h.core.global_position + Vector3.UP, Vector3.DOWN, Game.exo))
-	check(h.dead, "And a second one ends it")
+	check(alive(), "And a second one at once does not end it")
 	await ticks(200)
 
 
@@ -326,9 +326,14 @@ func out_of_step() -> void:
 	var blow := ram(h.core)
 	check(blow.in_opening and absf(h.hull - 260.0 * 0.6) < 5.0, "A full ram in that moment takes 40 percent of it, armour or not (hull %d of 260)" % h.hull)
 	check(not h.is_open(), "One blow for one opening")
+	await ticks(75)
 	h.open_up(2.0, &"jam")
 	blow = ram(h.part(&"PodBL"))
 	check(blow.in_opening and alive() and h.rotors_left() == 3, "At a rotor it takes that off, and it still flies (hull %d)" % h.hull)
+	ram(h.core)
+	check(alive(), "Whatever else he does to it in that moment")
+	await until(func() -> bool: return not h.is_open(), 4.0)
+	await ticks(75)
 	h.open_up(2.0, &"jam")
 	ram(h.core)
 	check(h.dead, "The third one ends it")
@@ -507,6 +512,7 @@ func against_the_exo() -> void:
 	await ticks(20)
 	check(h.swings_for() == 0.0, "In step it is no wrecking ball: the hook only holds")
 	h.hooked(h.core, exo, &"grapple")
+	await ticks(2)
 	check(h.doing == Hornet.Do.TOW, "With him on the cable it flies off")
 	var was := h.core.global_position
 	var fast := 0.0
