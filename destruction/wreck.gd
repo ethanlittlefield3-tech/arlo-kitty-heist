@@ -437,6 +437,8 @@ func loosen(h: Breakable, whole: PackedInt32Array, bits: PackedInt32Array, m: Tr
 	d.quiet = 0.0
 	d.struck = 0.0
 	d.torn = 0.0
+	d.sure = false
+	d.lost.clear()
 	d.topple = null
 	d.settled = false
 	var mid: Vector3 = h._middle(whole, bits)
@@ -611,10 +613,12 @@ func retire(d: Debris) -> void:
 func _physics_process(dt: float) -> void:
 	now += dt
 	_made = 0
+	BreakBody.holding = true
 	for b: Breakable in houses.duplicate():
 		b.tick(dt)
 	_blows(dt)
 	_tidy()
+	BreakBody.put_back()
 
 const HARD := 2.6              ## A change of speed (m/s) in one tick that counts as a blow.
 const HEAVY := 25000.0         ## From this many kg on a loose block goes through what is too weak for it.

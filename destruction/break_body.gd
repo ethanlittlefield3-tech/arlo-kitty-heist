@@ -25,7 +25,12 @@ func part_info(shape: int) -> Dictionary:
 	return house.info(el[shape]) if shape >= 0 and shape < el.size() else {}
 
 ## Several shape changes at once: out of the space, change, back in. Each change made inside the
-## space would rebuild the whole shape.
+## space would rebuild the whole shape, and so does each time back in: 0.3 ms for a full storey.
+## Blows come by the dozen, so while `Wreck` goes through its tick (`holding`) a storey stays out
+## once it was opened, until `put_back`. Nobody asks the space for anything in between.
+static var holding := false
+static var _held: Array[BreakBody] = []
+
 var _space := RID()
 var _deep := 0
 
@@ -34,12 +39,22 @@ func open() -> void:
 	if _deep == 1 and is_inside_tree():
 		_space = get_world_3d().space
 		PhysicsServer3D.body_set_space(get_rid(), RID())
+		if holding:
+			_deep += 1
+			_held.append(self)
 
 func close() -> void:
 	_deep -= 1
 	if _deep == 0 and _space.is_valid():
 		PhysicsServer3D.body_set_space(get_rid(), _space)
 		_space = RID()
+
+static func put_back() -> void:
+	holding = false
+	for b in _held:
+		if is_instance_valid(b):
+			b.close()
+	_held.clear()
 
 func add(rid: RID, xf: Transform3D, element: int) -> int:
 	PhysicsServer3D.body_add_shape(get_rid(), rid, xf)
