@@ -47,7 +47,7 @@ func _measure() -> void:
 	for c in k.cables:
 		if c:
 			var far := c.span() / c.length
-			if far > 1.08 and far > worst + 0.02:
+			if far > 1.07 and far > worst:
 				print("        stretched to %.3f in mode %s, step %d, tick %d, cable %d" % [far, Kites.Mode.keys()[k.mode], k.step, Engine.get_physics_frames(), k.cables.find(c)])
 			worst = maxf(worst, far)
 
@@ -182,7 +182,7 @@ func _on_a_block() -> void:
 	c.link(Grip.on(b, b.global_position), Grip.on(q, q.global_position), 5.0)
 	q.tethered(1)
 	b.linear_velocity = Vector3(15, 0, 0)
-	await ticks(150)
+	await ticks(180)
 	var slow := INF
 	for o in k.living():
 		slow = minf(slow, o.linear_velocity.x)
@@ -232,11 +232,11 @@ func _tangle() -> void:
 func miss() -> Kites.Kite:
 	k.attack(Kites.Mode.DART)
 	var t := 0
-	while k.mode == Kites.Mode.DART and k.step < 2 and t < 420:
+	while k.mode == Kites.Mode.DART and k.step < 2 and t < 560:
 		await ticks(1)
 		t += 1
 	exo.global_position += Vector3(9, 0, 4)
-	while k.mode == Kites.Mode.DART and k.step < 3 and t < 600:
+	while k.mode == Kites.Mode.DART and k.step < 3 and t < 700:
 		await ticks(1)
 		t += 1
 	return k._dart

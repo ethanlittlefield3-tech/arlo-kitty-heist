@@ -307,7 +307,7 @@ func _ray(space: PhysicsDirectSpaceState3D, from: Vector3, to: Vector3) -> Dicti
 ## Solves every cable in the world, once a tick, after everybody has pushed.
 class Solver extends Node:
 	const ROUNDS := 8
-	const SOFT := 0.22  ## share of the error put right each tick
+	const SOFT := 0.35  ## share of the error put right each tick
 	const CATCH_UP := 9.0  ## m/s at most, for putting it right
 
 	var cables: Array[AirCable] = []

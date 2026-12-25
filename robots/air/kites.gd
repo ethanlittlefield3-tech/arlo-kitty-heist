@@ -31,7 +31,7 @@ const TOUCH := 14.0  ## points for touching a hot cable
 const TOUCH_WAIT := 0.6
 const JOLT := 25.0  ## points for every kite when the plate sends it back
 const SPARK := 12.0  ## points for the neighbours of one that dies
-const FASTEST := 34.0  ## faster than this the air holds it back hard
+const FASTEST := 29.0  ## faster than this the air holds it back hard
 const DART_SPEED := 28.0
 const DART_HURT := 18.0
 const STUCK := 2.6
@@ -157,6 +157,7 @@ var _line_far := 0.0
 var _dart: Kite
 var _dart_dir := Vector3.FORWARD
 var _dart_at := Vector3.ZERO
+var _dart_from := Vector3.ZERO
 var _dart_hit := false
 var _hum: Array = []
 
@@ -738,22 +739,16 @@ func _dive(dt: float) -> void:
 			fly_to(here + out.normalized().rotated(Vector3.UP, 0.9 * _round) * 15.0 + Vector3.UP * 9.0, 16.0, 1.0)
 			_follow_trail(16.0)
 			var far := _dart.global_position.distance_to(here)
-			if far > 8.0 and far < 26.0 and _dart.global_position.y > here.y + 2.0 and clear(_dart.global_position, here):
+			# From high enough to go in nose first, not to skid.
+			if far > 8.0 and far < 25.0 and _dart.global_position.y > here.y + 1.5 + far * 0.2 and clear(_dart.global_position, here):
 				_next()
-				Fx.play(&"kite_dive", _dart.global_position, 0.6)
-				_dart_at = lead(_dart.global_position, DART_SPEED * 0.8)
-				_dart_at.y = ground_at(_dart_at)
-				DangerRing.show_at(_dart_at, 2.2, 0.7 + _dart.global_position.distance_to(_dart_at) / DART_SPEED)
+				_take_aim()
 			elif step_time > 8.0:
 				_go(Mode.SOAR)
 			return
 		1:
-			_dart.shine = 2.5
 			var back := (_dart.global_position - _dart_at).normalized()
-			_dart.to = _dart.global_position + back * 2.0
-			_dart.to_v = Vector3.ZERO
-			_dart.looks = -back
-			_dart.hurry = 4.0
+			_rear_up(back)
 			# The others draw together behind it, like a snake before it strikes.
 			_behind_dart(-back, 3.7, 0.0, 1.5)
 			if step_time > 0.7:
@@ -769,7 +764,7 @@ func _dive(dt: float) -> void:
 			var gone := DART_SPEED * step_time
 			_behind_dart(_dart_dir, minf(3.7 + gone * 0.12, 6.0), DART_SPEED * 0.12, 1.5 * maxf(1.0 - step_time * 2.5, 0.0))
 			_dart_flies(dt)
-			if step == 2 and step_time > 1.7:
+			if step == 2 and step_time > 2.2:
 				_next()
 		3:
 			# Stuck, or on its way up again.
@@ -793,6 +788,25 @@ func _dive(dt: float) -> void:
 					_go(Mode.SOAR)
 			else:
 				_go(Mode.SOAR)
+
+
+## Marks the place it is going to hit. It stops, rises a little and stares at it.
+func _take_aim() -> void:
+	var from := _dart.global_position
+	_dart_at = lead(from, DART_SPEED * 0.8)
+	_dart_at.y = ground_at(_dart_at)
+	_dart_from = from + Vector3.UP * 2.2 + (from - _dart_at).normalized() * 1.2
+	DangerRing.show_at(_dart_at, 2.2, 0.7 + from.distance_to(_dart_at) / DART_SPEED)
+	Fx.play(&"kite_dive", from, 0.6)
+
+
+func _rear_up(back: Vector3) -> void:
+	_dart.shine = 2.5
+	_dart.to = _dart_from
+	_dart.to_v = Vector3.ZERO
+	_dart.looks = -back
+	_dart.hurry = 7.0
+	_dart.push01 = 2.4
 
 
 ## The others fall in behind the one that dives, `gap` metres from one to the next; each goes
@@ -833,7 +847,13 @@ func _dart_flies(dt: float) -> void:
 		return
 	var go := v.normalized()
 	var way := go * (v.length() * dt + NOSE_OUT * _dart.grown)
-	var hit := Phys.ray(self, from - go * 0.4, from + way, Layers.WORLD | Layers.LOOSE, _own())
+	var own := _own()
+	var hit := Phys.ray(self, from - go * 0.4, from + way, Layers.WORLD | Layers.LOOSE, own)
+	if not hit and _dart_dir.y < -0.1:
+		# Too flat: the belly is down before the nose. It ploughs in all the same.
+		hit = Phys.ray(self, from, from + Vector3.DOWN * (0.32 * _dart.grown + maxf(-v.y, 0.0) * dt), Layers.WORLD, own)
+		if hit:
+			hit.position = from + go * NOSE_OUT * _dart.grown
 	if hit:
 		var body := hit.collider as Node3D
 		if body is RigidBody3D and Phys.mass(body) < 1500.0:
@@ -991,17 +1011,10 @@ func _loose(dt: float) -> void:
 					and clear(_dart.global_position, here) and may_attack():
 				_attacking = true
 				_dart_hit = false
-				_dart_at = lead(_dart.global_position, DART_SPEED * 0.8)
-				_dart_at.y = ground_at(_dart_at)
-				DangerRing.show_at(_dart_at, 2.2, 0.7 + _dart.global_position.distance_to(_dart_at) / DART_SPEED)
-				Fx.play(&"kite_dive", _dart.global_position, 0.6)
+				_take_aim()
 				_next()
 		1:
-			_dart.shine = 2.5
-			var back := (_dart.global_position - _dart_at).normalized()
-			_dart.to = _dart.global_position + back * 2.0
-			_dart.to_v = Vector3.ZERO
-			_dart.looks = -back
+			_rear_up((_dart.global_position - _dart_at).normalized())
 			if step_time > 0.7:
 				_dart_dir = (_dart_at + Vector3.UP * 0.6 - _dart.global_position).normalized()
 				_next()
