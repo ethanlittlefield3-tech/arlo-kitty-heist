@@ -103,6 +103,7 @@ var _under := {}                            # storey -> and what that is (both a
 var _doubt := {}                            # part -> when to ask whether it still stands
 var away := PackedInt32Array()              ## Not 0: it comes down in a moment (the number is its Fall's).
 var _falls: Array[Fall] = []
+var _told := {}                             # parts of which nothing is left, once those they carried know it
 var _weigh_at := -1.0
 var _line := false
 var _full: Array[AABB] = []                 # per drawing: where its parts stand
@@ -487,18 +488,25 @@ func _hurt_chunks(p: int, at: Vector3, amount: float, r: float, s: int) -> Packe
 	var bt: Bits = bits.get(p)
 	var worst := 0.0
 	var little := 0.0
+	# In a falling block nobody sees a crack: only what breaks a good part of a piece is worth
+	# cutting it up. Otherwise the block ends as thousands of chunks that all have to be moved.
+	var least := 0.12
+	if state[p] == LOOSE:
+		var d := Wreck.body_in(s)
+		if d and d.kg > Wreck.HEAVY:
+			least = 0.6
 	for c in k.n:
 		if bt and bt.where[c] != s:
 			continue
 		var h := k.half[c]
 		var v := (q - k.mid[c]).abs() - h
-		var d := Vector3(maxf(v.x, 0.0), maxf(v.y, 0.0), maxf(v.z, 0.0)).length()
-		if d >= r:
+		var far := Vector3(maxf(v.x, 0.0), maxf(v.y, 0.0), maxf(v.z, 0.0)).length()
+		if far >= r:
 			continue
-		var a := amount * (1.0 - pow(d / r, 1.5))
+		var a := amount * (1.0 - pow(far / r, 1.5))
 		if bt == null:
 			# Little blows add up on the whole part until it is worth cutting.
-			if a + wear[p] < hp * 0.12:
+			if a + wear[p] < hp * least:
 				little = maxf(little, a)
 				continue
 			bt = _cut(p)
@@ -1046,7 +1054,9 @@ func _ask() -> void:
 		if state[p] == CUT:
 			_loose_groups(p)
 			if state[p] == CUT and (bits[p] as Bits).held <= 0:
-				_ask_ups(p)
+				if not _told.has(p):         # Once: two of them side by side would ask each other for ever.
+					_told[p] = true
+					_ask_ups(p)
 				continue
 		if not _carried(p):
 			fall[p] = true

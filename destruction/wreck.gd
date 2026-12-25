@@ -273,6 +273,7 @@ func rouse(d: Debris) -> void:
 		d.in_moving = true
 		d.last_v = d.linear_velocity
 		d.last_w = d.angular_velocity
+		d.looked = Engine.get_physics_frames()
 		d.quiet = 0.0
 		moving.append(d)
 
@@ -635,6 +636,7 @@ func launch(d: Debris, h: Breakable, m: Transform3D, mid: Vector3, kg: float, bo
 		d.angular_velocity = w
 	d.last_v = v
 	d.last_w = w
+	d.looked = Engine.get_physics_frames()
 	d.sleeping = false
 	_by_slot[d.slot] = d
 	live.append(d)
@@ -822,17 +824,26 @@ const RUBBLE := 2500.0         ## Up to this many kg a loose piece is one of man
 const HEAVY := 25000.0         ## From this many kg on a loose block goes through what is too weak for it.
 const TOUGH := 6500.0          ## Joules it costs to crush one point of a part's strength.
 
+const SLOW := 4.0              ## Up to this speed (m/s) a piece is looked at in every second tick.
+
 func _blows(dt: float) -> void:
-	var g := Vector3(0, -12.0 * dt, 0)
+	var fall := Vector3(0, -12.0 * dt, 0)          # what gravity adds in a tick
 	_awake = 0
 	# Somebody else's script may have woken one without a word: an eighth of all is looked at each tick.
 	for i in range(Engine.get_physics_frames() % 8, live.size(), 8):
 		if not live[i].in_moving and not live[i].sleeping:
 			rouse(live[i])
 	var tick := Engine.get_physics_frames()
+	var odd := tick & 1 == 1
 	var crowd := moving.size() > most_awake * 0.7
+	var still := 0.2 if crowd else 0.03            # (m/s)^2 below which a small piece counts as at rest
+	var wait := 0.35 if crowd else 0.6
 	for d: Debris in moving.duplicate():
 		if d.house == null:
+			continue
+		var big := d.kg > HEAVY
+		if odd and not big and d.last_v.length_squared() < SLOW * SLOW:
+			_awake += 1
 			continue
 		if d.topple:
 			_awake += 1
@@ -845,30 +856,35 @@ func _blows(dt: float) -> void:
 			continue
 		_awake += 1
 		var v := d.linear_velocity
-		var dv := v - d.last_v - g
-		if d.kg > HEAVY:
+		var n := clampi(tick - d.looked, 1, 2)
+		var dv := v - d.last_v - fall * n
+		d.looked = tick
+		if big:
 			var hard := dv.length_squared() > 1.0
 			if hard or (tick + d.slot) % 4 == 0:
 				_plough(d, d.last_v, d.last_w, v, dt)
 			if d.house:
 				d.quiet = 0.0 if hard else d.quiet + dt
-				if d.quiet > 0.6:
-					_calm(d, v, crowd)
+				if d.quiet > 0.6 and v.length_squared() < 0.2:
+					_calm(d)
 				d.last_v = d.linear_velocity
 				d.last_w = d.angular_velocity
 			continue
-		if dv.length_squared() > HARD * HARD or (d.mass > 3000.0 and (d.angular_velocity - d.last_w).length() * d.reach > 5.0):
+		var w := d.angular_velocity
+		if dv.length_squared() > HARD * HARD or (d.mass > 3000.0 and (w - d.last_w).length() * d.reach > 5.0):
 			if v.length_squared() > maxf(d.last_v.length_squared(), FLYING * FLYING):
 				d.house.meet(d, reach_of(d), true)       # Thrown, or blown away.
 			_blow(d, d.last_v, d.last_w, v)
 			d.quiet = 0.0
-		else:
-			d.quiet += dt
-			if d.quiet > (0.35 if crowd else 0.6):
-				_calm(d, v, crowd)
-		if d.house:
-			d.last_v = d.linear_velocity
-			d.last_w = d.angular_velocity
+			if d.house:
+				d.last_v = d.linear_velocity
+				d.last_w = d.angular_velocity
+			continue
+		d.quiet += dt * n
+		d.last_v = v
+		d.last_w = w
+		if d.quiet > wait and v.length_squared() < still:
+			_calm(d)
 	for b: RigidBody3D in others.duplicate():
 		if not is_instance_valid(b):
 			others.erase(b)
@@ -879,18 +895,16 @@ func _blows(dt: float) -> void:
 		_awake += 1
 		var was: Array = _seen_v.get(b, [b.linear_velocity, b.angular_velocity])
 		var v := b.linear_velocity
-		if (v - (was[0] as Vector3) - g).length_squared() > HARD * HARD:
+		if (v - (was[0] as Vector3) - fall).length_squared() > HARD * HARD:
 			_blow(b, was[0], was[1], v)
 		if is_instance_valid(b):
 			_seen_v[b] = [b.linear_velocity, b.angular_velocity]
 
 ## Rubble that only trembles comes to rest: one piece that never quite stops keeps its whole heap
 ## awake. Heavy blocks are bedded: they stand like the ground until what carries them goes.
-func _calm(d: Debris, v: Vector3, crowd: bool) -> void:
-	var slow := v.length_squared()
-	if slow > (0.2 if crowd or d.kg > HEAVY else 0.03) or d.angular_velocity.length_squared() > (0.02 if d.kg > HEAVY else 0.6):
-		return
-	if not d.can_sleep:
+## (Whoever calls it has seen that it hardly moves.)
+func _calm(d: Debris) -> void:
+	if d.angular_velocity.length_squared() > (0.02 if d.kg > HEAVY else 0.6) or not d.can_sleep:
 		return
 	# No taking turns here: only when all that is quiet sleeps in the same tick does none of it wake
 	# its neighbours again.
@@ -974,6 +988,7 @@ func loosen_bed(d: Debris) -> void:
 	d.quiet = 0.0
 	d.last_v = Vector3.ZERO
 	d.last_w = Vector3.ZERO
+	d.looked = Engine.get_physics_frames()
 	if not d.in_moving:
 		moving.append(d)
 		d.in_moving = true
@@ -1245,13 +1260,10 @@ func _tidy() -> void:
 		_drop_cut(e[1], e[2], e[3])
 	if Engine.get_physics_frames() % 6 == 0:
 		_look_under()
-	# Fell out of the world.
-	var i := 0
-	while i < moving.size():
+	# Fell out of the world: a sixteenth of them is asked each tick.
+	for i in range(moving.size() - 1 - Engine.get_physics_frames() % 16, -1, -16):
 		if moving[i].is_inside_tree() and moving[i].global_position.y < -30.0:
 			retire(moving[i])
-		else:
-			i += 1
 	# Blocks that lost something: do they still hang together? A few pieces a tick, for all of them.
 	var looks := LOOKS
 	for d in moving:
@@ -1296,8 +1308,11 @@ func _carries(d: Debris) -> bool:
 func _process(_dt: float) -> void:
 	if fresh:
 		prepare()
+	# What hardly moves (less than 3 mm in a picture) is told to the card in every fourth picture.
+	var beat := Engine.get_process_frames()
 	for d in moving:
-		_put(d.slot, d.get_global_transform_interpolated() * d.rest_inv)
+		if d.freeze or d.last_v.length_squared() + d.last_w.length_squared() > 0.03 or (beat + d.slot) & 3 == 0:
+			_put(d.slot, d.get_global_transform_interpolated() * d.rest_inv)
 	for h in houses:
 		if h.frame and is_instance_valid(h.frame):
 			_put(h.home_slot, h.frame.get_global_transform_interpolated() * h.frame_inv)

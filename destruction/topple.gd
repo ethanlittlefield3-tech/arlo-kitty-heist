@@ -329,16 +329,17 @@ func _what_is_in_the_way() -> void:
 	var world_box := (m * _bounds).grow(1.0)
 	var room := _bounds.grow(0.5)
 	# Buildings: whatever stands inside the block bursts, and that slows it.
-	for o: Breakable in Wreck.houses.duplicate():
-		if o.frame != null or not world_box.intersects(o.span):
+	if not _asked:
+		_asked = true
+		_who_is_near()
+	for x: Array in _near:
+		if not is_instance_valid(x[0]):
 			continue
+		var o: Breakable = x[0]
+		var theirs: PackedInt32Array = x[1]
 		var list := PackedInt32Array()
-		for p in o.count:
-			if o.state[p] > Breakable.CUT or not world_box.has_point(o.middle[p]):
-				continue
-			if o == h and (o.box[p].end.y <= ground + 0.1 or o.middle[p].dot(_way0) < _lo + 1.2):
-				continue                     # What it stood on, and what it leans away from.
-			if o._fuse.has(p):
+		for p in theirs:
+			if o.state[p] > Breakable.CUT or not world_box.has_point(o.middle[p]) or o._fuse.has(p):
 				continue
 			var q := inv * o.middle[p]
 			if room.has_point(q) and _solid_near(q):
@@ -348,22 +349,50 @@ func _what_is_in_the_way() -> void:
 		if not list.is_empty():
 			o.burst_all(list)
 			omega *= 1.0 - 0.006 * list.size()
-	# Loose things on the ground under it.
-	var flat := 0
-	for b: Debris in Wreck.live.duplicate():
-		if b == d or b.house == null or b.topple or b.kg > 20000.0 or Wreck.now - b.born < 1.0 or Wreck.is_kept(b):
+	# Loose things on the ground under it, half of them at a time.
+	_half = 1 - _half
+	var flat: Array[Debris] = []
+	for i in range(_half, Wreck.live.size(), 2):
+		var b := Wreck.live[i]
+		if b.kg > 20000.0 or b.topple or b.house == null or b == d or Wreck.now - b.born < 1.0:
 			continue
-		if world_box.has_point(b.global_position) and b.global_position.y < ground + 2.5 and _solid_near(inv * b.global_position):
-			Wreck.retire(b)
-			flat += 1
-			if flat > 5:
+		var at := b.global_position
+		if at.y < ground + 2.5 and world_box.has_point(at) and not Wreck.is_kept(b) and _solid_near(inv * at):
+			flat.append(b)
+			if flat.size() > 5:
 				break
+	for b in flat:
+		Wreck.retire(b)
 	for b: RigidBody3D in Wreck.others.duplicate():
 		if is_instance_valid(b) and b.is_inside_tree() and world_box.has_point(b.global_position):
 			_hurt(b, inv)
 	for r: Node in Wreck.get_tree().get_nodes_in_group(&"robots") + Wreck.get_tree().get_nodes_in_group(&"player"):
 		if r is Node3D and world_box.has_point((r as Node3D).global_position):
 			_hurt(r as Node3D, inv)
+
+var _asked := false
+var _half := 0
+var _near: Array[Array] = []    # [building, those of its parts that the block can come to]
+
+## Everything standing that lies where the block goes through on its way over: worked out once.
+func _who_is_near() -> void:
+	var far := sqrt(_wide * _wide + _tall * _tall) + 2.0
+	var side := _side * _half_side
+	var area := AABB(_foot, Vector3.ZERO)
+	for at: Vector3 in [_foot + side - way, _foot - side - way, _foot + side + way * far, _foot - side + way * far]:
+		area = area.expand(at + Vector3.DOWN * (_gap + 1.0)).expand(at + Vector3.UP * far)
+	for o: Breakable in Wreck.houses:
+		if o.frame != null or not area.intersects(o.span):
+			continue
+		var list := PackedInt32Array()
+		for p in o.count:
+			if o.state[p] > Breakable.CUT or not area.has_point(o.middle[p]):
+				continue
+			if o == h and (o.box[p].end.y <= ground + 0.1 or o.middle[p].dot(_way0) < _lo + 1.2):
+				continue                     # What it stood on, and what it leans away from.
+			list.append(p)
+		if not list.is_empty():
+			_near.append([o, list])
 
 func _solid_near(q: Vector3) -> bool:
 	return h.carries_near(q, 1.6, d.slot)

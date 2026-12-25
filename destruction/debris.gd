@@ -20,6 +20,7 @@ var born := 0.0
 var last_v := Vector3.ZERO
 var last_w := Vector3.ZERO
 var quiet := 0.0                      ## Seconds without a blow given or taken.
+var looked := 0                       ## The tick of `last_v`: slow ones are looked at in every second one.
 var fading := false
 var in_moving := false
 var torn := 0.0                       ## When to look whether it still hangs together (0 = no need).
@@ -43,6 +44,7 @@ func _woke() -> void:
 		in_moving = true
 		last_v = linear_velocity
 		last_w = angular_velocity
+		looked = Engine.get_physics_frames()
 		Wreck.moving.append(self)
 
 func _exit_tree() -> void:
