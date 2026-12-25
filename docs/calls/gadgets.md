@@ -8,7 +8,7 @@ Folder `res://gadgets/`. One scene, `res://gadgets/belt.tscn` (`class GadgetBelt
 | `tether` | Press on one thing, press on another (as fast as you like, both ends fly at once): a cable pulls them together. Between two fixed things it is a tight line to trip over. Pressed at nothing: the end in the hand is let go |
 | `puck` | Throws it: it sticks to anything and pulls all that is loose for 14 m round into one lump. Again: while it flies, it stays hanging there; while it pulls, it flips and everything flies apart (the exo too, when close). By itself it stops after 5.5 s |
 | `resonator` | Shoots a fork that shakes what it hits until it breaks. Three on the belt, one comes back every 4 s |
-| `palm` (the guard button) | Held: catches rockets and bombs, takes what is loose where you look, small robots too (up to 150 kg; up to 330 kg when it stands open), or pulls a piece out of the wall in front. Six pieces or 1,900 kg. `pile` throws one, letting go throws all, the plate's charge makes them faster |
+| `palm` (the guard button) | Held: catches rockets and bombs, takes what is loose where you look, small robots too (up to 330 kg), or pulls a piece out of the wall in front. Six pieces or 1,900 kg. `pile` throws one, letting go throws all, the plate's charge makes them faster |
 | `grapple` on something loose | Hangs on the cable. `pile` held: winds it up. Let go of the grapple: it flies where you look |
 | `reel_in`, `reel_out`, `cut` | extras, never needed: cables shorter or longer, all cables off |
 
@@ -65,7 +65,7 @@ All cables in the world are worked out together after everything else has moved 
 | `shake(at, power, delta)` | a Resonator is stuck to it, or to the other end of its cable |
 | `caught_by_puck(on: bool)` | a gravity puck has it |
 | `hooked(part, by, kind)`, `unhooked(part, by, kind)` | `kind` is grapple, tether, puck or palm |
-| meta `no_palm` | the palm leaves it alone, however light it is. For what a robot holds on to: set it while it is in step, take it away in `opened`, set it again in `closed_up` (the Balloonist's bombs) |
+| meta `no_palm` | the palm leaves it alone, however light it is |
 
 A robot made of parts (`RobotPart`) is one thing: swinging, pulling and throwing it moves its core. A part with `own_grip` or `loose` is a thing of its own.
 
