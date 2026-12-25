@@ -1,0 +1,429 @@
+class_name MagnetPalm
+extends Node3D
+## The magnet palm. Held open it takes what is loose in front of it, rockets and bombs out of the
+## air, small robots too, and when there is nothing it pulls pieces out of the wall you look at.
+## They hang in a ring round the crosshair with their flat sides outwards: a shield with a hole to
+## look through. Let go, and one after the other they fly where you look.
+##
+## What it holds stays a real body: it stops bullets, knocks on walls and pulls on its cables.
+
+signal caught(body: Node3D)
+signal threw(body: Node3D)
+
+const REACH := 18.0            ## metres
+const CONE := 0.42             ## radians to each side
+const SHOT_REACH := 15.0       ## rockets and bombs: nearer, but nearly all of the view
+const SHOT_CONE := 0.85
+const MOST := 6                ## pieces
+const LOAD := 1900.0           ## kilograms in all, so one car, or a few pieces of wall
+const HOLE := 0.5              ## metres free round the crosshair
+const TEAR_REACH := 13.0       ## metres it pulls pieces out of a wall from
+const RIPPLE := 0.04           ## seconds between two throws
+
+
+class Held extends RefCounted:
+	var body: Node3D
+	var kg := 100.0
+	var heft := 0.0
+	var size := 0.5            ## half of its longest side
+	var tall := 0.4            ## half of its middle side: it stands on the ring with this one
+	var axes := [0, 1, 2]      ## its own axes: thinnest, middle, longest
+	var even := false          ## as good as a cube: it just tumbles
+	var shot := false
+	var robot := false
+	var t := 0.0
+	var here := false          ## has reached its place
+	var turn := 0.0            ## its place on the ring
+	var life := 0.0            ## which piece it is (GadgetKit.life)
+	var lost := 0.0
+
+
+var exo: Node3D
+var on := false
+var held: Array[Held] = []
+## Bodies somebody else has in his hands (the wrecking ball): the palm leaves them alone.
+var leave: Callable
+
+var _t := 0.0
+var _scan := 0
+var _spin := 0.0
+var _dry := 0.0                ## seconds since it last caught something
+var _throwing: Array[Held] = []
+var _next := 0.0
+var _ghosts := {}
+var _loop: RefCounted
+
+
+## Call it every physics step: is the button down?
+func hold(down: bool) -> void:
+	if down and not on:
+		on = true
+		_t = 0.0
+		_dry = 0.0
+		_scan = 0
+		_loop = Fx.loop(&"magnet_hold", exo.get(&"palm_l"))
+		_loop.level = 0.25
+		Fx.play(&"magnet_on", _palm())
+		_pose(&"palm")
+	elif on and not down:
+		on = false
+		_stop_loop()
+		if held.is_empty():
+			_pose(&"")
+		else:
+			_pose(&"throw")
+			_throwing.append_array(held)
+			held.clear()
+			_throwing.sort_custom(func(a: Held, b: Held) -> bool: return a.kg < b.kg)
+			_next = 0.0
+
+
+## Let everything fall: the plate went up, or the exo is down.
+func drop() -> void:
+	if on:
+		on = false
+		_stop_loop()
+		_pose(&"")
+	if held.is_empty() and _throwing.is_empty():
+		return
+	Fx.play(&"magnet_drop", _palm())
+	for h: Held in held + _throwing:
+		_free(h)
+	held.clear()
+	_throwing.clear()
+
+
+func weight() -> float:
+	var kg := 0.0
+	for h in held:
+		kg += h.kg
+	return kg
+
+
+func has(body: Node) -> bool:
+	return held.any(func(h: Held) -> bool: return h.body == body)
+
+
+func _palm() -> Vector3:
+	var m: Node3D = exo.get(&"palm_l")
+	return m.global_position if m else GadgetKit.eye(exo).origin
+
+
+func _pose(called: StringName) -> void:
+	if exo.has_method(&"pose_l"):
+		exo.call(&"pose_l", called)
+
+
+func _stop_loop() -> void:
+	if _loop:
+		_loop.stop()
+		_loop = null
+
+
+func _physics_process(delta: float) -> void:
+	if not _ghosts.is_empty():
+		_harden(delta)
+	_throw_next(delta)
+	if held.is_empty() and not on:
+		return
+	_t += delta
+	_dry += delta
+	if on:
+		_scan -= 1
+		if _scan <= 0:
+			_scan = 3
+			_look_for_more()
+	for h in held.duplicate():
+		if not _still_there(h):
+			held.erase(h)
+	_carry(held, delta)
+	if _loop:
+		_loop.level = clampf(0.25 + weight() / LOAD, 0.0, 1.0)
+
+
+# ------------------------------------------------------------ catching
+
+func _look_for_more() -> void:
+	var xf := GadgetKit.eye(exo)
+	var look := -xf.basis.z
+	var near := Phys.around(self, xf.origin + look * REACH * 0.55, REACH * 0.62, Layers.LOOSE | Layers.SHOTS | Layers.ROBOTS, 96)
+	var best: Node3D = null
+	var best_score := INF
+	var room := LOAD - weight()
+	for body in near:
+		if has(body) or not is_instance_valid(body) or (leave.is_valid() and leave.call(body)):
+			continue
+		var shot := body.is_in_group(&"catchable")
+		var mid := GadgetKit.middle(body)
+		var to := mid - xf.origin
+		var far := to.length()
+		if far < 0.3:
+			continue
+		var wide := asin(clampf(GadgetKit.radius(body) / far, 0.0, 0.95))
+		var off := maxf(look.angle_to(to) - wide * 0.7, 0.0)
+		if shot:
+			if far < SHOT_REACH and off < SHOT_CONE and held.size() < MOST + 3 and _clear(xf.origin, mid, body):
+				_take(body, true)
+			continue
+		if off > CONE or far > REACH or held.size() >= MOST or body.has_meta(&"no_palm") or not Phys.movable(body):
+			continue
+		var kg := Phys.mass(body)
+		if kg > room or (GadgetKit.robot_of(body) and kg > 330.0):
+			continue
+		var score := far * 0.5 + off * 26.0
+		if score < best_score and _clear(xf.origin, mid, body):
+			best_score = score
+			best = body
+	if best:
+		_take(best, false)
+	elif _dry > 0.28 and held.size() < MOST and room > 150.0:
+		_tear_out(xf.origin, look)
+
+
+## Nothing solid between the eye and the thing.
+func _clear(from: Vector3, to: Vector3, body: Node3D) -> bool:
+	var hit := Phys.ray(self, from, to, Layers.WORLD)
+	return hit.is_empty() or hit.collider == body or hit.position.distance_to(to) < GadgetKit.radius(body) + 0.3
+
+
+## Nothing loose in sight: a piece of the wall under the crosshair will do.
+func _tear_out(from: Vector3, look: Vector3) -> void:
+	var skip: Array[RID] = []
+	for h in held:
+		if h.body is CollisionObject3D:
+			skip.append((h.body as CollisionObject3D).get_rid())
+	var hit := Phys.ray(self, from, from + look * TEAR_REACH, Layers.WORLD | Layers.LOOSE, skip)
+	if hit.is_empty() or not hit.collider.has_method(&"rip") or hit.collider is RigidBody3D:
+		return
+	_dry = 0.0
+	var chunk: RigidBody3D = hit.collider.call(&"rip", hit.position, _palm())
+	if chunk:
+		_take(chunk, false)
+
+
+func _take(body: Node3D, shot: bool) -> void:
+	var h := Held.new()
+	h.body = body
+	h.life = GadgetKit.life(body)
+	h.shot = shot
+	h.robot = GadgetKit.robot_of(body) != null
+	h.kg = Phys.mass(body)
+	if h.kg > 1e6:
+		h.kg = 40.0
+	h.heft = GadgetKit.heft(h.kg)
+	var size := GadgetKit.half(body) if not h.robot else Vector3.ONE * GadgetKit.radius(body) * 0.7
+	h.axes.sort_custom(func(a: int, b: int) -> bool: return size[a] < size[b])
+	h.tall = size[h.axes[1]]
+	h.size = size[h.axes[2]]
+	h.even = h.size < size[h.axes[0]] * 1.35
+	# In its place on the ring as it comes, so that they never cross.
+	var cam := GadgetKit.eye(exo)
+	var side := cam.basis.inverse() * (GadgetKit.middle(body) - cam.origin)
+	h.turn = atan2(side.y, side.x)
+	if exo is PhysicsBody3D:
+		for b in GadgetKit.bodies(body):
+			_ghosts.erase(b)
+			b.add_collision_exception_with(exo)
+			for other in held:
+				if is_instance_valid(other.body) and other.body is PhysicsBody3D:
+					b.add_collision_exception_with(other.body)
+	held.append(h)
+	held.sort_custom(func(a: Held, b: Held) -> bool: return a.turn < b.turn)
+	_dry = 0.0
+	GadgetKit.keep(body, true)
+	GadgetKit.mine(body, exo)
+	if shot and body.has_method(&"caught"):
+		body.call(&"caught", exo)
+	var r := GadgetKit.robot_of(body)
+	if r and r.has_method(&"hauled"):
+		r.call(&"hauled", true)
+	GadgetKit.tell(body, exo, &"palm", true)
+	caught.emit(body)
+
+
+func _still_there(h: Held) -> bool:
+	if not is_instance_valid(h.body):
+		return false
+	if h.body.is_inside_tree() and not h.body.is_queued_for_deletion() and GadgetKit.life(h.body) == h.life \
+			and (h.shot or Phys.movable(h.body)):
+		return true
+	_free(h)
+	return false
+
+
+# ------------------------------------------------------------ holding
+
+## Keeps everything in its place on the ring.
+func _carry(list: Array[Held], delta: float) -> void:
+	if list.is_empty():
+		return
+	var xf := GadgetKit.eye(exo)
+	var look := -xf.basis.z
+	var ve: Vector3 = exo.get(&"velocity")
+	_spin += delta * 0.22
+	# How much of the ring each one needs.
+	var sum := 0.0
+	for h in list:
+		sum += _width(h)
+	var spread := maxf(sum / TAU, 1.0)
+	var spare := maxf(TAU - sum, 0.0) / list.size()
+	# One alone hangs at the bottom, a small one on the side of the palm; two left and right.
+	var ang := -PI * 0.5 - _width(list[0]) * 0.5 - spare * 0.5
+	if list.size() == 1:
+		ang -= clampf(0.7 - list[0].size * 0.5, 0.0, 0.7)
+	elif list.size() == 2:
+		ang -= PI * 0.5
+	else:
+		ang += _spin
+	for h in list:
+		var w := (_width(h) + spare) if sum < TAU else _width(h) * TAU / sum
+		ang += w * 0.5
+		var out := xf.basis.x * cos(ang) + xf.basis.y * sin(ang)
+		var deep := 3.3 + maxf(h.size - 0.9, 0.0) * 0.7
+		# Looking down it comes closer, or it would lie on the street.
+		if look.y < -0.1:
+			deep = clampf((xf.origin.y - exo.global_position.y - 0.5) / -look.y, 1.9, deep)
+		var place := xf.origin + look * deep + out * (HOLE + h.tall) * spread
+		_steer(h, _off_ground(place, h), ve, out, look, delta)
+		ang += w * 0.5
+
+
+## Something big would stand in the street: it comes up until it just touches it.
+func _off_ground(place: Vector3, h: Held) -> Vector3:
+	var top := place + Vector3.UP * 2.0
+	var hit := Phys.ray(self, top, place + Vector3.DOWN * (h.tall + 0.2), Layers.WORLD)
+	if not hit.is_empty() and hit.normal.y > 0.6:
+		place.y = maxf(place.y, hit.position.y + h.tall + 0.12)
+	return place
+
+
+func _width(h: Held) -> float:
+	return 2.0 * atan2(h.size + 0.12, HOLE + h.tall)
+
+
+func _steer(h: Held, place: Vector3, ve: Vector3, out: Vector3, look: Vector3, delta: float) -> void:
+	h.t += delta
+	var rb := GadgetKit.heart(h.body) as RigidBody3D
+	if rb == null:
+		# A shot that is no rigid body: it is simply carried.
+		h.body.global_position = h.body.global_position.lerp(place, 1.0 - exp(-14.0 * delta))
+		h.here = true
+		return
+	var mid := GadgetKit.middle(h.body)
+	var to := place - mid
+	var far := to.length()
+	var rel := GadgetKit.speed(h.body) - ve
+	var a: Vector3
+	if not h.here:
+		# Flat out, and braking just in time.
+		var brake := lerpf(150.0, 70.0, h.heft)
+		var want := to.normalized() * minf(lerpf(38.0, 22.0, h.heft), sqrt(2.0 * brake * far))
+		a = ((want - rel) / delta).limit_length(lerpf(320.0, 130.0, h.heft))
+		if far < 0.7 or (h.t > 0.8 and far < 1.6):
+			h.here = true
+			Fx.play(&"magnet_catch", mid, clampf(h.kg / 300.0, 0.4, 3.0), -look)
+	else:
+		var w := lerpf(17.0, 8.5, h.heft)
+		a = (to * w * w - rel * 1.7 * w).limit_length(lerpf(260.0, 110.0, h.heft))
+	# Stuck behind something.
+	h.lost = h.lost + delta if h.here and far > 5.0 else 0.0
+	if h.lost > 0.7:
+		held.erase(h)
+		_free(h)
+		return
+	var st := PhysicsServer3D.body_get_direct_state(rb.get_rid())
+	GadgetKit.shove(h.body, (a - st.total_gravity) * delta)
+	if h.robot:
+		return
+	# Flat side outwards, the long side along the ring.
+	var turn := Vector3(0.5, 0.9, 0.3) * 0.8
+	if not h.even:
+		turn = _to_face(h, st.transform.basis, look, look.cross(out)) * 9.0
+	rb.angular_velocity = st.angular_velocity.lerp(turn.limit_length(9.0), 1.0 - exp(-10.0 * delta))
+
+
+## The turn (radians, as an axis) that brings its thin side to `thin` and its long one to `along`.
+func _to_face(h: Held, now: Basis, thin: Vector3, along: Vector3) -> Vector3:
+	var a := now[h.axes[0]].normalized()
+	var c := now[h.axes[2]].normalized()
+	var goal_a := thin * (1.0 if a.dot(thin) >= 0.0 else -1.0)
+	var goal_c := along * (1.0 if c.dot(along) >= 0.0 else -1.0)
+	# The least turn for the thin side, then round it for the long one.
+	var first := a.cross(goal_a)
+	var turn := first.normalized() * a.angle_to(goal_a) if first.length() > 0.001 else Vector3.ZERO
+	var c2 := c.rotated(turn.normalized(), turn.length()) if turn.length() > 0.001 else c
+	return turn + goal_a * c2.signed_angle_to(goal_c, goal_a)
+
+
+# ------------------------------------------------------------ throwing
+
+func _throw_next(delta: float) -> void:
+	if _throwing.is_empty():
+		return
+	_next -= delta
+	for h in _throwing.duplicate():
+		if not _still_there(h):
+			_throwing.erase(h)
+	while _next <= 0.0 and not _throwing.is_empty():
+		_throw(_throwing.pop_front())
+		_next += RIPPLE
+	_carry(_throwing, delta)
+
+
+func _throw(h: Held) -> void:
+	var skip: Array[RID] = []
+	for other: Held in _throwing + ([h] as Array[Held]):
+		for b in GadgetKit.bodies(other.body):
+			skip.append(b.get_rid())
+	var from := GadgetKit.middle(h.body)
+	var ve: Vector3 = exo.get(&"velocity")
+	var fast := lerpf(60.0, 36.0, h.heft)
+	var goal := GadgetKit.far_point(exo, 160.0, skip)
+	var hit := GadgetKit.pick(exo, 160.0, Layers.WORLD | Layers.LOOSE | Layers.ROBOTS, 1.3, skip)
+	if not hit.is_empty() and GadgetKit.moves(hit.collider):
+		goal += GadgetKit.speed(hit.collider) * minf(from.distance_to(goal) / fast, 1.2) * 0.9
+	# A rocket flies straight, a stone does not.
+	var heart := GadgetKit.heart(h.body) as RigidBody3D
+	var falls := heart.gravity_scale if heart and not h.shot else 0.0
+	var v := GadgetKit.lob(from, goal, fast, GadgetKit.gravity() * falls) + ve * 0.25
+	GadgetKit.mine(h.body, exo)
+	_free(h)
+	if h.shot and h.body.has_method(&"thrown"):
+		h.body.call(&"thrown", exo, v)
+	else:
+		GadgetKit.shove(h.body, v - GadgetKit.speed(h.body))
+		var rb := h.body as RigidBody3D
+		if rb and not h.robot:
+			rb.angular_velocity += v.normalized().cross(Vector3.UP) * -lerpf(9.0, 3.0, h.heft)
+	Fx.play(&"magnet_throw", from, clampf(h.kg / 300.0, 0.5, 3.0), v)
+	# It pushes back a little.
+	if exo.has_method(&"kick"):
+		exo.call(&"kick", -v.normalized() * clampf(h.kg / 450.0, 0.15, 2.6))
+	threw.emit(h.body)
+
+
+func _free(h: Held) -> void:
+	if not is_instance_valid(h.body):
+		return
+	if GadgetKit.life(h.body) == h.life:
+		GadgetKit.keep(h.body, false)
+	GadgetKit.tell(h.body, exo, &"palm", false)
+	var r := GadgetKit.robot_of(h.body)
+	if r and r.has_method(&"hauled"):
+		r.call(&"hauled", false)
+	for b in GadgetKit.bodies(h.body):
+		_ghosts[b] = 0.45
+
+
+## What was let go is not solid for the exo, nor for the others, until it is well away.
+func _harden(delta: float) -> void:
+	for body: Variant in _ghosts.keys():
+		if not is_instance_valid(body):
+			_ghosts.erase(body)
+			continue
+		_ghosts[body] -= delta
+		if _ghosts[body] <= 0.0:
+			_ghosts.erase(body)
+			for other: PhysicsBody3D in (body as PhysicsBody3D).get_collision_exceptions():
+				if other == exo or other.is_in_group(&"loose"):
+					(body as PhysicsBody3D).remove_collision_exception_with(other)

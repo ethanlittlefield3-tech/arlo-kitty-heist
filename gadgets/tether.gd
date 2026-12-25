@@ -1,9 +1,10 @@
 class_name Tether
 extends Node3D
-## The tether links any two things. One press fires the first end, the next press the second:
-## a car to a robot, a drone to a falling tank, two pillars to each other, a line across a
-## street for something to trip over. Hold the second press and the cable reels itself in.
-## The wheel reels every tether in or out, the cut button lets them all go.
+## The tether pulls any two things together. Press on the one, press on the other: a car to a
+## robot, a drone to a falling tank, a robot to the train. Between two walls it is a tight line for
+## something to trip over. Pressed at nothing, the end in your hand is let go.
+##
+## That is all there is to know. (The wheel lets the cables out or in, the cut button drops them.)
 ##
 ## A cable holds by real forces (Cables). An end on a wall tears at the wall, and when the wall
 ## breaks it hangs on to the piece that came loose. Robots that walk into a tight one trip.
@@ -15,7 +16,7 @@ const REACH := 60.0
 const MOST := 8
 const DART := 150.0            ## m/s, the flying end
 const PULL := 95000.0          ## newtons it can reel in with
-const REEL := 26.0             ## metres a second, held
+const REEL := 26.0             ## metres a second
 const REEL_SLOW := 9.0         ## by the wheel
 
 
@@ -28,8 +29,8 @@ class Link extends RefCounted:
 	var over := 0.0            ## how long it has been stretched too far
 	var tripped := {}          ## robot -> when, so one line trips it once
 	var loop: RefCounted
-	var conduct := 0.0         ## a Resonator's shaking runs along it
-	var winch := false         ## pulling for as long as the button is held
+	var ring := 0.0            ## a Resonator's shaking runs along it, 0..1, and dies away slowly
+	var ring_from: Node3D      ## the end it comes from
 
 
 var exo: Node3D
@@ -42,7 +43,6 @@ var _dart_to: Grip
 var _dart_from := Vector3.ZERO
 var _dart_t := 0.0
 var _dart_len := 1.0
-var _held := false
 var _lost := 0.0
 
 
@@ -59,10 +59,10 @@ func press() -> bool:
 	if _dart:
 		return false
 	var g := Grip.from_hit(GadgetKit.pick(exo, REACH))
-	if g == null or (open and g.body == open.a.body and g.pos().distance_to(open.a.pos()) < 0.6):
+	if g == null or (open and GadgetKit.heart(g.body) == GadgetKit.heart(open.a.body) and not g.is_fixed()):
+		_drop_open()
 		Fx.play(&"gadget_empty", _hand())
 		return false
-	_held = true
 	_dart_to = g
 	_dart_from = _hand()
 	_dart_len = maxf(_dart_from.distance_to(g.pos()), 1.0)
@@ -79,10 +79,6 @@ func press() -> bool:
 	open.cable.coil = 0.3
 	Fx.play(&"tether_fire", _dart_from, 1.0, g.pos() - _dart_from)
 	return true
-
-
-func let_go() -> void:
-	_held = false
 
 
 ## Every tether pulls itself in (metres above 0) or pays out (below 0).
@@ -142,8 +138,7 @@ func _process(delta: float) -> void:
 		if l.cable.holds():
 			_seat(l.clamp_a, l.a, l.b)
 			_seat(l.clamp_b, l.b, l.a)
-			l.conduct = move_toward(l.conduct, 0.0, delta * 1.5)
-			l.cable.flow = l.conduct
+			l.cable.flow = l.ring
 	if _dart:
 		_fly(delta)
 	elif open and open.a:
@@ -208,8 +203,7 @@ func _land() -> void:
 	l.cable.link(l.a, l.b)
 	l.cable.pull_max = PULL
 	l.cable.shake = 0.1
-	if _held:
-		l.winch = true
+	if not (l.a.is_fixed() and l.b.is_fixed()):
 		l.cable.reel_to = 0.4
 		l.cable.reel_speed = REEL
 	l.loop = Fx.loop(&"tether_strain", l.clamp_b)
@@ -234,11 +228,6 @@ func _mind(l: Link, delta: float) -> void:
 		return
 	l.cable.a = l.a
 	l.cable.b = l.b
-	# Held down after the second press: keep pulling. Let go: stay as long as it is now.
-	if l.winch and not _held:
-		l.winch = false
-		l.cable.reel_speed = 0.0
-		l.cable.rest = maxf(l.cable.rest, l.cable.gap())
 	var pulls := l.cable.taut
 	if pulls:
 		GadgetKit.mine(l.a.body, exo) if l.a.is_rigid() else null
@@ -250,11 +239,30 @@ func _mind(l: Link, delta: float) -> void:
 		return
 	if l.loop:
 		l.loop.level = clampf(l.cable.tension / 120000.0, 0.0, 1.0)
+	if l.ring > 0.03:
+		_ring(l, delta)
 	_trip(l, gap)
 
 
+## A Resonator shakes one end: the cable carries it to the other, and on along the next cable.
+func ring(body: Node3D, power: float) -> void:
+	for l in on_body(body):
+		if power > l.ring:
+			l.ring = power
+			l.ring_from = body
+
+
+func _ring(l: Link, delta: float) -> void:
+	var end := l.b if l.ring_from == l.a.body else l.a
+	if end.body.has_method(&"shake"):
+		end.body.call(&"shake", end.pos(), l.ring, delta)
+	if l.ring > 0.3 and end.alive():
+		ring(end.body, l.ring * 0.8)
+	l.ring = move_toward(l.ring, 0.0, delta * 0.3)
+
+
 func _again(g: Grip) -> Grip:
-	var body := g.body if is_instance_valid(g.body) else null
+	var body := g.body if g.same() else null
 	var next := g.again(self)
 	if body:
 		GadgetKit.keep(body, false)
@@ -344,9 +352,10 @@ func _free(l: Link) -> void:
 	if l.loop:
 		l.loop.stop()
 	for g: Grip in [l.a, l.b]:
-		if g and is_instance_valid(g.body):
+		if g and g.same():
 			GadgetKit.keep(g.body, false)
-	for n: Node in [l.cable, l.clamp_a, l.clamp_b]:
+	l.cable.cut()
+	for n: Node in [l.clamp_a, l.clamp_b]:
 		if n and is_instance_valid(n):
 			n.queue_free()
 	for g: Grip in [l.a, l.b]:
