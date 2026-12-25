@@ -81,6 +81,7 @@ var _perch_dir := Vector3.FORWARD
 var _side := 1.0                  # which way round it circles
 var _angle := 0.0
 var _run := Vector3.FORWARD       # the way of its dive
+var _low := false                 # out cold and close to the ground
 var _is_exact := false            # flies `_exact_v` this tick, not the wishes of the base
 var _exact_v := Vector3.ZERO
 var _exact_a := Vector3.ZERO
@@ -279,8 +280,10 @@ func _sit() -> void:
 			else _perch_dir.rotated(Vector3.UP, randf_range(-1.3, 1.3)) + Vector3.UP * randf_range(-0.7, 0.25)
 		if randf() < 0.16:
 			call_out()
-	if _dragged.length() > 1600.0:
-		go(Mind.AWAY)
+	var gone := Engine.get_physics_frames() % 12 == 0 \
+		and _perch.y - ground_at(_perch + Vector3.UP * 0.5) > 0.4
+	if _dragged.length() > 1600.0 or gone:
+		go(Mind.AWAY)    # pulled at, or the roof has gone from under it
 	elif since > 3.6 and randf() < 0.02 or since > 6.5:
 		loot = _find_loot()
 		if loot:
@@ -301,9 +304,10 @@ func _line_up_start() -> void:
 	for i in 8:
 		var a := base + (i / 2 + (i % 2)) * (PI / 4.0) * (1.0 if i % 2 else -1.0) * _side
 		var dir := Vector3(cos(a), 0.0, sin(a))
-		if clear(g + dir * 15.0 + Vector3.UP * 11.0, g + dir * 2.0 + Vector3.UP * 1.2) \
-				and clear(g - dir * 9.0 + Vector3.UP * 8.0, g + Vector3.UP * 1.2):
-			_start = g + dir * 15.0 + Vector3.UP * 11.0
+		var up := g + dir * 15.0 + Vector3.UP * 11.0
+		if clear(up, g + dir * 2.0 + Vector3.UP * 1.2) and clear(g - dir * 9.0 + Vector3.UP * 8.0, g + Vector3.UP * 1.2) \
+				and Phys.around(self, up, reach + 0.8, Layers.WORLD, 1).is_empty():
+			_start = up
 			break
 	if not _start.is_finite():
 		_give_up()
@@ -788,6 +792,7 @@ func _move(dt: float) -> void:
 			_touch(f[0], true)
 	var power := 1.0 - clampf((_dragged.length() - 700.0) / 6000.0, 0.0, 0.55)
 	flung = stun_left > 0.0 or is_hauled
+	_low = false
 	if stun_left > 0.0:
 		power = 0.12
 	elif is_hauled:
@@ -798,7 +803,9 @@ func _move(dt: float) -> void:
 		Mind.HOP: _hopping(dt)
 		Mind.PERCH: _hold_perch(dt)
 		_:
-			if _is_exact and stun_left <= 0.0:
+			if stun_left > 0.0 and not is_hauled:
+				_tumble(dt)
+			elif _is_exact:
 				_thrust(_exact_a + ((_exact_v - core.linear_velocity) * 7.0).limit_length(26.0), dt)
 				_turn(dt)
 			else:
@@ -820,6 +827,23 @@ func _feel_drag(dt: float) -> void:
 func _send(force: Vector3) -> void:
 	core.apply_central_force(force)
 	_sent += force
+
+
+## Out cold: it falls, thrown about, and rolls over onto its belly where it lands. It lies there
+## with its wings out until it comes to: the moment to spike it.
+func _tumble(dt: float) -> void:
+	var here := core.global_position
+	_low = here.y - ground_at(here) < 1.7
+	_acc = _acc.lerp(Vector3.ZERO, 0.1)
+	if not _low:
+		_send(Vector3.UP * lift * WEIGHT * FALL * control * 0.6)
+		core.angular_velocity *= 1.0 - 0.6 * dt
+		return
+	var f := -core.global_basis.z * Vector3(1, 0, 1)
+	f = f.normalized() if f.length() > 0.15 else _toward
+	_aim_body(Basis.looking_at(f), 4.0, 4.0, 16.0, dt)
+	var v := core.linear_velocity
+	_send((-Vector3(v.x, 0.0, v.z) * 2.5).limit_length(9.0) * core.mass)
 
 
 func face(dir: Vector3) -> void:
@@ -844,9 +868,6 @@ func _thrust(accel: Vector3, dt: float) -> void:
 ## Turns the body: nose along its way or toward what it faces, leaning into turns, nose up when it
 ## hangs in the air and down in a dive.
 func _turn(dt: float) -> void:
-	if stun_left > 0.0:
-		core.angular_velocity *= 1.0 - 0.6 * dt
-		return
 	var v := core.linear_velocity
 	var flat := Vector3(v.x, 0.0, v.z)
 	var s := flat.length()
@@ -854,7 +875,9 @@ func _turn(dt: float) -> void:
 	if s > 3.0 and mind != Mind.REAR_UP:
 		f = f.slerp(flat / s, clampf((s - 3.0) / 5.0, 0.0, 0.85)).normalized() if f.dot(flat) > -0.98 * s else flat / s
 	var up_angle := atan2(v.y, maxf(s, 2.5))
-	var nose := clampf(up_angle * 0.75, -1.15, 0.6) + clampf((7.0 - s) / 7.0, 0.0, 1.0) * 0.42 + _nose
+	var nose := clampf(up_angle * 0.75, -1.15, 0.6) + clampf((7.0 - s) / 7.0, 0.0, 1.0) * 0.42
+	# Never straight up like a rocket, and flatter still with something in its claws.
+	nose = minf(nose, 0.42 if cargo else 0.62) + _nose
 	# The strike: it sits up in the air and throws its legs forward.
 	if mind == Mind.SWOOP and is_instance_valid(loot) and core.global_position.distance_to(loot.global_position) < 7.5:
 		nose = 0.40
@@ -1212,7 +1235,7 @@ func _pose(dt: float) -> void:
 		var fold := _x[SWEEP_TIP] + beat * 0.55 * maxf(c, 0.0)
 		tip.transform = Transform3D(Basis(Vector3.UP, -side * fold) * Basis(Vector3.BACK, side * hang) * Basis(Vector3.RIGHT, twist * 0.5), tip.get_meta(&"hinge"))
 		# A folded wing has no hand sticking out into the air.
-		var folded := _x[HANG] < -0.55
+		var folded := _x[SWEEP] > 0.85
 		if _hands[w.id].disabled != folded:
 			_hands[w.id].disabled = folded
 	_turn_piece(&"Tail_1", Basis(Vector3.UP, _x[TAIL_SIDE] * 0.8) * Basis(Vector3.RIGHT, _x[TAIL_UP]))
@@ -1329,11 +1352,12 @@ func _posture(dt: float) -> void:
 			beat = 0.0
 			rate = 0.5
 			var breath := sin(since * 2.1) * 0.02
-			_want[DIHEDRAL] = 0.52 + breath
-			_want[SWEEP] = 0.62
-			_want[SWEEP_TIP] = 0.35
-			_want[HANG] = -1.85
-			_want[TWIST] = -0.10
+			# Wings laid back over the body like a roof, the hands along the tail.
+			_want[DIHEDRAL] = -0.14 + breath
+			_want[SWEEP] = 1.26
+			_want[SWEEP_TIP] = -0.05
+			_want[HANG] = 0.0
+			_want[TWIST] = -0.48 - breath
 			_want[FAN] = 0.0
 			_want[TAIL_UP] = -0.42 - breath
 			_want[THIGH] = -0.28
@@ -1347,10 +1371,12 @@ func _posture(dt: float) -> void:
 			var up_in_air := core.linear_velocity.y > 0.5
 			beat = 0.55 if up_in_air else 0.08
 			rate = 4.0
-			_want[DIHEDRAL] = 0.25
-			_want[SWEEP] = 0.55
-			_want[HANG] = -0.9
-			_want[TAIL_UP] = 0.25
+			_want[DIHEDRAL] = 0.35 if up_in_air else -0.05
+			_want[SWEEP] = 0.45 if up_in_air else 1.15
+			_want[SWEEP_TIP] = 0.1
+			_want[TWIST] = 0.0 if up_in_air else -0.42
+			_want[HANG] = 0.0
+			_want[TAIL_UP] = -0.38
 			_want[THIGH] = -0.35 if up_in_air else -0.22
 			_want[SHIN] = 0.05
 			_want[TOES] = -0.1 if up_in_air else 0.0
@@ -1367,6 +1393,17 @@ func _posture(dt: float) -> void:
 		_want[TOES] = 0.05
 		_want[JAW] = 0.45
 		_want[FAN] = 0.14
+		if _low:
+			# On its belly, wings flat on the ground; a twitch runs through them now and then.
+			beat = 0.10 if fmod(since, 0.9) < 0.22 else 0.0
+			_want[DIHEDRAL] = -0.06
+			_want[SWEEP] = 0.12
+			_want[SWEEP_TIP] = 0.15
+			_want[HANG] = -0.04
+			_want[THIGH] = -1.3
+			_want[SHIN] = -0.5
+			_want[TOES] = -0.3
+			_want[TAIL_UP] = 0.0
 	elif wild and mind < Mind.SPIRAL:
 		beat = 0.78
 		rate = 4.0
