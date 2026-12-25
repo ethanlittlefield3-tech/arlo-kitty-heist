@@ -240,7 +240,7 @@ func _land_blow() -> void:
 	Game.hitstop(lerpf(0.05, 0.11, power) if ram else 0.028)
 	var wall: bool = not is_instance_valid(a.collider) or Phys.mass(a.collider) == INF
 	if ram and h.broke and wall:
-		_go_through(f)
+		_go_through(f, h.amount)
 	else:
 		_recoil(a, f)
 	if ram and power >= 0.45 and not h.broke and is_instance_valid(a.collider):
@@ -261,9 +261,14 @@ func _give_back(h: Hit, thing: Object) -> float:
 	return p
 
 ## The wall is gone: out on the far side, with everything in hand for what comes next.
-func _go_through(f: Vector3) -> void:
+func _go_through(f: Vector3, points: float) -> void:
 	var tune := exo.tune
-	exo.velocity = f * maxf(tune.through * lerpf(0.7, 1.0, power), _came.dot(f))
+	exo.body.follow(f, points * 0.75)
+	var out := f
+	if absf(f.y) < 0.35:
+		out = Vector3(f.x, maxf(f.y, 0.0), f.z).normalized()
+	# Straight up it has to be enough for the next floor.
+	exo.velocity = out * maxf(tune.through * lerpf(0.7, 1.0, power) * lerpf(1.0, 1.25, maxf(out.y, 0.0)), _came.dot(f))
 	exo.through = 0.35
 	exo.air_jumps = tune.air_jumps
 	exo.charges = minf(tune.charges, exo.charges + 1.0)
