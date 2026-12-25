@@ -21,6 +21,7 @@ var last_v := Vector3.ZERO
 var last_w := Vector3.ZERO
 var quiet := 0.0                      ## Seconds without a blow given or taken.
 var looked := 0                       ## The tick of `last_v`: slow ones are looked at in every second one.
+var pushed := -1                      ## The tick in which Phys.push last changed its speed.
 var place := Vector3.INF              ## Where it was when somebody looked whether it gets anywhere,
 var placed := 0.0                     ## and when to look again.
 var fading := false

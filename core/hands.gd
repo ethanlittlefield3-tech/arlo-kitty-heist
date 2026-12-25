@@ -274,7 +274,9 @@ func _look_ahead() -> void:
 		mark.left_size = 0.4
 	else:
 		var palm: Object = _of_belt(&"palm")
-		if palm != null and palm.has_method(&"would_take"):
+		# (With a torn-off piece in the fist that press only holds it up.)
+		var fist := is_instance_valid(moves) and moves.has_method(&"holding") and moves.call(&"holding") != null
+		if palm != null and not fist and palm.has_method(&"would_take"):
 			var body: Variant = palm.call(&"would_take")
 			if is_instance_valid(body):
 				mark.left = &"take"

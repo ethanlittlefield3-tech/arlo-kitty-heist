@@ -20,6 +20,9 @@ func plant(target: Node3D, at: Vector3, way: Vector3, which := -1) -> void:
 	on = target
 	shape = which
 	target.add_child(self)
+	# Rubble goes back into the pool when it crumbles, and comes out again as another piece.
+	if target.has_signal(&"gone"):
+		target.connect(&"gone", _left_behind)
 	var up := Vector3.UP if absf(way.y) < 0.95 else Vector3.RIGHT
 	global_transform = Transform3D(Basis.looking_at(way, up), at)
 	_way = way
@@ -89,6 +92,12 @@ func drive_home() -> void:
 		var tw := create_tween()
 		tw.tween_property(_mesh, "position:z", -LENGTH, 0.05)
 		tw.tween_callback(queue_free)
+	else:
+		queue_free()
+
+func _left_behind() -> void:
+	if set_in:
+		drop()
 	else:
 		queue_free()
 

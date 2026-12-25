@@ -403,7 +403,8 @@ func _new_piece(g: Array[BigPart], v: Vector3, w: Vector3, clear := 0.5) -> BigB
 	Game.home().add_child(b)
 	b.reset_physics_interpolation()
 	var at := b.global_transform * b.center_of_mass
-	b.let_go(v + w.cross(at - global_transform * center_of_mass), w)
+	# What stands may still be on its way: a wagon on the rails, the crane's arm.
+	b.let_go(velocity_at(at) if standing else v + w.cross(at - global_transform * center_of_mass), w)
 	_apart(b, clear)
 	if kg < 4000.0:
 		b._goes_later(pieces_stay)
@@ -440,7 +441,8 @@ func _drop_part(p: BigPart) -> void:
 	parts.erase(p)
 	for id in _owner_part.keys():
 		if _owner_part[id] == p:
-			remove_shape_owner(id)
+			# Not taken out: the shapes behind it keep their numbers, and with them whatever hangs there.
+			shape_owner_set_disabled(id, true)
 			_owner_part.erase(id)
 	if _looks.has(p):
 		_looks[p].queue_free()
@@ -509,11 +511,14 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 		if v < SLOWEST or (thrown and mine.dot(normal) > 0.0):
 			continue                       # Only a touch, or it was thrown away from it.
 		# A long thing lands bit by bit: each of its parts has a landing of its own.
-		var key := hash([other.get_instance_id(), _part_of_shape(state.get_contact_local_shape(i)).n if parts.size() > 1 else 0])
+		var mine_part := _part_of_shape(state.get_contact_local_shape(i))
+		if mine_part == null and parts.size() > 1:
+			continue                       # a touch of a shape that came off this very tick
+		var key := hash([other.get_instance_id(), mine_part.n if parts.size() > 1 else 0])
 		if now - int(_touched.get(key, -1000)) < (1.0 if thrown else AGAIN * 60.0):
 			continue
 		_touched[key] = now
-		_todo.append({"other": other, "at": at, "own": own, "v": v, "dir": (mine - theirs).normalized(), "n": normal, "shape": state.get_contact_collider_shape(i), "mine": _part_of_shape(state.get_contact_local_shape(i))})
+		_todo.append({"other": other, "at": at, "own": own, "v": v, "dir": (mine - theirs).normalized(), "n": normal, "shape": state.get_contact_collider_shape(i), "mine": mine_part})
 	if _touched.size() > 80:
 		_touched.clear()
 
@@ -567,7 +572,8 @@ func _crash(c: Dictionary) -> void:
 	var broke := false
 	if Game.args.has("crashes"):
 		print("%d %s meets %s: %.0f points, own %.1f, %.1f m/s at %s" % [Engine.get_physics_frames(), name, other.name, points, c.own, c.v, (c.at as Vector3).round()])
-	if c.own > SLOWEST and not other is BigBody:
+	# (A thrown piece has given its blow already: robots/finish/piece_flight.gd says so with `struck`.)
+	if c.own > SLOWEST and not other is BigBody and Wreck.now >= float(get_meta(&"struck", 0.0)):
 		var h := Hit.make(Hit.CRUSH, minf(points * crash_scale, 600.0), c.at, c.dir, by, self)
 		h.speed = c.v
 		h.shape = c.shape

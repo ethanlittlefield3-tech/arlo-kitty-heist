@@ -455,7 +455,7 @@ func _take(file: String) -> AudioStream:
 static func surface_of(what: Variant) -> StringName:
 	if what is StringName or what is String:
 		return StringName(what)
-	if what is Object and is_instance_valid(what) and what is Node:
+	if typeof(what) == TYPE_OBJECT and is_instance_valid(what) and what is Node:
 		var n: Node = what
 		if n.is_in_group(&"field"):
 			return &"field"

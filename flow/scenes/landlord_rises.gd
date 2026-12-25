@@ -230,6 +230,14 @@ func finish() -> void:
 	_place(stand, 99.0)
 	for p: RobotPart in boss.parts:
 		p.snap(p.goal)
+	# The house goes with them, and the physics server is told at once: left where the entrance
+	# had it, its storeys cross the square in one tick and shoot away whatever they touch.
+	var live: Breakable = boss.house.live
+	if live and live.frame:
+		var m: Transform3D = live.frame.global_transform * live.frame_inv
+		for b in live.storeys:
+			b.global_transform = m
+			b.force_update_transform()
 	boss.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_INHERIT
 	boss.reset_physics_interpolation()
 	boss.process_mode = _boss_mode

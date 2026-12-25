@@ -443,10 +443,11 @@ func leap() -> void:
 ## release, leap, mantle, lost, dead, respawn, plate
 func let_go(kind: StringName) -> void:
 	if state == State.HAULING:
-		_throw(kind)
-		if kind in [&"dead", &"respawn", &"plate"] and haul.has_method(&"drop"):
-			haul.call(&"drop")
+		if kind in [&"dead", &"respawn", &"plate"]:
+			haul.call(&"drop")                       # he is down, or needs the arm: it falls, it does not fly
 			_go_back(kind)
+		else:
+			_throw(kind)
 		return
 	if state != State.HELD:
 		if state == State.FLYING:

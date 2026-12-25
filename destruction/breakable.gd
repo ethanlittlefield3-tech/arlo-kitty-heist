@@ -344,8 +344,10 @@ func still_there(e: int, body: Node) -> bool:
 	var p := e >> 6
 	var c := (e & 63) - 1
 	if c < 0:
-		return state[p] == WHOLE or state[p] == LOOSE or (state[p] == CUT and (bits[p] as Bits).solid and body is BreakBody)
-	return state[p] == CUT and (bits[p] as Bits).where[c] >= 0
+		if state[p] == CUT:
+			return (bits[p] as Bits).solid and body is BreakBody
+		return (state[p] == WHOLE or state[p] == LOOSE) and slot[p] == _slot_of(body)
+	return state[p] == CUT and (bits[p] as Bits).where[c] == _slot_of(body)
 
 func info(e: int) -> Dictionary:
 	var p := e >> 6

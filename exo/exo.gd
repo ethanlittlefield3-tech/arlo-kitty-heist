@@ -229,7 +229,7 @@ func add_impulse(j: Vector3) -> void:
 
 ## Metres a second, straight on top of the speed.
 func kick(dv: Vector3) -> void:
-	velocity += dv
+	velocity = (velocity + dv).limit_length(tune.top)
 	if dv.y > 1.0:
 		_leave_floor()
 
@@ -940,11 +940,23 @@ func blast(at: Vector3, radius: float, push: float, damage: float, kind: StringN
 	q.shape = s
 	q.transform = Transform3D(Basis.IDENTITY, at)
 	q.collision_mask = SOLID | Layers.SHOTS
-	q.exclude = [get_rid()]
 	var told := {}
 	var paid := {}
 	var count := 0
-	var found := get_world_3d().direct_space_state.intersect_shape(q, 64)
+	# The server counts shapes, not bodies: a house of many walls fills the answer by itself, and
+	# the robots beside it are never told. So whoever has answered is left out and it is asked again.
+	var found: Array[Dictionary] = []
+	var seen: Array[RID] = [get_rid()]
+	var space := get_world_3d().direct_space_state
+	for turn in 6:
+		q.exclude = seen
+		var got := space.intersect_shape(q, 64)
+		for r in got:
+			if not seen.has(r.rid):
+				seen.append(r.rid)
+				found.append(r)
+		if got.size() < 64:
+			break
 	# The nearest first: a robot of many parts takes the wave once, where it is nearest.
 	found.sort_custom(func(a: Dictionary, c: Dictionary) -> bool: return _far_from(at, a.collider) < _far_from(at, c.collider))
 	for r in found:

@@ -302,6 +302,8 @@ func _unhandled_input(e: InputEvent) -> void:
 			Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 			Menu.call(&"sandbox")
 	elif e is InputEventMouseButton and e.pressed and not get_tree().paused:
+		if Menu.has_method(&"is_open") and Menu.call(&"is_open"):
+			return                       # a click beside the lines of the end card: the card keeps the mouse
 		_take_mouse()
 
 func _notification(what: int) -> void:
@@ -340,9 +342,8 @@ func _again(m: StringName) -> void:
 
 func _physics_process(_dt: float) -> void:
 	if is_instance_valid(exo) and exo.global_position.y < -25.0:
-		exo.global_transform = _start
+		exo.call(&"put", _start)
 		exo.set(&"velocity", Vector3.ZERO)
-		exo.reset_physics_interpolation()
 
 # ---------------------------------------------------------------- the cover while it builds
 
