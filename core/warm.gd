@@ -10,7 +10,8 @@ extends Node3D
 ## meshes, materials or nodes, and put the script's path in LISTS.
 ## `bash tests/speed/late.sh` says whether something was forgotten.
 
-const LISTS: Array[String] = ["res://gadgets/kit.gd", "res://destruction/big/big_things.gd", "res://robots/common/robot.gd", "res://fx/fx.gd"]
+const LISTS: Array[String] = ["res://gadgets/kit.gd", "res://destruction/big/big_things.gd", "res://robots/common/robot.gd", "res://fx/fx.gd",
+	"res://ui/hud.gd", "res://ui/menu/wall.gd"]
 const EXO := "res://exo/exo.tscn"
 const HIGH_UP := Vector3(0, 90, 0)      ## Above the roofs, in the sun, nothing in between.
 

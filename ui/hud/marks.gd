@@ -16,6 +16,8 @@ var _goal_on := false
 var _goal_t := 0.0
 var _look := 0.0
 var _t := 0.0
+var _big := 1.0
+var _low := 0.0                  # what the helmet's console covers at the bottom
 
 func _ready() -> void:
 	Game.robot_spawned.connect(_meet)
@@ -73,6 +75,8 @@ func _draw() -> void:
 	if not is_instance_valid(cam) or not cam.is_inside_tree():
 		return
 	ink.clear()
+	_big = words_big()
+	_low = (HelmetFrame.CONSOLE.y * k() * 0.5 + 0.055) * size.y if hud.helmet.framed() else 0.0
 	var words: Array = []
 	var w: float = hud.woke(0.8)
 	var inv := cam.global_transform.affine_inverse()
@@ -84,7 +88,7 @@ func _draw() -> void:
 		_goal_mark(cam, inv, w, words)
 	ink.put(self)
 	for l: Array in words:
-		Look.write(self, l[0], l[1], l[2], l[3], 0.5)
+		Look.write(self, l[0], l[1], roundi(l[2] * _big), l[3], 0.5)
 
 static func where(n: Node3D) -> Vector3:
 	return n.get_global_transform_interpolated().origin
@@ -122,15 +126,15 @@ func _tag(cam: Camera3D, inv: Transform3D, m: Dictionary, head: Vector3, dist: f
 	var p := cam.unproject_position(head)
 	p.y = clampf(p.y, 120.0, size.y - 180.0)
 	p.x = clampf(p.x, 90.0, size.x - 90.0)
-	var wide := lerpf(132.0, 74.0, clampf(dist / 90.0, 0.0, 1.0))
-	var r := Rect2(p.x - wide * 0.5, p.y - 9.0, wide, 7.0)
+	var wide := lerpf(132.0, 74.0, clampf(dist / 90.0, 0.0, 1.0)) * _big
+	var r := Rect2(p.x - wide * 0.5, p.y - 9.0, wide, 7.0 * _big)
 	ink.box(r.grow(2.5), 3.0, Color(Look.SOOT, 0.6 * a))
 	if m.late > m.hull + 0.004:
 		ink.box(Rect2(r.position, Vector2(wide * m.late, r.size.y)), 1.5, Color(Look.HOT, a))
 	if m.hull > 0.01:
 		ink.box(Rect2(r.position, Vector2(maxf(wide * m.hull, 4.0), r.size.y)), 1.5, Color(Look.INK, a))
 	var called := HudBoss.nice(str(m.node.get(&"hud_name"))) if m.node.get(&"hud_name") != null else ""
-	words.append([called, Vector2(p.x, r.position.y - 9.0), 22, Color(Look.INK, a)])
+	words.append([called, Vector2(p.x, r.position.y - 9.0 * _big), 22, Color(Look.INK, a)])
 
 ## Four cyan corners close in on an open weak spot.
 func _weak(cam: Camera3D, inv: Transform3D, at: Vector3, a: float) -> void:
@@ -152,21 +156,22 @@ func _weak(cam: Camera3D, inv: Transform3D, at: Vector3, a: float) -> void:
 func _rim(l: Vector3, dist: float, alert: bool, w: float) -> void:
 	if dist > FAR:
 		return
-	var p := rim(l, size)
+	var p := rim(l, size, _low)
 	var near := 1.0 - clampf(dist / 70.0, 0.0, 1.0)
 	var d := (p - mid()).normalized()
-	var big := lerpf(0.75, 1.35, near)
+	var big := lerpf(0.75, 1.35, near) * _big
 	ink.wedge(p + d * 14.0 * big, d, 24.0 * big, 32.0 * big, Color(Look.INK, w * (lerpf(0.45, 1.0, near) if alert else 0.35)), 2.5)
 
 ## Where on the rim of a picture of `s` a thing stands that the camera sees at `l` (its own axes).
-static func rim(l: Vector3, s: Vector2) -> Vector2:
+## `low` pixels at the bottom are taken.
+static func rim(l: Vector3, s: Vector2, low := 0.0) -> Vector2:
 	var d := Vector2(l.x, -l.y)
 	if l.z > 0.0:                                     # behind: down, and to its side
 		d = Vector2(l.x, absf(l.y) * 0.4 + l.z * 0.8)
 	if d.length() < 0.001:
 		d = Vector2.DOWN
 	d = d.normalized()
-	var h := Vector2(s.x * 0.42, s.y * 0.39)
+	var h := Vector2(s.x * 0.42, minf(s.y * 0.39, s.y * 0.5 - low) if d.y > 0.0 else s.y * 0.39)
 	return s * 0.5 + d / sqrt(pow(d.x / h.x, 2.0) + pow(d.y / h.y, 2.0))
 
 func _goal_mark(cam: Camera3D, inv: Transform3D, w: float, words: Array) -> void:
@@ -185,13 +190,13 @@ func _goal_mark(cam: Camera3D, inv: Transform3D, w: float, words: Array) -> void
 	var p := cam.unproject_position(at) if l.z < -0.2 else Vector2.INF
 	if p != Vector2.INF and Rect2(Vector2.ZERO, size).grow(-70.0).has_point(p):
 		var bob := sin(_t * 3.2) * 3.0 - drop * drop * 60.0
-		ink.wedge(p + Vector2(0, bob), Vector2.DOWN, 26.0, 34.0, Color(Look.HOT, a), 3.0)
+		ink.wedge(p + Vector2(0, bob), Vector2.DOWN, 26.0 * _big, 34.0 * _big, Color(Look.HOT, a), 3.0)
 		if l.length() > 12.0:
-			words.append(["%d m" % roundi(l.length()), p + Vector2(0, bob - 34.0), 20, Color(Look.INK, a)])
+			words.append(["%d m" % roundi(l.length()), p + Vector2(0, bob - 34.0 * _big), 20, Color(Look.INK, a)])
 		return
-	var q := rim(l, size)
+	var q := rim(l, size, _low)
 	var d := (q - mid()).normalized()
-	ink.wedge(q + d * 18.0, d, 32.0, 40.0, Color(Look.HOT, a), 3.0)
+	ink.wedge(q + d * 18.0, d, 32.0 * _big, 40.0 * _big, Color(Look.HOT, a), 3.0)
 
 func _marked_one(cam: Camera3D, inv: Transform3D, m: Dictionary, w: float, words: Array) -> void:
 	var at := where(m.node)

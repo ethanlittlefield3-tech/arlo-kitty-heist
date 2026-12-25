@@ -87,6 +87,25 @@ func _ready() -> void:
 	_mat.set_shader_parameter(&"word", Vector4(WORD.position.x, WORD.position.y, WORD.size.x, WORD.size.y))
 	set_process(false)
 
+## What is drawn once behind the loading cover: the wall in pieces, and its dust (core/warm.gd).
+static func warm_list() -> Array:
+	var flat := CanvasLayer.new()
+	flat.layer = -99
+	for path: String in ["wall", "dust"]:
+		var c := Control.new()
+		var m := ShaderMaterial.new()
+		m.shader = load("res://ui/menu/%s.gdshader" % path)
+		c.material = m
+		c.size = Vector2(32, 18)
+		var pieces := WallPieces.mesh(WallPieces.arrays(c.size, c.size * 0.5))
+		c.draw.connect(func() -> void:
+			if path == "wall":
+				c.draw_mesh(pieces, null)
+			else:
+				c.draw_rect(Rect2(Vector2.ZERO, c.size), Color.WHITE))
+		flat.add_child(c)
+	return [flat]
+
 # ---------------------------------------------------------------- what it can do
 
 ## Uncut and dark, with the letters drawn on it.

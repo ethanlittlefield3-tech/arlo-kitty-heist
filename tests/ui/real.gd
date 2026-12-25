@@ -63,6 +63,19 @@ func _free() -> void:
 	Game.spawn(&"hornet", Story.spot("air"))
 	await _frames(45)
 
+## Free play straight away, looking about: --yaw=90 --hull=0.4. The last picture is a sharp one.
+func _inside() -> void:
+	Menu.play(&"free")
+	await _frames(12)
+	Menu.wall.visible = false
+	var exo: Node3D = Game.exo
+	var eye: Object = exo.get(&"eye")
+	eye.set(&"yaw", deg_to_rad(float(Game.args.get("yaw", rad_to_deg(float(eye.get(&"yaw")))))))
+	exo.set(&"hull", 100.0 * float(Game.args.get("hull", 1.0)))
+	await _frames(16)
+	get_viewport().scaling_3d_scale = 1.0
+	await _frames(2)
+
 func _story() -> void:
 	Menu.play(&"story")
 	await _frames(150)
