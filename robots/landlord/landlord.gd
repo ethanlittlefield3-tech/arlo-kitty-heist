@@ -586,6 +586,16 @@ func _do_strain() -> void:
 				s.slid = 1.0
 
 
+## What pulls at a column works that column out and does no more: whoever stands on the deck and
+## walks away with the hook in one would else drag the whole robot along, and himself with it,
+## faster with every step.
+func _feel(dt: float) -> void:
+	for s in supports:
+		if is_instance_valid(s):
+			s.knock = Vector3.ZERO
+	super(dt)
+
+
 func _speed_of(n: Node3D) -> Vector3:
 	return n.get(&"velocity") if n is CharacterBody3D else Phys.velocity_at(n, n.global_position)
 
