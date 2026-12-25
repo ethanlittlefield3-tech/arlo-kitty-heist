@@ -4,8 +4,11 @@
 //   void fragment() { ...; LOOK_LIGHT; }        // as the last line, once NORMAL and ROUGHNESS are set
 //
 // It takes the place of Godot's flat light on what the sun does not reach, and dims the sky's
-// reflection where no sky can be seen. Three or four looks into one 3D texture. Where the volume
-// ends, or on the lowest quality, Godot's own light comes back by itself.
+// reflection where no sky can be seen. A few looks into one 3D texture. Where the volume ends, on the
+// lowest quality, or before the light has been worked out, Godot's own light comes back by itself.
+//
+// Smoke, dust and other things with no surface: `vec3 look_air(vec3 p)` is the light at a place in the
+// world, sun and all: multiply their color by it (unshaded).
 
 global uniform sampler3D light_box : filter_linear, repeat_disable;
 global uniform float light_on;
@@ -13,12 +16,13 @@ global uniform float light_on;
 const vec3 LIGHT_CELLS = vec3(240.0, 80.0, 240.0);
 const vec3 LIGHT_CORNER = vec3(-120.0, 0.0, -120.0);
 
-// at: metres from the volume's corner. face: +x -x +y -y +z -z, 6 = (sky seen, sun seen).
+// at: metres from the volume's corner. face: +x -x +y -y +z -z, 6 = (sky seen, sun seen, worked out).
 // Where a wall runs through a cell all of it is 0, so dividing by a leaves the wall's far side out.
 vec4 light_face(vec3 at, float face) {
 	return textureLod(light_box, vec3(at.xy / LIGHT_CELLS.xy, (clamp(at.z, 0.5, LIGHT_CELLS.z - 0.5) + face * LIGHT_CELLS.z) / (LIGHT_CELLS.z * 7.0)), 0.0);
 }
 
+// The light a surface that looks along n gets there.
 vec3 light_from(vec3 at, vec3 n) {
 	vec3 q = n * n;
 	vec4 x = light_face(at, n.x > 0.0 ? 0.0 : 1.0), y = light_face(at, n.y > 0.0 ? 2.0 : 3.0), z = light_face(at, n.z > 0.0 ? 4.0 : 5.0);
@@ -26,14 +30,18 @@ vec3 light_from(vec3 at, vec3 n) {
 	return exp2(x.rgb * k - 8.5) * q.x + exp2(y.rgb * k - 8.5) * q.y + exp2(z.rgb * k - 8.5) * q.z;
 }
 
+// 1 inside the volume, 0 outside, with a soft edge of three metres.
+float light_here(vec3 at) {
+	vec2 side = abs(at.xz - LIGHT_CELLS.xz * 0.5) - LIGHT_CELLS.xz * 0.5;
+	return light_on * clamp(-max(max(side.x, side.y), at.y - LIGHT_CELLS.y) / 3.0, 0.0, 1.0);
+}
+
 // p, n, flat_n in the world. irr: what to write to IRRADIANCE, rad: to RADIANCE.
 void look_light(vec3 p, vec3 n, vec3 flat_n, vec3 eye, float rough, out vec4 irr, out vec4 rad) {
 	irr = vec4(0.0);
 	rad = vec4(0.0);
-	if (light_on < 0.5) return;
 	vec3 at = p - LIGHT_CORNER + flat_n * 0.75;
-	vec2 side = abs(at.xz - LIGHT_CELLS.xz * 0.5) - LIGHT_CELLS.xz * 0.5;
-	float here = 1.0 - clamp(max(max(side.x, side.y), at.y - LIGHT_CELLS.y) / 3.0 + 1.0, 0.0, 1.0);
+	float here = light_here(at);
 	if (here <= 0.0) return;
 	vec4 air = light_face(at, 6.0);
 	if (air.a < 0.08) {                         // inside something thick: look further out
@@ -45,6 +53,17 @@ void look_light(vec3 p, vec3 n, vec3 flat_n, vec3 eye, float rough, out vec4 irr
 	vec3 r = reflect(eye, n);
 	float sky_seen = clamp(air.r / max(air.a, 0.02) * 2.2, 0.0, 1.0);
 	rad = vec4(light_from(at + r * 1.2, normalize(mix(r, n, rough * 0.5))), (1.0 - sky_seen) * here);
+}
+
+// The light in the air at p (world), from all sides, the sun's own with it.
+global uniform vec4 light_sun;
+vec3 look_air(vec3 p) {
+	vec3 at = p - LIGHT_CORNER;
+	float here = light_here(at);
+	vec4 air = light_face(at, 6.0);
+	vec3 all = (light_from(at, vec3(0.0, 1.0, 0.0)) + light_from(at, vec3(0.7071, 0.0, 0.7071)) + light_from(at, vec3(-0.7071, 0.0, -0.7071))) / 3.0;
+	all += light_sun.rgb * 0.28 * clamp(air.g / max(air.a, 0.05), 0.0, 1.0);
+	return mix(vec3(0.42, 0.44, 0.50) + light_sun.rgb * 0.16, all, here * step(0.05, air.a));
 }
 
 #define LOOK_LIGHT_N(FLAT) { \

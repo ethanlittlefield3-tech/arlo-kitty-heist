@@ -5,6 +5,7 @@ extends Node3D
 ##     draws every view once for each named setting (sun., env., vp., solid., road., glass., sky.)
 ## --cams=x,y,z:x,y,z:fov;...   places of your own.  --live  with breaking buildings.  --frames=3
 ## --near=40   works the light out only so far round the places (quick);  --rounds=3 of it
+## --light="lamps=3.0;bounce=1.2"   other numbers for look/light_volume.gd
 ## --break=x,y,z:radius:points;...   a second picture (_broken) after these blasts (with --live)
 
 const VIEWS := {
@@ -84,6 +85,11 @@ func _light(list: Array, rounds: int, r: float, batch: int) -> void:
 	var light := LightVolume.now
 	if light == null or not light.is_processing(): return
 	var t0 := Time.get_ticks_msec()
+	light._measure = false
+	if Game.args.has("light"):
+		for one in str(Game.args.light).split(";", false) if str(Game.args.light).contains("=") else []: light.set(one.get_slice("=", 0), str_to_var(one.get_slice("=", 1)))
+		var world := light._world()
+		RenderingServer.call_on_render_thread(func() -> void: light._rd.buffer_update(light._buf[&"world"], 0, world.size(), world))
 	light._batch = batch
 	light._per_frame = batch
 	if r <= 0.0:
@@ -96,6 +102,8 @@ func _light(list: Array, rounds: int, r: float, batch: int) -> void:
 				light._line_up(b, 0)
 		await get_tree().process_frame
 		while not light.quiet: await get_tree().process_frame
+	light.settled = true
+	light._show(1.0)
 	print("light: %d rounds in %.1f s" % [rounds, (Time.get_ticks_msec() - t0) / 1000.0])
 
 func _tweak(s: String) -> void:

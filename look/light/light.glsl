@@ -3,6 +3,7 @@
 clear = "#define CLEAR";
 splat = "#define SPLAT";
 far = "#define FAR";
+share = "#define SHARE";
 sun = "#define SUN";
 blur = "#define BLUR";
 light = "#define LIGHT";
@@ -11,10 +12,11 @@ light = "#define LIGHT";
 #version 450
 #VERSION_DEFINES
 
-// The light volume (look/light_volume.gd says what it is for). One file, six steps:
-//   clear  empties a region of the grid
+// The light volume (look/light_volume.gd says what it is for). One file, seven steps:
+//   clear  empties blocks of the grid
 //   splat  puts the walls and floors that still stand there back in
 //   far    how far it is from each empty brick to the next one with something in it
+//   share  which sixteen lamps matter most to each block
 //   sun    how much of the sun each metre of air sees
 //   blur   the same, two metres at a time, for rays that have come a long way
 //   light  how bright it is in each metre of air, looking six ways
@@ -30,8 +32,9 @@ const float PI = 3.14159265;
 // for `far`. w: bricks to the nearest brick that is not empty (too small is safe, only slower).
 layout(set = 0, binding = 0, std430) restrict buffer Bricks { uvec4 brick[]; };
 // Light, six ways (+x -x +y -y +z -z), one below the other in z: rgb = its brightness in stops, a = 1.
-// The seventh layer is (sky seen, sun seen, 0, 1). All of it is 0 where a wall runs through: whoever
-// reads it with a filter divides by a, and so mixes only what lies on his side of the wall.
+// The seventh layer is (sky seen, sun seen, 1 = worked out, 1). Where a wall runs through all of it is
+// 0 (but for `worked out`): whoever reads it with a filter divides by a, and so mixes only what lies on
+// his side of the wall.
 layout(set = 0, binding = 1, rgba8) uniform restrict image3D light;
 layout(set = 0, binding = 2, rgba8) uniform restrict image3D paint;      // color of what stands in a cell
 struct Box { vec4 at; vec4 x; vec4 y; vec4 z; };                         // at.w: color; x y z: axes, w: half sizes
@@ -40,7 +43,7 @@ layout(set = 0, binding = 4, std430) restrict readonly buffer Todo { uvec2 todo[
 const uint ALL = 0xffffffffu;
 struct Lamp { vec4 at; vec4 half_size; vec4 color; };                    // at.w: 1 = on; half_size.w: reach
 layout(set = 0, binding = 5, std430) restrict readonly buffer Lamps { Lamp lamp[]; };
-layout(set = 0, binding = 6, std430) restrict readonly buffer LampsOf { uint lamps_of[]; };   // 16 a block
+layout(set = 0, binding = 6, std430) restrict buffer LampsOf { uint lamps_of[]; };            // 16 a block
 layout(set = 0, binding = 7, std430) restrict readonly buffer Work { uvec4 work[]; };         // block, how much counts as new
 layout(set = 0, binding = 8, std140) uniform World {
 	vec4 sun_dir;        // towards the sun
@@ -254,6 +257,32 @@ void main() {
 #endif
 
 // ------------------------------------------------------------------------------------------------
+#ifdef SHARE
+layout(local_size_x = 6, local_size_y = 5, local_size_z = 6) in;
+
+void main() {
+	ivec3 b = ivec3(gl_GlobalInvocationID);
+	float best[16]; uint which[16];
+	for (int i = 0; i < 16; i++) { best[i] = 0.0; which[i] = 0xffffffffu; }
+	vec3 mid = (vec3(b) + 0.5) * 8.0;
+	for (uint i = 0u; i < push.rays; i++) {
+		Lamp l = lamp[i];
+		vec3 q = max(abs(l.at.xyz - mid) - 4.0, vec3(0.0));
+		float r2 = dot(q, q);
+		if (l.at.w <= 0.0 || r2 > l.half_size.w * l.half_size.w) continue;
+		vec3 h = l.half_size.xyz;
+		float power = max(l.color.r, max(l.color.g, l.color.b)) * (h.x * h.y + h.y * h.z + h.z * h.x) / max(r2, 4.0);
+		if (power <= best[15]) continue;
+		int k = 15;
+		for (; k > 0 && best[k - 1] < power; k--) { best[k] = best[k - 1]; which[k] = which[k - 1]; }
+		best[k] = power; which[k] = i;
+	}
+	int first = (b.x + 30 * (b.y + 10 * b.z)) * 16;
+	for (int i = 0; i < 16; i++) lamps_of[first + i] = which[i];
+}
+#endif
+
+// ------------------------------------------------------------------------------------------------
 #ifdef SUN
 layout(local_size_x = 8, local_size_y = 8) in;
 
@@ -336,7 +365,7 @@ void main() {
 	ivec3 block = ivec3(w.xyz);
 	ivec3 c = block * 8 + ivec3(gl_LocalInvocationID.xy, gl_WorkGroupID.y);
 	if (wall_in(c)) {
-		for (int k = 0; k < 7; k++) imageStore(light, ivec3(c.xy, c.z + k * CELLS.z), vec4(0.0));
+		for (int k = 0; k < 7; k++) imageStore(light, ivec3(c.xy, c.z + k * CELLS.z), k < 6 ? vec4(0.0) : vec4(0.0, 0.0, 1.0, 0.0));
 		return;
 	}
 	vec2 how = unpackHalf2x16(w.w);            // x: how much of what is found now counts, y: smoothing
@@ -365,6 +394,8 @@ void main() {
 	}
 	plus = max(plus, vec3(0.01)); minus = max(minus, vec3(0.01));
 	e[0] /= plus.x; e[1] /= minus.x; e[2] /= plus.y; e[3] /= minus.y; e[4] /= plus.z; e[5] /= minus.z;
+
+	for (int k = 0; k < 6; k++) e[k] += world.floor_light.rgb;
 
 	// lamps are asked one by one: a ray would hardly ever meet one
 	uint first = uint(block.x + 30 * (block.y + 10 * block.z)) * 16u;
@@ -410,6 +441,6 @@ void main() {
 	float seen_sky = open / max(up, 0.01);
 	ivec3 last = ivec3(c.xy, c.z + 6 * CELLS.z);
 	if (how.x < 1.0) seen_sky = mix(imageLoad(light, last).r, seen_sky, how.x);
-	imageStore(light, last, vec4(seen_sky + (float(h >> 22) / 1023.0 - 0.5) / 255.0, texelFetch(sun_box, c, 0).r, 0.0, 1.0));
+	imageStore(light, last, vec4(seen_sky + (float(h >> 22) / 1023.0 - 0.5) / 255.0, texelFetch(sun_box, c, 0).r, 1.0, 1.0));
 }
 #endif

@@ -38,7 +38,7 @@ func _ready() -> void:
 ## (core/quality.gd): shadow size and filter, SSIL, reflections, light shafts.
 func _best() -> void:
 	env.ssao_enabled = true; env.ssao_radius = 1.8; env.ssao_intensity = 2.2; env.ssao_power = 1.5; env.ssao_light_affect = 0.12; env.ssao_ao_channel_affect = 0.4
-	env.ssil_enabled = true; env.ssil_radius = 6.0; env.ssil_intensity = 0.9
+	env.ssil_enabled = false; env.ssil_radius = 6.0; env.ssil_intensity = 0.9
 	env.ssr_enabled = true; env.ssr_max_steps = 48; env.ssr_fade_in = 0.1; env.ssr_fade_out = 1.6
 	env.volumetric_fog_enabled = true
 	env.volumetric_fog_density = 0.0009; env.volumetric_fog_albedo = Color(0.95, 0.88, 0.80); env.volumetric_fog_emission = Color(0, 0, 0)

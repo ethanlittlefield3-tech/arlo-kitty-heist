@@ -14,8 +14,9 @@ extends Node
 ## The card does all of the work (look/light/light.glsl). Without a card, or on the lowest quality,
 ## the materials fall back to Godot's own light.
 ##
-##   LightVolume.add_lamp(at, size, light)      a lamp that belongs to no building part
-##   LightVolume.now.settled                    the first light has been worked out
+##   LightVolume.add_lamp(at, size, light)      a lamp that belongs to no building part (before it starts)
+##   LightVolume.now.settled                    the first light has been worked out, and is on
+##   ... -- --light                             use it although no card is there (pictures in software)
 
 const CELLS := Vector3i(240, 80, 240)
 const CORNER := Vector3(-120.0, 0.0, -120.0)
@@ -48,13 +49,15 @@ static var _more_lamps: Array[Array] = []
 var settled := false
 var quiet := true                       ## Nothing left to do.
 var budget := 1.2                       ## Milliseconds of the card's time a frame during play.
-var on := true: set = _switch
+var on := true
+var shown := 0.0                        ## How much of it is seen: it fades in once it is worked out.
 
 # what makes the light
 var sky := Color(1.0, 1.0, 1.0)         ## Tints and turns up the light of the sky.
 var bounce := 1.0                       ## How much light a surface throws back (1 = what its color says).
-var lamps := 1.0
+var lamps := 9.0                        ## Lamps do more in a room than their own brightness lets on.
 var ground := Color(0.10, 0.10, 0.10)   ## What the streets look like from afar.
+var least := Color(0.030, 0.033, 0.042) ## So much light there is in the darkest corner.
 
 var _rd: RenderingDevice
 var _pipe := {}                         # step -> [shader, pipeline, uniform set]
@@ -65,6 +68,8 @@ var _live := false                      # the card's side stands
 var _rows := PackedFloat32Array()       # boxes on their way to the card, 16 numbers each
 var _count := 0                         # boxes the card has
 var _lamp_rows := PackedFloat32Array()  # lamps, 12 numbers each
+var _lamp_count := 0
+var _bunches := {}                      # piece -> its lamps, [middle, size, light]
 var _houses: Array[Breakable] = []
 var _first: Array[PackedInt32Array] = []    # per house: the first box of each part
 var _cuts: Array[Dictionary] = []           # per house: part -> first box of its chunks
@@ -79,9 +84,10 @@ var _rounds := PackedByteArray()        # per block: rounds done
 var _sweep := 0                         # where the first rounds over everything stand
 var _sweep_round := 0
 var _round := 0
-var _batch := 200                       # blocks a frame while nobody plays yet
-var _per_frame := 12                    # blocks a frame during play, by what they cost here
-var _asked := {}                        # frame -> blocks, until the card has said how long they took
+var _batch := 120                       # blocks a frame while nobody plays yet
+var _per_frame := 10                    # blocks a frame during play
+var _pace := 0.0                        # blocks the card does in a millisecond, as measured
+var _measure := true
 
 static func add_lamp(at: Vector3, size: Vector3, light: Color) -> void:
 	_more_lamps.append([at, size, light])
@@ -109,19 +115,22 @@ func _exit_tree() -> void:
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	Wreck.changed.connect(_on_changed)
-	Quality.changed.connect(func(_l: int) -> void: _switch(on))
 	_start.call_deferred()              # the buildings go up in this same frame
 
-func _switch(yes: bool) -> void:
-	on = yes
-	if _live:
-		RenderingServer.global_shader_parameter_set(&"light_on", 1.0 if on and Quality.level != Quality.LOW else 0.0)
+## The lowest quality does without it. A machine with no card would only stand still for it.
+func wanted() -> bool:
+	return on and Quality.level != Quality.LOW
+
+func _show(much: float) -> void:
+	if much != shown:
+		shown = much
+		RenderingServer.global_shader_parameter_set(&"light_on", smoothstep(0.0, 1.0, much))
 
 # ================================================================ what the block is made of
 
 func _start() -> void:
 	_rd = RenderingServer.get_rendering_device()
-	if _rd == null:
+	if _rd == null or RenderingServer.get_video_adapter_type() == RenderingDevice.DEVICE_TYPE_CPU and not Game.args.has("light"):
 		settled = true
 		set_process(false)
 		return
@@ -137,10 +146,10 @@ func _start() -> void:
 	_look_round()
 	var boxes := _rows.to_byte_array()
 	_rows.clear()
-	var lamp_bytes := _lamp_rows.to_byte_array()
-	var of := _share_lamps()
-	RenderingServer.call_on_render_thread(_build.bind(boxes, _count, lamp_bytes, of))
-	print("Light: %d boxes, %d lamps, %.1f ms" % [_count, _lamp_rows.size() / 12, (Time.get_ticks_usec() - t0) / 1000.0])
+	_lamp_count = _lamp_rows.size() / 12
+	RenderingServer.call_on_render_thread(_build.bind(boxes, _count, _lamp_rows.to_byte_array(), _lamp_count))
+	_lamp_rows.clear()
+	print("Light: %d boxes, %d lamps, %.1f ms" % [_count, _lamp_count, (Time.get_ticks_usec() - t0) / 1000.0])
 
 ## Glass lets light through, and thin rods, rails and wires do not keep any out.
 static func _blocks(p: CityPiece, size: Vector3) -> bool:
@@ -165,17 +174,43 @@ func _add_lamp(at: Vector3, size: Vector3, light: Color) -> int:
 	_lamp_rows.append_array([o.x, o.y, o.z, 1.0, size.x * 0.5, size.y * 0.5, size.z * 0.5, reach, light.r, light.g, light.b, 0.0])
 	return _lamp_rows.size() / 12 - 1
 
-## The lamps on one part. Small ones close together count as one.
+## The lamps on one part.
 func _take_lamps(p: CityPiece, t: Transform3D, tint: Color) -> PackedInt32Array:
+	if not _bunches.has(p):
+		_bunches[p] = _bunch(p.lamps)
 	var out := PackedInt32Array()
-	for l: Array in p.lamps:
-		var s := SURFACE[l[3]]
-		var c: Color = l[2]
-		var k: float = l[4] * 2.2
+	var b := t.basis
+	for l: Array in _bunches[p]:
 		var size: Vector3 = l[1]
-		var b := t.basis
+		var c: Color = l[2]
 		out.append(_add_lamp(t * (l[0] as Vector3), (b.x * size.x).abs() + (b.y * size.y).abs() + (b.z * size.z).abs(),
-			Color(s.r * c.r * tint.r * k, s.g * c.g * tint.g * k, s.b * c.b * tint.b * k)))
+			Color(c.r * tint.r, c.g * tint.g, c.b * tint.b)))
+	return out
+
+## Glowing things that sit close together (the letters of a sign, the panes of a shop) shine as one.
+## In: [middle, size, color, surface, glow]. Out: [middle, size, light].
+static func _bunch(lamps_: Array[Array]) -> Array[Array]:
+	var by := {}
+	for l in lamps_:
+		var at: Vector3 = l[0]
+		var size: Vector3 = l[1]
+		var c: Color = l[2]
+		var s := SURFACE[l[3]]
+		var k: float = l[4] * 2.2
+		var area := size.x * size.y + size.y * size.z + size.z * size.x
+		var light := Color(s.r * c.r * k, s.g * c.g * k, s.b * c.b * k) * area
+		var key := Vector3i((at / 2.6).round()) if maxf(size.x, maxf(size.y, size.z)) < 2.0 else Vector3i((at * 10.0).round()) * 1000
+		if by.has(key):
+			var e: Array = by[key]
+			e[0] = (e[0] as AABB).merge(AABB(at - size * 0.5, size))
+			e[1] += light
+		else:
+			by[key] = [AABB(at - size * 0.5, size), light]
+	var out: Array[Array] = []
+	for e: Array in by.values():
+		var a: AABB = e[0]
+		var s := a.size
+		out.append([a.get_center(), s, (e[1] as Color) / maxf(s.x * s.y + s.y * s.z + s.z * s.x, 0.0001)])
 	return out
 
 func _take_plan(plan: CityPlan) -> void:
@@ -233,42 +268,9 @@ func _look_round() -> void:
 		for q in _blocks_in(AABB(c - Vector3.ONE, Vector3.ONE * (BLOCK + 2.0))):
 			_walls[q] = 1
 
-## Every block knows the sixteen lamps that matter most to it.
-func _share_lamps() -> PackedByteArray:
-	var best := {}
-	for id in _lamp_rows.size() / 12:
-		var o := id * 12
-		var at := Vector3(_lamp_rows[o], _lamp_rows[o + 1], _lamp_rows[o + 2])
-		var r := _lamp_rows[o + 7]
-		var power := maxf(_lamp_rows[o + 8], maxf(_lamp_rows[o + 9], _lamp_rows[o + 10])) * (_lamp_rows[o + 4] * _lamp_rows[o + 6] + _lamp_rows[o + 4] * _lamp_rows[o + 5] + _lamp_rows[o + 5] * _lamp_rows[o + 6])
-		var a := Vector3i(((at - Vector3.ONE * r) / BLOCK).floor()).clamp(Vector3i.ZERO, BLOCKS - Vector3i.ONE)
-		var b := Vector3i(((at + Vector3.ONE * r) / BLOCK).floor()).clamp(Vector3i.ZERO, BLOCKS - Vector3i.ONE)
-		for z in range(a.z, b.z + 1):
-			for y in range(a.y, b.y + 1):
-				for x in range(a.x, b.x + 1):
-					var mid := (Vector3(x, y, z) + Vector3.ONE * 0.5) * BLOCK
-					var d := maxf(mid.distance_to(at) - BLOCK * 0.6, 1.0)
-					var key := _block(Vector3i(x, y, z))
-					if not best.has(key):
-						best[key] = []
-					(best[key] as Array).append([power / (d * d), id])
-	var out := PackedInt32Array()
-	out.resize(BLOCKS.x * BLOCKS.y * BLOCKS.z * LAMPS_EACH)
-	out.fill(-1)
-	for key: int in best:
-		var l: Array = best[key]
-		if l.size() > LAMPS_EACH:
-			l.sort_custom(func(p: Array, q: Array) -> bool: return p[0] > q[0])
-		for i in mini(l.size(), LAMPS_EACH):
-			out[key * LAMPS_EACH + i] = l[i][1]
-	return out.to_byte_array()
-
-static func _block(b: Vector3i) -> int:
-	return b.x + BLOCKS.x * (b.y + BLOCKS.y * b.z)
-
 # ================================================================ the card's side (render thread)
 
-func _build(boxes: PackedByteArray, n: int, lamp_bytes: PackedByteArray, lamps_of: PackedByteArray) -> void:
+func _build(boxes: PackedByteArray, n: int, lamp_bytes: PackedByteArray, lamp_n: int) -> void:
 	var file := load("res://look/light/light.glsl") as RDShaderFile
 	if file == null or not file.base_error.is_empty():
 		push_error("The light volume's shader does not load: %s" % (file.base_error if file else "no file"))
@@ -279,7 +281,7 @@ func _build(boxes: PackedByteArray, n: int, lamp_bytes: PackedByteArray, lamps_o
 		_rd.buffer_update(_buf[&"box"], 0, boxes.size(), boxes)
 	_buf[&"todo"] = _rd.storage_buffer_create((MOST_BOXES + 1) * 8)
 	_buf[&"lamp"] = _rd.storage_buffer_create(maxi(lamp_bytes.size(), 48), lamp_bytes if lamp_bytes.size() > 0 else PackedByteArray())
-	_buf[&"of"] = _rd.storage_buffer_create(lamps_of.size(), lamps_of)
+	_buf[&"of"] = _rd.storage_buffer_create(ALL_BLOCKS * LAMPS_EACH * 4)
 	_buf[&"work"] = _rd.storage_buffer_create(BLOCKS.x * BLOCKS.y * BLOCKS.z * 16)
 	_buf[&"world"] = _rd.uniform_buffer_create(80, _world())
 	var f := RDTextureFormat.new()
@@ -319,7 +321,7 @@ func _build(boxes: PackedByteArray, n: int, lamp_bytes: PackedByteArray, lamps_o
 		all.append(_uniform(RenderingDevice.UNIFORM_TYPE_IMAGE, u[0], [_tex[u[1]]]))
 	all.append(_uniform(RenderingDevice.UNIFORM_TYPE_SAMPLER_WITH_TEXTURE, 9, [_buf[&"round"], sky_tex]))
 	all.append(_uniform(RenderingDevice.UNIFORM_TYPE_SAMPLER_WITH_TEXTURE, 10, [_buf[&"clamp"], _tex[&"sun"]]))
-	for step: StringName in [&"clear", &"splat", &"far", &"sun", &"blur", &"light"]:
+	for step: StringName in [&"clear", &"splat", &"far", &"share", &"sun", &"blur", &"light"]:
 		var spirv := file.get_spirv(step)
 		if spirv.compile_error_compute != "":
 			push_error("The light volume's step '%s': %s" % [step, spirv.compile_error_compute])
@@ -337,10 +339,10 @@ func _build(boxes: PackedByteArray, n: int, lamp_bytes: PackedByteArray, lamps_o
 		_run(&"splat", _push(), Vector3i(n, 1, 1))
 	for a in 3:
 		_run(&"far", _push(a), Vector3i(BRICKS.x / 8, BRICKS.y / 5, BRICKS.z / 8))
+	_run(&"share", _push(0, lamp_n), Vector3i(BLOCKS.x / 6, BLOCKS.y / 5, BLOCKS.z / 6))
 	_seen.texture_rd_rid = _tex[&"light"]
 	_live = true
 	RenderingServer.global_shader_parameter_set(&"light_box", _seen)
-	_switch(on)
 
 func _uniform(type: RenderingDevice.UniformType, binding: int, ids: Array) -> RDUniform:
 	var u := RDUniform.new()
@@ -357,8 +359,9 @@ func _world() -> PackedByteArray:
 	if sun:
 		var l := sun.light_color.srgb_to_linear() * sun.light_energy
 		c = Color(l.r, l.g, l.b)
+	RenderingServer.global_shader_parameter_set(&"light_sun", Vector4(c.r, c.g, c.b, 1.0))
 	return PackedFloat32Array([from.x, from.y, from.z, 0.0, c.r, c.g, c.b, 0.0, sky.r, sky.g, sky.b, lamps,
-		ground.r, ground.g, ground.b, bounce, 0.0, 0.0, 0.0, 0.0]).to_byte_array()
+		ground.r, ground.g, ground.b, bounce, least.r, least.g, least.b, 0.0]).to_byte_array()
 
 func _push(step := 0, rays := 0, turn := Quaternion.IDENTITY, seed_ := 0) -> PackedByteArray:
 	var p := PackedByteArray()
@@ -397,8 +400,11 @@ func _on_changed(area: AABB) -> void:
 		for b in _blocks_in(area.grow(0.6)):
 			_torn[b] = true
 
-func _process(_dt: float) -> void:
-	if not _live or not on or Quality.level == Quality.LOW:
+func _process(dt: float) -> void:
+	if not _live:
+		return
+	_show(move_toward(shown, 1.0 if settled and wanted() else 0.0, minf(dt, 0.05) / 0.6))
+	if not wanted():
 		return
 	var walls: Array = [] if _torn.is_empty() else _put_in_again()
 	var work := PackedInt32Array()
@@ -578,8 +584,31 @@ func _send(walls: Array, work: PackedByteArray, n: int, turn: Quaternion, round_
 			_rd.buffer_update(_buf[&"todo"], 0, list.size(), list)
 			_run(&"splat", _push(), Vector3i(list.size() / 8, 1, 1))
 	if n > 0:
+		if _measure:
+			_look_at_clock()
+			_rd.capture_timestamp("light volume 0")
 		_rd.buffer_update(_buf[&"work"], 0, work.size(), work)
 		var p := _push(0, RAYS, turn, round_)
 		_run(&"sun", p, Vector3i(n, 8, 1))
 		_run(&"blur", p, Vector3i(n, 1, 1))
 		_run(&"light", p, Vector3i(n, 8, 1))
+		if _measure:
+			_rd.capture_timestamp("light volume %d" % n)
+
+## How long did the blocks of a few frames ago take the card? That sets how many it gets.
+func _look_at_clock() -> void:
+	var from := -1
+	for i in _rd.get_captured_timestamps_count():
+		var what := _rd.get_captured_timestamp_name(i)
+		if not what.begins_with("light volume "):
+			continue
+		var n := int(what.substr(13))
+		if n == 0:
+			from = i
+		elif from >= 0:
+			var ms := (_rd.get_captured_timestamp_gpu_time(i) - _rd.get_captured_timestamp_gpu_time(from)) / 1000000.0
+			if ms > 0.01:
+				_pace = n / ms if _pace == 0.0 else lerpf(_pace, n / ms, 0.2)
+				_per_frame = clampi(int(_pace * budget), 3, 64)
+				_batch = clampi(int(_pace * 14.0), 40, 1500)
+			return

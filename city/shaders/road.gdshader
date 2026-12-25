@@ -40,7 +40,7 @@ void fragment() {
 	vec2 nb = texture(t_nrm, ub).rg * 2.0 - 1.0;
 	vec2 n = mix(texture(t_nrm, ua).rg * 2.0 - 1.0, vec2(nb.y, -nb.x), t);
 
-	alb *= 0.80 + 0.42 * g1.r;
+	alb *= (0.80 + 0.42 * g1.r) * 1.7;          // the photograph is of fresh asphalt; these streets are old
 	alb = mix(alb, vec3(0.045, 0.043, 0.045), clamp(marks.b * 1.1, 0.0, 0.85));
 	float rough = mix(orm.g, 0.58, clamp(marks.b, 0.0, 1.0));
 
