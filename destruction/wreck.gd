@@ -166,9 +166,11 @@ func weakest_support(near: Vector3, radius: float) -> Dictionary:
 
 ## A burst water tank: a wave that shoves everything and stuns robots.
 func burst(at: Vector3, dir: Vector3) -> void:
-	const FLOOD := "res://destruction/big/flood.gd"
-	if ResourceLoader.exists(FLOOD):
-		(load(FLOOD) as GDScript).call(&"start", at, dir)
+	if _flood:
+		_flood.call(&"start", at, dir)
+
+const FLOOD := "res://destruction/big/flood.gd"
+var _flood: GDScript
 
 ## While you hold, tether or steer a loose thing it is never cleaned up.
 func keep(body: RigidBody3D, on_ := true) -> void:
@@ -307,7 +309,10 @@ func prepare() -> void:
 		_finish(k)
 		if k.n > 1:
 			_set_of(k)
-	_grow_pool(160)
+	# Everything a collapse needs is made here, behind the loading cover: nothing in play.
+	_grow_pool(ROOM + 60)
+	if _flood == null and ResourceLoader.exists(FLOOD):
+		_flood = load(FLOOD)
 
 func _finish(k: WreckPiece) -> void:
 	if k.ready:
@@ -366,6 +371,7 @@ class CutSet extends RefCounted:
 	var used := 0
 	var spare := PackedInt32Array()
 	var dirty := false
+	var new := 8                 # pictures in which it is drawn although it is empty
 
 func _set_of(k: WreckPiece) -> CutSet:
 	if _cut_sets.has(k):
@@ -376,10 +382,11 @@ func _set_of(k: WreckPiece) -> CutSet:
 	s.mm.use_custom_data = true
 	s.mm.use_colors = true
 	s.mm.mesh = k.chunk_mesh
-	s.mm.instance_count = 16
+	s.mm.instance_count = 48
+	s.mm.custom_aabb = AABB(Vector3(-400, -60, -400), Vector3(800, 400, 800))
 	s.mm.physics_interpolation_quality = MultiMesh.INTERP_QUALITY_FAST
-	s.buf.resize(16 * 20)
-	for i in 16:
+	s.buf.resize(48 * 20)
+	for i in 48:
 		s.buf[i * 20 + 17] = 2.0
 	s.mm.buffer = s.buf
 	s.mm.visible_instance_count = 1
@@ -1127,11 +1134,20 @@ func _process(_dt: float) -> void:
 		if is_instance_valid(h):
 			h.hand_over()
 	redraw.clear()
+	# An empty set is drawn in its first pictures, behind the loading cover: whatever the card
+	# has to build for it is built there. After that it costs nothing until something is cut.
 	for s: CutSet in _cut_sets.values():
 		if s.dirty:
 			s.dirty = false
+			if s.used == s.spare.size():
+				s.used = 0
+				s.spare.clear()
 			s.mm.buffer = s.buf
 			s.mm.visible_instance_count = maxi(s.used, 1)
+			s.node.visible = s.used > 0 or s.new > 0
+		elif s.new > 0:
+			s.new -= 1
+			s.node.visible = s.used > 0 or s.new > 0
 
 func dt_since_tick() -> float:
 	return Engine.get_physics_interpolation_fraction() / Engine.physics_ticks_per_second

@@ -42,6 +42,8 @@ var mass_total := 0.0
 var glow := 1.0
 ## What it does about what is done to it: cables, rubble, walls in its way (robots/react).
 var react: RobotReact
+## How heavy it looks while it does all that: sway, flinch, sag, fall (motion/).
+var motion: RobotMotion
 
 var _by_id: Dictionary[StringName, RobotPart] = {}
 var _hooks: Dictionary[RobotPart, Array] = {}
@@ -62,6 +64,7 @@ func _ready() -> void:
 	_ready_robot()
 	react = RobotReact.of(self)
 	add_child(react)
+	motion = RobotMotion.of(self)
 
 
 # --- to fill in ----------------------------------------------------------------------------
@@ -180,9 +183,10 @@ func _unhooked(_part: RobotPart, _by: Node, _kind: StringName) -> void:
 	pass
 
 
-## What dying looks like. The default is to come apart.
-func _die(_hit: Hit) -> void:
-	drop_dead()
+## What dying looks like. The default is to fall over, or out of the sky, and to come apart there.
+func _die(hit: Hit) -> void:
+	if motion == null or not motion.go_down(hit):
+		drop_dead()
 
 
 # --- to call -------------------------------------------------------------------------------
@@ -406,6 +410,8 @@ static func nearest(at: Vector3, tree: SceneTree, group := &"robots", within := 
 
 func _physics_process(dt: float) -> void:
 	if dead:
+		if motion and motion.falling(dt):
+			return
 		_wreck += dt
 		if _wreck > 3.0 and not parts.any(func(p: Variant) -> bool: return is_instance_valid(p)):
 			queue_free()
@@ -434,6 +440,7 @@ func _physics_process(dt: float) -> void:
 		else:
 			p.goal = next
 	_pose(dt)
+	motion.apply(dt)
 	for p in parts.duplicate():
 		if not p.loose:
 			p.follow(dt)

@@ -14,6 +14,7 @@ var _start := Transform3D.IDENTITY
 var _grip := Vector3.ZERO          ## the grip, in the loose piece's own space
 var _out := Vector3.FORWARD        ## the way out, in the world, as the hand closed
 var _hinge := Vector3.UP           ## it bends round this, in the world
+var _far_edge := Vector3.ZERO      ## through here
 
 
 ## The spot of `thing` nearest to where the eye looks, or null.
@@ -59,6 +60,14 @@ func velocity() -> Vector3:
 	return Phys.velocity_at(on, grip()) if is_instance_valid(on) else Vector3.ZERO
 
 
+func lay_hand(eye: Vector3) -> void:
+	_palm = _flat_hand(on.global_transform, eye)
+
+
+func palm() -> Transform3D:
+	return Seen.at(_loose if is_instance_valid(_loose) else on) * _palm
+
+
 func grab() -> void:
 	var p := on.global_transform * at
 	_out = (on.global_basis * out).normalized()
@@ -71,14 +80,13 @@ func grab() -> void:
 	_loose.collision_mask = 0
 	_start = _loose.global_transform
 	_grip = _start.affine_inverse() * p
+	_palm = _start.affine_inverse() * on.global_transform * _palm
 	way = _loose.get_meta(&"rip_way", way)
 	# It bends round the edge farthest from the hand.
 	var far := _start.origin * 2.0 - p
 	var arm := (p - far).normalized()
 	_hinge = arm.cross(_out).normalized() if arm.cross(_out).length() > 0.1 else Vector3.UP
 	_far_edge = far
-
-var _far_edge := Vector3.ZERO
 
 
 ## First it swings open round its hinges, then they go and it comes straight out.
@@ -104,7 +112,3 @@ func let_go() -> void:
 
 func come_off(_by: Node3D) -> RigidBody3D:
 	return _loose
-
-
-func in_piece() -> Vector3:
-	return _grip

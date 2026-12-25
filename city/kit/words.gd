@@ -31,7 +31,7 @@ static func write(m: CityMesher, text: String, at: Vector3, h: float, thick := 0
 			m.quad(q[0], q[1], q[2], q[3])
 			if deep > 0.0:
 				var k := Vector3(0, 0, -deep)
-				if edge.a > 0.0: m.mat(&"metal", edge); m.quad(q[1] + k, q[0] + k, q[3] + k, q[2] + k)
+				if edge.a > 0.0: m.mat(&"metal", edge); m.quad(q[1] + k, q[0] + k, q[3] + k, q[2] + k); m.sun((q[0] + q[2] + k) * 0.5, Vector3((b - a).length(), t * 2.0, deep), Basis(Vector3.BACK, d.angle()))
 				for i in 4: m.quad(q[(i + 1) % 4], q[i], q[i] + k, q[(i + 1) % 4] + k)
 				m._layer = front[0]; m._col = front[1]; m._glow = front[2]
 		x0 += 5.6 * u * wide
