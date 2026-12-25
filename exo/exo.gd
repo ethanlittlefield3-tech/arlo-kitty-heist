@@ -76,7 +76,7 @@ var on_foot := false             ## standing on something this tick
 var mantling := false
 var bursting := 0.0              ## seconds of burst left
 var burst_dir := Vector3.ZERO
-var burning := false             ## the button stayed down after the burst: the thrusters go on
+var burning := false             ## the button stayed down after the burst: that dash goes on
 var through := 0.0               ## seconds in which the pieces of a broken wall do not stop it
 var wall := {}                   ## nearest wall in the air: normal, at, body, dist
 var scrape := false
@@ -102,6 +102,7 @@ var _burst_wait := 0.0
 var _burst_speed := 0.0
 var _burst_after := 0.0
 var _burn_in := INF              ## seconds until the thrusters go on burning
+var _burn_left := 0.0            ## how much longer this dash can be stretched
 var _burn_loop: Object
 var _nozzle: Marker3D
 var _no_snap := 0.0
@@ -629,7 +630,7 @@ func _refill_time() -> float:
 	return tune.refill_hanging if scrape or grapple.holding() else INF
 
 func _refill(dt: float) -> void:
-	if charges >= tune.charges or burning or _refill_time() == INF:
+	if charges >= tune.charges or _refill_time() == INF:
 		return
 	var had := int(charges)
 	charges = minf(tune.charges, charges + dt / _refill_time())
@@ -638,7 +639,7 @@ func _refill(dt: float) -> void:
 
 ## Seconds until the next dash is there; -1 when no timer runs: all there, or in free flight.
 func next_dash() -> float:
-	if charges >= tune.charges or burning or _refill_time() == INF:
+	if charges >= tune.charges or _refill_time() == INF:
 		return -1.0
 	return (1.0 - fposmod(charges, 1.0)) * _refill_time()
 
@@ -692,6 +693,7 @@ func _burst() -> void:
 	charges -= 1.0
 	_burst_wait = tune.burst_time + tune.burst_gap
 	_burn_in = tune.burst_time + tune.burn_wait
+	_burn_left = tune.burn_time
 	burst_dir = thrust_way()
 	_burst_speed = maxf(tune.burst, velocity.dot(burst_dir) + tune.burst_add)
 	_burst_after = minf(_burst_speed, maxf(tune.burst_exit, _burst_speed - tune.burst_add * 1.4))
@@ -704,20 +706,13 @@ func _burst() -> void:
 	thrust_changed.emit(charges)
 	Fx.play(&"thrust_burst", chest() - burst_dir * 0.7, 1.0, -burst_dir)
 
-## The button stayed down: the thrusters go on, and the stick and the eye steer them.
+## The button stayed down: the same dash goes on a little, and the stick and the eye steer it.
 func _burn(dt: float) -> void:
-	if _burn_in > 0.0 or charges <= 0.0:
-		if burning and charges <= 0.0:
-			_burn_in = INF                       # empty: a new press starts it again
-			Fx.play(&"thrust_empty", global_position)
-			thrust_changed.emit(charges)
+	if _burn_in > 0.0 or _burn_left <= 0.0:
 		_set_burning(false)
 		return
 	_set_burning(true)
-	var had := int(charges)
-	charges = maxf(0.0, charges - dt / tune.burn_time)
-	if int(charges) != had:
-		thrust_changed.emit(charges)
+	_burn_left -= dt
 	burst_dir = thrust_way()
 	if burst_dir.y > 0.05:
 		_leave_floor()

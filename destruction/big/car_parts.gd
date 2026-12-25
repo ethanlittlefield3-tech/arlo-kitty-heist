@@ -27,6 +27,8 @@ static func warm(kind: StringName) -> void:
 		bay(kind, look)
 		hood_back(kind, look)
 		whole_cut(kind, &"hood")
+	for d: Dictionary in look.get("panels", []):
+		whole_cut(kind, d.id)
 
 
 ## {car, piece}: a door or the hood cut out of a car that has everything and no dent, with the room
@@ -52,6 +54,12 @@ static func cut(car: Array, kind: StringName, id: StringName, open: bool, dents:
 		if open:
 			open_up(car, look, look.hood.z0, look.hood.z1)
 			room = bay(kind, look)
+	elif not panel(look, id).is_empty():
+		var d := panel(look, id)
+		piece = cut_panel(car, d)
+		back = panel_back(kind, d)
+		if open and d.has("room"):
+			room = hold(kind, look)
 	else:
 		var s := -1.0 if id == &"door_l" else 1.0
 		piece = cut_door(car, look, s)
@@ -86,6 +94,8 @@ static func spots(look: Dictionary) -> Array[Dictionary]:
 	if look.has("hood"):
 		var h: Dictionary = look.hood
 		out.append({"id": &"hood", "at": Vector3(0, h.y[0].y, h.z0), "out": Vector3(0, 0.8, -0.6), "kg": h.kg})
+	for d: Dictionary in look.get("panels", []):
+		out.append({"id": d.id, "at": d.at, "out": d.out, "kg": d.kg})
 	for i: int in look.wheels.size():
 		var w: Vector3 = look.wheels[i]
 		out.append({"id": StringName("wheel_%d" % i), "at": w, "out": Vector3(signf(w.x), 0, 0), "kg": 40.0 if look.wheel_r < 0.45 else 80.0})
@@ -130,6 +140,22 @@ static func cut_door(car: Array, look: Dictionary, s: float) -> Array:
 			keep.append_array(PackedInt32Array([idx[i], idx[i + 1], idx[i + 2]]))
 	got[Mesh.ARRAY_INDEX] = keep
 	return got
+
+
+## A flat piece with square corners: {id, box: AABB of what comes out, out: Vector3, at, kg}, `room`
+## when there is something to see behind it, `pane`: from which height it is a window.
+static func panel(look: Dictionary, id: StringName) -> Dictionary:
+	for d: Dictionary in look.get("panels", []):
+		if d.id == id:
+			return d
+	return {}
+
+
+static func cut_panel(car: Array, d: Dictionary) -> Array:
+	var b: AABB = d.box
+	var planes: Array[Plane] = [Plane(Vector3.RIGHT, b.end.x), Plane(Vector3.LEFT, -b.position.x), Plane(Vector3.UP, b.end.y),
+		Plane(Vector3.DOWN, -b.position.y), Plane(Vector3.BACK, b.end.z), Plane(Vector3.FORWARD, -b.position.z)]
+	return MeshCut.take(car, planes, b, func(_kind: int, _a: Vector3, _b: Vector3, _c: Vector3, _n: Vector3) -> bool: return true)
 
 
 static func cut_hood(car: Array, look: Dictionary) -> Array:
@@ -208,6 +234,68 @@ static func cabin(kind: StringName, look: Dictionary) -> Array:
 			var a1 := TAU * (k + 1) / 12.0
 			s.bar(hub + turn * Vector3(cos(a0), sin(a0), 0) * 0.18, hub + turn * Vector3(cos(a1), sin(a1), 0) * 0.18, 0.028)
 		s.bar(hub + turn * Vector3(-0.17, 0, 0), hub + turn * Vector3(0.17, 0, 0), 0.03).bar(hub, hub + turn * Vector3(0, 0, -0.25), 0.05)
+	_made[key] = s.arrays()
+	return _made[key]
+
+
+## The inside of a big one: `look.hold` = {z0, z1, half, low, top}, a truck's boxes or a bus's seats.
+static func hold(kind: StringName, look: Dictionary) -> Array:
+	var key := "hold_" + kind
+	if _made.has(key):
+		return _made[key]
+	var c: Dictionary = look.hold
+	var s := BigShape.new()
+	var bus: bool = c.has("seats")
+	s.paint(BigShape.TRIM if bus else BigShape.WOOD, Color(0.17, 0.18, 0.19) if bus else Color(0.33, 0.25, 0.17))
+	_room(s, c.z0, c.z1, c.half, c.low, c.top)
+	s.paint(BigShape.TRIM, Color(0.30, 0.30, 0.29))
+	s.quad(Vector3(-c.half, c.top, c.z0), Vector3(c.half, c.top, c.z0), Vector3(c.half, c.top, c.z1), Vector3(-c.half, c.top, c.z1), Vector3.DOWN)
+	if bus:
+		for z: float in c.seats:
+			for x: float in [-0.92, -0.48, 0.92]:
+				s.paint(BigShape.RUBBER, Color(0.10, 0.20, 0.36)).box(Vector3(0.40, 0.10, 0.40), Vector3(x, c.low + 0.42, z), Basis.IDENTITY, 0.03)
+				s.box(Vector3(0.40, 0.55, 0.08), Vector3(x, c.low + 0.72, z + 0.2), Basis(Vector3.RIGHT, 0.12), 0.03)
+			s.paint(BigShape.STEEL, Color(0.85, 0.62, 0.08)).bar(Vector3(0.45, c.low, z), Vector3(0.45, c.top, z), 0.035)
+	else:
+		for k in 5:
+			var z: float = lerpf(c.z0 + 0.2, c.z1 - 0.3, k / 4.0)
+			for x: float in [-1.0, 1.0]:
+				s.paint(BigShape.STEEL, GREY).box(Vector3(0.05, c.top - c.low, 0.07), Vector3(x * (c.half - 0.03), (c.top + c.low) * 0.5, z), Basis.IDENTITY, 0.0)
+		var r := RandomNumberGenerator.new()
+		r.seed = 11
+		for k in 7:
+			var side := r.randf_range(0.55, 0.95)
+			var at := Vector3(-0.62 + 0.62 * (k % 3), c.low + side * 0.5 + (0.95 if k > 5 else 0.0), c.z1 - 1.1 - 1.05 * (k / 3))
+			s.paint(BigShape.WOOD, Color(0.52, 0.38, 0.22) * r.randf_range(0.8, 1.1)).box(Vector3(minf(side, 0.6), side, side), at, Basis(Vector3.UP, r.randf_range(-0.12, 0.12)), 0.01)
+	_made[key] = s.arrays()
+	return _made[key]
+
+
+## The side of a panel nobody saw: its thickness, ribs, and the frame and the back of its window.
+static func panel_back(kind: StringName, d: Dictionary) -> Array:
+	var key := "panel_%s_%s" % [kind, d.id]
+	if _made.has(key):
+		return _made[key]
+	var b: AABB = d.box
+	var s := BigShape.new()
+	# As if it looked to +Z and was `wide` across: turned to where it belongs at the end.
+	var out: Vector3 = d.out
+	var wide: float = b.size.x if absf(out.z) > 0.5 else b.size.z
+	var face: float = d.face
+	s.at = Transform3D(Basis(Vector3.UP, atan2(out.x, out.z)), Vector3(b.get_center().x, 0, b.get_center().z) * (Vector3.ONE - out.abs()) + out * face)
+	var y0 := b.position.y + 0.005
+	var y1: float = d.get("pane", b.end.y - 0.005)
+	s.paint(BigShape.PAINT).box(Vector3(wide - 0.01, y1 - y0, 0.05), Vector3(0, (y0 + y1) * 0.5, -0.035), Basis.IDENTITY, 0.01)
+	s.paint(BigShape.STEEL, GREY)
+	for k in 3:
+		s.box(Vector3(wide * 0.92, 0.05, 0.03), Vector3(0, lerpf(y0, y1, 0.15 + 0.35 * k), -0.07), Basis.IDENTITY, 0.008)
+	if d.has("pane"):
+		var top := b.end.y - 0.005
+		s.paint(BigShape.RUBBER, INK)
+		for x: float in [-1.0, 1.0]:
+			s.box(Vector3(0.06, top - y1, 0.05), Vector3(x * (wide * 0.5 - 0.035), (top + y1) * 0.5, -0.035), Basis.IDENTITY, 0.01)
+		s.box(Vector3(wide - 0.01, 0.07, 0.05), Vector3(0, top - 0.035, -0.035), Basis.IDENTITY, 0.01)
+		s.paint(BigShape.GLASS, Color(0.06, 0.09, 0.10)).quad(Vector3(-wide * 0.5 + 0.06, y1, -0.03), Vector3(wide * 0.5 - 0.06, y1, -0.03), Vector3(wide * 0.5 - 0.06, top - 0.07, -0.03), Vector3(-wide * 0.5 + 0.06, top - 0.07, -0.03), Vector3(0, 0, -1))
 	_made[key] = s.arrays()
 	return _made[key]
 

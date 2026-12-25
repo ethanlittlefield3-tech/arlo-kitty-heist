@@ -25,6 +25,9 @@ const HOLE := 0.5              ## metres free round the crosshair
 const TEAR_REACH := 8.0        ## metres it pulls pieces out of a wall from
 const TEAR_AFTER := 0.45       ## seconds of nothing else to catch before it does
 const RIPPLE := 0.04           ## seconds between two throws
+const UP_TIME := 1.4           ## seconds after a slam in which what it threw up is easy to take
+const UP_REACH := 9.0
+const UP_CONE := 1.45          ## radians: from the sides too
 
 
 class Held extends RefCounted:
@@ -60,6 +63,7 @@ var _t := 0.0
 var _scan := 0
 var _spin := 0.0
 var _dry := 0.0                ## seconds since it last caught something
+var _up := 0.0                 ## seconds left in which things hang in the air after a slam
 var _stays := false            ## put into the hand while the button was up: it stays until thrown
 var _charge := 0.0             ## what the plate has stored, a tick ago
 var _throwing: Array[Held] = []
@@ -142,6 +146,11 @@ func take(body: Node3D) -> void:
 		_pose(&"palm")
 
 
+## The exo has slammed the ground: what lay around is in the air for a moment, and light to catch.
+func thrown_up(_at: Vector3, _level: float) -> void:
+	_up = UP_TIME
+
+
 ## The hook lets go of this: the open palm has it if it can. False when it is shut, or too full.
 func hand_over(body: Node3D) -> bool:
 	if not on or _stays or held.size() >= MOST or weight() + Phys.mass(body) > LOAD \
@@ -208,6 +217,7 @@ func _physics_process(delta: float) -> void:
 		if _sent[body] <= 0.0 or not is_instance_valid(body):
 			_sent.erase(body)
 	_throw_next(delta)
+	_up = maxf(_up - delta, 0.0)
 	if held.is_empty() and not on:
 		return
 	var plate: Object = exo.get(&"plate")
@@ -315,7 +325,8 @@ func _in_sight() -> Array[Node3D]:
 			if far < SHOT_REACH and off < SHOT_CONE and held.size() + shots.size() < MOST + 3 and _clear(xf.origin, mid, body):
 				shots.append(body)
 			continue
-		if off > CONE or far > REACH or held.size() >= MOST or body.has_meta(&"no_palm") or not Phys.movable(body):
+		var cone := UP_CONE if _up > 0.0 and far < UP_REACH and GadgetKit.speed(body).length_squared() > 2.0 else CONE
+		if off > cone or far > REACH or held.size() >= MOST or body.has_meta(&"no_palm") or not Phys.movable(body):
 			continue
 		var kg := Phys.mass(body)
 		var score := far * 0.5 + off * 26.0

@@ -2,7 +2,7 @@ extends Node3D
 ## How long each tick takes while big things move, in the real city, without a window:
 ##   tools/godot/godot --headless --path . --fixed-fps 60 res://tests/big/measure.tscn -- --do=cars
 ## --do=cars (six are kicked down the street), pile (one falls on others), hits (a blast between
-## the parked cars, then blows on one), crane, tower, wreck
+## the parked cars, then blows on one), crane, tower, wreck, idle
 
 func _ready() -> void:
 	Game.arena = self

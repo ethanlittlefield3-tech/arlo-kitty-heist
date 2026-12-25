@@ -2,6 +2,7 @@ shader_type spatial;
 // Banners and flags in the wind. UV.y runs from the hem that is tied (0) to the free one (1).
 render_mode cull_disabled, diffuse_burley, specular_disabled;
 #include "res://city/life/wind.gdshaderinc"
+#include "res://look/light.gdshaderinc"
 uniform float gust = 0.22;
 varying vec3 tone;
 
@@ -22,4 +23,5 @@ void fragment() {
 	ALBEDO = tone;
 	ROUGHNESS = 0.95;
 	BACKLIGHT = tone * 0.35;
+	LOOK_LIGHT;
 }
