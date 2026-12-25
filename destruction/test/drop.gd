@@ -40,11 +40,15 @@ func _ready() -> void:
 	var n := int(float(a.get("secs", "14")) * 60.0)
 	var most := 0
 	var rest := n                      # the tick from which on hardly anything moves
+	var under := {}                    # pieces that were in the ground
 	for i in n:
 		await get_tree().physics_frame
 		most = maxi(most, Wreck._awake)
 		if Wreck.moving.size() > 3:
 			rest = i + 1
+		for d in Wreck.live:
+			if d.house and d.topple == null and d.global_position.y < -2.0:
+				under[[d.slot, d.born]] = true
 		if a.has("who") and i % 60 == 0 and i >= 360:
 			_who_moves(i / 60)
 	Wreck.counting = false
@@ -66,7 +70,7 @@ func _ready() -> void:
 	var phys := clock.physics.duplicate()
 	phys.sort()
 	print("yardstick %.2f and %.2f ms (this machine changes its speed: compare only runs that are alike)" % [stick, yardstick()])
-	print("DROP %s: %d parts, went after %.2f s, at rest after %.1f s, %d still move, most awake %d | scripts usual %.2f, 1 in 100 %.1f, worst %.1f ms, %d of %d ticks over 6 | physics %.2f, %.1f, %.1f" % [house.name, house.count, went[0] / 60.0, rest / 60.0, Wreck.moving.size(), most,
+	print("DROP %s: %d parts, went after %.2f s, at rest after %.1f s, %d still move, %d were in the ground, most awake %d | scripts usual %.2f, 1 in 100 %.1f, worst %.1f ms, %d of %d ticks over 6 | physics %.2f, %.1f, %.1f" % [house.name, house.count, went[0] / 60.0, rest / 60.0, Wreck.moving.size(), under.size(), most,
 		sorted[sorted.size() / 2], sorted[int(sorted.size() * 0.99)], sorted[-1], over, sorted.size(), phys[phys.size() / 2], phys[int(phys.size() * 0.99)], phys[-1]])
 	for i in mini(int(a.get("top", "12")), order.size()):
 		var t: int = order[i]

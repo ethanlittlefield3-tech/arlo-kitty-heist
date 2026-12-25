@@ -550,18 +550,24 @@ func add_chunk(d: Debris, h: Breakable, e: int, to: Transform3D) -> void:
 	set_chunk(bt.base + c, d.slot, 0.0, minf(bt.hurt[c] / (k.hp * Breakable.CHUNK_HP), 1.0) * 0.5, 0.0)
 	d.add(k.hull_rid[c], to * h.rest[p], e + 1)
 
+## Nothing in the city lies below street level (0): a loose thing with its middle down here is in the
+## ground, where nobody sees it and the physics throws it about.
+const UNDER := -0.9
+
 ## In a block of more parts than this only what carries is solid.
 const BLOCK := 220
 
 ## Makes a loose body of whole parts and single chunks. `m` is where the thing they came from is
 ## now (rest space to world). Null when there is no room: then they are dust.
 func loosen(h: Breakable, whole: PackedInt32Array, bits: PackedInt32Array, m: Transform3D, v: Vector3, w: Vector3, must := false) -> Debris:
+	var mid: Vector3 = h._middle(whole, bits)
 	var small := whole.is_empty() and bits.size() < 4
 	if not small and whole.size() < 3:
 		small = h.weight_of(whole, bits) < 1800.0
-	if small and not must:
+	var under := (m * mid).y < UNDER        # A falling block left it behind in the ground.
+	if (small or under) and not must:
 		_made += 1
-		if _made > new_per_tick or _awake + _made > most_awake or live.size() > room:
+		if under or _made > new_per_tick or _awake + _made > most_awake or live.size() > room:
 			_to_dust(h, bits, m)
 			for p in whole:
 				h._vanish(p, _made < 40)
@@ -575,7 +581,6 @@ func loosen(h: Breakable, whole: PackedInt32Array, bits: PackedInt32Array, m: Tr
 	var s := d.slot
 	d.parts = whole
 	d.bits = bits
-	var mid: Vector3 = h._middle(whole, bits)
 	var kg := 0.0
 	var box := AABB(mid, Vector3.ZERO)
 	var to := Transform3D(Basis.IDENTITY, -mid)
@@ -1324,10 +1329,11 @@ func _tidy() -> void:
 		_drop_cut(e[1], e[2], e[3])
 	if Engine.get_physics_frames() % 6 == 0:
 		_look_under()
-	# Fell out of the world: a sixteenth of them is asked each tick.
+	# Fell out of the world, or got stuck in the ground: a sixteenth of them is asked each tick.
 	for i in range(moving.size() - 1 - Engine.get_physics_frames() % 16, -1, -16):
-		if moving[i].is_inside_tree() and moving[i].global_position.y < -30.0:
-			retire(moving[i])
+		var d := moving[i]
+		if d.is_inside_tree() and d.global_position.y < UNDER and d.topple == null and _is_under(d):
+			retire(d)
 	# Blocks that lost something: do they still hang together? A few pieces a tick, for all of them.
 	var looks := LOOKS
 	for d in moving:
@@ -1338,6 +1344,23 @@ func _tidy() -> void:
 		if looks <= 0 or live.size() != had:            # what came off is enough for one tick
 			break
 	_sweep()
+
+## Is all of it in the ground?
+func _is_under(d: Debris) -> bool:
+	if d.global_position.y + d.far < 0.0:
+		return true
+	var h := d.house
+	var m := d.at_rest()
+	var row := Vector3(m.basis.x.y, m.basis.y.y, m.basis.z.y)
+	var up := row.abs() * 0.5
+	for p in d.parts:
+		if m.origin.y + row.dot(h.middle[p]) + up.dot(h.box[p].size) > 0.1:
+			return false
+	for e in d.bits:
+		var bx := h._chunk_box(e >> 6, e & 63)
+		if m.origin.y + row.dot(bx.get_center()) + up.dot(bx.size) > 0.1:
+			return false
+	return true
 
 var _broom := 0
 
