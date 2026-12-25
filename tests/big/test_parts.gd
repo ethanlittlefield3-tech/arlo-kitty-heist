@@ -35,7 +35,9 @@ func run() -> void:
 			if far > 1.6 or box.size.length() > 3.6 or box.size.length() < 0.5 or not b.has_meta(&"rip_way") or _tris(b.parts[0].mesh) < 60:
 				check(false, "%s: %s is whole and in its place (%.1f m, %s)" % [kind, s.id, far, box.size])
 		var after: Array = MeshCut.arrays(same)
-		check(BigCar.park(kind, Transform3D.IDENTITY)._whole.mesh == same and (after[Mesh.ARRAY_VERTEX] as PackedVector3Array).size() == points and _tris(same) == before, "%s: the others of its kind stay whole" % kind)
+		var twin := BigCar.park(kind, Transform3D.IDENTITY)
+		check(twin._whole.mesh == same and (after[Mesh.ARRAY_VERTEX] as PackedVector3Array).size() == points and _tris(same) == before, "%s: the others of its kind stay whole" % kind)
+		twin.free()
 		check(c.rip_spots().is_empty(), "%s: nothing comes off twice" % kind)
 		check(c.rip_off(spots[0].id) == null, "%s: asking again gives nothing" % kind)
 		check(c.mass < kg, "%s: it is lighter now" % kind)
