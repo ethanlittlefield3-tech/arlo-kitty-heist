@@ -31,17 +31,15 @@ func _ready() -> void:
 	env.fog_light_color = Color(0.80, 0.60, 0.48); env.fog_light_energy = 0.9; env.fog_sun_scatter = 0.08; env.fog_aerial_perspective = 0.75; env.fog_sky_affect = 0.0
 	env.adjustment_enabled = true; env.adjustment_contrast = 1.06; env.adjustment_saturation = 1.08
 	var we := WorldEnvironment.new(); we.environment = env; add_child(we)
-	quality(int(Settings.get_value(&"quality")) if Settings.get_value(&"quality") != null else 1)
-	Settings.changed.connect(func(what: StringName, v: Variant) -> void: if what == &"quality": quality(int(v)))
+	_best()
 
-## 0 low, 1 medium, 2 high.
-func quality(q: int) -> void:
-	RenderingServer.directional_shadow_atlas_set_size([2048, 4096, 8192][q], q == 0)
-	RenderingServer.directional_soft_shadow_filter_set_quality([RenderingServer.SHADOW_QUALITY_SOFT_LOW, RenderingServer.SHADOW_QUALITY_SOFT_MEDIUM, RenderingServer.SHADOW_QUALITY_SOFT_HIGH][q])
+## Everything at its best. What a weaker card cannot afford is taken out again by `Quality`
+## (core/quality.gd): shadow size and filter, SSIL, reflections, light shafts.
+func _best() -> void:
 	env.ssao_enabled = true; env.ssao_radius = 1.8; env.ssao_intensity = 2.2; env.ssao_power = 1.5; env.ssao_light_affect = 0.12; env.ssao_ao_channel_affect = 0.4
-	env.ssil_enabled = q >= 1; env.ssil_radius = 6.0; env.ssil_intensity = 0.9
-	env.ssr_enabled = q >= 2; env.ssr_max_steps = 48; env.ssr_fade_in = 0.1; env.ssr_fade_out = 1.6
-	env.volumetric_fog_enabled = q >= 1
+	env.ssil_enabled = true; env.ssil_radius = 6.0; env.ssil_intensity = 0.9
+	env.ssr_enabled = true; env.ssr_max_steps = 48; env.ssr_fade_in = 0.1; env.ssr_fade_out = 1.6
+	env.volumetric_fog_enabled = true
 	env.volumetric_fog_density = 0.0009; env.volumetric_fog_albedo = Color(0.95, 0.88, 0.80); env.volumetric_fog_emission = Color(0, 0, 0)
 	env.volumetric_fog_anisotropy = 0.5; env.volumetric_fog_length = 170.0; env.volumetric_fog_detail_spread = 1.6; env.volumetric_fog_ambient_inject = 0.0; env.volumetric_fog_sky_affect = 0.25
 	env.volumetric_fog_temporal_reprojection_enabled = true
