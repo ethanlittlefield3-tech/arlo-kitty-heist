@@ -67,7 +67,11 @@ var _nest_hurt := 99.0
 var _burnout := 0.0
 var _eye_yaw := 0.0
 var _out: Array = []
-var _spins: Array[Node3D] = []
+var _tyres: Array[MeshInstance3D] = []
+var _spun := PackedFloat32Array([0, 0, 0, 0, 0, 0])      # radians, a tick ago
+var _fan: MeshInstance3D
+var _fan_at := 0.0
+var _lantern: SpotLight3D             # light out of its open door
 var _hum: RefCounted
 var _look: VehicleLook
 var _n := 0
@@ -123,13 +127,16 @@ func _build() -> void:
 		var rest := Vector3(s * 1.45, WHEEL_R, z)
 		var shapes := [VehicleLook.axle(0.62, 0.56)]
 		var id := StringName("wheel_%d" % i)
-		var looks := _look.of(&"wheel", [VehicleLook.axle(WHEEL_R, 0.62)], VehicleLook.BLACK)
-		var w := add_part(id, 180.0, frame, Transform3D(Basis.IDENTITY, rest - AT[&"chassis"]), looks, shapes)
+		var w := add_part(id, 180.0, frame, Transform3D(Basis.IDENTITY, rest - AT[&"chassis"]), _look.mesh(&"wheel"), shapes)
+		var tyre := w.get_child(0) as MeshInstance3D
+		# One mesh for all six; its hub looks out to the right.
+		tyre.rotation.y = PI if s < 0.0 else 0.0
+		VehicleLook.dirt(tyre, 0.7, true)
 		w.armor = 0.1
 		w.hp = 150.0
 		w.tear_force = 60000.0
 		_grip(w, Vector3(s * 0.3, 0, 0), Vector3(s, 0, 0))
-		_spins.append(w.get_child(0))
+		_tyres.append(tyre)
 		foot(w, rest - AT[&"chassis"], WHEEL_R, i < 2, i >= 2)
 	# Its lower edge is only drawn: it must not catch on the street when the nose dips.
 	var plow := _add(&"plow", 700.0, &"chassis", [VehicleLook.box(Vector3(3.5, 0.9, 0.7), Vector3(0, 0.25, 0))], VehicleLook.RED)
@@ -159,12 +166,56 @@ func _build() -> void:
 	_grip(eye, Vector3(0, 0.1, 0.3), Vector3.UP)
 	for p in parts:
 		p.max_hp = p.hp
+	_hang_in()
+
+
+## What hangs and turns on it: the fan behind the grille, mud flaps, chains, a light in the box.
+func _hang_in() -> void:
+	part(&"jack_l").get_child(0).rotation.y = PI
+	_fan = MeshInstance3D.new()
+	_fan.mesh = _look.mesh(&"fan")
+	# It turns round its own x: laid along the truck.
+	_fan.transform = Transform3D(Basis(Vector3.UP, PI * 0.5), Vector3(0, 0, -0.58))
+	VehicleLook.dirt(_fan, 2.0)
+	part(&"engine").add_child(_fan)
+	for s: float in [-1.0, 1.0]:
+		_hang(&"swing_flap", Vector3(s * 1.42, 0.16, 4.24))
+		_hang(&"swing_chain", Vector3(s * 0.5, -0.3, 4.7))
+	_lantern = SpotLight3D.new()
+	# In the box, looking out of the door: down the ramp and over the street behind it. It throws no
+	# shadow, so it hangs where little of it goes through the floor.
+	_lantern.transform = Transform3D(Basis(Vector3.UP, PI) * Basis(Vector3.RIGHT, -0.36), Vector3(0, 1.7, 0.4))
+	_lantern.spot_range = 13.0
+	_lantern.spot_angle = 36.0
+	_lantern.spot_angle_attenuation = 0.7
+	_lantern.spot_attenuation = 0.8
+	_lantern.light_color = Color(0.435, 0.953, 1.0)
+	_lantern.light_specular = 0.3
+	_lantern.shadow_enabled = false
+	_lantern.distance_fade_enabled = true
+	_lantern.distance_fade_begin = 60.0
+	_lantern.distance_fade_length = 15.0
+	_lantern.visible = false
+	part(&"hive").add_child(_lantern)
+
+
+func _hang(id: StringName, at: Vector3) -> void:
+	var m := MeshInstance3D.new()
+	m.name = String(id)
+	m.mesh = _look.mesh(id)
+	m.position = at
+	VehicleLook.dirt(m, 1.0, true)
+	part(&"chassis").add_child(m, true)
 
 
 func _add(id: StringName, kg: float, on: StringName, shapes: Array, color := VehicleLook.DARK, lit := false) -> RobotPart:
 	var h := part(on) if on != &"" else null
 	var rest: Vector3 = AT[id] - (AT[on] if h else Vector3.ZERO)
-	return add_part(id, kg, h, Transform3D(Basis.IDENTITY, rest), _look.of(id, shapes, color, lit), shapes)
+	var p := add_part(id, kg, h, Transform3D(Basis.IDENTITY, rest), _look.of(id, shapes, color, lit), shapes)
+	for c in p.get_children():
+		if c is GeometryInstance3D:
+			VehicleLook.dirt(c, AT[id].y)
+	return p
 
 
 func _ready() -> void:
@@ -749,16 +800,15 @@ func _pose(dt: float) -> void:
 			goes = 0.0
 		elif _burnout > 0.0 and f.locks:
 			goes = 15.0
-		f.spin = wrapf(f.spin + goes / WHEEL_R * dt, -PI, PI)
+		_spun[i] = f.spin
+		f.spin += goes / WHEEL_R * dt
 		f.part.goal = core.goal * Transform3D(Basis(Vector3.UP, yaw), f.part.rest.origin + Vector3.UP * (f.lift - 0.12 * jacks))
-		_spins[i].transform.basis = Basis(Vector3.RIGHT, -f.spin) * Basis(Vector3.BACK, PI * 0.5 if not _look.has(&"wheel") else 0.0)
 	if has(&"hive"):
 		var h := part(&"hive")
-		if swell > 0.0:
-			var k := swell * 0.05 * (1.0 + 0.4 * sin(t * 40.0))
-			for c in h.get_children():
-				if c is MeshInstance3D:
-					(c as MeshInstance3D).scale = Vector3(1.0 + k, 1.0 + k * 0.7, 1.0 + k * 0.4)
+		# It breathes, always.
+		var box := h.get_child(0) as GeometryInstance3D
+		box.set_instance_shader_parameter(&"swell", maxf(swell, 0.07 + 0.05 * sin(Engine.get_physics_frames() * 0.03)))
+		box.set_instance_shader_parameter(&"heat", smoothstep(0.25, 1.0, swell))
 		if has(&"door"):
 			part(&"door").goal = h.goal * Transform3D(Basis(Vector3.RIGHT, RAMP * _fall(door)), part(&"door").rest.origin)
 	for id: StringName in [&"jack_l", &"jack_r"]:
@@ -774,8 +824,24 @@ func _pose(dt: float) -> void:
 		var to := react.looks_at if react.looks_at.is_finite() else target_at()
 		_eye_yaw = lerp_angle(_eye_yaw, clampf(bearing(to), -2.6, 2.6) if can_act() else sin(t * 2.3) * 0.5, 1.0 - exp(-8.0 * dt))
 		e.goal = core.goal * Transform3D(Basis(Vector3.UP, _eye_yaw), e.rest.origin)
+	if has(&"hive"):
+		var shines := (clampf(door * 1.3 - 0.1, 0.0, 1.0) if has(&"door") else 1.0) * glow
+		_lantern.visible = shines > 0.02
+		_lantern.light_energy = shines * 6.0
 	if _hum:
 		_hum.set(&"level", clampf(0.25 + absf(pace_now) / FAST * 0.6 + _burnout * 0.5, 0.0, 1.0))
+
+
+func _process(dt: float) -> void:
+	# Between two ticks too, or the wheels flicker.
+	var k := Engine.get_physics_interpolation_fraction()
+	for i in feet.size():
+		if absf(feet[i].spin - _spun[i]) > 0.0001 and is_instance_valid(_tyres[i]) and not feet[i].part.loose:
+			var a := lerpf(_spun[i], feet[i].spin, k)
+			_tyres[i].set_instance_shader_parameter(&"turn", fposmod(a if i % 2 == 0 else -a, TAU))
+	if not stalled and not dead and is_instance_valid(_fan):
+		_fan_at = fposmod(_fan_at + dt * (9.0 + absf(pace_now) + _burnout * 14.0), TAU)
+		_fan.set_instance_shader_parameter(&"turn", _fan_at)
 
 
 ## The door falls: slow at first, then all at once.

@@ -182,7 +182,7 @@ func _hang_in() -> void:
 		var belt_ := _look.many(&"shoe", links, true, load(BELT))
 		# The shoes are laid out by the graphics card: this is where they can be.
 		belt_.multimesh.custom_aabb = AABB(Vector3(-0.55, -1.0, -3.1), Vector3(1.1, 2.0, 6.2))
-		_dirt(belt_, 1.0, true)
+		VehicleLook.dirt(belt_, 1.0, true)
 		tr.add_child(belt_)
 		_belts.append(belt_)
 		var ends: Array[Transform3D] = [_at(0, 0, -2.1), _at(0, 0, 2.1)]
@@ -190,14 +190,14 @@ func _hang_in() -> void:
 		var small: Array[Transform3D] = [_at(0, -0.53, 1.3), _at(0, -0.53, 0.4), _at(0, -0.53, -0.5), _at(0, -0.53, -1.4)]
 		_rollers.append(_look.many(&"roller", small))
 		for m: MultiMeshInstance3D in [_sprockets.back(), _rollers.back()]:
-			_dirt(m, 1.1, true)
+			VehicleLook.dirt(m, 1.1, true)
 			tr.add_child(m)
 	# One lies the other way round, so they turn towards each other.
 	var two: Array[Transform3D] = [
 		Transform3D(Basis(Vector3.UP, PI * 0.5), Vector3(-0.4, 0.13, 0.03)),
 		Transform3D(Basis(Vector3.UP, -PI * 0.5), Vector3(0.4, 0.13, 0.03))]
 	_mixers = _look.many(&"mixer", two)
-	_dirt(_mixers, 1.2, true)
+	VehicleLook.dirt(_mixers, 1.2, true)
 	part(&"throat").add_child(_mixers)
 	_ember = OmniLight3D.new()
 	_ember.position = Vector3(0, 0.45, 0)
@@ -212,17 +212,11 @@ func _hang_in() -> void:
 	part(&"throat").add_child(_ember)
 	for c in part(&"drum").get_children():
 		if c is GeometryInstance3D:
-			_dirt(c, 1.25, true)
+			VehicleLook.dirt(c, 1.25, true)
 
 
 func _at(x: float, y: float, z: float) -> Transform3D:
 	return Transform3D(Basis.IDENTITY, Vector3(x, y, z))
-
-
-## How high over the street a piece is decides how much it is splashed with concrete.
-func _dirt(g: GeometryInstance3D, high: float, even := false) -> void:
-	g.set_instance_shader_parameter(&"stands", high)
-	g.set_instance_shader_parameter(&"even", 1.0 if even else 0.0)
 
 
 func _add(id: StringName, kg: float, on: StringName, shapes: Array, color := VehicleLook.DARK, lit := false) -> RobotPart:
@@ -231,7 +225,7 @@ func _add(id: StringName, kg: float, on: StringName, shapes: Array, color := Veh
 	var p := add_part(id, kg, h, Transform3D(Basis.IDENTITY, rest), _look.of(id, shapes, color, lit), shapes)
 	for c in p.get_children():
 		if c is GeometryInstance3D:
-			_dirt(c, AT[id].y)
+			VehicleLook.dirt(c, AT[id].y)
 	return p
 
 
