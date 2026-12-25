@@ -37,6 +37,26 @@ func run() -> void:
 	await ticks(3)
 	check(l.settled and l.shown == 0.0, "without a graphics card the game goes on with the plain light")
 
+	var was := [Quality.level, Quality.held, Quality.scale, LightVolume._too_much]
+	Quality.level = Quality.LOW
+	Quality.scale = 0.77
+	Quality.held = 3
+	l._on_level(Quality.LOW)
+	l._pace = 10.0
+	l._share()
+	var few := l._per_frame
+	check(l.wanted(), "the lowest quality has the light too")
+	Quality.held = 5
+	check(not l.wanted(), "and goes without it when the laptop still gets too little power")
+	Quality.held = 0
+	check(not l.wanted(), "for as long as the game runs")
+	Quality.level = Quality.HIGH
+	l._share()
+	check(l.wanted() and few * 2 < l._per_frame, "a better quality keeps it, and gives it more time after a hit (%d blocks, not %d)" % [l._per_frame, few])
+	Quality.level = was[0]; Quality.held = was[1]; Quality.scale = was[2]; LightVolume._too_much = was[3]
+	l._pace = 0.0
+	l._per_frame = 10
+
 	l._gather()
 	l._live = true
 	l._sweep_round = LightVolume.TRUST.size()

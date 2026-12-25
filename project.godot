@@ -78,9 +78,17 @@ light_on={
 "type": "float",
 "value": 0.0
 }
+light_paint={
+"type": "sampler3D",
+"value": ""
+}
 light_sun={
 "type": "vec4",
 "value": Vector4(4.2, 2.02, 0.68, 1)
+}
+light_from_sun={
+"type": "vec4",
+"value": Vector4(-0.8, 0.37, 0.47, 0)
 }
 wreck_bodies={
 "type": "sampler2D",

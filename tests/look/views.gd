@@ -2,7 +2,7 @@ extends Node3D
 ## Pictures of the block for judging light and materials: many places and many settings in one start.
 ##   ... res://tests/look/views.tscn -- --views=square,street --out=/tmp/look --size=960x540
 ## --try="soft:sun.light_angular_distance=0.2,env.ssil_enabled=false;hard:sun.shadow_blur=0.3"
-##     draws every view once for each named setting (sun., env., eye., vp., solid., glass., sky., global.)
+##     draws every view once for each named setting (sun., env., eye., vp., solid., glass., sky., air., global.)
 ## --cams=x,y,z:x,y,z:fov;...   places of your own.  --live  with breaking buildings.  --frames=3
 ## --near=40   works the light out only so far round the places (quick);  --rounds=3 of it
 ## --light="lamps=3.0;bounce=1.2"   other numbers for look/light_volume.gd
@@ -10,6 +10,7 @@ extends Node3D
 ## far. What brings eyes of its own (the exo) is a place too: "eye".
 ## --break=x,y,z:radius:points;...   a second picture (_broken) after these blasts (with --live)
 ## --again   a third one (_again) after starting over
+## --boxes=/tmp/boxes.json   no pictures: writes down every box of the buildings, for city/make/wet.py
 
 const VIEWS := {
 	"square": [Vector3(0, 2.2, 56), Vector3(-10, 16, -30), 80.0],
@@ -42,6 +43,9 @@ var eye_of: Camera3D
 
 func _ready() -> void:
 	var a: Dictionary = Game.args
+	if a.has("boxes"):
+		_boxes(str(a.boxes))
+		return
 	city = (load("res://city/city.tscn") as PackedScene).instantiate()
 	city.still = not a.has("live")
 	add_child(city)
@@ -89,6 +93,23 @@ func _ready() -> void:
 	if a.has("again"):
 		await _again()
 		for v in list: await _take(v, "again", int(a.get("frames", "2")))
+	get_tree().quit()
+
+## By building: twelve numbers for where a box stands, three for its size.
+func _boxes(file: String) -> void:
+	var all := {}
+	for plan: CityPlan in CityPlans.all():
+		var out := []
+		all[plan.id] = out
+		for part: CityPart in plan.parts:
+			var p := CityKit.piece(part.piece)
+			var t := plan.xf * part.xf
+			for i in p.box_size.size():
+				var q := t * p.box_xf[i]
+				var b := q.basis.orthonormalized()
+				var z := p.box_size[i]
+				out.append([q.origin.x, q.origin.y, q.origin.z, b.x.x, b.x.y, b.x.z, b.y.x, b.y.y, b.y.z, b.z.x, b.z.y, b.z.z, z.x, z.y, z.z])
+	FileAccess.open(file, FileAccess.WRITE).store_string(JSON.stringify(all))
 	get_tree().quit()
 
 ## Starting over, as the game does it: the block goes away and is built again.
@@ -149,6 +170,7 @@ func _tweak(s: String) -> void:
 		"env": _env().set(what, v)
 		"vp": get_viewport().set(what, v)
 		"sky": (_env().sky.sky_material as ShaderMaterial).set_shader_parameter(what, v)
+		"air": ((city.find_children("DustyAir", "FogVolume", true, false)[0] as FogVolume).material as ShaderMaterial).set_shader_parameter(what, v)
 		"solid": CityMats.solid().set_shader_parameter(what, v)
 		"glass": CityMats.glass().set_shader_parameter(what, v)
 		"atlas": RenderingServer.directional_shadow_atlas_set_size(int(v), true)

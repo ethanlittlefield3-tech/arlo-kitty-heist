@@ -11,6 +11,7 @@ uniform sampler2DArray t_nrm : filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2DArray t_orm : filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D t_grime : filter_linear_mipmap, repeat_enable;
 uniform sampler2D t_cracks : filter_linear_mipmap_anisotropic, repeat_enable;
+#include "res://city/shaders/wet.gdshaderinc"
 uniform float bump = 1.0;
 uniform float dirt = 1.0;
 // For things that move by themselves (cars, train, crates): textures stick to the mesh.
@@ -30,6 +31,12 @@ const float WORN[28] = float[28](0.30, 0.26, 0.10, 0.10, 0.24, 0.20, 0.25, 0.15,
 // What shows where a crack's lips chip off: the layer inside each surface, or -1 where nothing chips.
 const float INSIDE[28] = float[28](15.0, 15.0, 15.0, 20.0, 15.0, -1.0, -1.0, -1.0, -1.0, 11.0, 11.0, -1.0, 15.0, -1.0, -1.0, -1.0, -1.0, 15.0, -1.0, -1.0,
 	-1.0, 15.0, 15.0, 11.0, 15.0, -1.0, 11.0, 15.0);
+// How much of its color is taken out: under this sun wood and brick outshone the exo's orange.
+const float PALE[28] = float[28](0.0, 0.0, 0.0, 0.14, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.42, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
+	0.14, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
+// What rain runs off, or into: no puddles on it.
+const float DRY[28] = float[28](0.0, 0.0, 1.0, 0.0, 0.0, 0.4, 0.4, 0.4, 0.4, 0.0, 0.0, 0.1, 0.0, 1.0, 1.0, 0.3, 0.0, 0.0, 1.0, 0.4,
+	0.3, 0.0, 0.0, 0.0, 1.0, 1.0, 0.0, 1.0);
 const int SLAB = 21;
 const int LACQUER = 28;                     // smooth paint: a tint and a shine, no picture
 
@@ -70,6 +77,7 @@ void fragment() {
 
 	vec4 layer = vec4(uv, float(l), 0.0);
 	vec3 alb = texture(t_alb, layer.xyz).rgb;
+	alb = mix(alb, vec3(dot(alb, vec3(0.30, 0.59, 0.11))), PALE[l]);
 	vec3 orm = texture(t_orm, layer.xyz).rgb;
 	vec2 nxy = texture(t_nrm, layer.xyz).rg * 2.0 - 1.0;
 	if (smooth_) {
@@ -127,15 +135,27 @@ void fragment() {
 	}
 	alb = mix(alb, vec3(0.018, 0.016, 0.015) + alb * 0.12, scorch * smoothstep(0.15, 0.75, scorch * 0.9 + blot * 0.5));
 
+	// what lies flat under the open sky, where it was built: rain, damp, mud
+	vec3 where = (INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	vec3 w = vec3(0.0);
+	vec2 run_x = dFdx(rest_pos.xz), run_y = dFdy(rest_pos.xz);
+	if (n.y > 0.97 && DRY[l] < 0.9 && !smooth_ && dot(where - rest_pos, where - rest_pos) < 0.02) {
+		w = wet_here(rest_pos, run_x, run_y, (blot - 0.42) * 0.06 - (orm.r - 0.85) * 0.16 - DRY[l] * 0.2);
+		alb = wet_color(alb, w, blot);
+		orm.g = mix(mix(mix(orm.g, 0.92, w.z), 0.42, w.y * 0.8), 0.035, w.x);
+		orm.r = mix(orm.r, 1.0, w.x);
+		nxy *= 1.0 - w.x;
+	}
+
 	float metal = METAL[l] * orm.b * (1.0 - scorch);
 	if (l == 6 || l == 19) metal = METAL[l] * (1.0 - scorch);
 
 	ALBEDO = alb;
 	AO = orm.r;
 	AO_LIGHT_AFFECT = 0.35;
-	ROUGHNESS = clamp(orm.g + k * 0.12 * (blot - 0.4), 0.05, 1.0);
+	ROUGHNESS = clamp(orm.g + k * 0.12 * (blot - 0.4) * (1.0 - w.x), 0.035, 1.0);
 	METALLIC = metal;
-	SPECULAR = 0.45;
+	SPECULAR = mix(0.45, 0.65, w.x);
 	EMISSION = alb * v_glow * 2.2;
 
 	// bumps, without tangents in the mesh
@@ -149,5 +169,11 @@ void fragment() {
 	nxy = clamp(nxy + lip, vec2(-0.85), vec2(0.85));
 	float nz = sqrt(max(0.0, 1.0 - dot(nxy, nxy)));
 	NORMAL = normalize(t * (s * nxy.x * bump) - b * (s * nxy.y * bump) + NORMAL * nz);
-	LOOK_LIGHT_N(flat_n);
+	if (w.x > 0.02) {
+		vec2 waves = wet_waves(where.xz, length(VERTEX)) * w.x;
+		NORMAL = normalize(NORMAL + mat3(VIEW_MATRIX) * vec3(waves.x, 0.0, waves.y));
+		LOOK_WATER_N(flat_n);
+	} else {
+		LOOK_LIGHT_N(flat_n);
+	}
 }
