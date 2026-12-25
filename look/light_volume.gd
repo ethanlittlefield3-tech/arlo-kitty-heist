@@ -135,6 +135,14 @@ func _start() -> void:
 		set_process(false)
 		return
 	var t0 := Time.get_ticks_usec()
+	_gather()
+	var boxes := _rows.to_byte_array()
+	_rows.clear()
+	RenderingServer.call_on_render_thread(_build.bind(boxes, _count, _lamp_rows.to_byte_array(), _lamp_count))
+	print("Light: %d boxes, %d lamps, %.1f ms" % [_count, _lamp_count, (Time.get_ticks_usec() - t0) / 1000.0])
+
+## Everything that keeps light out or gives some off.
+func _gather() -> void:
 	if Wreck.houses.is_empty():
 		for plan: CityPlan in CityPlans.all():
 			_take_plan(plan)
@@ -143,17 +151,12 @@ func _start() -> void:
 			_take_house(h)
 	for l in _more_lamps:
 		_add_lamp(l[0], l[1], l[2])
-	_look_round()
-	var boxes := _rows.to_byte_array()
-	_rows.clear()
 	_lamp_count = _lamp_rows.size() / 12
-	RenderingServer.call_on_render_thread(_build.bind(boxes, _count, _lamp_rows.to_byte_array(), _lamp_count))
-	_lamp_rows.clear()
-	print("Light: %d boxes, %d lamps, %.1f ms" % [_count, _lamp_count, (Time.get_ticks_usec() - t0) / 1000.0])
+	_look_round()
 
 ## Glass lets light through, and thin rods, rails and wires do not keep any out.
-static func _blocks(p: CityPiece, size: Vector3) -> bool:
-	if p != null and (p.stuff == &"glass" or p.shadow == &"none"):
+static func _blocks(stuff: StringName, size: Vector3) -> bool:
+	if stuff == &"glass":
 		return false
 	var a := [size.x, size.y, size.z]
 	a.sort()
@@ -218,7 +221,7 @@ func _take_plan(plan: CityPlan) -> void:
 		var p := CityKit.piece(part.piece)
 		var t := plan.xf * part.xf
 		for i in p.box_size.size():
-			if _blocks(p, p.box_size[i]):
+			if _blocks(p.stuff, p.box_size[i]):
 				_add_box(t * p.box_xf[i], p.box_size[i], p.paint * part.tint)
 		if not p.lamps.is_empty():
 			_take_lamps(p, t, part.tint)
@@ -236,7 +239,7 @@ func _take_house(h: Breakable) -> void:
 		var p: CityPiece = CityKit.piece(k.id) if CityKit.has(k.id) else null
 		var paint := (p.paint if p else SURFACE[0]) * h.tint[i]
 		for q in k.box_size.size():
-			if _blocks(p, k.box_size[q]):
+			if _blocks(k.stuff, k.box_size[q]):
 				_add_box(h.rest[i] * k.box_xf[q], k.box_size[q], paint)
 		if p and not p.lamps.is_empty():
 			with[i] = _take_lamps(p, h.rest[i], h.tint[i])
@@ -404,19 +407,21 @@ func _process(dt: float) -> void:
 	if not _live:
 		return
 	_show(move_toward(shown, 1.0 if settled and wanted() else 0.0, minf(dt, 0.05) / 0.6))
-	if not wanted():
-		return
+	if wanted():
+		var job := next_job()
+		if not quiet:
+			_round += 1
+			var turn := Quaternion(Vector3(randfn(0, 1), randfn(0, 1), randfn(0, 1)).normalized(), randf() * TAU)
+			RenderingServer.call_on_render_thread(_send.bind(job[0], job[1], turn, _round))
+
+## What there is to do in this frame: [the walls to put in again, the blocks to light].
+func next_job() -> Array:
 	var walls: Array = [] if _torn.is_empty() else _put_in_again()
 	var work := PackedInt32Array()
 	if not _pick(work):
 		_go_on(work)
-	var n := work.size() / 4
-	quiet = n == 0 and walls.is_empty()
-	if quiet:
-		return
-	_round += 1
-	var turn := Quaternion(Vector3(randfn(0, 1), randfn(0, 1), randfn(0, 1)).normalized(), randf() * TAU)
-	RenderingServer.call_on_render_thread(_send.bind(walls, work.to_byte_array(), n, turn, _round))
+	quiet = work.is_empty() and walls.is_empty()
+	return [walls, work]
 
 ## Puts the walls that still stand into the blocks where something broke. What it answers with goes
 ## to the card: [blocks, boxes for them, new boxes, where those go, lamps that went out].
@@ -463,9 +468,9 @@ func _put_in_again() -> Array:
 		_light_again(b)
 	if list.size() / 2 > MOST_BOXES:
 		list.resize(MOST_BOXES * 2)
-	var fresh := _rows.to_byte_array()
-	_rows.clear()
-	return [blocks.to_byte_array(), list.to_byte_array(), fresh, from, out]
+	var fresh := _rows
+	_rows = PackedFloat32Array()
+	return [blocks, list, fresh, from, out]
 
 ## The boxes of a part that has been cut up, one a chunk. -1: there is no room left for them.
 func _cut_boxes(h: Breakable, p: int) -> int:
@@ -567,27 +572,28 @@ static func _halves(a: float, b: float) -> int:
 	return p.decode_s32(0)
 
 ## On the render thread: the walls first, then the light.
-func _send(walls: Array, work: PackedByteArray, n: int, turn: Quaternion, round_: int) -> void:
+func _send(walls: Array, work: PackedInt32Array, turn: Quaternion, round_: int) -> void:
 	if not _live:
 		return
 	if not walls.is_empty():
-		var blocks: PackedByteArray = walls[0]
-		var list: PackedByteArray = walls[1]
-		var fresh: PackedByteArray = walls[2]
+		var blocks: PackedInt32Array = walls[0]
+		var list: PackedInt32Array = walls[1]
+		var fresh: PackedFloat32Array = walls[2]
 		if not fresh.is_empty():
-			_rd.buffer_update(_buf[&"box"], walls[3] * 64, fresh.size(), fresh)
+			_rd.buffer_update(_buf[&"box"], walls[3] * 64, fresh.size() * 4, fresh.to_byte_array())
 		for id: int in walls[4]:
 			_rd.buffer_clear(_buf[&"lamp"], id * 48 + 12, 4)
-		_rd.buffer_update(_buf[&"work"], 0, blocks.size(), blocks)
-		_run(&"clear", _push(), Vector3i(blocks.size() / 16, 1, 1))
+		_rd.buffer_update(_buf[&"work"], 0, blocks.size() * 4, blocks.to_byte_array())
+		_run(&"clear", _push(), Vector3i(blocks.size() / 4, 1, 1))
 		if not list.is_empty():
-			_rd.buffer_update(_buf[&"todo"], 0, list.size(), list)
-			_run(&"splat", _push(), Vector3i(list.size() / 8, 1, 1))
+			_rd.buffer_update(_buf[&"todo"], 0, list.size() * 4, list.to_byte_array())
+			_run(&"splat", _push(), Vector3i(list.size() / 2, 1, 1))
+	var n := work.size() / 4
 	if n > 0:
 		if _measure:
 			_look_at_clock()
 			_rd.capture_timestamp("light volume 0")
-		_rd.buffer_update(_buf[&"work"], 0, work.size(), work)
+		_rd.buffer_update(_buf[&"work"], 0, work.size() * 4, work.to_byte_array())
 		var p := _push(0, RAYS, turn, round_)
 		_run(&"sun", p, Vector3i(n, 8, 1))
 		_run(&"blur", p, Vector3i(n, 1, 1))

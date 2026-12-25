@@ -2,6 +2,9 @@
 //
 //   #include "res://look/light.gdshaderinc"
 //   void fragment() { ...; LOOK_LIGHT; }        // as the last line, once NORMAL and ROUGHNESS are set
+//                          LOOK_LIGHT_N(n)      // when NORMAL was bent by hand: n = the plain one
+//                          LOOK_MIRROR_N(n)     // for glass and still water: the sky is mirrored only where
+//                                               // nothing stands in the way of it
 //
 // It takes the place of Godot's flat light on what the sun does not reach, and dims the sky's
 // reflection where no sky can be seen. A few looks into one 3D texture. Where the volume ends, on the
@@ -55,6 +58,34 @@ void look_light(vec3 p, vec3 n, vec3 flat_n, vec3 eye, float rough, out vec4 irr
 	rad = vec4(light_from(at + r * 1.2, normalize(mix(r, n, rough * 0.5))), (1.0 - sky_seen) * here);
 }
 
+// How far the sky stands open along r from `at`: 1 = nothing in the way. A mirror shows the sky only
+// there; elsewhere it shows (softly) the house across the street. Six looks: for glass and water.
+float light_open(vec3 at, vec3 r) {
+	float open = r.y < -0.02 ? 0.0 : 1.0;
+	float t = 2.5;
+	for (int i = 0; i < 6 && open > 0.0; i++) {
+		vec3 q = at + r * t;
+		vec2 side = abs(q.xz - LIGHT_CELLS.xz * 0.5) - LIGHT_CELLS.xz * 0.5;
+		if (max(max(side.x, side.y), q.y - LIGHT_CELLS.y) > 0.0) break;
+		vec4 air = light_face(q, 6.0);
+		open = min(open, smoothstep(0.03, 0.20, air.r) * smoothstep(0.35, 0.75, air.a));
+		t *= 1.95;
+	}
+	return open;
+}
+
+// As look_light, for a clear mirror.
+void look_mirror(vec3 p, vec3 n, vec3 flat_n, vec3 eye, out vec4 irr, out vec4 rad) {
+	irr = vec4(0.0);
+	rad = vec4(0.0);
+	vec3 at = p - LIGHT_CORNER + flat_n * 0.75;
+	float here = light_here(at);
+	if (here <= 0.0) return;
+	irr = vec4(light_from(at, n), here);
+	vec3 r = reflect(eye, n);
+	rad = vec4(light_from(at + r * 1.5, r), (1.0 - light_open(at, r)) * here);
+}
+
 // The light in the air at p (world), from all sides, the sun's own with it.
 global uniform vec4 light_sun;
 vec3 look_air(vec3 p) {
@@ -70,3 +101,6 @@ vec3 look_air(vec3 p) {
 	mat3 light_view = mat3(INV_VIEW_MATRIX); \
 	look_light((INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz, light_view * NORMAL, light_view * (FLAT), light_view * normalize(VERTEX), ROUGHNESS, IRRADIANCE, RADIANCE); }
 #define LOOK_LIGHT LOOK_LIGHT_N(NORMAL)
+#define LOOK_MIRROR_N(FLAT) { \
+	mat3 light_view = mat3(INV_VIEW_MATRIX); \
+	look_mirror((INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz, light_view * NORMAL, light_view * (FLAT), light_view * normalize(VERTEX), IRRADIANCE, RADIANCE); }
