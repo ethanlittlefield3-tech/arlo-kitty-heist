@@ -26,7 +26,9 @@ const WAYS := {
 	&"shake": "Shook it to pieces",
 	&"door": "Blocked its door",
 	&"supports": "Pulled out its supports",
-	&"shock": "Its own cables got it",
+	&"shock": "Put it on the mains",
+	&"wires": "Its own cables got it",
+	&"fire": "Burned it down",
 	&"puck": "Crushed it in a gravity well",
 	&"winch": "Reeled it into something",
 	&"hum": "Threw a humming slab at it",
@@ -72,6 +74,7 @@ func name_of(robot: Node3D, hit: Hit) -> StringName:
 		Hit.SHAKE: return &"shake"
 		Hit.TEAR: return &"tether"
 		Hit.SHOCK: return &"shock"
+		Hit.BURN: return &"fire"
 		Hit.FALL: return &"fall"
 		Hit.SHOT: return &"palm" if hit.by_player() else &""
 		Hit.BLAST: return &"palm" if is_instance_valid(via) and via.is_in_group(&"catchable") else &"bomb"

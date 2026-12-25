@@ -9,6 +9,8 @@ static var _cube: ArrayMesh
 static var _bodies := {}
 
 var _first := PackedInt32Array()          # part -> its first cube; the next part's first is the end
+var _buf := PackedFloat32Array()          # what the card was last given, 16 numbers a cube
+var _new := false
 
 ## `rest`: where each part is. `blocks`: for each part the places of a unit cube, in the part's space.
 static func of(rest: Array[Transform3D], blocks: Array, slot: int, area: AABB) -> CityShade:
@@ -25,14 +27,19 @@ static func of(rest: Array[Transform3D], blocks: Array, slot: int, area: AABB) -
 			buf[o + 4] = t.basis.x.y; buf[o + 5] = t.basis.y.y; buf[o + 6] = t.basis.z.y; buf[o + 7] = t.origin.y
 			buf[o + 8] = t.basis.x.z; buf[o + 9] = t.basis.y.z; buf[o + 10] = t.basis.z.z; buf[o + 11] = t.origin.z
 			buf[o + 12] = slot; o += 16
-	mm.buffer = buf; mm.physics_interpolation_quality = MultiMesh.INTERP_QUALITY_FAST
+	mm.buffer = buf; s._buf = buf; mm.physics_interpolation_quality = MultiMesh.INTERP_QUALITY_FAST
 	s.multimesh = mm; s.top_level = true; s.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	s.custom_aabb = area; s.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
 	return s
 
-## The same four numbers the part's own row gets.
-func show_part(p: int, c: Color) -> void:
-	for i in range(_first[p], _first[p + 1]): multimesh.set_instance_custom_data(i, c)
+## The same four numbers the part's own row gets. Handed over whole, once a picture: a single
+## `set_instance_*` would read everything back from the card first, and wait for it.
+func show_part(p: int, slot: float, mode: float, crack: float, shaking: float) -> void:
+	for i in range(_first[p], _first[p + 1]):
+		var o := i * 16 + 12; _buf[o] = slot; _buf[o + 1] = mode; _buf[o + 2] = crack; _buf[o + 3] = shaking; _new = true
+
+func hand_over() -> void:
+	if _new: _new = false; multimesh.buffer = _buf
 
 static func cube() -> ArrayMesh:
 	if _cube: return _cube

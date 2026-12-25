@@ -47,6 +47,7 @@ var _shocked := -9.0
 var _stumbled := -9.0
 var _look := Vector3.INF
 var _look_left := 0.0
+var _crackle := 0.0            # seconds the current still runs over it
 
 
 func _ready() -> void:
@@ -92,6 +93,11 @@ static func _box_of(s: Shape3D) -> AABB:
 ## Metres from its middle to its outside, on the street.
 func reach() -> float:
 	return maxf(_half.x, _half.z)
+
+
+## Its lowest place, in the world.
+func foot() -> Vector3:
+	return robot.core.global_transform * (_mid - Vector3.UP * _half.y)
 
 
 # ------------------------------------------------------------ fire and water
@@ -168,7 +174,21 @@ func zap(points: float, by: Node = null) -> void:
 	var h := Hit.make(Hit.SHOCK, points * conducts * (1.4 if wet > 0.0 else 1.0), robot.center(), Vector3.UP, by)
 	h.stun = clampf(points / 40.0, 0.4, 1.8)
 	Fx.play(&"kite_zap", h.at, clampf(points / 50.0, 0.4, 2.0), Vector3.UP)
+	_crackle = clampf(points / 50.0, 0.3, 1.1)
 	robot.take_hit(h)
+
+
+## Current that has nowhere to go runs over its outside for a moment.
+func _spark() -> void:
+	var a := _on_it()
+	Arc.between(a, a.lerp(_on_it(), randf_range(0.4, 1.0)))
+
+
+## Some place on its outside.
+func _on_it() -> Vector3:
+	var v := Vector3(randf_range(-1, 1), randf_range(-1, 1), randf_range(-1, 1))
+	v /= maxf(maxf(absf(v.x), absf(v.y)), maxf(absf(v.z), 0.01))
+	return robot.core.global_transform * (_mid + v * _half * 1.04)
 
 
 # ------------------------------------------------------------ what it touches, what touches it
@@ -179,6 +199,9 @@ func _on_touched(_part: RobotPart, other: Node3D, _impulse: float, at: Vector3, 
 	if other.is_in_group(&"field"):
 		_into_the_field(at, speed)
 		return
+	var charge := Mains.touch(other)
+	if charge > 0.0:
+		Elements.shock(robot, charge, Game.exo, at)
 	var p := other as RobotPart
 	if p == null or p.loose or p.robot == null or p.robot == robot or p.robot.dead:
 		return
@@ -265,6 +288,10 @@ func _feel(dt: float) -> void:
 	_t += dt
 	_n += 1
 	wet = maxf(wet - dt, 0.0)
+	if _crackle > 0.0:
+		_crackle -= dt
+		if _n % 4 == 0:
+			_spark()
 	_look_left = maxf(_look_left - dt, 0.0)
 	if fire > 0.0:
 		_burning(dt)
