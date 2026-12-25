@@ -423,9 +423,12 @@ def engine():
 
 
 def jack():
-    """A leg that comes down on the street: a square post in its sleeve, a foot with a rubber sole."""
+    """A leg that comes down on the street: a square post, a foot with a rubber sole. The stretch that its sleeve
+    hides glows: you see it only while the truck stands on its jacks, and there it is weak."""
     x, y = AT["jack"][0], AT["jack"][1]
-    o = [box((0.22, 0.24, 1.42), (x, y, 1.3), bevel=0.03, seg=1, paint=STEEL),
+    o = [box((0.22, 0.24, 0.42), (x, y, 0.81), bevel=0.03, seg=1, paint=STEEL),
+         box((0.17, 0.19, 0.62), (x - 0.01, y, 1.3), bevel=0.02, seg=1, paint=GLOW, glow=0.9),
+         box((0.22, 0.24, 0.42), (x, y, 1.8), bevel=0.03, seg=1, paint=STEEL),
          box((0.3, 0.32, 0.12), (x, y, 1.98), bevel=0.03, seg=1, paint=ACCENT),
          box((0.5, 0.56, 0.1), (x, y, 0.6), bevel=0.03, seg=1, paint=PLATE),
          box((0.46, 0.52, 0.06), (x, y, 0.53), bevel=0.01, seg=1, paint=RUBBER),

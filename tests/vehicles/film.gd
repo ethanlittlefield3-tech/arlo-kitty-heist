@@ -152,6 +152,20 @@ func _do(what: String) -> void:
 	match what:
 		"die": bot.die(Hit.make(Hit.PILE, 100.0, bot.center(), Vector3.FORWARD, exo))
 		"stun": bot.stun(2.5)
+		"guard":
+			# Its blow is caught on the plate.
+			bot.call(&"begin_wave" if bot is Paver else &"begin_ram")
+			await get_tree().create_timer(1.0 if bot is Paver else 1.6).timeout
+			bot.open_up(1.6, &"guard")
+		"track": bot.part(&"track_l").break_off(-bot.core.global_basis.x * 9000.0)
+		"tracks":
+			for id: StringName in [&"track_l", &"track_r"]:
+				bot.part(id).break_off(bot.core.global_basis.x * (-9000.0 if id == &"track_l" else 9000.0))
+			bot.idle = false
+		"jack":
+			bot.call(&"begin_unload")
+			await get_tree().create_timer(1.6).timeout
+			bot.part(&"jack_l").break_off(-bot.core.global_basis.x * 500.0)
 		"flip": bot.core.push(Vector3(1, 0.9, 0) * bot.core.mass * 9.0, bot.center() + Vector3.UP * 1.6)
 		_: bot.call(&"begin_" + StringName(what))
 
