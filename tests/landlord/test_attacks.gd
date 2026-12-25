@@ -6,9 +6,24 @@ func run() -> void:
 	exo.global_position = Vector3(4, 0, -14)
 	var r: Landlord = Game.spawn(&"landlord", Vector3.ZERO)
 	r._rest = 9999.0
+	var car := RigidBody3D.new()
+	car.mass = 1400.0
+	car.collision_layer = Layers.LOOSE
+	car.collision_mask = Layers.LOOSE_MASK
+	var box := CollisionShape3D.new()
+	box.shape = BoxShape3D.new()
+	box.shape.size = Vector3(1.8, 1.4, 4.2)
+	car.add_child(box)
+	add_child(car)
+	car.global_position = Vector3(-15, 0.72, -14)
 	await ticks(5)
 	r._start(Landlord.Do.SLAM)
-	await ticks(200)
+	var top := 0.0
+	for i in 200:
+		await ticks(1)
+		top = maxf(top, car.global_position.y)
+	check(top > 1.0 and top < 4.0, "It makes a car in the street hop, not fly (%.1f m)" % (top - 0.7))
+	car.queue_free()
 	check(exo.hits.size() >= 1, "The wave of a slam reaches a player in the street")
 	check(exo.global_position.y > -0.1, "and does not push them under it")
 	await ticks(120)

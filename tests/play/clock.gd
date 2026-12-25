@@ -11,6 +11,7 @@ var physics := PackedFloat32Array()
 var frame := PackedFloat32Array()
 var awake := PackedInt32Array()
 var on := true
+var slowest: Array[Dictionary] = []   ## the five slowest script ticks: {ms, secs}
 
 var _t0 := 0
 var _t1 := 0
@@ -56,7 +57,12 @@ func _close(now: int) -> void:
 func _ticked() -> void:
 	var now := Time.get_ticks_usec()
 	if on:
-		scripts.append((now - _t0) / 1000.0)
+		var ms := (now - _t0) / 1000.0
+		scripts.append(ms)
+		if slowest.size() < 5 or ms > float(slowest[-1].ms):
+			slowest.append({"ms": snappedf(ms, 0.1), "secs": snappedf(scripts.size() / 60.0, 0.1)})
+			slowest.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a.ms > b.ms)
+			slowest.resize(mini(slowest.size(), 5))
 		if scripts.size() % 10 == 0:
 			awake.append(moving())
 	_t1 = Time.get_ticks_usec()          # the count above belongs to neither share
@@ -78,12 +84,13 @@ func clear() -> void:
 	physics.clear()
 	frame.clear()
 	awake.clear()
+	slowest.clear()
 
 func numbers() -> Dictionary:
 	var most := 0
 	for n in awake:
 		most = maxi(most, n)
-	return {"scripts": spread(scripts), "physics": spread(physics), "frame": spread(frame), "awake_most": most, "ticks": scripts.size()}
+	return {"scripts": spread(scripts), "physics": spread(physics), "frame": spread(frame), "awake_most": most, "ticks": scripts.size(), "slowest": slowest}
 
 ## Milliseconds: the usual one, the one in a hundred, the worst.
 static func spread(of: PackedFloat32Array) -> Dictionary:

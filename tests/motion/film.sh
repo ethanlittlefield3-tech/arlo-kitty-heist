@@ -10,6 +10,6 @@ size=640x360
 for a in "$@"; do [[ $a == --size=* ]] && size=${a#--size=}; done
 mkdir -p "$(dirname "$out")"
 export VK_ICD_FILENAMES=${VK_ICD_FILENAMES:-/usr/share/vulkan/icd.d/lvp_icd.json}
-xvfb-run -a -s "-screen 0 ${size}x24" "$G" --path . --windowed --resolution "$size" --fixed-fps 60 --audio-driver Dummy --rendering-driver vulkan \
+timeout -k 5 100 xvfb-run -a -s "-screen 0 ${size}x24" "$G" --path . --windowed --resolution "$size" --fixed-fps 60 --audio-driver Dummy --rendering-driver vulkan \
   res://tests/motion/film.tscn -- --take="$take" --out="$out" "$@" 2>&1 | grep -vE '^(Godot Engine|Vulkan|$)' || true
 ls -la "$out"
