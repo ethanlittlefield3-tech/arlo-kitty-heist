@@ -74,3 +74,9 @@ func run() -> void:
 	r._start(Landlord.Do.SHAKE)
 	await ticks(110)
 	check(exo.velocity.length() > 3.0 or not r.has_aboard(exo), "It shakes off who does not hold on")
+	# The last thing here: the robot goes while a shell of its own is on the way.
+	var late := LandlordShell.shoot(r, exo.global_position + Vector3(30, 12, 0), exo.global_position + Vector3(30, 0, 0), 1.2)
+	await ticks(2)
+	r.queue_free()
+	await ticks(150)
+	check(not is_instance_valid(late), "A shell still bursts when the Landlord is gone")
