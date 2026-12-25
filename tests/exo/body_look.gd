@@ -62,13 +62,13 @@ func snap(name: String) -> void:
 			side_cam.make_current()
 			exo.suit.outside = true
 			exo.suit._show_as(true)
-			exo.suit._draw_body(exo.suit._body)
+			exo.suit._draw_body(exo.suit._body, 1.0)
 		else:
 			exo.cam.make_current()
 			exo.suit.outside = false
 			exo.suit._show_as(false)
 			exo.suit._find_sun()
-			exo.suit._draw_body(exo.suit._body)
+			exo.suit._draw_body(exo.suit._body, 1.0)
 		RenderingServer.render_loop_enabled = true
 		for k in 2:
 			await get_tree().process_frame

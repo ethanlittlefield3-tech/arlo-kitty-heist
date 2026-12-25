@@ -399,7 +399,7 @@ func _throw_back(r: Robot, h: Hit, speed: float) -> void:
 
 ## A big blow into an opening: everything about it is more.
 func _enormous(h: Hit, a: Dictionary) -> void:
-	Fx.play(&"robot_weak_hit", h.at, 3.0, a.normal)
+	Fx.play(&"robot_weak_hit", h.at, 1.8, a.normal)
 	Fx.play(&"spike_blast", h.at, 1.2 + power, a.normal)
 	Game.hitstop(0.14)
 	Game.slowmo(0.3, 0.2)
