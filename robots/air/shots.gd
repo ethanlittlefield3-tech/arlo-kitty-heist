@@ -11,7 +11,7 @@ const MOST := 192
 const LIFE := 2.2
 const MASK := Layers.WORLD | Layers.LOOSE | Layers.ROBOTS | Layers.PLAYER | Layers.SHOTS | Layers.FIELD
 ## The streak is this long, in metres.
-const LONG := 3.4
+const LONG := 5.0
 ## A miss this close to the exo's head is heard.
 const NEAR_MISS := 2.2
 

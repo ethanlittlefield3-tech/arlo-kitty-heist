@@ -15,5 +15,5 @@ void fragment() {
 	float tips = smoothstep(0.86, 0.90, r) * smoothstep(0.96, 0.93, r);
 	ALBEDO = mix(colour, vec3(0.75, 0.72, 0.66), tips * 0.6);
 	ROUGHNESS = 0.9;
-	ALPHA = ring * level * (0.10 + 0.16 * smear + 0.18 * tips);
+	ALPHA = ring * level * (0.16 + 0.20 * smear + 0.42 * tips);
 }

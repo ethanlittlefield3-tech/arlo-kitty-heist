@@ -39,6 +39,7 @@ const YAW_MASS := 1500.0      ## newton metres of turning force, all four rotors
 const DASH_PUSH := 34.0       ## m/s2 for a fifth of a second
 const TILT := deg_to_rad(35.0)
 const TILT_HARD := deg_to_rad(52.0)
+const RIDER_WEIGHT := 3000.0  ## newtons
 ## The turret's reach, in the body's frame.
 const PITCH_LOW := deg_to_rad(-80.0)
 const PITCH_HIGH := deg_to_rad(12.0)
@@ -151,6 +152,8 @@ func _build() -> void:
 		p.hp = POD_HP
 		p.max_hp = POD_HP
 		p.tear_force = 14000.0
+		p.hold_accel = 1500.0
+		p.hold_spin = 1500.0
 		p.touch_min = 500.0
 		p.set_meta(&"loose_mass", 60.0)
 		_pods[i] = p
@@ -175,6 +178,7 @@ func _build() -> void:
 	_turret.hp = 90.0
 	_turret.max_hp = 90.0
 	_turret.tear_force = 16000.0
+	_turret.hold_accel = 1500.0
 	_turret.set_meta(&"loose_mass", 90.0)
 	_pitcher = _at(look, &"TurretPitch", PITCH_AT)
 	_turret.add_child(_pitcher)
@@ -396,6 +400,9 @@ func _watch(dt: float) -> void:
 	var on := core.global_transform.affine_inverse() * (exo.global_position + Vector3.UP * 0.6)
 	var near := absf(on.x) < 2.6 and absf(on.z) < 2.4 and on.y > 0.2 and on.y < 3.4
 	_ridden = _ridden + dt if near else maxf(_ridden - dt * 2.0, 0.0)
+	if near and exo.has_method(&"is_on_floor") and exo.is_on_floor():
+		# It carries most of the exo's weight, and tips to the side it stands on: a rider steers.
+		core.apply_force(Vector3.DOWN * RIDER_WEIGHT, exo.global_position - core.global_position)
 	if _ridden > 1.5 and _shake_wait <= 0.0 and doing != Do.SHAKE and not limping():
 		if doing in [Do.AIM, Do.BURST, Do.ROCKETS]:
 			attack_over()
@@ -592,7 +599,7 @@ func _thrust(accel: Vector3, dt: float) -> void:
 		all.z = flat.y
 	var lean := all.normalized()
 	if doing == Do.SHAKE:
-		lean = (lean + core.global_basis.x * sin(since * 7.0) * 0.95).normalized()
+		lean = (lean + core.global_basis.x * sin(since * 7.0) * 1.25).normalized()
 	var weight := core.mass * g
 	var total := core.mass * maxf(all.dot(up), g * 0.2)
 
@@ -670,6 +677,11 @@ func _turn(_dt: float) -> void:
 
 func _move(dt: float) -> void:
 	super(dt)
+	# Nothing in this city can throw it faster than this (two bodies that overlap might).
+	core.linear_velocity = core.linear_velocity.limit_length(75.0)
+	if is_hauled or flung:
+		# Six metres of machine on a hook swing, they do not whirl.
+		core.angular_velocity = (core.angular_velocity * exp(-2.0 * dt)).limit_length(8.0)
 	if falling():
 		_go_down(dt)
 
@@ -737,10 +749,16 @@ func _part_hurt(part: RobotPart, hit: Hit) -> float:
 ## Hard knocks: rubble in a rotor stops it or breaks it off, a wall at speed hurts whatever
 ## part met it. (What rubble does to the rest of it comes from `Wreck`.)
 func _part_hit(part: RobotPart, other: Node3D, impulse: float, at: Vector3, speed: float) -> void:
-	if dead or part.loose or other.is_in_group(&"player"):
+	if dead or part.loose:
 		return
 	var i := POD_IDS.find(part.id)
 	var dir := (part.global_position - at).normalized()
+	if other.is_in_group(&"player"):
+		# Feet first into a rotor.
+		if i >= 0 and speed > 7.0 and _jam[i] <= 0.0:
+			_jam_rotor(i, 3.0, at)
+			_part_hurt(part, Hit.make(Hit.SLAM, speed * 2.5, at, dir, other, other))
+		return
 	if other.is_in_group(&"loose"):
 		if i >= 0 and impulse > 900.0:
 			_jam_rotor(i, 3.0, at)
@@ -755,16 +773,24 @@ func _part_hit(part: RobotPart, other: Node3D, impulse: float, at: Vector3, spee
 		return
 	if speed < 4.0:
 		return
-	var by: Node = get_meta(&"by") if flung and has_meta(&"by") else null
-	if not is_instance_valid(by):
-		by = null
-	var h := Hit.make(Hit.CRUSH, (speed - 4.0) * 8.5, at, dir, by, other)
+	var by := _thrower()
+	var h := Hit.make(Hit.CRUSH, minf((speed - 4.0) * 8.5, 170.0), at, dir, by, other)
 	h.speed = speed
 	_part_hurt(part, h)
 	if speed > 7.0:
 		Hit.deal(other, Hit.make(Hit.CRUSH, Hit.crush_points(mass_total, speed) * 1.5, at, -dir, by if by else self, self, impulse))
 	if not dead and i >= 0 and has(part.id) and speed > 6.0:
 		_jam_rotor(i, 1.2, at)
+
+
+## Who swung or threw it: the gadgets leave their mark on the part they hold.
+func _thrower() -> Node:
+	if not flung:
+		return null
+	for n: Node in [self] + parts:
+		if n.has_meta(&"by") and is_instance_valid(n.get_meta(&"by")):
+			return n.get_meta(&"by")
+	return null
 
 
 func _jam_rotor(i: int, seconds: float, at: Vector3) -> void:
@@ -780,6 +806,9 @@ func _lost(p: RobotPart) -> void:
 	var i := POD_IDS.find(p.id)
 	if i >= 0:
 		_spin[i] = 0.35
+		var smoke: Variant = Fx.loop(&"robot_burn", core, POD_AT[i] + Vector3(0, -0.2, 0))
+		if smoke:
+			smoke.level = 0.45
 		if not dead:
 			_beam.off()
 			if doing in [Do.AIM, Do.BURST, Do.ROCKETS]:

@@ -122,14 +122,14 @@ body.append(both(pipe([(0.36, -0.62, 0.42), (0.52, -0.55, 0.30), (0.50, -0.42, 0
 body.append(both(pipe([(0.38, 0.02, 0.50), (0.50, 0.06, 0.58), (0.60, 0.22, 0.52), (0.62, 0.34, 0.40)], 0.028, bend=5)))
 
 # --- abdomen: overlapping rings, dark and off-white ---------------------------------------------------------
-rings = [  # y front, length, w, h, centre z, paint
-    (-0.62, 0.25, 0.92, 0.72, 0.02, HULL),
-    (-0.84, 0.13, 0.93, 0.74, 0.00, MARK),
-    (-0.94, 0.27, 1.08, 0.86, -0.02, HULL),
-    (-1.18, 0.13, 0.98, 0.78, -0.03, MARK),
-    (-1.28, 0.25, 1.00, 0.80, -0.03, HULL),
-    (-1.50, 0.12, 0.83, 0.66, -0.02, MARK),
-    (-1.59, 0.24, 0.80, 0.64, -0.01, HULL),
+rings = [  # y front, length, w, h, centre z, paint: the off-white ones stand proud, so they show from any side
+    (-0.62, 0.22, 0.92, 0.72, 0.02, HULL),
+    (-0.80, 0.17, 1.02, 0.82, 0.00, MARK),
+    (-0.95, 0.24, 1.08, 0.86, -0.02, HULL),
+    (-1.15, 0.17, 1.05, 0.84, -0.03, MARK),
+    (-1.30, 0.22, 1.00, 0.79, -0.03, HULL),
+    (-1.48, 0.15, 0.89, 0.71, -0.02, MARK),
+    (-1.61, 0.22, 0.80, 0.63, -0.01, HULL),
 ]
 for y, L, w, h, cz, p in rings:
     c = 0.24 * w
@@ -196,6 +196,21 @@ for dx in (-0.085, 0.085):
     rb.append(cyl(0.052, 0.10, (0.72 + dx, 0.235, -0.24), (90, 0, 0), sides=14, bevel=0.0, seg=1, paint=RUBBER))
 rb.append(box((0.38, 0.06, 0.24), (0.72, -0.02, -0.24), (0, -8, 0), bevel=0.014, seg=1, paint=MARK))
 body.append(both(join(rb, "rockets")))
+
+# --- side jets: what throws it aside when it dodges ----------------------------------------------------------
+jet = [box((0.16, 0.34, 0.24), (0.80, 0.30, 0.05), (0, 0, 0), bevel=0.035, taper=(0.8, 0.86), paint=PLATE)]
+for dy in (-0.075, 0.075):
+    jet.append(cyl(0.058, 0.10, (0.885, 0.30 + dy, 0.05), (0, 90, 0), r2=0.068, sides=14, bevel=0.01, seg=1, paint=STEEL))
+    jet.append(cyl(0.046, 0.02, (0.930, 0.30 + dy, 0.05), (0, 90, 0), sides=12, bevel=0.0, paint=RUBBER))
+body.append(both(join(jet, "jets")))
+
+# --- belly: what the player sees most ------------------------------------------------------------------------
+# Two chevrons like a wasp's throat, and ribs between the legs.
+for y, w in ((1.30, 0.30), (1.16, 0.36)):
+    body.append(both(box((w, 0.075, 0.03), (w * 0.42, y - 0.05, -0.382), (4, 5, -24), bevel=0.008, seg=1, paint=MARK)))
+body.append(both(box((0.055, 0.62, 0.10), (0.30, 0.44, -0.655), bevel=0.018, seg=1, paint=HULL)))
+for y in (0.14, -0.02):
+    body.append(box((0.52, 0.05, 0.05), (0, y, -0.655), bevel=0.012, seg=1, paint=STEEL))
 
 # --- small things -------------------------------------------------------------------------------------------
 body.append(bolts([(sx * 0.345, bed_y + dy, bed_z + 0.125) for sx in (-1, 1) for dy in (-0.40, -0.13, 0.14, 0.40)], 0.022, 0.02))

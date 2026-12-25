@@ -12,6 +12,8 @@ func run() -> void:
 	await it_shoots_fairly()
 	await rotors()
 	await pulled_about()
+	await ridden()
+	await without_its_gun()
 	await battery()
 	await rockets()
 	await flies_well()
@@ -139,11 +141,11 @@ func rotors() -> void:
 	throw(110.0, from, meet(pod, from, 13.0), 13.0)
 	var jammed := await until(func() -> bool: return h.rotors_running() == 3, 1.5)
 	check(jammed and h.has(&"PodBL"), "A smaller lump of rubble only jams a rotor")
-	low = 99.0
+	var sank: Array[float] = [99.0]
 	await until(func() -> bool:
-		low = minf(low, h.core.global_position.y if alive() else 0.0)
+		sank[0] = minf(sank[0], h.core.global_position.y if alive() else 0.0)
 		return not alive() or h.rotors_running() == 4, 5.0)
-	check(alive() and h.rotors_running() == 4 and low > 2.0, "A jammed rotor runs again after 3 seconds, and it is still in the air (lowest %.1f m)" % low)
+	check(alive() and h.rotors_running() == 4 and sank[0] > 2.0, "A jammed rotor runs again after 3 seconds, and it is still in the air (lowest %.1f m)" % sank[0])
 
 	await fresh(Vector3(0, 14, -24), true)
 	h._dodge_wait = 0.0
@@ -189,6 +191,40 @@ func pulled_about() -> void:
 		most = maxf(most, off.length())
 		await ticks(1)
 	check(alive() and most > 15.0 and most < 18.5, "Tied to a heavy block with 16 m of cable it cannot leave (got %.1f m away)" % most)
+
+
+func ridden() -> void:
+	await fresh(Vector3(0, 14, -24), true)
+	Game.exo.set_physics_process(false)
+	var shook := false
+	var lean := 0.0
+	for i in 60 * 4:
+		Game.exo.global_position = h.core.global_transform * Vector3(0.0, 0.75, 0.2)
+		await ticks(1)
+		if not alive():
+			break
+		if h.doing == Hornet.Do.SHAKE:
+			shook = true
+			lean = maxf(lean, rad_to_deg(h.core.global_basis.y.angle_to(Vector3.UP)))
+		if i == 60:
+			check(h.doing != Hornet.Do.SHAKE, "It bears a rider for a second")
+	check(shook and lean > 25.0, "A player who stays on its back is shaken off with a hard roll (%d degrees)" % lean)
+	Game.exo.collision_layer = 0
+	await ticks(2)
+	Game.exo.global_position = Vector3.ZERO
+	Game.exo.set_physics_process(true)
+	await ticks(120)
+	Game.exo.collision_layer = Layers.PLAYER
+	check(alive() and h.core.global_basis.y.y > 0.8, "After that it flies level again")
+
+
+func without_its_gun() -> void:
+	await fresh()
+	h.part(&"Turret").break_off(Vector3.DOWN * 50.0)
+	await ticks(5)
+	var fired := h.shots_fired
+	await until(func() -> bool: return h.rockets_fired >= 2, 12.0)
+	check(alive() and h.shots_fired == fired and h.rockets_fired >= 2, "Without its turret it fires no rounds, only rockets")
 
 
 func battery() -> void:
