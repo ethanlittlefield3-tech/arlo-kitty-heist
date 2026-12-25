@@ -43,6 +43,7 @@ func _ready() -> void:
 		scenes = (load(SCENES) as GDScript).new()
 		scenes.set(&"main", self)
 		add_child(scenes)
+	await Warm.up(self)                  # draws one of everything that comes later
 	if Fx.has_method(&"warm_up"):
 		await Fx.call(&"warm_up")
 	await Quality.settle()               # picks how rich the picture is, only the first time
