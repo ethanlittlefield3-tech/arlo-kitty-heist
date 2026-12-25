@@ -101,6 +101,7 @@ var _water := Vector3.INF      # where it runs to when it burns
 var _smoke: RefCounted
 var _clings := 0.0             # kg that a puck on it has gathered
 var _checked := -9.0           # when the player last ran into it
+var _phase := float(get_instance_id() % 628) * 0.01   # not all of them limp in step
 
 
 ## The one for this robot: its kind's own, or the plain one.
@@ -147,6 +148,27 @@ func _own_way(_what: StringName, _seconds: float, _dt: float) -> bool:
 ## Every tick, whatever holds it: more of its own.
 func _more(_dt: float) -> void:
 	pass
+
+
+## What it does while it burns. True: it has no time for anything else.
+func _flee_fire(_dt: float) -> bool:
+	return walks and _run_for_water()
+
+
+## The player comes down on that part, or runs into it, and it gives way under him: a push, no blow.
+func _gives_way(_part: RobotPart) -> bool:
+	return false
+
+
+## He came down on that part and stays on it. False: he is thrown up again.
+func _carries_him(_part: RobotPart) -> bool:
+	return false
+
+
+## Calls something that only this robot can do, if it can.
+func _call(what: StringName, args: Array = []) -> void:
+	if robot.has_method(what):
+		robot.callv(what, args)
 
 
 # ------------------------------------------------------------ for the robots
@@ -214,7 +236,7 @@ func tick(dt: float) -> void:
 		if _own_way(what, _since[what], dt) or _deal_with(what, _since[what], dt):
 			with = what
 			break
-	if with == &"" and fire > 0.8 and walks and _run_for_water():
+	if with == &"" and fire > 0.8 and _flee_fire(dt):
 		with = &"fire"
 	if with == &"" and lifts > 0.0:
 		_think_of_throwing(dt)
@@ -441,8 +463,8 @@ func _drop_fork(_at: Vector3) -> void:
 
 func _spikes() -> Array[RailSpike]:
 	var out: Array[RailSpike] = []
-	var exo := Game.exo as Exo
-	if is_instance_valid(exo) and exo.pile:
+	var exo := Elements.player() as Exo
+	if exo and exo.pile:
 		for s in exo.pile.spikes:
 			if is_instance_valid(s) and s.set_in and Phys.robot_of(s.on) == robot:
 				out.append(s)
@@ -540,6 +562,9 @@ func bumped(by: Node3D, part: RobotPart, v: Vector3, at: Vector3, into: Vector3)
 	# With the plate first it has had its blow already (ReboundPlate._ram).
 	var plate: Object = by.get(&"plate")
 	var bashed: bool = plate != null and plate.get(&"last_eat") is float and float(plate.get(&"last_eat")) < 0.35
+	if _gives_way(part):
+		_run_down(part, speed, stomp)
+		return
 	if speed < (8.0 if stomp else 12.0) or _t - _checked < 0.7 or bashed:
 		part.push(into * minf(speed, 1.2) * both, at)
 		return
@@ -558,13 +583,14 @@ func bumped(by: Node3D, part: RobotPart, v: Vector3, at: Vector3, into: Vector3)
 		GadgetKit.shove(robot.core, (flat + Vector3.UP * 0.4) * speed * 0.7 * small)
 		if walks:
 			feet.throw_off()
-	if stomp and by.has_method(&"bounce"):
+	if stomp and by.has_method(&"bounce") and not _carries_him(part):
 		by.call(&"bounce")
 	_run_down(part, speed, stomp)
 	run_down.emit(at, speed, stomp)
 
 
-## For its kind: what a body check or a stomp on that part does besides.
+## For its kind: what a body check or a stomp on that part does besides. For a part that gives way
+## this is all that happens, at any speed.
 func _run_down(_part: RobotPart, _speed: float, _stomp: bool) -> void:
 	pass
 
@@ -584,8 +610,8 @@ func _ache() -> void:
 	_smoke.set(&"level", clampf(1.2 - left / limps_at, 0.2, 1.0))
 	if walks:
 		# Each other step is shorter.
-		pace = minf(pace, 0.62 + 0.28 * absf(sin(_t * 3.6 + _n % 7)))
-		_motion(&"limp", [1.0 - left / limps_at])
+		pace = minf(pace, 0.62 + 0.28 * absf(sin(_t * 3.6 + _phase)))
+		_motion(&"sag", [0.3 * (1.0 - left / limps_at)])
 
 
 ## It burns: it runs for water, or knocks a hydrant over to get at some. That is a robot that has
