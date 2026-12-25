@@ -13,6 +13,7 @@ func run() -> void:
 	cam.make_current()
 	await ticks(2)
 	await _wrecks()
+	await _came_off()
 	await _walls()
 
 
@@ -54,6 +55,36 @@ func _wrecks() -> void:
 	check(after[0] == 0 and after[1] == 0, "Behind his back the older wrecks are cleared away, every piece of them (%s)" % [after])
 	check(not is_instance_valid(all[0]) and not is_instance_valid(all[1]), "And nothing of them goes on counting")
 	check(after[2] == before[2] and after[3] == before[3], "The last two stay: he can still throw them (%s)" % [after])
+	for v: Variant in all:
+		if is_instance_valid(v):
+			(v as Node).queue_free()
+	await ticks(3)
+
+
+## An old wreck lost two pieces while it lived: somebody else took one away, he looks at the other.
+func _came_off() -> void:
+	_look(Vector3.BACK)
+	var all: Array = []
+	for i in 3:
+		var v := Game.spawn(&"paver", Vector3(-16 + i * 16, 0, -34)) as Vehicle
+		v.idle = true
+		all.append(v)
+	await ticks(20)
+	var old: Variant = all[0]
+	var seen: Variant = (old as Vehicle).part(&"stack_l")
+	var taken := (old as Vehicle).part(&"stack_r")
+	(seen as RobotPart).break_off(Vector3.UP * 100.0)
+	taken.break_off(Vector3.UP * 100.0)
+	await ticks(2)
+	(seen as RobotPart).global_position = Vector3(0, 1, 12)
+	(seen as RobotPart).linear_velocity = Vector3.ZERO
+	taken.queue_free()
+	for v: Vehicle in all:
+		v.die()
+		await ticks(4)
+	await ticks(1000)
+	check(_left(old) <= 1, "The rest of an old wreck goes (%d left)" % _left(old))
+	check(is_instance_valid(seen), "but not the piece in front of him, which came off while it lived")
 	for v: Variant in all:
 		if is_instance_valid(v):
 			(v as Node).queue_free()

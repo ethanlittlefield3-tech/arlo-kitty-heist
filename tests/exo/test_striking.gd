@@ -143,3 +143,18 @@ func run() -> void:
 	want.plate = false
 	await ticks(3)
 	check(exo.velocity.y > 5.0, "and gives it back as a jump (%.1f m/s)" % exo.velocity.y)
+
+	# What it lunges at is taken out of the world, as a chunk that breaks to dust.
+	await start(Vector3(20, 0, 20))
+	d = target(Vector3(20, 1.5, 10.0))
+	want.pile = true
+	await ticks(75)
+	want.pile = false
+	for i in 30:
+		if exo.pile.state != PileDriver.State.LUNGE:
+			await ticks(1)
+	check(exo.pile.state == PileDriver.State.LUNGE, "a full ram leaps at what stands out of reach")
+	d.get_parent().remove_child(d)
+	await ticks(5)
+	check(absf(exo.velocity.x) < 5.0, "when that is gone on the way, the suit is not pulled to the middle of the map (%.0f m/s to the side)" % absf(exo.velocity.x))
+	d.free()
