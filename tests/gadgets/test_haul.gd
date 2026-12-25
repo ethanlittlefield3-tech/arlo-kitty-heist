@@ -5,6 +5,7 @@ func run() -> void:
 	await _yank_and_hold()
 	await _wind_and_throw()
 	await _heavy_and_robot()
+	await _straight_throw()
 
 
 func _yank_and_hold() -> void:
@@ -119,4 +120,34 @@ func _heavy_and_robot() -> void:
 	c.queue_free()
 	await ticks(5)
 	check(not belt.haul.is_active(), "When the thing on the cable is gone, the cable lets go by itself")
+	await done()
+
+
+func _straight_throw() -> void:
+	await set_up()
+	var c := car(Vector3(2, 0.5, -20))
+	await ticks(10)
+	look(c.global_position)
+	belt.haul.begin(Grip.from_hit(exo.aim()))
+	await ticks(90)
+	check(belt.haul.state == Haul.Is.HOLD, "A car that was only pulled in hangs in front of you")
+	look(Vector3(0, 3, -45))
+	await ticks(30)
+	belt.haul.release()
+	await ticks(1)
+	var off := c.linear_velocity.length()
+	check(off > 30.0, "Let go without winding it up, it still flies (%.0f m/s)" % off)
+	var far := 0.0
+	for i in 120:
+		await ticks(1)
+		far = maxf(far, -c.global_position.z)
+	check(far > 38.0, "And gets to what you look at, 45 m away (%.0f m)" % far)
+	var d := car(Vector3(2, 0.5, -20))
+	await ticks(10)
+	look(d.global_position)
+	belt.haul.begin(Grip.from_hit(exo.aim()))
+	await ticks(60)
+	belt.haul.drop()
+	await ticks(2)
+	check(not belt.haul.is_active() and d.linear_velocity.length() < 12.0, "Dropped, it just falls")
 	await done()

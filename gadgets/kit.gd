@@ -92,6 +92,24 @@ static func radius(body: Node3D) -> float:
 	return r
 
 
+## Half its length along each of its own axes. Worked out once.
+static func half(body: Node3D) -> Vector3:
+	if body.has_meta(&"g_half"):
+		return body.get_meta(&"g_half")
+	var box := AABB()
+	var co := body as CollisionObject3D
+	if co:
+		for id in co.get_shape_owners():
+			var xf := co.shape_owner_get_transform(id)
+			for i in co.shape_owner_get_shape_count(id):
+				var h := _half(co.shape_owner_get_shape(id, i))
+				var b := xf * AABB(-h, h * 2.0)
+				box = b if box.size == Vector3.ZERO else box.merge(b)
+	var out := box.size * 0.5 if box.size != Vector3.ZERO else Vector3.ONE * radius(body) * 0.6
+	body.set_meta(&"g_half", out)
+	return out
+
+
 static func _half(s: Shape3D) -> Vector3:
 	if s is BoxShape3D:
 		return (s as BoxShape3D).size * 0.5
@@ -102,10 +120,10 @@ static func _half(s: Shape3D) -> Vector3:
 	if s is CylinderShape3D:
 		return Vector3((s as CylinderShape3D).radius, (s as CylinderShape3D).height * 0.5, 0.0)
 	if s is ConvexPolygonShape3D:
-		var far := 0.0
+		var far := Vector3.ZERO
 		for p in (s as ConvexPolygonShape3D).points:
-			far = maxf(far, p.length())
-		return Vector3(far, 0.0, 0.0)
+			far = far.max(p.abs())
+		return far
 	return Vector3.ONE * 0.4
 
 
@@ -248,7 +266,7 @@ static func moves(n: Object) -> bool:
 static func lob(from: Vector3, to: Vector3, fast: float, g := gravity()) -> Vector3:
 	var d := to - from
 	var x := Vector2(d.x, d.z).length()
-	if x < 0.5:
+	if x < 0.5 or g < 0.1:
 		return d.normalized() * fast
 	var v2 := fast * fast
 	var root := v2 * v2 - g * (g * x * x + 2.0 * d.y * v2)

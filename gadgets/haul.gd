@@ -101,6 +101,13 @@ func release() -> void:
 				dropped.emit()
 
 
+## Let go at once, with no throw: the exo is down, or its arm is needed.
+func drop() -> void:
+	if is_active():
+		_let_go()
+		dropped.emit()
+
+
 ## Reel in or pay out (metres), by the wheel.
 func reel(by: float) -> void:
 	length = clampf(length + by, 3.0 + _size, 16.0)
@@ -372,7 +379,7 @@ func _drop_hold() -> void:
 		_loop.stop()
 		_loop = null
 	if cable:
-		cable.queue_free()
+		cable.cut()
 		cable = null
 	if grip and is_instance_valid(grip.body):
 		GadgetKit.keep(grip.body, false)
