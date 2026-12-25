@@ -222,7 +222,10 @@ func _stop_roll() -> void:
 ## Looks at the rail and at what stands on it, just before the nose.
 func _ahead() -> void:
 	var k := int((at + 1.0) / STEP)
-	if _rail_ok.get(k, false) and not _rail_at(at + 1.0) and not _rail_at(at + 1.8):
+	# Rail at both ends of this stretch when the city was whole: the last one, where the line
+	# leaves the block, has only one, and the train goes on there as if there were more.
+	var had: bool = _rail_ok.get(k, false) and _rail_ok.get(k + 1, false)
+	if had and not _rail_at(at + 1.0) and not _rail_at(at + 1.8):
 		_derail()
 		return
 	var mask := Layers.LOOSE | Layers.ROBOTS | Layers.PLAYER
@@ -291,7 +294,12 @@ func _let_go(w: BigBody, side: float) -> void:
 	w.let_go(v, Vector3(0, side * 0.35, 0))
 	w.apply_central_impulse(w.global_basis.x * -side * w.mass * 1.6)
 	w.angular_damp = 0.4
-	w.linear_damp = 0.12
+	w.linear_damp = 0.0
+	w.crash_scale = 2.0
+	# It ploughs on instead of stopping where it lands.
+	var slick := PhysicsMaterial.new()
+	slick.friction = 0.28
+	w.physics_material_override = slick
 
 
 ## Every wagon leaves the line where the first one did, or where it stops.
