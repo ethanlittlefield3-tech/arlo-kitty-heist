@@ -131,11 +131,11 @@ func _open(p: Point) -> void:
 	for r in p.tied:
 		if is_instance_valid(r) and not r.dead:
 			done.append(r)
-			Elements.shock(r, give * 1.3, Game.exo, from)
+			Elements.shock(r, give * 1.3, Elements.player(), from)
 	for n in get_tree().get_nodes_in_group(&"robots"):
 		var r := n as Robot
 		if r and r.react and not done.has(r) and Elements.beside(r.center(), p.foot + Vector3.UP * 1.5, r.react.reach() + 1.3):
-			Elements.shock(r, give, Game.exo, from)
+			Elements.shock(r, give, Elements.player(), from)
 
 
 ## A car, a gas bottle, the tank wagon: what was in it lies about and burns.
@@ -178,7 +178,7 @@ func _run_down(l: Live, dt: float) -> bool:
 		for c in belt.tether.links:
 			var other: Grip = c.b if c.a and c.a.body == l.body else (c.a if c.b and c.b.body == l.body else null)
 			if other and other.alive() and is_instance_valid(other.robot) and other.robot is Robot:
-				Elements.shock(other.robot, l.points * 0.5, Game.exo, at)
+				Elements.shock(other.robot, l.points * 0.5, Elements.player(), at)
 	return true
 
 

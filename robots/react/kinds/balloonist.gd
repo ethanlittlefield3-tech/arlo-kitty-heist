@@ -58,8 +58,8 @@ func _gives_way(part: RobotPart) -> bool:
 func _run_down(part: RobotPart, speed: float, _stomp: bool) -> void:
 	if part.id != &"bag":
 		return
-	var exo := Game.exo as Node3D
-	if speed < 3.0 or _t - _dented < 0.5 or not is_instance_valid(exo):
+	var exo := Elements.player()
+	if speed < 3.0 or _t - _dented < 0.5 or exo == null:
 		return
 	_dented = _t
 	var into := (part.global_position - exo.global_position).normalized()

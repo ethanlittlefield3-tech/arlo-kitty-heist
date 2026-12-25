@@ -201,7 +201,7 @@ func _on_touched(_part: RobotPart, other: Node3D, _impulse: float, at: Vector3, 
 		return
 	var charge := Mains.touch(other)
 	if charge > 0.0:
-		Elements.shock(robot, charge, Game.exo, at)
+		Elements.shock(robot, charge, Elements.player(), at)
 	var p := other as RobotPart
 	if p == null or p.loose or p.robot == null or p.robot == robot or p.robot.dead:
 		return
@@ -222,7 +222,7 @@ func _into_the_field(at: Vector3, speed: float) -> void:
 	_shocked = _t
 	var by: Node = robot.get_meta(&"by") if robot.has_meta(&"by") and is_instance_valid(robot.get_meta(&"by")) else null
 	if by == null and (robot.is_hauled or robot.is_hooked()):
-		by = Game.exo
+		by = Elements.player()
 	Elements.shock(robot, clampf(45.0 + speed * 3.0, 45.0, 110.0), by, at)
 
 
@@ -250,7 +250,7 @@ func _nurse_grudge(dt: float) -> void:
 	if _grudge_left > 0.0 and is_instance_valid(grudge) and not grudge.dead:
 		return
 	if robot.target == null or not is_instance_valid(robot.target) or robot.target == grudge:
-		robot.set_target(_before if is_instance_valid(_before) else Game.exo)
+		robot.set_target(_before if is_instance_valid(_before) else Elements.player())
 	grudge = null
 
 

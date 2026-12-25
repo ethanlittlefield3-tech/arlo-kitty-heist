@@ -42,6 +42,11 @@ static func shock(first: Robot, points: float, by: Node = null, from := Vector3.
 	return done.size()
 
 
+## The player, or null while there is none (between two rounds he is gone for a moment).
+static func player() -> Node3D:
+	return Game.exo if is_instance_valid(Game.exo) else null
+
+
 static func burns(what: Variant) -> bool:
 	if not is_instance_valid(what):
 		return false

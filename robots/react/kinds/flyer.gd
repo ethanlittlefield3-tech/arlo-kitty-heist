@@ -6,7 +6,7 @@ extends RobotReact
 ## of the sky, slowly, because there is nothing up there they could hold on to.
 
 const RACE := 1.5              ## times as fast as it flies otherwise, when it burns
-const WIND := 9.0              ## m/s: faster than this the wind takes the flames
+const WIND := 7.0              ## m/s: faster than this the wind takes the flames
 const WATER := 45.0            ## metres it goes for water
 const WARM := 13.0             ## metres over a fire at which its warm air is felt
 const LIFTS := 6.0             ## m/s² that lifts a flyer over a good fire
@@ -48,8 +48,8 @@ func _fly(to: Vector3, speed: float) -> void:
 
 
 func _more(dt: float) -> void:
-	if fire > 0.0:
-		fire = maxf(fire - dt * clampf((robot.velocity().length() - WIND) / 5.0, 0.0, 1.5), 0.02)
+	if fire > 0.1:
+		fire = maxf(fire - dt * clampf((robot.velocity().length() - WIND) / 4.0, 0.0, 1.5), 0.05)
 	if _n % 6 == 0:
 		_warm = _over_fire()
 	if _warm > 0.0:

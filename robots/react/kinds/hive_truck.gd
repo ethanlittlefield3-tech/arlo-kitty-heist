@@ -131,7 +131,7 @@ func _on_arrived(link: Tether.Link, mine: Grip, other: Grip, _metres: float) -> 
 	if belt:
 		belt.tether.snap(link, at)
 	if not other.is_fixed():
-		Hit.deal(other.body, Hit.make(Hit.CRUSH, 150.0, other.pos(), Vector3.DOWN, Game.exo, robot))
+		Hit.deal(other.body, Hit.make(Hit.CRUSH, 150.0, other.pos(), Vector3.DOWN, Elements.player(), robot))
 		if kg < STAYS:
 			return
 	var speed := robot.velocity().length()

@@ -463,8 +463,8 @@ func _drop_fork(_at: Vector3) -> void:
 
 func _spikes() -> Array[RailSpike]:
 	var out: Array[RailSpike] = []
-	var exo := Game.exo as Exo
-	if is_instance_valid(exo) and exo.pile:
+	var exo := Elements.player() as Exo
+	if exo and exo.pile:
 		for s in exo.pile.spikes:
 			if is_instance_valid(s) and s.set_in and Phys.robot_of(s.on) == robot:
 				out.append(s)

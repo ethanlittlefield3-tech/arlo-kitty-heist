@@ -5,7 +5,9 @@ extends FlyerReact
 ## its battery open until it rolls the thing off. And whoever lands on its back stays there, with
 ## that hatch wide open before him.
 
-const CHOKES := 0.52           ## seconds its rotors stand still when water gets into them: five metres
+const CHOKES := 0.52           ## seconds its rotors stand still when water gets into them,
+const CATCHES := 1.3           ## how long they then howl to catch the fall: about five metres in all
+const HOWL := 15.0             ## m/s² of that
 const COOKS := 2.2             ## seconds of fire until its rockets go off in their tubes
 const COOKED := 60.0           ## points
 const JITTER := 0.11           ## seconds between two rounds while the current is in its gun
@@ -13,13 +15,14 @@ const RATTLES := 0.7           ## seconds until a fork on its body has the hatch
 const ROLLS := 3.0             ## and until it has had enough and rolls,
 const ROLL := 1.75             ## and how long that takes to throw the thing off
 const STUCK := 5.0             ## seconds it lets a rail spike in its back be
-const PULLS := 4.0             ## times it throws itself against a cable until that gives
+const PULLS := 3.0             ## times it throws itself against a cable until that gives
 
 var _tubes := INF              # seconds until the rockets go
 var _current := 0.0            # seconds its gun still goes off by itself
 var _round := 0.0
 var _rolling := -1.0           # seconds it has been rolling something off, below 0: it is not
 var _was_pulling := false
+var _catches := 0.0
 
 
 func _ready() -> void:
@@ -35,6 +38,9 @@ func _more(dt: float) -> void:
 	_cook(dt)
 	_go_off(dt)
 	_count_pulls()
+	_catches -= dt
+	if _catches > 0.0 and robot.velocity().y < -2.0 and robot.call(&"rotors_running") > 2:
+		robot.core.apply_central_force(Vector3.UP * robot.mass_total * HOWL)
 
 
 # ------------------------------------------------------------ fire, water, current
@@ -71,6 +77,7 @@ func soak(seconds := WETS) -> void:
 	var dry := wet <= 0.0
 	super(seconds)
 	if dry and not robot.dead:
+		_catches = CHOKES + CATCHES
 		for i in 4:
 			_call(&"_jam_rotor", [i, CHOKES * randf_range(0.85, 1.1), robot.center()])
 
