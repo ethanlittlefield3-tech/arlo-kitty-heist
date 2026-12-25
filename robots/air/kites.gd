@@ -53,6 +53,9 @@ const SNAGGED := 1.2
 const SAW := 34.0
 const SAW_EVERY := 12  ## ticks
 const SAW_LONG := 2.6
+## While they are out of step (`open_up`) a heavy blow at one of them runs down the cable: so many
+## points for the next ones, half as many for those after them, and so on.
+const OPEN_JOLT := 30.0
 const ALONE := 30.0  ## seconds the last two hold out once the cable is off
 const TRAIL_GAP := 0.5
 const TRAIL_KEEP := 140
@@ -211,6 +214,7 @@ var _slip := PackedFloat32Array()
 ## itself.
 var _stopped := 0.0
 var _gather := 0.0
+var _spark := 0.0  # seconds until the next one, while they are out of step
 ## Looks in a row that found no way out of where they are, and the answer to that.
 var _no_way := 0
 var _burst_out := false
@@ -608,6 +612,7 @@ func _someone_held() -> bool:
 func _held(k: Kite, on: bool) -> void:
 	if on:
 		_swung = 3.0
+		open_up(2.2, &"tied")
 		if k.ropes > 0:
 			_tied = 2.5
 		_heat_to = 0.0
@@ -649,6 +654,7 @@ func _unhooked(p: RobotPart, _by: Node, kind: StringName) -> void:
 					k.remove_meta(&"rope_mass")
 				return
 		_out_of_hand()
+		open_up(1.8, &"tied")
 		_flung = k
 		_flung_time = 1.9
 		if kind == &"palm":
@@ -719,6 +725,7 @@ func _out_of_hand() -> void:
 func _caught_on_cable(k: Kite, at: Vector3, dir: Vector3, power: float) -> void:
 	k.stun(0.5 + power)
 	_swung = 3.0
+	open_up(1.6, &"trip")
 	Fx.play(&"kite_snag", at, 1.0, dir)
 	_part_hurt(k, Hit.make(Hit.TEAR, 10.0 + 26.0 * power, at, dir, Game.exo))
 
@@ -1046,6 +1053,8 @@ func _saw(i: int, dt: float) -> float:
 	var hot := clampf((_snag[i] - SNAGGED) / HEAT_UP, 0.0, 1.0)
 	if hot < 1.0:
 		return hot
+	if _snag[i] - dt < SNAGGED + HEAT_UP:
+		open_up(1.6, &"tied")
 	if (Engine.get_physics_frames() + i * 2) % SAW_EVERY != 0:
 		return hot
 	for at in c.bends:
@@ -1244,6 +1253,8 @@ func _dart_flies(dt: float) -> void:
 		if body is RigidBody3D and Phys.mass(body) < 1500.0:
 			return
 		_stick(_dart, hit.position, go, hit.normal, body)
+		# It missed: there it sits, nose down.
+		open_up(1.6, &"down")
 		_next()
 
 
@@ -1333,6 +1344,7 @@ func _watch_tangles(dt: float) -> void:
 		return
 	if mode != Doing.TANGLED and mode != Doing.LOOSE:
 		_go(Doing.TANGLED)
+		open_up(2.4, &"tied")
 	_tangle_time += 0.2
 	Fx.play(&"kite_zap", knot.pick_random().global_position, 0.6)
 	for k in knot.duplicate():
@@ -1693,6 +1705,8 @@ func _drive(k: Kite, accel: Vector3, dt: float) -> void:
 	if k.daze > 0.0:
 		k.daze -= dt
 		power *= 0.25
+	elif is_open() and not is_hauled:
+		power *= 0.6  # just enough to stay up
 	var thrust := accel + Vector3.UP * G
 	if thrust.length_squared() > power * power:
 		# Too much asked: holding itself up comes first, what is left goes sideways.
@@ -1721,7 +1735,14 @@ func _drive(k: Kite, accel: Vector3, dt: float) -> void:
 	k.apply_torque_impulse(now * (k.inertia * (dw * now)))
 
 
-func _pose(_dt: float) -> void:
+func _pose(dt: float) -> void:
+	var out_of_step := is_open()
+	if out_of_step:
+		_spark -= dt
+		if _spark <= 0.0 and not _live.is_empty():
+			_spark = randf_range(0.1, 0.22)
+			var k: Kite = _live.pick_random()
+			Fx.play(&"kite_zap", k.global_position, 0.35, k.global_basis.y)
 	for k in _live:
 		var local := k.lean * k.global_basis
 		var flutter := sin(_clock * 21.0 + k.phase * 3.0) * (0.05 if k.daze <= 0.0 else 0.35)
@@ -1730,6 +1751,8 @@ func _pose(_dt: float) -> void:
 		k.flap_l.rotation.x = pitch + roll + flutter
 		k.flap_r.rotation.x = pitch - roll - flutter
 		var shine := k.shine if k.daze <= 0.0 else 0.35 + 0.5 * absf(sin(_clock * 31.0 + k.phase))
+		if out_of_step:
+			shine = 0.6 + 3.0 * absf(sin(_clock * 19.0 + k.phase))
 		k.set_glow(shine * glow)
 	if _hum:
 		for h: Variant in _hum:
@@ -1785,6 +1808,7 @@ func _jolt_back() -> void:
 		k.push(k.linear_velocity * k.mass * -0.7)
 		Fx.play(&"kite_zap", k.global_position, 0.8)
 		_zap(k, JOLT, target, Hit.REBOUND)
+	open_up(2.0, &"guard")
 	if not _live.is_empty() and mode != Doing.LOOSE:
 		_go(Doing.SOAR)
 		_rest = 4.5
@@ -1858,16 +1882,32 @@ func _part_hurt(part_: RobotPart, hit: Hit) -> float:
 		_sings = false
 		if dead or not k.alive:
 			return hit.amount
-	var lost := minf(hit.amount, k.hp)
-	k.hp -= hit.amount
+	var points := hit.amount * _in_the_opening(k, hit, 1.0)
+	var lost := minf(points, k.hp)
+	k.hp -= points
 	hull = maxf(hull - lost, 0.0)
 	k.set_scorch(clampf(1.0 - k.hp / k.max_hp, 0.0, 1.0) * 0.7)
-	Fx.play(&"robot_weak_hit", hit.at, clampf(hit.amount / 60.0, 0.3, 2.0), -hit.dir)
+	Fx.play(&"robot_weak_hit", hit.at, clampf(points / 60.0, 0.3, 2.0), -hit.dir)
 	hurt_taken.emit(hit)
-	if k.hp <= 0.0:
+	if hit.in_opening:
+		_use_opening()
+		lost += _runs_on(k, hit)
+	if k.alive and k.hp <= 0.0:
 		hit.broke = true
 		_kite_dies(k, hit)
 	return lost
+
+
+## The one heavy blow into an opening does not stop at the one it lands on.
+func _runs_on(k: Kite, hit: Hit) -> float:
+	var before := hull
+	for o: Kite in _live.duplicate():
+		if o != k and o.alive and k.alive and _joined(o, k):
+			var far := absi(o.place - k.place)
+			o.push(hit.dir * o.mass * 16.0 / far)
+			Fx.play(&"kite_zap", o.global_position, 1.4 / far)
+			_zap(o, OPEN_JOLT * pow(0.5, far - 1), hit.by, Hit.SHAKE)
+	return before - hull
 
 
 ## A Resonator sings on one of them: that one is shaken to pieces, and the cable carries the note
@@ -2052,6 +2092,8 @@ func center() -> Vector3:
 func stun(seconds: float) -> void:
 	for k in _live:
 		k.stun(seconds)
+	if seconds >= OPENS_FROM and not _from_pile:
+		open_up(seconds, &"stun")
 
 
 func hauled(on: bool) -> void:

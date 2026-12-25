@@ -37,6 +37,7 @@ func run() -> void:
 	await _current()
 	await _dart_and_spike()
 	await _three_dives()
+	await _out_of_step()
 	await _plate()
 	await _trawl()
 	await _ring()
@@ -390,7 +391,8 @@ func _dart_and_spike() -> void:
 	check(q.alive and not q.freeze and q.global_position.y > 3.0, "Left alone it pulls itself out and flies on")
 	q = await miss()
 	check(q.stuck > 0.0, "It dives again")
-	await ticks(40)
+	await ticks(100)
+	check(not k.is_open(), "The first second and a half of that it stands open, no longer")
 	Hit.deal(q, Hit.make(Hit.SPIKE, 260.0, q.global_position, Vector3.DOWN, exo))
 	var at := q.global_position
 	check(q.pinned and not q.alive, "A rail spike nails it down")
@@ -434,6 +436,70 @@ func _three_dives() -> void:
 	await done()
 
 
+## A blow of the pile at one of them.
+func ram(q: Kites.Kite, points := 140.0) -> Hit:
+	var b := Hit.make(Hit.PILE, points, q.global_position, Vector3.DOWN, exo, exo)
+	Hit.deal(q, b)
+	return b
+
+
+func _out_of_step() -> void:
+	await fly()
+	ram(k.kites[3], 20.0)
+	near(k.kites[3].hp, Kites.HP - 10.0, 0.1, "In step a quick punch at a kite counts half")
+	ram(k.kites[6])
+	await ticks(2)
+	check(k.living().size() == 6 and not k.is_open(), "A full ram ends the one it hits, no more")
+	await done()
+	# A dive that misses.
+	await fly()
+	k.attack(Kites.Doing.DART)
+	var t := 0
+	while k.mode == Kites.Doing.DART and k.step < 2 and t < 560:
+		await ticks(1)
+		t += 1
+	exo.global_position += Vector3(9, 0, 4)
+	while k.mode == Kites.Doing.DART and k.step < 3 and t < 700:
+		await ticks(1)
+		t += 1
+	var q := k._dart
+	check(k.is_open() and k.open_why == &"down" and q.stuck > 0.0, "A dive that sticks in the street throws them out of step")
+	var place := q.place
+	var blow := ram(q)
+	await ticks(2)
+	var gone: Array[int] = []
+	for i in 7:
+		if not k.kites[i].alive:
+			gone.append(i)
+	check(blow.in_opening and gone.size() >= 2 and gone.has(place), "A full ram in that moment runs on down the cable: %d kites gone (%s, hit was %d)" % [gone.size(), gone, place])
+	check(not k.is_open(), "One blow for one opening")
+	await done()
+	# In a knot.
+	await fly()
+	for o in k.living():
+		o.global_position = k.center() + Vector3(o.place % 3 - 1, o.place / 3.0 - 1, (o.place * 2) % 3 - 1) * 1.4
+		o.linear_velocity = Vector3.ZERO
+	placing = true
+	k._swung = 2.0
+	await ticks(20)
+	check(k.mode == Kites.Doing.TANGLED and k.is_open() and k.open_why == &"tied", "Tangled up they stand open")
+	ram(k.kites[3])
+	await ticks(2)
+	check(k.living().size() <= 4, "And one heavy blow into the knot ends three of them (%d left)" % k.living().size())
+	placing = false
+	await done()
+	# Out of the player's hands.
+	await fly(Vector3(0, 12, -16))
+	k.hooked(k.kites[4], exo, &"grapple")
+	k.hauled(true)
+	check(k.is_open(), "One of them caught, the others are out of step")
+	await ticks(150)
+	k.unhooked(k.kites[4], exo, &"grapple")
+	k.hauled(false)
+	check(k.is_open() and k.open_left > 1.0, "And once more when it is let go")
+	await done()
+
+
 func _plate() -> void:
 	await fly()
 	var s := Shielded.new()
@@ -454,6 +520,7 @@ func _plate() -> void:
 	check(not s.hits.is_empty() and hurt == 7, "Taken on the Rebound Plate, the jolt runs back through all seven (%d hurt)" % hurt)
 	check(limp == 7, "And they hang limp for a moment")
 	check(k.cables[0].heat < 0.2, "The cables go cold")
+	check(k.is_open() and k.open_why == &"guard", "That is an opening")
 	await done()
 
 
