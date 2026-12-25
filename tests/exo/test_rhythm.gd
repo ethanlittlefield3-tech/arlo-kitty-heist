@@ -27,6 +27,7 @@ func run() -> void:
 	await _into_thin_air()
 	await _it_opens_a_robot()
 	await _time_enough()
+	await _mashed_on_a_soft_spot()
 	await _what_pays()
 	await _it_closes_the_gap()
 	await _through_a_wall()
@@ -197,6 +198,23 @@ func _time_enough() -> void:
 		await ticks(1)
 		flew += 1
 	check(flew > 7 and r.took.size() > 0 and r.took[0].in_opening, "let go while it stands open, the ram still counts when it lands (%d ticks later)" % flew)
+
+## Its glowing spot takes a real punch, not a flurry of slaps, and speed does not make them one.
+func _mashed_on_a_soft_spot() -> void:
+	await _with_robot(Vector3(0, 1.55, -12.0))
+	r.core.weak = true
+	r.core.freeze = true
+	want.move = Vector2(0, 1)
+	for i in 97:
+		want.thrust = i % 40 < 3
+		await _click(9, 3)
+		if i == 30:
+			r.took.clear()
+			r.hull = 50000.0
+	want.move = Vector2.ZERO
+	want.thrust = false
+	var lost := 50000.0 - r.hull
+	check(r.took.size() > 20 and lost < 220.0, "mashing at its glowing spot, dashes and all, stays weak (%.0f points in ten seconds)" % lost)
 
 func _what_pays() -> void:
 	var out := {}

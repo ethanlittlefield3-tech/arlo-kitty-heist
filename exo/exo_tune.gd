@@ -93,7 +93,8 @@ extends Resource
 @export var beat_window := 0.34
 @export var beat_early := 0.12
 @export var mash_rest := 0.5
-@export var mash_damage := 12.0
+@export var mash_damage := 12.0          ## into a wall or a thing
+@export var mash_robot := 4.0            ## into a robot
 @export var row_keep := 0.9
 @export var third := 70.0
 @export var third_leap := 4.0

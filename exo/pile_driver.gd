@@ -349,9 +349,10 @@ func _land_blow() -> void:
 	var into := maxf(0.0, maxf((exo.velocity - theirs).dot(f), (_came - theirs).dot(f)))
 	if _goal != null:
 		into = maxf(tune.lunge_speed, (_came - theirs).dot(f))
-	var bonus := momentum(into)
 	var mashed := not ram and combo == 3
-	var points := lerpf(tune.ram_low, tune.ram_high, power) if ram else (tune.mash_damage if mashed else tune.jab_damage)
+	var bonus := 1.0 if mashed else momentum(into)
+	var limp := tune.mash_robot if Phys.robot_of(a.collider) != null else tune.mash_damage
+	var points := lerpf(tune.ram_low, tune.ram_high, power) if ram else (limp if mashed else tune.jab_damage)
 	var h := Hit.make(Hit.PILE, (tune.third if timed else points) * bonus, a.position, f, exo, exo)
 	h.push = (lerpf(3500.0, 11000.0, power) if ram else (400.0 if mashed else 1100.0)) * bonus
 	h.stun = lerpf(0.4, 1.4, power) if ram else (0.0 if mashed else 0.12)
@@ -540,6 +541,7 @@ func on_land(speed: float) -> void:
 		Vector3.ZERO, PI, true)
 	if not under.is_empty():
 		var h := Hit.make(Hit.SLAM, lerpf(90.0, 180.0, power) * force, under.position, Vector3.DOWN, exo, exo, 9000.0 * force, 1.2)
+		h.heavy = true
 		h.radius = 1.8
 		h.speed = speed
 		h.shape = under.get("shape", -1)

@@ -96,6 +96,8 @@ func tick(dt: float) -> void:
 				let_go(&"release")
 			elif not grip.alive():
 				_torn_off()
+			elif haul != null and grip.is_haulable():
+				_start_haul()                    # torn loose, or thrown out of step: now it comes to him
 			elif (grip.vel() as Vector3).length() > exo.tune.carry:
 				let_go(&"lost")                  # it shoots off or whirls: the hook slips out
 			else:

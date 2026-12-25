@@ -66,7 +66,7 @@ var _wave_by := 0
 var _wave_kind: StringName = &""
 var _wave_paid := 0.0           # what its hull lost by that one
 var _down_used := false         # it lies there, and its opening has been used
-var _spent := 0.0               # seconds in which a fall is still the work of the big blow, not a new opening
+var _spent := 0.0               # seconds after the big blow in which neither a fall nor the same thing opens it again
 var _was_open := false
 var _wary := 0.0
 var _from_pile := false         # the stun that comes now is the piledriver's own
@@ -225,9 +225,11 @@ const SWING_REST := 7.0
 
 
 ## It stands open for a moment: a heavy blow counts OPEN_HEAVY times now, wherever it lands.
-## Whatever throws a robot out of step calls this; `why` is one word for the display.
+## Whatever throws a robot out of step calls this; `why` is one word for the display. Right after the
+## big blow the same thing does not open it again, or one cable would be two big blows; something
+## else does.
 func open_up(seconds: float, why: StringName) -> void:
-	if dead or seconds <= 0.0:
+	if dead or seconds <= 0.0 or _spent > 0.0 and why == open_why:
 		return
 	var was := is_open()
 	open_left = maxf(open_left, seconds)
@@ -248,7 +250,10 @@ func _say_open(why: StringName, seconds: float) -> void:
 
 ## A blow of the pile, or a spike driven home: how much of it counts.
 func _in_the_opening(part: RobotPart, hit: Hit, share: float) -> float:
-	var punch := hit.kind == Hit.PILE and hit.via == hit.by
+	var own := hit.via == hit.by                # his fist or his body, not something he threw
+	if own and hit.kind == Hit.SLAM and not hit.heavy and hit.by_player():
+		return share if is_open() or hit.radius > 0.0 else share * SHUT_JAB
+	var punch := hit.kind == Hit.PILE and own
 	if not (punch or hit.kind == Hit.SPIKE) or not hit.by_player():
 		return share
 	if hit.heavy or hit.amount >= HEAVY_BLOW:
