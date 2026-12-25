@@ -36,6 +36,7 @@ job() { printf '%s\0' "$* ${rest[*]:-}"; }
       walk) n=${PARTS:-3}; for p in $(seq "$n"); do job "walk-$p walk --part=$p/$n --secs=1500"; done;;
       fight) n=${PARTS:-4}; for p in $(seq "$n"); do job "fight-$p fight --part=$p/$n"; done;;
       soak) for s in ${SEEDS:-1 2 3}; do job "soak-$s soak --seed=$s --secs=120"; done;;
+      storm) n=${PARTS:-4}; for p in $(seq "$n"); do job "storm-$p storm --part=$p/$n"; done;;
       story) job "story-1 story --laps=2";;
       *) job "$r-1 $r";;
     esac
