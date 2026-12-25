@@ -87,6 +87,7 @@ func busy() -> bool:
 
 ## Forgets every press: the exo is down, or somewhere else.
 func reset() -> void:
+	exo.raw.clear()
 	_set_left(&"")
 	_set_right(&"")
 	_l_down = false
