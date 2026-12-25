@@ -6,7 +6,50 @@ func run() -> void:
 	await _wind_and_throw()
 	await _heavy_and_robot()
 	await _straight_throw()
+	await _down_the_street()
 	await _last_piece()
+
+
+## Nothing stands near under the crosshair, only the street goes on: what is thrown flies along it,
+## through the crosshair, and not in a high arc over all that is on the way.
+func _down_the_street() -> void:
+	for kg: float in [1400.0, 6000.0]:
+		await set_up()
+		var c := box(Vector3(0, 1.0, -9), Vector3(2.0, 1.2, 4.0), kg)
+		await ticks(10)
+		look(c.global_position)
+		belt.haul.begin(Grip.from_hit(exo.aim()))
+		await ticks(70)
+		var eye: Vector3 = exo.cam.global_position
+		look(eye + Vector3(0, 0, -50))
+		await ticks(50)
+		belt.haul.release()
+		var off := 0.0
+		for i in 200:
+			await ticks(1)
+			var p := GadgetKit.middle(c)
+			if p.z > -44.0:
+				off = maxf(off, absf(p.y - eye.y))
+		check(off < 3.4, "%.1f t thrown level down a street stay near the crosshair for 44 m (at most %.1f m off)" % [kg / 1000.0, off])
+		await done()
+	# A wall that he points at is meant, also far off.
+	await set_up()
+	var c := box(Vector3(0, 1.0, -9), Vector3(2.0, 1.2, 4.0), 6000.0)
+	post(Vector3(0, 15, -62), Vector3(60, 30, 1))
+	await ticks(10)
+	look(c.global_position)
+	belt.haul.begin(Grip.from_hit(exo.aim()))
+	await ticks(70)
+	var spot := Vector3(3, 9, -61.5)
+	look(spot)
+	await ticks(50)
+	belt.haul.release()
+	var near_ := INF
+	for i in 200:
+		await ticks(1)
+		near_ = minf(near_, GadgetKit.middle(c).distance_to(spot))
+	check(near_ < 3.4, "6 t land where you look on a wall 60 m off (%.1f m from it)" % near_)
+	await done()
 
 
 ## A wall with one piece left: pulled out, the wall itself is gone.
