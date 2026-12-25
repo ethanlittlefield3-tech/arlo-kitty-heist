@@ -29,6 +29,8 @@ const CUES := {
 		{"s": "city/strings", "db": -3.0, "grow": 3.0, "reach": 12.0, "vary": 0.05}]},
 	&"extinguisher": {"rise": 0.02, "fall": 0.25, "layers": [
 		{"s": "city/extinguisher", "db": -4.0, "q": -10.0, "p0": 0.8, "p1": 1.0, "reach": 11.0}]},
+	&"thud_soft": {"gap": 0.08, "most": 3, "layers": [
+		{"s": "city/canvas", "db": -3.0, "grow": 4.0, "reach": 10.0}]},
 	&"skid": {"rise": 0.03, "fall": 0.18, "layers": [
 		{"s": "city/skid", "db": -3.0, "q": -20.0, "p0": 0.62, "p1": 1.12, "reach": 15.0}]},
 

@@ -16,6 +16,10 @@ Sfx.inside = 1.0                         # in a closed place (the opening); 0 ag
 ```
 
 - A name nobody made is silent and is printed once. `tests/audio` fails when the game calls a name that has no sound.
+- One name can both happen and go on: `Sfx.loop(&"robot_open")` plays the row `robot_open_on` if there is one, and
+  `Sfx.cue(&"robot_open")` the row `robot_open`.
+- A robot's opening: `robot_open` (its armour springs open; power = its size), the loop of the same name while it stands
+  open, `robot_open_hit` for the one heavy blow into it. `thud_soft`: something heavy falls into canvas or a mattress.
 - What a name sounds like is a row in `audio/cues/*.gd`; the fields are explained at `Layer` and `Cue` in `audio/sfx.gd`.
 - Rooms: an `Area3D` in group `inside` with box shapes makes the inside of a building sound like one.
 - Sounds stop with the tree when it is paused; menus and music go on.

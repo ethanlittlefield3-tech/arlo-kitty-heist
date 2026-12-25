@@ -301,3 +301,20 @@ def skid():
     open_ = np.clip(np.interp(np.arange(n) / n, np.linspace(0, 1, 13), np.append(dsp.R().random(12) ** 3, 0.0)), 0, 1)
     scream = (np.sin(2 * np.pi * turn(f) + 0.8 * np.sin(2 * np.pi * turn(closed(f * 0.5)))) + 0.5 * np.sin(2 * np.pi * turn(closed(f * 1.51)))) * around(lambda w: lp(w, 12, 1), open_)
     return still(blend((n1(grind), 0), (n1(street), -5), (n1(knocks), -4), (n1(sheet), -8), (n1(scream), -14)))
+
+
+@sound("city/canvas", n=4, lufs=-19, push=6)
+def canvas(i):
+    """Half a ton falls into sailcloth: the air goes out of it, the cloth cracks, the ropes creak, and it throws back.
+    Made low: the game plays it a quarter higher."""
+    t = 1.2
+    k = 0.94 + 0.04 * i
+    cloth = hp(lp(rec("bfh1_wood_hit_02", 0.55 * k), 2400, 1), 60)
+    puff = whoosh(0.34, 260 * k, 620 * k, 150, 0.7, 0.18, 1.2)
+    flap = 0.35 + 0.65 * np.abs(np.sin(np.pi * np.cumsum(np.linspace(26, 11, secs(0.6))) / SR + uni(0, 1)))
+    sail = bp(white(0.6), 420, 3400 * k, 1) * flap * env(0.6, (0, 0), (0.012, 1), (0.10, 0.42), (0.6, 0))
+    back = bp(white(0.4), 300, 2300 * k, 1) * env(0.4, (0, 0), (0.05, 1), (0.4, 0))
+    rope = rec(pick(CREAK, i), 0.62 * k, stop=0.7)
+    y = blend((n1(cloth), 0), (weight(0.7, 135 * k, 52 * k, 0.05, 0.32), -1), (n1(puff), -4), (n1(sail), -5),
+              (n1(back), -10, 0.19), (weight(0.4, 95 * k, 60 * k, 0.05, 0.2), -9, 0.18), (n1(rope) * decay(len(rope) / SR, 0.9), -13, 0.07))
+    return drive(fit(y, t) * env(t, (0, 1), (0.8, 1), (t, 0)), 4)

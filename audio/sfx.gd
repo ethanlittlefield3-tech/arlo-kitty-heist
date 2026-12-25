@@ -250,7 +250,7 @@ func thud(at: Vector3, kg: float, speed: float, surface: Variant = &"concrete") 
 ## Something that goes on, following a node. Ends by itself with the node. Never null.
 func loop(id: StringName, node: Node3D = null, offset := Vector3.ZERO) -> Loop:
 	var lp := Loop.new()
-	var c: Cue = _cues.get(id)
+	var c: Cue = _cues.get(StringName(str(id) + "_on"), _cues.get(id))     # a name can happen and go on
 	if c == null:
 		_unknown(id)
 		return lp
