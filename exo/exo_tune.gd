@@ -53,13 +53,12 @@ extends Resource
 @export var burst_time := 0.15
 @export var burst_exit := 16.5
 @export var burst_add := 7.0
+## Three quick dashes. Each comes back by itself, one after the other: this long on the ground, a
+## little longer on the cable or sliding down a wall, and not at all in free flight.
 @export var charges := 3
-@export var refill_ground := 0.95
-@export var refill_air := 2.4
+@export var refill := 1.25
+@export var refill_hanging := 1.6
 @export var burst_gap := 0.12
-## The least that gives a burst. Less than a whole charge gives a smaller one.
-@export var burst_least := 0.25
-@export var burst_low := 13.0
 ## Held down, the thrusters go on after this long: `burn` is the speed, one charge lasts `burn_time`.
 @export var burn_wait := 0.12
 @export var burn := 17.0

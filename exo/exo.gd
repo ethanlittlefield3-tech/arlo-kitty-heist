@@ -11,6 +11,7 @@ signal jumped(kind: StringName)          ## jump, double, wall, leap (off the ca
 signal landed(speed: float)
 signal thrusted(dir: Vector3, left: int)
 signal thrust_changed(charges: float)
+signal thrust_refused                    ## asked for a dash and there is none left
 signal scraping(on: bool, at: Vector3, normal: Vector3)
 signal hurt(h: Hit)
 signal repaired
@@ -344,7 +345,7 @@ func _take_turn() -> void:
 ## What the display draws. Keys are the effects thread's.
 func hud_state() -> Dictionary:
 	return {
-		hull = hull / tune.hull, speed = velocity.length(), thrust = charges, thrust_max = tune.charges,
+		hull = hull / tune.hull, speed = velocity.length(), thrust = charges, thrust_max = tune.charges, thrust_wait = next_dash(),
 		jumps = air_jumps, grapple = grapple.hud_state(), plate = plate.hud_state(), driver = pile.hud_state(),
 		gadgets = belt.call(&"hud_state") if belt != null else [],
 		aim = belt.call(&"aim_state") if belt != null else {},
@@ -553,8 +554,7 @@ func _wall_kick() -> void:
 	velocity = along * 0.92 + out * tune.kick_out
 	velocity.y = tune.kick_up
 	air_jumps = tune.air_jumps
-	charges = minf(tune.charges, charges + 1.0)
-	thrust_changed.emit(charges)
+	give_dash()
 	_kick_lock = 0.22
 	_wall_t = 0.0
 	_set_scrape(false)
@@ -577,6 +577,7 @@ func _leave_floor() -> void:
 func bounce(up := 7.0) -> void:
 	velocity.y = maxf(velocity.y, up)
 	air_jumps = tune.air_jumps
+	give_dash()
 	_leave_floor()
 
 func _right() -> Vector3:
@@ -621,13 +622,30 @@ func _set_scrape(on: bool) -> void:
 
 # --- thrust -----------------------------------------------------------------
 
+## How long a dash takes to come back here. In free flight none does: what is left is all there is.
+func _refill_time() -> float:
+	if on_foot:
+		return tune.refill
+	return tune.refill_hanging if scrape or grapple.holding() else INF
+
 func _refill(dt: float) -> void:
-	if charges >= tune.charges or burning:
+	if charges >= tune.charges or burning or _refill_time() == INF:
 		return
 	var had := int(charges)
-	charges = minf(tune.charges, charges + dt / (tune.refill_ground if on_foot else tune.refill_air))
+	charges = minf(tune.charges, charges + dt / _refill_time())
 	if int(charges) != had:
 		thrust_changed.emit(charges)
+
+## Seconds until the next dash is there; -1 when no timer runs: all there, or in free flight.
+func next_dash() -> float:
+	if charges >= tune.charges or burning or _refill_time() == INF:
+		return -1.0
+	return (1.0 - fposmod(charges, 1.0)) * _refill_time()
+
+## One dash back at once: for a kick off a wall, a wall rammed through, a robot finished.
+func give_dash() -> void:
+	charges = minf(tune.charges, charges + 1.0)
+	thrust_changed.emit(charges)
 
 ## Any way at all: the stick decides, and with the stick forward (or let go) the eye does, so
 ## looking up and thrusting goes up.
@@ -663,29 +681,28 @@ func _thrust(dt: float) -> void:
 		_burn(dt)
 
 func _burst() -> void:
-	if charges < tune.burst_least:
-		var soon := (tune.burst_least - charges) * (tune.refill_ground if on_foot else tune.refill_air)
-		if soon > _thrust_want or burning:
+	if charges < 1.0:
+		var soon := next_dash()
+		if soon < 0.0 or soon > _thrust_want:
 			_thrust_want = 0.0
+			thrust_refused.emit()
 			Fx.play(&"thrust_empty", global_position)
 		return
 	_thrust_want = 0.0
-	var k := minf(charges, 1.0)
-	charges -= k
+	charges -= 1.0
 	_burst_wait = tune.burst_time + tune.burst_gap
 	_burn_in = tune.burst_time + tune.burn_wait
 	burst_dir = thrust_way()
-	_burst_speed = maxf(lerpf(tune.burst_low, tune.burst, k), velocity.dot(burst_dir) + tune.burst_add * k)
+	_burst_speed = maxf(tune.burst, velocity.dot(burst_dir) + tune.burst_add)
 	_burst_after = minf(_burst_speed, maxf(tune.burst_exit, _burst_speed - tune.burst_add * 1.4))
 	bursting = tune.burst_time
 	velocity = burst_dir * _burst_speed
 	if burst_dir.y > 0.05 or not on_foot:
 		_leave_floor()
-	var local := eye.basis_now().inverse() * burst_dir
-	eye.burst(local * lerpf(0.5, 1.0, k))
+	eye.burst(eye.basis_now().inverse() * burst_dir)
 	thrusted.emit(burst_dir, int(charges))
 	thrust_changed.emit(charges)
-	Fx.play(&"thrust_burst", chest() - burst_dir * 0.7, lerpf(0.4, 1.0, k), -burst_dir)
+	Fx.play(&"thrust_burst", chest() - burst_dir * 0.7, 1.0, -burst_dir)
 
 ## The button stayed down: the thrusters go on, and the stick and the eye steer them.
 func _burn(dt: float) -> void:
