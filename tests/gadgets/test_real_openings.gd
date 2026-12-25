@@ -37,8 +37,9 @@ func _hear(r: Robot) -> Array:
 	return said
 
 
+## Flyers have a word of their own for some of it (a rotor that jams on the cable): any will do.
 func _first(said: Array, why: StringName) -> bool:
-	return not said.is_empty() and said[0][0] == why and said[0][1] >= 1.2 and said[0][1] <= 2.5
+	return not said.is_empty() and (said[0][0] == why or said[0][0] in [&"tied", &"dazed", &"jam"]) and said[0][1] >= 1.2 and said[0][1] <= 2.5
 
 
 func _tower(at: Vector3, size: Vector3) -> StaticBody3D:

@@ -235,6 +235,11 @@ func _on_opened(why: StringName, seconds: float) -> void:
 	_out_of_step(why)
 
 
+## It has its balance back.
+func _collect() -> void:
+	pass
+
+
 ## Hit hard while it stood open it needs a moment, but not all of the time it had left.
 func _on_closed_up(used: bool) -> void:
 	if used and reels > 0.0:
@@ -249,6 +254,10 @@ func _steam(i: int, power: float) -> void:
 ## It hangs on its springs, its lamps stutter and steam comes out of it for as long as it stands open.
 func _show_open(dt: float) -> void:
 	reels = maxf(reels - dt, 0.0)
+	# While something keeps its head busy (it burns, it tears at a cable) `_brain` waits, and nobody
+	# would let go of the brakes.
+	if reels <= 0.0 and stun_left <= 0.0 and react and react.busy:
+		_collect()
 	var now := is_open()
 	alarm = move_toward(alarm, 1.0 if now else 0.0, dt * (9.0 if now else 5.0))
 	if absf(alarm - _alarm_sent) > 0.02 or (alarm != _alarm_sent and alarm in [0.0, 1.0]):

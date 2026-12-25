@@ -311,6 +311,11 @@ func _calm_down() -> void:
 	_begin(PROWL)
 
 
+func _collect() -> void:
+	if doing == DAZED:
+		_calm_down()
+
+
 # ------------------------------------------------------------ what it thinks
 
 
