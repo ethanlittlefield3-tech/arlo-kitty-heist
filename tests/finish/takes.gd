@@ -11,7 +11,7 @@ func take_arm(f: Node) -> void:
 	var r := _stand(f)
 	f.at(-0.25, func() -> void: f.look(FinishCase.middle(r.part(&"arm_r"))))
 	f.press(&"plate", 0.0, 0.05)
-	f.at(1.2, func() -> void: f.look(Vector3(8, 2, -20)))
+	f.at(1.0, func() -> void: f.look(Vector3(8, 2, -20)))
 
 ## The arm in the fist, hanging low, then held up.
 func take_hold(f: Node) -> void:
@@ -78,3 +78,11 @@ func take_cardoor(f: Node) -> void:
 	f.press(&"plate", 0.0, 0.05)
 	f.at(1.2, func() -> void: f.look(Vector3(0, 2, -20)))
 	f.press(&"plate", 1.6, 2.6)
+
+## The same door, thrown at a robot down the street.
+func take_throwdoor(f: Node) -> void:
+	take_cardoor(f)
+	f.keys.clear()
+	f.press(&"plate", 0.0, 0.05)
+	f.at(0.8, func() -> void: f.brute(Vector3(0, 0, -16)))
+	f.press(&"pile", 1.5, 1.55)

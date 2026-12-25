@@ -26,7 +26,7 @@ const THROUGH := preload("res://robots/finish/moves/through.gd")
 const HEART_OUT := preload("res://robots/finish/moves/heart_out.gd")
 const DRIVE_DOWN := preload("res://robots/finish/moves/drive_down.gd")
 
-const STAND := 1.3                 ## metres from the eye to what the hand holds: a bent arm
+const STAND := 1.15                ## metres from the eye to what the hand holds: a bent arm
 const STEP_SPEED := 22.0           ## metres a second the suit comes at most
 const REACH_TIME := 0.14           ## seconds until the hand closes
 const PULL_TIME := 0.3             ## and until the piece is off
@@ -465,8 +465,11 @@ func _let_fly() -> void:
 	var fast := lerpf(FAST, SLOW, held.heft)
 	var goal := GadgetKit.far_point(exo, 160.0, skip)
 	var v := GadgetKit.lob(from, goal, fast) + exo.velocity * 0.25
-	var spin := exo.eye.basis_now() * (Vector3(0, 16, 0) if held.kind == HeldPiece.Kind.PLATE else Vector3(-11, 3, 0))
-	piece.global_transform = Transform3D(piece.global_basis, from - piece.global_basis * piece.center_of_mass)
+	var spin := exo.eye.basis_now() * (Vector3(2, 16, 0) if held.kind == HeldPiece.Kind.PLATE else Vector3(-11, 3, 0))
+	var lies := piece.global_basis
+	if held.kind == HeldPiece.Kind.PLATE:
+		lies = held.flat(exo.eye.basis_now() * Basis(Vector3.BACK, 0.22))
+	piece.global_transform = Transform3D(lies, from - lies * piece.center_of_mass)
 	piece.add_collision_exception_with(exo)
 	get_tree().create_timer(0.5, false, true).timeout.connect(_solid_again.bind(piece.get_instance_id()))
 	GadgetKit.mine(piece, exo)
@@ -476,6 +479,9 @@ func _let_fly() -> void:
 	held.let_go(v, spin)
 	Wreck.pushed(piece, v)
 	held = null
+	# The arm is at the end of its throw at once, as with the gadgets: what follows is follow-through.
+	exo.arms.lead_l(Transform3D.IDENTITY, 0.0, 0.0, true)
+	exo.pose_l(&"throw")
 	Fx.play(&"magnet_throw", from, clampf(kg / 250.0, 0.6, 2.4), v)
 	exo.eye.push(Vector3(0.1, 0, -0.9), Vector3(-0.45, -0.5, -0.35))
 	exo.kick(-f * clampf(kg / 450.0, 0.15, 1.6))

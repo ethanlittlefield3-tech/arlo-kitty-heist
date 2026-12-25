@@ -31,7 +31,7 @@ func _write() -> void:
 
 
 ## A key on a track: `eye` (Vector3), `look` (Vector3), `left` and `right` (Transform3D),
-## `grip` (0 open, 1 closed), or what a move makes up for itself.
+## `grip` (0 open, 1 closed), or what a move makes up for itself. A key of null lets go of the track.
 func key(track: StringName, when: float, what: Variant) -> void:
 	if not _keys.has(track):
 		_keys[track] = []
@@ -56,7 +56,7 @@ func now(track: StringName, clock := t) -> Variant:
 			b = k
 			break
 	var from: Variant = _of(a[1])
-	if b[0] <= a[0]:
+	if from == null or b[0] <= a[0] or b[1] == null:
 		return from
 	var k01 := smoothstep(0.0, 1.0, clampf((clock - float(a[0])) / (float(b[0]) - float(a[0])), 0.0, 1.0))
 	var to: Variant = _of(b[1])

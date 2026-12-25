@@ -8,7 +8,7 @@ extends RefCounted
 enum Kind {
 	PLATE,  ## flat: a door, a hatch. The fist has its edge, it stands in front like a shield
 	CLUB,   ## long: an arm, a rotor, a pipe. The fist is round it, the long end up
-	LUMP,   ## anything else: it lies in the open hand
+	LUMP,   ## anything else: it hangs on the open palm, which is a magnet
 }
 
 const SHIELD := 120.0              ## points it stops before it is used up
@@ -19,19 +19,19 @@ const SETTLE := 0.24               ## seconds from coming off to lying right in 
 ## where the fingers point, and how far the piece is turned round the thumb, in degrees.
 const POSE := {
 	Kind.PLATE: {
-		low = [Vector3(-0.60, -0.36, -0.74), Vector3(-0.30, 0.95, -0.05), Vector3(0.10, 0.05, -1.0), 68.0],
+		low = [Vector3(-0.66, -0.42, -0.74), Vector3(-0.34, 0.94, -0.10), Vector3(0.0, 0.0, -1.0), 72.0],
 		up = [Vector3(-0.54, -0.24, -0.80), Vector3(0.06, 1.0, 0.04), Vector3(0.10, 0.0, -1.0), -6.0],
 		back = [Vector3(-0.78, -0.02, -0.44), Vector3(-0.85, 0.5, 0.1), Vector3(-0.2, 0.1, -1.0), 0.0],
 	},
 	Kind.CLUB: {
-		low = [Vector3(-0.46, -0.42, -0.76), Vector3(-0.50, 0.82, 0.10), Vector3(0.15, 0.20, -1.0), 0.0],
+		low = [Vector3(-0.64, -0.46, -0.78), Vector3(-0.46, 0.80, 0.34), Vector3(0.30, 0.10, -1.0), 0.0],
 		up = [Vector3(-0.56, -0.52, -0.86), Vector3(0.92, 0.34, -0.16), Vector3(0.0, 0.0, -1.0), 0.0],
 		back = [Vector3(-0.60, 0.04, -0.42), Vector3(-0.35, 0.55, 0.76), Vector3(0.1, 0.8, -0.6), 0.0],
 	},
 	Kind.LUMP: {
-		low = [Vector3(-0.44, -0.46, -0.74), Vector3(-1.0, 0.10, 0.0), Vector3(0.15, 0.25, -1.0), 0.0],
-		up = [Vector3(-0.26, -0.42, -0.86), Vector3(-1.0, 0.0, 0.0), Vector3(0.10, 0.35, -1.0), 0.0],
-		back = [Vector3(-0.60, -0.02, -0.38), Vector3(-0.9, 0.3, 0.3), Vector3(-0.1, 0.9, 0.3), 0.0],
+		low = [Vector3(-0.46, -0.36, -0.62), Vector3(1.0, 0.0, 0.06), Vector3(0.05, 0.50, -0.86), 0.0],
+		up = [Vector3(-0.20, -0.32, -0.58), Vector3(1.0, 0.05, 0.0), Vector3(0.0, 0.95, -0.30), 0.0],
+		back = [Vector3(-0.60, -0.02, -0.38), Vector3(0.9, 0.2, 0.3), Vector3(-0.1, 0.95, 0.2), 0.0],
 	},
 }
 
@@ -148,14 +148,23 @@ func in_palm() -> Transform3D:
 	return _palm.affine_inverse().interpolate_with(t, _settled()) if fresh > 0.0 else t
 
 
+## Quick at first, since it comes off with a swing, but never a jump.
 func _settled() -> float:
-	return ease(1.0 - fresh, 0.45)
+	return 1.0 - fresh * fresh
 
 
 func pose() -> Transform3D:
 	var p: Dictionary = POSE[kind]
 	var a := _hand(p.low).interpolate_with(_hand(p.up), smoothstep(0.0, 1.0, up))
-	return a.interpolate_with(_hand(p.back), back)
+	a = a.interpolate_with(_hand(p.back), back)
+	# A thick one is carried further out and lower: he looks past it, not at it.
+	var thick := clampf(absf(palm.basis.y.dot(half)) - 0.12, 0.0, 0.5)
+	match kind:
+		Kind.CLUB:
+			a.origin += Vector3(-0.9, -0.25, 0.0) * thick * (1.0 - up)
+		Kind.LUMP:
+			a.origin += Vector3(-0.4, -0.5, 0.0) * thick
+	return a
 
 
 static func _hand(p: Array) -> Transform3D:
@@ -165,6 +174,12 @@ static func _hand(p: Array) -> Transform3D:
 func _mix(i: int) -> float:
 	var p: Dictionary = POSE[kind]
 	return lerpf(lerpf(p.low[i], p.up[i], smoothstep(0.0, 1.0, up)), p.back[i], back)
+
+
+## A plate leaves the hand flat, like a disc: how the body has to be turned for that.
+func flat(eye: Basis) -> Basis:
+	var on_edge := Basis(eye.z, eye.x, eye.y)       # thumb, back of the hand, wrist
+	return (on_edge * palm.basis.inverse()).orthonormalized()
 
 
 ## Does it stand in the way of a blow that travels along `dir`, for someone who looks along `look`?

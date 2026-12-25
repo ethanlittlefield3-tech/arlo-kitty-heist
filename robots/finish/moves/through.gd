@@ -25,7 +25,7 @@ func _write() -> void:
 	_collar = skin(c, (_to + Vector3.UP * 0.9 + _axis * -0.35).normalized())
 	var floor_eye := exo.eye.eye_now().y
 	var eye := func() -> Vector3:
-		var at := Seen.at(c) * _chest + _to * 1.5
+		var at := Seen.at(c) * _chest + _to * 1.25
 		at.y = clampf(at.y + 0.3, floor_eye - 0.3, floor_eye + 1.5)
 		return at
 	key(&"eye", 0.0, exo.eye.eye_now())
@@ -45,6 +45,8 @@ func _write() -> void:
 	key(&"right", FIRST + 0.05, tip.bind(0.2))
 	key(&"right", SECOND - 0.1, tip.bind(0.55))
 	key(&"right", SECOND, tip.bind(0.0))
+	key(&"left", OFF, null)
+	key(&"right", OFF + 0.03, null)
 	beat(GRAB, _grab)
 	beat(FIRST, func() -> void: stroke(Seen.at(c) * _chest, -_to, 0.45))
 	beat(SECOND, func() -> void:

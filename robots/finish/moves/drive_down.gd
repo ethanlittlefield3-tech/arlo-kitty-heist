@@ -2,6 +2,7 @@ extends FinishMove
 ## From above: both feet on its shoulders, the pile straight down through the neck. It folds up
 ## under him and he jumps off what is left.
 
+const KNEEL := 1.25                  ## metres of the eye over the neck: he crouches on it
 const LAND := 0.12
 const STROKE := 0.32
 const OFF := 0.54
@@ -17,9 +18,9 @@ func _write() -> void:
 	var c := robot.core
 	_top = top_part()
 	_side = exo.eye.basis_now().x
-	_neck = skin(c, Vector3.UP)
+	_neck = c.global_transform.affine_inverse() * (_top.global_transform * skin(_top, Vector3.UP))
 	var over_ := func(high: float) -> Vector3:
-		return Seen.at(c) * _neck + Vector3.UP * (exo.tune.eye + high) - exo.facing() * 0.55
+		return Seen.at(c) * _neck + Vector3.UP * (KNEEL + high) - exo.facing() * 0.5
 	key(&"eye", 0.0, exo.eye.eye_now())
 	key(&"eye", LAND, over_.bind(0.0))
 	key(&"eye", STROKE - 0.08, over_.bind(0.12))
@@ -34,6 +35,8 @@ func _write() -> void:
 	key(&"right", 0.02, tip.bind(1.0))
 	key(&"right", STROKE - 0.08, tip.bind(0.7))
 	key(&"right", STROKE, tip.bind(0.0))
+	key(&"left", OFF, null)
+	key(&"right", OFF, null)
 	beat(LAND, func() -> void:
 		Fx.play(&"crash", Seen.at(c) * _neck, 1.2, Vector3.UP)
 		exo.eye.land(9.0)

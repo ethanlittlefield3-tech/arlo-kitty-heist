@@ -27,11 +27,11 @@ func _write() -> void:
 	var floor_eye := exo.eye.eye_now().y
 	key(&"eye", 0.0, exo.eye.eye_now())
 	key(&"eye", IN, func() -> Vector3:
-		var at := Seen.at(c) * _back + _to * 1.45
+		var at := Seen.at(c) * _back + _to * 1.12
 		at.y = clampf(at.y + 0.3, floor_eye - 0.3, floor_eye + 1.5)
 		return at)
 	key(&"eye", OUT, func() -> Vector3:
-		var at := Seen.at(c) * _back + _to * 2.0
+		var at := Seen.at(c) * _back + _to * 1.7
 		at.y = clampf(at.y + 0.35, floor_eye - 0.3, floor_eye + 1.5)
 		return at)
 	key(&"look", 0.0, on(c, _back))
@@ -39,11 +39,12 @@ func _write() -> void:
 	key(&"left", IN, func() -> Transform3D: return Seen.hand(_at_heart(), -_to))
 	key(&"grip", 0.0, 0.0)
 	key(&"grip", IN + 0.04, 1.0)
+	key(&"left", OUT, null)                      # from here on it is a piece in the fist like any other
 	var brace := func(back: float) -> Transform3D:
 		return Seen.hand(Seen.at(c) * _back + _axis * 0.42 + Vector3.UP * 0.25 + _to * back, -_to)
 	key(&"right", 0.05, brace.bind(0.7))
 	key(&"right", POP - 0.05, brace.bind(0.08))
-	key(&"right", OUT, brace.bind(0.3))
+	key(&"right", OUT, null)
 	beat(IN, _reach_in)
 	beat(0.25, _snap)
 	beat(POP, func() -> void:

@@ -61,7 +61,9 @@ func no_jump() -> void:
 	await until(func() -> bool: return moves.state == RipMoves.Is.PULL, 40)
 	want.plate = false
 	var piece := r.part(&"arm_r")
-	var at := func() -> Vector3: return exo.cam.global_transform.affine_inverse() * middle(piece)
+	# One fixed place on it: its middle moves by itself when the fist becomes one piece with the arm.
+	var spot := piece.center_of_mass
+	var at := func() -> Vector3: return exo.cam.global_transform.affine_inverse() * (piece.global_transform * spot)
 	var was: Vector3 = at.call()
 	var most := 0.0
 	for i in 40:
@@ -69,7 +71,7 @@ func no_jump() -> void:
 		var now: Vector3 = at.call()
 		most = maxf(most, now.distance_to(was))
 		was = now
-	check(most < 0.42, "It never jumps on its way into his hand (%.2f m in one tick at the most)" % most)
+	check(most < 0.3, "It never jumps on its way into his hand (%.2f m in one tick at the most)" % most)
 
 func on_the_robot() -> void:
 	for side: Vector3 in [Vector3(0, 0, 3.6), Vector3(0, 0, -3.6)]:
