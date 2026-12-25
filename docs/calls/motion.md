@@ -54,7 +54,9 @@ Somebody stands on that one, so its own code moves the deck and asks here how: `
 | `strike(reach, hard)` | The pile shoots out and comes back, only the picture of it |
 | `exo.hand_l`, `exo.palm_l`, `exo.hand_r` | Follow what is drawn: left wrist (the launcher's mouth while the hook is out), left palm, tip of the pile |
 
-`exo.pose_l(&"throw")` flicks the left arm, `&"palm"` holds the hand open.
+`exo.pose_l(name)` once, in the tick something leaves the left hand: `&"tether"` is shot over the fist with a kick, `&"puck"` goes out flat from the chest (pressed again: `&"stay"` shuts the hand round it from afar, `&"flip"` turns the fist over and opens it; for `&"puck"` the arm finds out by itself which it is), `&"resonator"` is thrown overhand, `&"throw"` and any other name is the palm's throw across. `&"palm"` holds the hand open for as long as it is set.
+
+By themselves the arms also: snap the hammer back and light all three lamps while a caught blow is loaded (`pile.gift`), shudder when a dash is asked for and none is left (`thrust_refused`), draw in at a wall, drop and spark now and then when the hull is under 45 %, and do something with their hands after about eight quiet seconds. Any move ends that.
 
 ## The eye: `exo.eye` (class `ExoCamera`)
 `push(metres a second, radians a second)`, `knock(dir, power)`, `land(speed)`, `burst`, `mantle` throw the head about; the aim (`yaw`, `pitch`, `eye_now()`, `forward()`) never moves with it. `steer(dir, weight)` turns the view softly toward a direction while it is called, 2 radians a second at most, and the player's own hand wins. All of it shrinks with the setting `shake`; at 0 the eye holds still.
