@@ -9,12 +9,14 @@ func run() -> void:
 	await _plate_first()
 
 ## Walls of the city's kind across the way: `rows` is z -> piece.
-func stand(rows: Dictionary) -> Breakable:
+func stand(rows: Dictionary, as_role := -1) -> Breakable:
 	var pl := ToyBuilding.Plan.new()
 	pl.kit = ToyBuilding.kit()
 	for z: float in rows:
 		var name: StringName = rows[z]
 		var role: int = Breakable.GLASS if name == &"pane" else Breakable.WALL
+		if as_role >= 0:
+			role = as_role
 		for x: float in [-5.7, 0.0, 5.7]:
 			ToyBuilding._add(pl, name, Vector3(x, 0, z), 0.0, role, 0, PackedInt32Array(), 0)
 	return Breakable.build(pl, place)
@@ -40,6 +42,28 @@ func _ram_through() -> void:
 	check(there > 0, "a full ram goes through a concrete wall, body and all (z %.1f)" % exo.global_position.z)
 	check(slowest > 8.0, "without stopping in it (%.1f m/s)" % slowest)
 	check(house.stands[0] and house.stands[2], "the walls beside it stay up")
+
+	# The same a few times: which way the pieces fly is never the same twice.
+	var worst := 99.0
+	var blocked := 0
+	for n in 5:
+		await start()
+		stand({-10.0: &"wall"})
+		await ticks(4)
+		await ram()
+		want.move = Vector2(0, 1)
+		for i in 60:
+			await ticks(1)
+			if exo.global_position.z < -8.6 and exo.global_position.z > -13.0:
+				worst = minf(worst, flat_speed())
+			if exo.global_position.z < -11.5:
+				var r := exo.aim(5.0)
+				if not r.is_empty():
+					blocked += 1
+				break
+		want.move = Vector2.ZERO
+	check(worst > 11.0, "no piece of the wall slows it down on the way (%.1f m/s at worst of five)" % worst)
+	check(blocked <= 1, "and the pieces part in front of the eye (%d of 5 times one is in the way)" % blocked)
 
 func _two_in_a_row() -> void:
 	await start()
@@ -100,6 +124,23 @@ func _run_through() -> void:
 	await ticks(70)
 	want.move = Vector2.ZERO
 	check(exo.global_position.z > -8.0, "a concrete wall stops a run")
+
+	await start()
+	var lamp := stand({-6.0: &"mast"}, Breakable.PROP)
+	await ticks(4)
+	want.move = Vector2(0, 1)
+	await ticks(60)
+	want.move = Vector2.ZERO
+	check(lamp.state[1] == Breakable.GONE or not lamp.stands[1], "a lamp post does not stop a run")
+	check(exo.global_position.z < -7.0, "it is run over (z %.1f)" % exo.global_position.z)
+
+	await start()
+	stand({-6.0: &"mast"}, Breakable.COLUMN)
+	await ticks(4)
+	want.move = Vector2(0, 1)
+	await ticks(60)
+	want.move = Vector2.ZERO
+	check(exo.global_position.z > -6.0, "a steel column that carries a house does")
 
 	await start()
 	stand({-3.0: &"pane"})
