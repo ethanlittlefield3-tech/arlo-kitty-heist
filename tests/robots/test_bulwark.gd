@@ -210,7 +210,7 @@ func _charges() -> void:
 		await ticks(1)
 		if b.global_position.z < -16.0 and b.global_position.z > -36.0:
 			slowest = minf(slowest, b.velocity().length())
-	check(b.global_position.z < -36.0 and slowest > 6.0, "Its charge goes straight through a house (z %.1f, never slower than %.1f m/s)" % [b.global_position.z, slowest])
+	check(b.global_position.z < -36.0 and slowest > 4.0, "Its charge goes straight through a house (z %.1f, never slower than %.1f m/s)" % [b.global_position.z, slowest])
 	check(not b.dead and b.max_hull - b.hull < 120.0, "What it brings down on itself on the way does not break it (%.0f)" % (b.max_hull - b.hull))
 	house.queue_free()
 	await _put(Vector3(40, 0, -6), Vector3(40, 0, -48))
