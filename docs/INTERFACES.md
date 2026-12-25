@@ -21,7 +21,7 @@ Looks, speed, things that react, motion, and the core: moving, hitting, breaking
 | `destruction/` | breaking, falling, loose things | build breakable buildings | `docs/calls/destruction.md` |
 | `destruction/big/` | crane, water tower, cars, train as physics | build crane, tower and train | |
 | `city/plan/`, `city/kit/`, `city/street/`, `city/props/` | the block: buildings, streets, insides, force field, where things stand | build the city block | `docs/calls/city.md` |
-| `city/shaders/`, `city/textures/`, `city/sky/`, `city/make/` | materials, textures, sky, light | make materials and lighting | |
+| `city/shaders/`, `city/textures/`, `city/sky/`, `city/make/`, `look/` | materials, textures, sky, light; `look/`: what city, exo and robots share | make materials and lighting | `docs/calls/look.md` |
 | `robots/common/`, Bulwark and crawlers in `robots/ground/` | the base of every robot, Bulwark, crawlers | build ground robots and boss | `docs/calls/robots.md` |
 | Paver and Hive Truck in `robots/ground/` | those two | build Paver and Hive Truck | |
 | `robots/landlord/` | the Landlord | build the Landlord boss | `docs/calls/landlord.md` |

@@ -220,6 +220,15 @@ func _panel_off(id: StringName, kg: float) -> BigBody:
 		var y1: float = ys[-1].y
 		var turn := Basis(Vector3.RIGHT, -atan2(y1 - y0, h.z1 - h.z0))
 		boxes = [[Vector3(h.half * 2.0, 0.07, h.z1 - h.z0), Vector3(0, (y0 + y1) * 0.5 - 0.01, (h.z0 + h.z1) * 0.5), turn]]
+	elif not CarParts.panel(_look, id).is_empty():
+		var d := CarParts.panel(_look, id)
+		var b: AABB = d.box
+		var way: Vector3 = d.out
+		# As thick as its back, on the skin's side of the cut.
+		var across := Vector3.ONE - way.abs()
+		boxes = [[b.size * across + way.abs() * 0.09, b.get_center() * across + way * (d.face - 0.04), Basis.IDENTITY]]
+		if d.has("pane"):
+			Fx.play(&"glass_break", global_transform * (d.at as Vector3), 0.5, global_basis * way)
 	else:
 		var d: Dictionary = _look.door
 		var x := -1.0 if id == &"door_l" else 1.0
@@ -234,7 +243,7 @@ func _panel_off(id: StringName, kg: float) -> BigBody:
 			boxes.append([Vector3(0.06, r.end.y - top, 0.07), Vector3(x * (d.house.call((r.end.y + top) * 0.5) - 0.02), (r.end.y + top) * 0.5, r.end.x - 0.04), Basis.IDENTITY])
 		if r.end.y > top + 0.1:
 			Fx.play(&"glass_break", global_transform * Vector3(x * out, top + 0.2, r.get_center().x), 0.5, global_basis * Vector3(x, 0, 0))
-	var room := &"bay" if id == &"hood" else &"cabin"
+	var room := &"bay" if id == &"hood" else &"cabin" if CarParts.panel(_look, id).is_empty() else &"hold"
 	var got: Dictionary
 	if _dents.is_empty() and _fresh.is_empty() and _gone.size() == 1:
 		got = CarParts.whole_cut(kind, id)
@@ -242,6 +251,10 @@ func _panel_off(id: StringName, kg: float) -> BigBody:
 		var car := _bent_arrays()
 		got = CarParts.cut(car, kind, id, not _gone.has(room), _dents)
 	_gone[room] = true
+	# Plain boxes would let the sun shine on the floor inside: an open car throws its own shadow.
+	if has_node(^"Shade"):
+		get_node(^"Shade").queue_free()
+		_whole.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 	var mat := BigShape.material()
 	_whole.mesh = MeshCut.mesh(got.car, mat)
 	mass = maxf(mass - kg, 200.0)

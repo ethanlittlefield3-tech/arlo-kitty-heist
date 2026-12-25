@@ -5,6 +5,7 @@ The robot's own code says what it does; this lays on top how heavy it is while i
 
 - The body leans and stays behind when it starts, stops and turns, breathes while it stands, dips when a foot comes down.
 - What hangs on it (arms, head, mast, barrels) swings after it. A struck part gives way, what holds it a little less, the rest rattles.
+- Lamps, chains, hoses and straps swing: any mesh on a part named `swing_...`, with its origin where it hangs and hanging down from there.
 - Stunned it sags and its head sinks. Swung on the grapple or thrown it hangs like a rag, its legs let go of the ground.
 - Dead it falls first and comes apart then (`RobotFall`): on legs the knees fold, it tips over the way it was hit and crushes what it lands on; in the air it spins out. `dead` and `died` are at once, nobody waits for it. A robot with its own `_die` is left alone; it can still ask for this with `motion.go_down(hit)`.
 
@@ -32,6 +33,9 @@ gait.walk(dt)                                           # in _pose, last
 gait.height()                                           # the ground under its feet, for _move
 ```
 Feet that stand do not slide, two pairs are never in the air together, thigh and shin follow. `stepped(foot, at, power)` is for the sound and what the foot does to the street. Two, four or six legs. Limbs hang down their own -Y. `tests/motion/strider.gd` is a whole robot made that way.
+
+## The Landlord: `motion/kinds/landlord.gd` (class `LandlordMotion`)
+Somebody stands on that one, so its own code moves the deck and asks here how: `ride(dt)` once a tick, then the core goes to `high` and `tip`, and the house to `sway`. `poise(hz, damping, lift)` says how it carries itself, `plunge(speeding)` lets its front fall, `trod(leg, power)`, `lurch(way, power)`, `buckle(at)`, `rise()` and `recoil(tube)` are what happens to it. With somebody aboard every knock is less than half as hard.
 
 ## The pilot's arms: `exo.arms` (class `ExoArms`)
 | Call | What it does |
