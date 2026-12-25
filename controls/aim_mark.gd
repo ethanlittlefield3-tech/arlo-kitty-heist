@@ -11,6 +11,9 @@ extends Control
 ##   a claw round a part         it can be torn off
 ##   three flames under it       the dashes that are left: for a second after each dash, and
 ##                               shaking, all out, when a press asks for one and there is none
+##   four thick arcs far out     the robot in reach stands open: now, with everything (OpenMark)
+## Two punches and then a third at the right moment: the wedge draws back, shoots in, and it and the
+## point are orange as long as the moment lasts.
 ## It stays inside a circle of 34 pixels (at 1080 lines); round that the display draws how full the
 ## plate is and how far the pile is charged. The flames stand under both.
 ## Beside a sign stands its button, until the player has used it a few times (`user://hands.cfg`).
@@ -23,11 +26,12 @@ const ENOUGH := 3              ## uses until a button is known
 const DASH_SHOWS := 1.0        ## seconds the flames stay after a dash or a press for one
 const BUTTON := {
 	&"go": &"grapple", &"bring": &"grapple", &"take": &"guard", Hands.TEAR: &"guard",
-	Hands.THROW: &"pile", Hands.FINISH: &"pile", Hands.HIT: &"pile", &"ram": &"pile",
+	Hands.THROW: &"pile", Hands.FINISH: &"pile", Hands.HIT: &"pile", &"ram": &"pile", &"open": &"pile",
 }
 const PRESS := {
 	&"go": KeyIcon.HOLD, &"bring": KeyIcon.HOLD, &"take": KeyIcon.HOLD, Hands.TEAR: KeyIcon.TAP,
 	Hands.THROW: KeyIcon.TAP, Hands.FINISH: KeyIcon.TAP, Hands.HIT: KeyIcon.TAP, &"ram": KeyIcon.LET_GO,
+	&"open": KeyIcon.HOLD,
 }
 
 var book := "user://hands.cfg" ## what the player has used, kept between games
@@ -45,10 +49,14 @@ var _t := 0.0
 var _hook := Vector2.ZERO
 var _hook_r := 12.0
 var _snap := 0.0               ## the wedge shoots in when the blow goes off
+var _back := 0.0               ## how far the wedge is drawn back for the third punch, 0 to 1
+var _now := 0.0                ## how much its moment is there, 0 to 1
+var _wait := 0.0               ## seconds it was away at first
 var _dash := 0.0               ## seconds the flames still show
 var _dash_no := 0.0            ## 1 at a press with none left, and runs out
 var _dash_pop: Array[float] = [9.0, 9.0, 9.0]    ## seconds since each went out or came back
 var _dash_had := 3.0
+var open := OpenMark.new()     ## robots that stand open for a heavy blow
 
 
 func _init() -> void:
@@ -58,6 +66,7 @@ func _init() -> void:
 
 func _ready() -> void:
 	_read_book()
+	add_child(open)
 	Game.exo_changed.connect(_take)
 	if is_instance_valid(Game.exo):
 		_take(Game.exo)
@@ -75,7 +84,7 @@ func _take(exo: Node3D) -> void:
 	(exo.get(&"hands") as Hands).took.connect(func(_hand: StringName, job: StringName) -> void:
 		if job != Hands.HIT:
 			count(job))
-	exo.connect(&"pile_hit", func(_h: Hit) -> void: count(Hands.HIT))
+	exo.connect(&"pile_hit", func(h: Hit) -> void: count(&"open" if h.in_opening else Hands.HIT))
 	exo.connect(&"pile_fired", func(level: float) -> void:
 		_snap = 1.0
 		if level > 0.1:
@@ -145,6 +154,9 @@ func _process(dt: float) -> void:
 	var hands: Hands = _exo.get(&"hands")
 	var m := hands.mark
 	var hook_out: bool = _exo.get(&"grapple").out()
+	_beat(real)
+	open.scale_by = scale_by
+	open.tick(real, _exo, _cam, m.who)
 	# One thing, one sign: a claw on a door needs no corners round its car, and what the palm would
 	# take is mostly what the hook would bring.
 	if m.left == Hands.TEAR:
@@ -156,7 +168,12 @@ func _process(dt: float) -> void:
 		on[&"take"] = true
 	if m.right != &"":
 		on[m.right] = true
-	for k: StringName in [&"go", &"bring", &"take", Hands.TEAR, Hands.THROW, Hands.FINISH, Hands.HIT, &"ram"]:
+	if open.big() > 0.3:
+		# Now only one thing counts, and nothing else is in its way.
+		for k: StringName in [&"go", &"bring", &"take"]:
+			on.erase(k)
+		on[&"open"] = true
+	for k: StringName in [&"go", &"bring", &"take", Hands.TEAR, Hands.THROW, Hands.FINISH, Hands.HIT, &"ram", &"open"]:
 		var there: bool = on.has(k)
 		_show[k] = move_toward(float(_show.get(k, 0.0)), 1.0 if there else 0.0, real * (11.0 if there else 8.0))
 		_since[k] = float(_since.get(k, 0.0)) + real if there else 0.0
@@ -175,6 +192,26 @@ func _process(dt: float) -> void:
 	_hook = _hook.lerp(goal, k) if _hook.distance_to(goal) < 260.0 else goal
 	_hook_r = lerpf(_hook_r, r, k)
 	queue_redraw()
+
+
+## The pile knows when the third of three punches is due (`beat_in`, `beat_left`).
+func _beat(real: float) -> void:
+	var pile: Object = _exo.get(&"pile")
+	var due: Variant = pile.get(&"beat_in") if pile else null
+	var lasts := float(pile.get(&"beat_left")) if due is float else 0.0
+	_now = move_toward(_now, 1.0 if lasts > 0.0 else 0.0, real * (24.0 if lasts > 0.0 else 9.0))
+	if not due is float or not is_finite(due) or lasts > 0.0:
+		_wait = 0.0
+		_back = move_toward(_back, 0.0, real * 12.0)
+		return
+	_wait = maxf(_wait, due)
+	var x := 1.0 - clampf(float(due) / maxf(_wait, 0.05), 0.0, 1.0)
+	_back = sin(minf(x / 0.6, 1.0) * PI * 0.5) - pow(clampf((x - 0.6) / 0.4, 0.0, 1.0), 2.0)
+
+
+## How far the wedge is drawn back, and how much the moment for the third punch is there.
+func third() -> Vector2:
+	return Vector2(_back, _now)
 
 
 ## Where a point of the world is on the screen.
@@ -199,8 +236,8 @@ func _span(at: Vector3, metres: float) -> float:
 func button_for() -> StringName:
 	if quiet:
 		return &""
-	for k: StringName in [Hands.FINISH, Hands.TEAR, Hands.THROW, Hands.HIT, &"bring", &"take", &"go", &"ram"]:
-		if not knows(k) and float(_since.get(k, 0.0)) >= 0.3:
+	for k: StringName in [Hands.FINISH, &"open", Hands.TEAR, Hands.THROW, Hands.HIT, &"bring", &"take", &"go", &"ram"]:
+		if not knows(k) and float(_since.get(k, 0.0)) >= (0.05 if k == &"open" else 0.3):
 			return k
 	return &""
 
@@ -224,8 +261,8 @@ func _draw() -> void:
 		return
 	var c := size * 0.5
 	var u := scale_by * size.y / 1080.0
-	draw_circle(c, 4.2 * u, INK, true, -1.0, true)
-	draw_circle(c, 2.4 * u, PAPER, true, -1.0, true)
+	draw_circle(c, (4.2 + 3.0 * _now) * u, INK, true, -1.0, true)
+	draw_circle(c, (2.4 + 3.0 * _now) * u, PAPER.lerp(HOT, _now), true, -1.0, true)
 
 	var a := _much(&"go")
 	if a > 0.0:
@@ -242,11 +279,11 @@ func _draw() -> void:
 
 	# The right hand.
 	var beat := 0.5 + 0.5 * sin(_t * 9.0)
-	a = maxf(_much(Hands.HIT), _much(&"ram") * 0.8)
+	a = maxf(maxf(_much(Hands.HIT), _much(&"ram") * 0.8), maxf(_back, _now))
 	if a > 0.0:
-		var now := _gift()
-		_wedge(c + Vector2((13.0 + 6.0 * (1.0 - a) - _snap * 7.0) * u, 0.0), Vector2.LEFT, (9.5 + (beat * 2.0 if now else 0.0)) * u,
-			HOT if now else PAPER, a, _much(Hands.HIT) > 0.4 or now, u)
+		var now := _gift() or _much(&"open") > 0.0 or _now > 0.0
+		_wedge(c + Vector2((13.0 + 6.0 * (1.0 - a) - _snap * 7.0 + 24.0 * _back) * u, 0.0), Vector2.LEFT,
+			(9.5 + (beat * 2.0 if now else 0.0) + 5.0 * maxf(_now, _much(&"open"))) * u, HOT if now else PAPER, a, _much(Hands.HIT) > 0.4 or now or _back > 0.0, u)
 	a = _much(Hands.THROW)
 	if a > 0.0:
 		var haul: Object = _exo.get(&"belt").get(&"haul") if is_instance_valid(_exo.get(&"belt")) else null
@@ -313,6 +350,9 @@ func _buttons(c: Vector2, u: float) -> void:
 		return
 	var a := clampf((float(_since[k]) - 0.3) * 5.0, 0.0, 1.0) * _much(k)
 	var at := c + Vector2(-78.0 if BUTTON[k] == &"guard" else 78.0, 44.0) * u
+	if k == &"open":                             # in the gap between two arcs
+		a = _much(k)
+		at = c + Vector2(76.0, 76.0) * u
 	if k == Hands.TEAR:
 		at = _place((_exo.get(&"hands") as Hands).mark.left_at, c) + Vector2(-46.0, 34.0) * u
 	KeyIcon.paint(self, at, 36.0 * u, BUTTON[k], PRESS[k], _t, a)

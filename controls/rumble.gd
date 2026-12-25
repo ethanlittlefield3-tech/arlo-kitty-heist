@@ -22,6 +22,7 @@ var _dashes := 3.0
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	Game.exo_changed.connect(_listen)
+	Game.robot_spawned.connect(_listen_robot)
 	if is_instance_valid(Game.exo):
 		_listen(Game.exo)
 
@@ -59,6 +60,9 @@ func _process(dt: float) -> void:
 		high = maxf(high, h.y)
 	for i in range(_knocks.size() - 1, -1, -1):
 		var k := _knocks[i]
+		if float(k.get("wait", 0.0)) > 0.0:
+			k.wait -= real
+			continue
 		k.left -= real
 		if k.left <= 0.0:
 			_knocks.remove_at(i)
@@ -103,6 +107,10 @@ func _listen(exo: Node3D) -> void:
 	exo.connect(&"pile_charge", func(level: float) -> void: hum(&"pile", level * 0.12, level * 0.24))
 	exo.connect(&"pile_stage", func(_s: int) -> void: knock(0.0, 0.5, 0.05))
 	exo.connect(&"pile_hit", func(h: Hit) -> void: knock(0.22 + h.amount / 150.0, 0.45, 0.09 + clampf(h.amount / 900.0, 0.0, 0.2)))
+	if exo.has_signal(&"pile_beat"):             # the moment for the third punch
+		exo.connect(&"pile_beat", func(n: int) -> void:
+			if n == 3:
+				knock(0.0, 0.6, 0.06))
 	exo.connect(&"spike_driven", func(_s: Node3D) -> void: knock(1.0, 0.8, 0.3))
 	exo.connect(&"slammed", func(_at: Vector3, level: float) -> void: knock(0.8 + level * 0.2, 0.5, 0.3))
 	exo.connect(&"plate_ate", func(amount: float, _at: Vector3, perfect: bool) -> void: knock(0.25 + amount / 60.0, 0.9 if perfect else 0.3, 0.16 if perfect else 0.11))
@@ -122,6 +130,16 @@ func _listen_belt(exo: Node3D) -> void:
 	belt.connect(&"puck_thrown", func() -> void: knock(0.1, 0.4, 0.07))
 	belt.connect(&"palm_caught", func(_b: Node3D) -> void: knock(0.3, 0.45, 0.07))
 	belt.connect(&"palm_threw", func(_b: Node3D) -> void: knock(0.4, 0.45, 0.1))
+
+
+## It stands open for a heavy blow: two light ticks, when it is near enough to go for it.
+func _listen_robot(r: Node3D) -> void:
+	if not r.has_signal(&"opened"):
+		return
+	r.connect(&"opened", func(_why: StringName, _s: float) -> void:
+		if is_instance_valid(_exo) and r.global_position.distance_to(_exo.global_position) < 35.0:
+			knock(0.0, 0.55, 0.05)
+			_knocks.append({low = 0.0, high = 0.7, left = 0.07, all = 0.07, wait = 0.13}))
 
 
 ## What goes on and on: read every frame, so it always ends when it ends.
