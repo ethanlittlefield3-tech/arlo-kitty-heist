@@ -25,10 +25,10 @@ func _ready() -> void:
 	_cover_up()
 	await _frames(2)
 	_build_city()
-	await _frames(1)
+	await _frames(3)                     # the pieces are cut in the frame after the last building
 	if Fx.has_method(&"warm_up"):
 		await Fx.call(&"warm_up")
-	await _frames(1)
+	await Quality.settle()               # picks how rich the picture is, only the first time
 	Menu.connect(&"start", _on_start)
 	Menu.connect(&"resume", _on_resume)
 	Menu.connect(&"restart", func() -> void: _again(mode))
