@@ -8,7 +8,7 @@ extends Node3D
 
 const CITY := "res://city/city.tscn"
 const EXO := "res://exo/exo.tscn"
-const RESPAWN := 2.4            ## Seconds between losing the hull and the next exo.
+const RESPAWN := 1.7            ## Seconds between losing the hull and the next exo: you can die, but you are back fast.
 ## The ways to play (flow/mode.gd). One whose file is not there yet starts plain free play.
 const MODES := {
 	&"story": "res://flow/story.gd",
@@ -46,6 +46,7 @@ func _ready() -> void:
 	await Warm.up(self)                  # draws one of everything that comes later
 	if Fx.has_method(&"warm_up"):
 		await Fx.call(&"warm_up")
+	await LightVolume.wait()             # the light in the streets and rooms is worked out
 	await Quality.settle()               # picks how rich the picture is, only the first time
 	Menu.connect(&"start", _on_start)
 	Menu.connect(&"resume", _on_resume)

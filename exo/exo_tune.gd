@@ -59,12 +59,13 @@ extends Resource
 @export var refill := 1.25
 @export var refill_hanging := 1.6
 @export var burst_gap := 0.12
-## Held down, the thrusters go on after this long: `burn` is the speed, one charge lasts `burn_time`.
+## Held down, that one dash goes on: after `burn_wait`, at `burn` m/s, for `burn_time`. It costs
+## nothing more, and nothing starts again until the next press.
 @export var burn_wait := 0.12
 @export var burn := 17.0
 @export var burn_up := 0.6
 @export var burn_push := 62.0
-@export var burn_time := 0.55
+@export var burn_time := 0.40
 
 @export_group("Grapple")
 @export var hook_range := 70.0
