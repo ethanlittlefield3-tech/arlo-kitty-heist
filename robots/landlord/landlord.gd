@@ -21,6 +21,7 @@ const STAND := 11.3            ## the deck's middle over the street
 const KNELT := 5.4
 const DECK := Vector3(11.0, 2.2, 13.0)
 const DECK_TOP := 1.1
+const LAMPS := 2.4              ## how bright the lamps under its house are
 const GAP := 3.0               ## from the deck to the house
 const HOUSE_AT := Vector3(0, 0, 0.6)
 const COLUMNS := Vector2(3.3, 3.7)
@@ -41,6 +42,8 @@ var path := LandlordPath.new()
 
 var act := Do.WALK
 var _burst := 0.0               ## seconds since the house came down on the heart
+var _seats: Array[LandlordSeat] = []
+var _lamps: Array[OmniLight3D] = []      ## under its house
 var _shine: OmniLight3D        ## what the open heart throws on the deck
 var _train: BigTrain
 var _rail_t := -99.0           ## when the train last hit it, and what it had left before
@@ -129,6 +132,18 @@ func _build() -> void:
 	_shine.distance_fade_enabled = true
 	_shine.distance_fade_begin = 60.0
 	heart.add_child(_shine)
+	# The caged lamps under its house light the deck, where the fight is spent.
+	for z: float in [-2.6, 2.6]:
+		var lamp := OmniLight3D.new()
+		lamp.position = Vector3(0, -0.35, z)
+		lamp.light_color = Color(1.0, 0.68, 0.36)
+		lamp.light_energy = LAMPS
+		lamp.omni_range = 7.5
+		lamp.omni_attenuation = 0.8
+		lamp.distance_fade_enabled = true
+		lamp.distance_fade_begin = 45.0
+		tray.add_child(lamp)
+		_lamps.append(lamp)
 	for i in 4:
 		var s := LandlordSupport.new()
 		var sx := -1.0 if i % 2 == 0 else 1.0
@@ -139,6 +154,10 @@ func _build() -> void:
 		s.weak = true
 		s.weak_scale = 0.35
 		supports.append(s)
+		var seat := LandlordSeat.new()
+		seat.transform = rest
+		deck.add_child(seat)
+		_seats.append(seat)
 	for i in 2:
 		var c := add_part(StringName("chimney_%d" % i), 900.0, deck, Transform3D(Basis.IDENTITY, Vector3(-4.6 if i == 0 else 4.6, DECK_TOP, 5.95)), look.of(&"chimney"), look.shapes(&"chimney"))
 		c.max_hp = 170.0
@@ -903,13 +922,24 @@ func _mind_heart(dt: float) -> void:
 	_shine.light_energy = heart_open * (1.4 + 2.2 * beat)
 
 
+## The lamps under its house: they stutter when the house is hit, and go out with it.
+func _mind_lamps() -> void:
+	var on := not tray.loose and not _crushed
+	var dim := 0.25 if on and house._flicker > 0.0 and randf() < 0.4 else 1.0
+	for l in _lamps:
+		l.visible = on
+		l.light_energy = LAMPS * dim
+
+
 func _pose(dt: float) -> void:
+	_mind_lamps()
 	for l in legs:
 		l.pose(core.goal)
 	var left := 0
 	var lost := Vector2.ZERO
 	for i in 4:
 		var s := supports[i]
+		_seats[i].show_slid(s.slid if is_instance_valid(s) and not s.loose else 1.0, dt)
 		if not is_instance_valid(s) or s.loose:
 			lost += Vector2(-1.0 if i % 2 == 0 else 1.0, -1.0 if i < 2 else 1.0)
 			continue
