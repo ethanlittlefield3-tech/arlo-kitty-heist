@@ -64,7 +64,7 @@ var _wave_by := 0
 var _wave_kind: StringName = &""
 var _wave_paid := 0.0           # what its hull lost by that one
 var _down_used := false         # it lies there, and its opening has been used
-var _spent := 0.0               # seconds after the big blow in which neither a fall nor the same thing opens it again
+var _spent := 0.0               # seconds in which a fall is still the work of the big blow, not a new opening
 var _was_open := false
 var _from_pile := false         # the stun that comes now is the piledriver's own
 var _sent_v := Vector3.ZERO     # how its body went into the step, and where its middle was
@@ -216,11 +216,9 @@ const OPENS_FROM := 0.35
 
 
 ## It stands open for a moment: a heavy blow counts OPEN_HEAVY times now, wherever it lands.
-## Whatever throws a robot out of step calls this; `why` is one word for the display. Right after the
-## big blow the same thing does not open it again, or one cable would be two big blows; something
-## else does.
+## Whatever throws a robot out of step calls this; `why` is one word for the display.
 func open_up(seconds: float, why: StringName) -> void:
-	if dead or seconds <= 0.0 or _spent > 0.0 and why == open_why:
+	if dead or seconds <= 0.0:
 		return
 	var was := is_open()
 	open_left = maxf(open_left, seconds)

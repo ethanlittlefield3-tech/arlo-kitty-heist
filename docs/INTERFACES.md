@@ -71,7 +71,7 @@ Other calls on breakable bodies: `shake(at, power, delta)`, `rip(at, toward) -> 
 **Robots are RigidBody3D that drive themselves with forces**, so a tether, a puck and a swung car act on them as on anything else.
 
 ## Openings and how hard it is (the owner's words: medium, and not spammy)
-Mashing must not win. A robot in step is closed: a quick punch on its armour counts half of the little that armour lets through, a full ram its share. Something has to throw it out of step first; then it is **open** for a moment, and one heavy blow counts 2.6 times, wherever it lands, armour or not. One heavy blow for one opening, and for 1.5 s after it the same thing (that cable, that jam) does not open it again; something else does.
+Mashing must not win. A robot in step is closed: a quick punch on its armour counts half of the little that armour lets through, a full ram its share. Something has to throw it out of step first; then it is **open** for a moment, and one heavy blow counts 2.6 times, wherever it lands, armour or not. One heavy blow for one opening.
 - `Robot.open_up(seconds, why)`: whoever throws it out of step calls this (`trip`, `stun` over 0.35 s and lying on the ground do it by themselves; a blow of its own caught on the plate at the last moment does too). `why` is one word: trip, down, stun, guard, jam, tied, blind.
 - `Robot.is_open()`, signals `opened(why, seconds)` and `closed_up(used)`: for the mark at the crosshair, the light, the sound. A person has to see an opening at a glance, without a word.
 - `Hit.heavy = true` marks a blow somebody took time for (a full ram, a driven spike, the timed third punch). `hit.in_opening` comes back true when it landed in an opening: then it may look and sound enormous.

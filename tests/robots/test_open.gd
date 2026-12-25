@@ -46,11 +46,9 @@ func run() -> void:
 	check(h.in_opening, "and the blow knows it")
 	check(not r.is_open() and over == [true], "One opening is good for one heavy blow")
 	near(_punch(140.0), 42.0, 0.1, "The next one meets armour again")
-	r.open_up(1.0, &"jam")
-	check(not r.is_open() and said.size() == 1, "Right after the big blow the same thing does not open it again: one cable is not two big blows")
 
 	r.stun(1.0)
-	check(r.is_open() and r.open_why == &"stun", "Something else does: a stun opens it")
+	check(r.is_open() and r.open_why == &"stun", "A stun opens it")
 	await ticks(70)
 	check(not r.is_open() and over == [true, false], "and when it has its wits back it is closed")
 	r.trip(r.global_position, Vector3.FORWARD, 0.5)
@@ -94,7 +92,6 @@ func run() -> void:
 	spike.kind = Hit.SPIKE
 	check(Hit.deal(r.core, spike) > 600.0, "A spike driven into an opening counts like a ram")
 	r.open_left = 0.0
-	await ticks(100)
 	spike = _hit(260.0)
 	spike.kind = Hit.SPIKE
 	spike.stun = 1.6
