@@ -42,6 +42,8 @@ var box_rid: Array[RID] = []
 var bounds := AABB()           ## Of the boxes, in the piece's space.
 var cut := Vector3i.ONE
 var seen := 0.0
+var shade: Array[Transform3D] = []           ## The blocks the sun sees of it (CityShade).
+var casts := true                            ## Or it casts with its own mesh.
 
 var n := 1                                   ## Number of chunks (1: it never breaks up).
 var mid := PackedVector3Array()              ## Middle of each chunk, in the piece's space.
@@ -71,6 +73,12 @@ static func from_kit(piece: Object) -> WreckPiece:
 	var s: Variant = piece.get(&"seen")
 	w.seen = float(s) if s != null else 0.0
 	w.box_size = piece.get(&"box_size")
+	var sun: Variant = piece.get(&"shadow")
+	if sun != null:
+		w.casts = sun == &"own"
+		if sun == &"box":
+			for t: Transform3D in piece.get(&"shade"):
+				w.shade.append(t)
 	for t: Transform3D in piece.get(&"box_xf"):
 		w.box_xf.append(t)
 	w._seed = absi(hash(w.id)) % 100000 + 1

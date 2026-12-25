@@ -83,7 +83,7 @@ func _run(dt: float) -> void:
 			Fx.hit(global_position + Vector3(cos(a), 0, sin(a)) * r, Vector3.UP, 0.6 * k, &"asphalt")
 	while not _loose.is_empty() and _loose[0][0] < r:
 		_hop(_loose.pop_front()[1], k)
-	if _done or not is_instance_valid(by) or not is_instance_valid(by.target):
+	if _done or points <= 0.0 or not is_instance_valid(by) or not is_instance_valid(by.target):
 		return
 	var who: Node3D = by.target
 	var d := who.global_position - global_position
@@ -116,7 +116,7 @@ func _hop(b: Variant, k: float) -> void:
 
 func _show(k: float) -> void:
 	_front.set_instance_shader_parameter(&"radius", r)
-	_front.set_instance_shader_parameter(&"high", power * (0.7 + 1.5 * sqrt(1.0 - k)) + 0.05)
+	_front.set_instance_shader_parameter(&"high", minf(power, 1.7) * (0.7 + 1.5 * sqrt(1.0 - k)) + 0.05)
 	_front.set_instance_shader_parameter(&"fade", minf(k * 1.6, 1.0))
 
 

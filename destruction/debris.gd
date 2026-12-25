@@ -22,6 +22,8 @@ var quiet := 0.0                      ## Seconds without a blow given or taken.
 var fading := false
 var in_moving := false
 var torn := 0.0                       ## When to look whether it still hangs together (0 = no need).
+var sure := false                     ## It did hang together before it lost what is in `lost`.
+var lost := PackedInt32Array()        ## Elements that left it since somebody looked.
 var topple: Topple                    ## Set while it goes over (topple.gd moves it).
 var settled := false                  ## Lies for good: a slope of floors that is not simulated.
 var rests_at := 0.0                   ## The height it came to lie at.
@@ -109,6 +111,8 @@ func off(shape: int) -> void:
 
 ## Takes an element's shapes out (its first shape and the ones right behind it).
 func drop(element: int) -> void:
+	if sure:
+		lost.append(element)
 	var s: int = shape_no.get(element, -1)
 	while s >= 0 and s < el.size() and el[s] == element:
 		off(s)

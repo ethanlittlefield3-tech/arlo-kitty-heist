@@ -13,6 +13,7 @@ var local := Vector3.ZERO    ## the point, in the body's own space
 var local_normal := Vector3.UP
 var last := Vector3.ZERO     ## where it was when somebody last asked
 
+var _last_n := Vector3.UP
 var _in_parts := false
 var _life := 0.0
 var _rider: Node3D           ## set when this rides on the exo
@@ -21,7 +22,7 @@ var _torn := 0.0
 
 ## From what a ray or a shape found: {collider, position, normal, shape}. Null for nothing.
 static func from_hit(hit: Dictionary) -> Grip:
-	if hit.is_empty() or not (hit.get("collider") is Node3D):
+	if hit.is_empty() or not (hit.get("collider") is Node3D) or not (hit.collider as Node3D).is_inside_tree():
 		return null
 	return Grip.on(hit.collider, hit.position, hit.get("normal", Vector3.UP), hit.get("shape", 0))
 
@@ -34,6 +35,7 @@ static func on(node: Node3D, point: Vector3, normal := Vector3.UP, shape_index :
 	g.robot = GadgetKit.robot_of(node)
 	g.shape = shape_index
 	g.last = point
+	g._last_n = normal
 	g._in_parts = node.has_method(&"has_part")
 	g._life = GadgetKit.life(node)
 	var inv := node.global_transform.affine_inverse()
@@ -51,8 +53,14 @@ static func on_exo(node: Node3D, exo: Node3D) -> Grip:
 	return g
 
 
+## Still in the scene. A piece that broke or went back to the pool leaves it a moment before anybody
+## is told: then the last place it was is the answer, never the middle of the map.
+func here() -> bool:
+	return is_instance_valid(body) and body.is_inside_tree()
+
+
 func alive() -> bool:
-	if not is_instance_valid(body) or not body.is_inside_tree() or body.is_queued_for_deletion():
+	if not here() or body.is_queued_for_deletion():
 		return false
 	if GadgetKit.life(body) != _life:
 		return false
@@ -62,26 +70,29 @@ func alive() -> bool:
 
 ## The body is still the one that was gripped, whatever happened to the place on it.
 func same() -> bool:
-	return is_instance_valid(body) and GadgetKit.life(body) == _life
+	return here() and GadgetKit.life(body) == _life
 
 
 ## Where it is now, by the physics. For drawing use seen().
 func pos() -> Vector3:
-	last = body.global_transform * local
+	if here():
+		last = body.global_transform * local
 	return last
 
 
 ## Where it is on this drawn frame, between two physics steps.
 func seen() -> Vector3:
-	return body.get_global_transform_interpolated() * local
+	return body.get_global_transform_interpolated() * local if here() else last
 
 
 func normal() -> Vector3:
-	return (body.global_transform.basis * local_normal).normalized()
+	if here():
+		_last_n = (body.global_transform.basis * local_normal).normalized()
+	return _last_n
 
 
 func seen_normal() -> Vector3:
-	return (body.get_global_transform_interpolated().basis * local_normal).normalized()
+	return (body.get_global_transform_interpolated().basis * local_normal).normalized() if here() else _last_n
 
 
 func vel() -> Vector3:

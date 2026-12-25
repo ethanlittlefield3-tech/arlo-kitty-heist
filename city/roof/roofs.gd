@@ -28,7 +28,7 @@ static func letter(ch: String, h: float, tint: Color, glow := 1.1) -> StringName
 	var m := CityMesher.new(); m.mat(&"plaster", tint, glow)
 	CityWords.write(m, ch, Vector3(0, h / 2, 0.16), h * 0.9, 0.17, 0.32, 1.0, Color(0.16, 0.17, 0.18))
 	var w := CityWords.width(ch, h * 0.9) + 0.17 * h * 0.9; m.solid(Vector3(0, h / 2, 0.32), Vector3(w, h, 0.34))
-	return CityKit.put(m.piece(id, &"steel", 60.0 * h, 30.0, Vector3i(2, 2, 1)), &"own")
+	return CityKit.put(m.piece(id, &"steel", 60.0 * h, 30.0, Vector3i(2, 2, 1)))
 
 ## The steel behind the letters: a post, two rails, a strut down to the roof.
 static func rack(w: float, h: float) -> StringName:
@@ -51,7 +51,7 @@ static func tank() -> StringName:
 	for y in [2.75, 3.4, 4.05, 4.75]: m.tube(Vector3(0, y, 0), Vector3(0, y + 0.07, 0), 1.645, 1.645, 18, false)
 	m.mat(&"metal", STEEL).tube(Vector3(0, 5.2, 0), Vector3(0, 6.3, 0), 1.74, 0.08, 18, true); m.tube(Vector3(0.9, 0, 0), Vector3(0.9, 2.5, 0), 0.09, 0.09, 6, false)
 	m.solid(Vector3(0, 3.85, 0), Vector3(2.75, 2.8, 2.75)).solid(Vector3(0, 5.65, 0), Vector3(1.7, 0.9, 1.7))
-	return CityKit.put(m.piece(&"rf_tank", &"wood", 2600.0, 80.0, Vector3i(3, 4, 3)), &"own")
+	return CityKit.put(m.piece(&"rf_tank", &"wood", 2600.0, 80.0, Vector3i(3, 4, 3)))
 
 ## An air plant box with two fans on top.
 static func unit() -> StringName:
@@ -89,23 +89,26 @@ static func mast(h: float) -> StringName:
 	m.mat(&"metal", CityKit.SIGNAL)
 	for q in 3:
 		var a := TAU * q / 3; var b := TAU * (q + 1) / 3; var pa := Vector3(cos(a), 0, sin(a)) * w; var pb := Vector3(cos(b), 0, sin(b)) * w
-		m.bar(pa, pa * 0.45 + Vector3.UP * h, 0.10)
+		m.bar(pa, pa * 0.45 + Vector3.UP * h, 0.10); m.sun_bar(pa, pa * 0.45 + Vector3.UP * h, 0.12)
 		for i in n:
 			var k0 := lerpf(1.0, 0.45, float(i) / n); var k1 := lerpf(1.0, 0.45, float(i + 1) / n)
 			m.bar((pa if i % 2 == 0 else pb) * k0 + Vector3.UP * h * i / n, (pb if i % 2 == 0 else pa) * k1 + Vector3.UP * h * (i + 1) / n, 0.05)
 	m.mat(&"metal", WHITE).tube(Vector3(0, h, 0), Vector3(0, h + 3.2, 0), 0.05, 0.03, 6); m.mat(&"plaster", Color(1.0, 0.13, 0.05), 6.0).box(Vector3(0, h + 0.2, 0), Vector3(0.3, 0.34, 0.3), 0.06)
 	m.mat(&"metal", WHITE).tube(Vector3(0.35, h * 0.62, 0.35), Vector3(0.62, h * 0.62, 0.62), 0.7, 0.62, 14); m.tube(Vector3(-0.3, h * 0.80, 0.2), Vector3(-0.62, h * 0.80, 0.42), 0.45, 0.40, 12)
-	m.solid(Vector3(0, h / 2, 0), Vector3(0.95, h, 0.95))
-	return CityKit.put(m.piece(id, &"steel", 110.0 * h, 60.0, Vector3i(1, roundi(h / 2.5), 1)), &"own")
+	for q in 5: m.sun(Vector3(0, h * (q + 0.5) / 5.0, 0), Vector3.ONE * 0.36 * (1.0 - 0.1 * q), Basis(Vector3.UP, q * 0.7))
+	m.sun(Vector3(0, h + 1.6, 0), Vector3(0.09, 3.2, 0.09)); m.solid(Vector3(0, h / 2, 0), Vector3(0.95, h, 0.95))
+	return CityKit.put(m.piece(id, &"steel", 110.0 * h, 60.0, Vector3i(1, roundi(h / 2.5), 1)))
 
 static func dish() -> StringName:
 	if _has(&"rf_dish"): return &"rf_dish"
 	var m := CityMesher.new(); m.mat(&"metal", STEEL).tube(Vector3.ZERO, Vector3(0, 1.3, 0), 0.14, 0.10, 8).box(Vector3(0, 0.05, 0), Vector3(1.0, 0.1, 1.0), 0.0)
 	m.push(Transform3D(Basis(Vector3.RIGHT, 0.85), Vector3(0, 1.75, 0.1))); m.mat(&"metal", WHITE)
 	m.lathe(PackedVector2Array([Vector2(1.35, 0.42), Vector2(1.0, 0.20), Vector2(0.55, 0.06), Vector2(0.01, 0.0)]), 18, 0.0, TAU, 80.0).lathe(PackedVector2Array([Vector2(0.01, -0.05), Vector2(0.55, 0.0), Vector2(1.0, 0.14), Vector2(1.37, 0.40), Vector2(1.35, 0.42)]), 18, 0.0, TAU, 80.0)
-	m.mat(&"metal", CityKit.DARK).bar(Vector3(0, 0.05, 0), Vector3(0, 0.95, 0), 0.05).box(Vector3(0, 0.98, 0), Vector3(0.16, 0.16, 0.16), 0.0); m.pop()
+	m.mat(&"metal", CityKit.DARK).bar(Vector3(0, 0.05, 0), Vector3(0, 0.95, 0), 0.05).box(Vector3(0, 0.98, 0), Vector3(0.16, 0.16, 0.16), 0.0)
+	for q in 2: m.sun(Vector3(0, 0.05, 0), Vector3(1.9, 0.12, 1.9), Basis(Vector3.UP, PI / 4 * q))
+	m.pop(); m.sun(Vector3(0, 0.7, 0), Vector3(0.2, 1.4, 0.2))
 	m.solid(Vector3(0, 1.4, 0.2), Vector3(2.2, 2.0, 1.6))
-	return CityKit.put(m.piece(&"rf_dish", &"steel", 240.0, 24.0, Vector3i.ONE, 260.0), &"own")
+	return CityKit.put(m.piece(&"rf_dish", &"steel", 240.0, 24.0, Vector3i.ONE, 260.0))
 
 ## A ledge of steel on a wall, 1.9 m deep, with a rail and a ladder up to the next one.
 static func ledge(up: float, left: bool, w := 5.2) -> StringName:
@@ -122,7 +125,7 @@ static func ledge(up: float, left: bool, w := 5.2) -> StringName:
 		for x in [x0 - 0.26, x0 + 0.26]: m.box(Vector3(x, up / 2, 0.16), Vector3(0.05, up, 0.05), 0.0)
 		for i in int(up / 0.42): m.box(Vector3(x0, 0.3 + i * 0.42, 0.16), Vector3(0.5, 0.035, 0.035), 0.0)
 	m.solid(Vector3(0, -0.09, 0.98), Vector3(w, 0.18, 1.9)).solid(Vector3(0, 0.52, 1.88), Vector3(w, 1.04, 0.08))
-	return CityKit.put(m.piece(id, &"steel", 420.0, 40.0, Vector3i(2, 1, 1)), &"own")
+	return CityKit.put(m.piece(id, &"steel", 420.0, 40.0, Vector3i(2, 1, 1)))
 
 ## One bay of scaffolding, 7 m wide, a storey high, its deck at y = 0. `cloth`: 0 none, 1 plain, 2 printed.
 static func scaffold(h: float, cloth: int) -> StringName:
@@ -141,7 +144,9 @@ static func scaffold(h: float, cloth: int) -> StringName:
 		m.mat(&"plaster", Color(0.93, 0.91, 0.86) if cloth == 1 else CityKit.SIGNAL, 0.03).box(Vector3(0, h / 2, 1.86), Vector3(6.9, h - 0.1, 0.02), 0.0)
 		if cloth == 2: m.mat(&"plaster", Color(0.97, 0.95, 0.90), 0.1); CityWords.write(m, "LOT 9", Vector3(0, h * 0.60, 1.88), 1.9, 0.19); CityWords.write(m, "WE BUILD UP", Vector3(0, h * 0.24, 1.88), 0.62, 0.16)
 	m.solid(Vector3(0, -0.06, 0.92), Vector3(7.0, 0.14, 1.7)).solid(Vector3(0, 0.5, 1.74), Vector3(7.0, 1.0, 0.08))
-	if cloth > 0: m.solid(Vector3(0, h / 2, 1.86), Vector3(6.9, h - 0.1, 0.08))
+	m.sun(Vector3(0, -0.02, 0.92), Vector3(6.96, 0.06, 1.62))
+	for x in [-3.45, 0.0, 3.45]: m.sun(Vector3(x, h / 2, 1.72), Vector3(0.08, h, 0.08))
+	if cloth > 0: m.solid(Vector3(0, h / 2, 1.86), Vector3(6.9, h - 0.1, 0.08)).sun(Vector3(0, h / 2, 1.86), Vector3(6.9, h - 0.1, 0.02))
 	return CityKit.put(m.piece(id, &"steel", 480.0, 30.0, Vector3i(3, 1, 1)))
 
 ## The cradle of the window cleaners, and the arm on the roof it hangs from.
@@ -154,7 +159,7 @@ static func cradle(drop: float) -> StringName:
 	m.mat(&"metal", CityKit.DARK)
 	for x in [-2.6, 2.6]: m.box(Vector3(x, 1.2, 0), Vector3(0.1, 2.4, 0.1), 0.0).box(Vector3(x, 1.5, 0.0), Vector3(0.5, 0.45, 0.5), 0.03); m.box(Vector3(x, 2.4 + (drop - 2.4) / 2, 0), Vector3(0.035, drop - 2.4, 0.035), 0.0)
 	m.solid(Vector3(0, 0.05, 0), Vector3(6.0, 0.14, 1.5)).solid(Vector3(0, 0.55, 0.75), Vector3(6.0, 1.1, 0.08)).solid(Vector3(0, 0.55, -0.75), Vector3(6.0, 1.1, 0.08))
-	return CityKit.put(m.piece(id, &"steel", 620.0, 45.0, Vector3i(3, 1, 1)), &"own")
+	return CityKit.put(m.piece(id, &"steel", 620.0, 45.0, Vector3i(3, 1, 1)))
 
 static func davit() -> StringName:
 	if _has(&"rf_davit"): return &"rf_davit"
@@ -198,7 +203,7 @@ static func clock() -> StringName:
 		m.mat(&"plaster", Color(1.0, 0.93, 0.78), 1.1).tube(Vector3(0, 3.3, s * 0.42), Vector3(0, 3.3, s * 0.52), r, r, 28); m.mat(&"metal", CityKit.DARK)
 		for i in 12: var a := TAU * i / 12; m.push(Transform3D(Basis(Vector3.BACK, a), Vector3(0, 3.3, s * 0.53))); m.box(Vector3(0, r - 0.26, 0), Vector3(0.14 if i % 3 == 0 else 0.07, 0.40 if i % 3 == 0 else 0.26, 0.02), 0.0); m.pop()
 	m.solid(Vector3(0, 3.3, 0), Vector3(3.6, 3.6, 0.9)).solid(Vector3(0, 3.3, 0), Vector3(3.3, 3.3, 0.88), Basis(Vector3.BACK, PI / 4))
-	return CityKit.put(m.piece(&"rf_clock", &"concrete", 6200.0, 160.0, Vector3i(4, 4, 1)), &"own")
+	return CityKit.put(m.piece(&"rf_clock", &"concrete", 6200.0, 160.0, Vector3i(4, 4, 1)))
 
 ## A tall sign that stands out from a wall: PARK, from top to bottom, on both sides. Its wall is at x = 0.
 static func blade() -> StringName:
