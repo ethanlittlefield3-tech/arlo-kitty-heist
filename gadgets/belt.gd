@@ -34,6 +34,7 @@ func _ready() -> void:
 	tether.name = "Tether"
 	puck = GravityPuck.new()
 	puck.name = "Puck"
+	puck.haul = haul
 	palm = MagnetPalm.new()
 	palm.name = "Palm"
 	palm.leave = func(body: Node3D) -> bool: return haul.is_active() and haul.grip and haul.grip.body == body

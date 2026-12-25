@@ -23,10 +23,14 @@ const COOL := 1.4              ## seconds until the next one
 const LUMP := 3.0              ## inside this the things calm down and pack together
 const BLOW := 15.0             ## metres the flip reaches
 const LOOK := 4                ## ticks between two looks round for what is new
+const DRAG := 1.5              ## 1/s, how soon a lump that slides along the street comes to rest
+const JERK := 18.0             ## m/s², the most that what it pulls pulls the thing it sits on
+const ALONG := 2.0             ## seconds a thing that you threw takes its lump along for nothing
 const WAVE_SLOW := 30.0        ## m/s, a lump thrown by a plate that had hardly anything in it
 const WAVE_FAST := 54.0        ## and by a full one
 
 var exo: Node3D
+var haul: Haul                 ## the hook: what hangs on it takes its lump along
 var state := Is.READY
 var grip: Grip                 ## what it sticks to; null when it hangs in the air
 var at := Vector3.ZERO
@@ -43,6 +47,7 @@ var _look := 0                 ## ticks until it looks round again
 var _spared: Array[Caught] = []  ## the plate's wave goes round these
 var _spare := 0                ## for so many ticks more
 var _base := Vector3.ZERO      ## how fast its host went a tick ago
+var _along := 0.0              ## seconds in which its host still takes the lump along
 var _view: Node3D
 var _spin: Node3D
 var _lamp: MeshInstance3D
@@ -66,6 +71,10 @@ class Caught:
 	var size := 0.0
 	var falls := 1.0
 	var plain := false         ## a push on it is a push on this one body
+	var alone := false         ## a robot, or as heavy as one: it is no part of the lump
+	var there := false         ## it moves in this tick
+	var a := Vector3.ZERO      ## how it is pulled in this tick, m/s²
+	var free := Vector3.ZERO   ## and what carries it
 
 	func _init(b: Node3D) -> void:
 		body = b
@@ -76,6 +85,7 @@ class Caught:
 		kg = Phys.mass(b)
 		heft = GadgetKit.heft(kg)
 		size = GadgetKit.radius(b)
+		alone = who != null or kg > GadgetKit.SWING_MAX
 		if h is RigidBody3D:
 			rid = (h as RigidBody3D).get_rid()
 			falls = (h as RigidBody3D).gravity_scale
@@ -159,6 +169,7 @@ func _settle(g: Grip, normal: Vector3) -> void:
 	_t = 0.0
 	_bite = 0.0
 	_look = 0
+	_along = 0.0
 	_base = g.vel() if g else Vector3.ZERO
 	_axis = (normal + Vector3(0.35, 0.6, 0.15)).normalized()
 	_field = GadgetField.make(self, [&"lens", &"streaks", &"rings", &"light"], REACH * 0.7)
@@ -371,6 +382,7 @@ func _touch(from: Vector3, to: Vector3) -> Dictionary:
 func _pull(delta: float) -> void:
 	left -= delta
 	_t += delta
+	_along -= delta
 	if grip:
 		if not grip.alive():
 			# What it sat on broke: it stays with the piece, or hangs where it was.
@@ -388,23 +400,29 @@ func _pull(delta: float) -> void:
 		return
 	var power := clampf(_t / 0.35, 0.0, 1.0)
 	var host := GadgetKit.heart(grip.body) if grip else null
-	# A host on the move (a car on the exo's cable) takes its lump along: what is packed round it
-	# turns with it, and it pulls harder the faster it goes.
+	# What the player swings takes its lump along: what is packed round it turns with it, and it pulls
+	# harder the faster it goes.
 	var base := grip.vel() if grip else Vector3.ZERO
-	var turn := ((base - _base) / delta).limit_length(240.0)
+	var kg := _host_kg(host)
+	var turn := ((base - _base) / delta).limit_length(240.0) if kg <= 0.0 else Vector3.ZERO
+	var hard := 1.0 + clampf(base.length() / 13.0, 0.0, 2.0) if kg <= 0.0 else 1.0
 	_base = base
-	var hard := 1.0 + clampf(base.length() / 13.0, 0.0, 2.0)
 	_look -= 1
 	if _look <= 0:
 		_look = LOOK
 		_gather(host)
 	held = 0
 	var full := Vector3.UP * GadgetKit.gravity()
+	var pull := Vector3.ZERO       # newtons, all in all
+	var lump := kg                 # the kilograms of the host and all that belongs to its lump
+	var goes := Vector3.ZERO       # and where all of that is going
 	for c in _lump:
-		if not c.same():
+		c.there = c.same()
+		if not c.there:
 			continue
 		var st := PhysicsServer3D.body_get_direct_state(c.rid) if c.rid.is_valid() else null
 		if st == null and c.rid.is_valid():
+			c.there = false
 			continue                                # out of the world a moment ago
 		var mid := st.transform.origin + st.center_of_mass if st else c.body.global_position
 		var rel := (st.linear_velocity if st else GadgetKit.speed(c.body)) - base
@@ -416,14 +434,52 @@ func _pull(delta: float) -> void:
 		var want := dir * minf(24.0, 3.2 * maxf(far - c.size * 0.7, 0.0)) * lerpf(1.0, 0.62, c.heft)
 		var round_ := _axis.cross(dir)
 		if round_.length_squared() > 0.0025:
-			want += round_.normalized() * lerpf(3.0, 7.5, clampf(far / 7.0, 0.0, 1.0))
+			var swirl := lerpf(3.0, 7.5, clampf(far / 7.0, 0.0, 1.0))
+			if kg > 0.0:
+				swirl *= clampf((far - c.size) / LUMP - 0.3, 0.0, 1.0)      # or the lump would turn its host
+			want += round_.normalized() * swirl
 		var a := ((want - rel) * (5.5 if far > LUMP else 9.0)).limit_length(lerpf(78.0, 34.0, c.heft) * hard) * fade
-		a += turn * clampf(1.6 - (far - c.size) / LUMP, 0.0, 1.0)
-		# It carries what it holds.
-		a += full * (clampf(fade * 1.5, 0.0, 1.0) * c.falls)
+		var free := turn * clampf(1.6 - (far - c.size) / LUMP, 0.0, 1.0)
+		# It carries what it holds. On something that moves that thing does: the lump hangs on it with
+		# all its weight, and a robot that flies comes down.
+		var carried := 1.0
+		if kg > 0.0:
+			carried = 0.0 if c.alone else clampf((far - c.size) / LUMP * 2.0 - 1.0, 0.0, 1.0)
+		free += full * (clampf(fade * 1.5, 0.0, 1.0) * c.falls * carried)
 		if c.kg > GadgetKit.SWING_MAX:
-			a *= clampf(GadgetKit.SWING_MAX / c.kg, 0.12, 1.0)
-		var dv := a * delta * power
+			var less := clampf(GadgetKit.SWING_MAX / c.kg, 0.12, 1.0)
+			a *= less
+			free *= less
+		c.a = a
+		c.free = free
+		if far < LUMP + c.size:
+			held += 1
+			if _look == LOOK:
+				GadgetKit.way(c.body, &"puck", 0.5)
+		if not c.alone:
+			pull += a * c.kg
+			goes += (rel + base) * c.kg
+			lump += c.kg
+	# It pulls its host towards the things as hard as the things towards it. Without that the lump
+	# would push its host before it, faster and faster, and a road machine of 21 t flew through town.
+	var back := Vector3.ZERO
+	var slow := Vector3.ZERO
+	var part := 1.0
+	if kg > 0.0:
+		for c in _lump:
+			if c.there and c.alone:
+				# Two that pull at each other: the lighter one moves more.
+				c.a *= lump / (lump + c.kg)
+				pull += c.a * c.kg
+		back = pull / lump
+		part = minf(1.0, JERK / maxf(back.length(), 0.01))
+		back *= part
+		slow = back + Vector3(goes.x, 0.0, goes.z) * (DRAG / lump)
+	var dt := delta * power
+	for c in _lump:
+		if not c.there:
+			continue
+		var dv := (c.a * part + c.free) * dt if c.alone else (c.a * part + c.free - slow) * dt
 		if c.plain:
 			var rb := c.heart as RigidBody3D
 			rb.sleeping = false
@@ -431,14 +487,26 @@ func _pull(delta: float) -> void:
 			Wreck.pushed(rb, dv)
 		else:
 			GadgetKit.shove(c.body, dv)
-		if far < LUMP + c.size:
-			held += 1
-			if _look == LOOK:
-				GadgetKit.way(c.body, &"puck", 0.5)
+	if back != Vector3.ZERO:
+		Phys.push(host, -back * dt * (host as RigidBody3D).mass, at)
 	_eat(delta)
 	if _loop:
 		_loop.level = clampf(0.35 + held * 0.04, 0.0, 1.0) * clampf(left / 0.6, 0.2, 1.0)
 	_place(delta)
+
+
+## What its host weighs against a pull. 0 for what does not move, and for what the player swings or
+## has just thrown: that one takes its lump along, or a wrecking ball with a lump would be a dud.
+func _host_kg(host: Node3D) -> float:
+	var rb := host as RigidBody3D
+	if rb == null or not Phys.movable(rb):
+		return 0.0
+	if haul and haul.is_active() and GadgetKit.heart(haul.grip.body) == host:
+		_along = ALONG
+	if _along > 0.0:
+		return 0.0
+	# A part of a robot passes on what it feels to the whole of it.
+	return Phys.mass(rb) if grip.body != host else rb.mass
 
 
 ## Looks round for everything it can pull, and tells the robots that it has them, or no longer.
