@@ -1,6 +1,6 @@
 class_name SuitCradle
 extends Node3D
-## The frame on the garage roof that holds the exo by four clamps, and the exo itself as seen from
+## The frame at the start place that holds the exo by four clamps, and the exo itself as seen from
 ## outside, with a back that opens. Once the player has walked off it, the frame is a thing like any
 ## other: it can be hooked, rammed and thrown.
 ##
@@ -21,6 +21,7 @@ var _back: Array[Node3D] = []    ## door left, door right, helmet
 var _clamps: Array[Node3D] = []
 var _clamp_home: Array[Transform3D] = []
 var _look: Node3D
+var _lamp: StandardMaterial3D    ## the suit's own lamps, apart from those on the pilot's arms
 var _waits := false              ## the opening is over: watch the exo walk away
 
 func _init() -> void:
@@ -51,6 +52,12 @@ func place(start: Transform3D, ground_y: float) -> void:
 	add_child(body)
 	for n: String in ["door_l", "door_r", "helmet_back"]:
 		_back.append(body.find_child(n, true, false) as Node3D)
+	_lamp = ExoParts.light().duplicate() as StandardMaterial3D
+	for n in body.find_children("*", "MeshInstance3D", true, false):
+		var m := n as MeshInstance3D
+		for i in m.mesh.get_surface_count():
+			if m.mesh.surface_get_material(i) == ExoParts.light():
+				m.set_surface_override_material(i, _lamp)
 	pose(0.0)
 	set_physics_process(false)
 
@@ -115,6 +122,10 @@ func pose(open: float) -> void:
 		if _back[i]:
 			var k := clampf((open - starts[i]) / 0.70, 0.0, 1.0)
 			_back[i].rotation_degrees = turns[i] * smoothstep(0.0, 1.0, k)
+
+## How bright the suit's lamps burn: 1 is awake.
+func lamps(level: float) -> void:
+	_lamp.emission_energy_multiplier = ExoParts.light().emission_energy_multiplier * level
 
 func unclamp(i: int) -> void:
 	var t := create_tween()

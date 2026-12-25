@@ -1,6 +1,6 @@
 class_name SuitModel
 extends RefCounted
-## The suit seen from outside, and the frame that holds it on the garage roof. Two files made by
+## The suit seen from outside, and the frame that holds it on the building site. Two files made by
 ## flow/scenes/models/src with the exo's own workshop; the arms are the exo's (ExoParts).
 ## Every part is a node with its joint at its origin:
 ##   hips > torso > door_l, door_r, pauldron_l, pauldron_r, helmet > visor, helmet_back
