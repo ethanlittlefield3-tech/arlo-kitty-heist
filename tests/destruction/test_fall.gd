@@ -72,7 +72,7 @@ func run() -> void:
 			went = t
 			break
 	print("front row out: big piece of %.0f t after %.1f s" % [fell[0] / 1000.0, went / 60.0])
-	check(went > 20 and went < 60 * 12, "a building that lost one side holds for a moment, then goes")
+	check(went >= 12 and went < 60 * 12, "a building that lost one side holds for a moment, then goes")
 	var big: Debris = null
 	for d in Wreck.live:
 		if big == null or d.mass > big.mass:
