@@ -40,9 +40,11 @@ static func mesh(a: Array, mat: Material, simpler: Array = []) -> ArrayMesh:
 	Loading.go_on()                  # the loading picture gets its turn; nothing in play
 	var m := ArrayMesh.new()
 	var from_afar := {}
+	var all: int = a[Mesh.ARRAY_INDEX].size() if a[Mesh.ARRAY_INDEX] != null else 0
 	for k in simpler.size():
-		if not (simpler[k] as PackedInt32Array).is_empty():
-			from_afar[ROUGH[k]] = simpler[k]
+		var fewer: PackedInt32Array = simpler[k]
+		if not fewer.is_empty() and fewer.size() < all:      # what is no simpler the engine refuses
+			from_afar[ROUGH[k]] = fewer
 	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a, [], from_afar)
 	if simpler:
 		m.set_meta(&"simpler", simpler)
