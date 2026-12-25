@@ -6,7 +6,7 @@ const SHORE := -176.0
 
 func _ready() -> void:
 	name = &"Far"
-	_water(); _towers(); _line(); _hills()
+	_water(); _towers(); _line(); _hills(); add_child(CityCordon.new())
 
 func _water() -> void:
 	var pm := PlaneMesh.new(); pm.size = Vector2(1500, 3000); var mi := MeshInstance3D.new(); mi.mesh = pm; mi.position = Vector3(SHORE - 749.0, -3.0, 0); mi.name = &"Water"

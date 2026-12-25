@@ -10,6 +10,7 @@ func run() -> void:
 	await _stomp()
 	await _wave()
 	await _barrier()
+	await _fire()
 
 
 func _walker(at: Vector3, kg: float, size := 1.0) -> ReactWalker:
@@ -134,3 +135,18 @@ func _barrier() -> void:
 	check(flat > 5.0, "A full ram sends a road barrier along the street (%.1f m)" % flat)
 	check(high < 3.0, "Along it, not up into the air (%.1f m)" % high)
 	check(r.hull < r.max_hull, "Into the legs of whoever stands there (%.0f)" % (r.max_hull - r.hull))
+
+
+func _fire() -> void:
+	await start()
+	var hull: float = exo.hull
+	FirePatch.start(exo.global_position, 2.0)
+	await ticks(110)
+	var lost: float = hull - exo.hull
+	check(lost >= 4.0 and lost <= 20.0, "Burning fuel hurts the player who stands in it, a little at a time (%.0f)" % lost)
+	want.move = Vector2(0, 1)
+	await ticks(70)
+	want.move = Vector2.ZERO
+	hull = exo.hull
+	await ticks(60)
+	check(exo.hull >= hull, "Not any more when he has walked out of it")

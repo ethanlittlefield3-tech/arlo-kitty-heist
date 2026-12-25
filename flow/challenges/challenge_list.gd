@@ -5,7 +5,7 @@ class_name ChallengeList
 ## marks: bronze, silver, gold. less: a smaller score is better. unit: how a score is written.
 const ROWS: Array[Dictionary] = [
 	{id = &"swing", title = "Swing line", line = "Through every ring. Be fast.",
-		script = "res://flow/challenges/swing_line.gd", unit = &"time", less = true, marks = [100.0, 70.0, 52.0]},
+		script = "res://flow/challenges/swing_line.gd", unit = &"time", less = true, marks = [125.0, 70.0, 52.0]},
 	{id = &"strike", title = "Strike", line = "Throw cars. Drop every barrel.",
 		script = "res://flow/challenges/strike.gd", unit = &"time", less = true, marks = [120.0, 75.0, 45.0]},
 	{id = &"give_back", title = "Give it back", line = "Catch barrels. Hit the signs.",

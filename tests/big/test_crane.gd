@@ -93,5 +93,20 @@ func _winch(y: Node3D) -> void:
 	await ticks(30)
 	near(c.rope.length, home, 0.05, "It winds the load up again")
 	check(c.rope._sound == null, "Then the winch is quiet")
+	await ticks(240)
+	await _nods(c)
 	c.queue_free()
 	await ticks(2)
+
+
+## The arm is not stiff: it nods with what hangs on it.
+func _nods(c: BigCrane) -> void:
+	check(absf(c._dip) < 0.002, "Left alone the arm keeps still (%.4f)" % c._dip)
+	c.rope.snap()
+	var up := 0.0
+	for i in 60:
+		await ticks(1)
+		up = minf(up, c._dip)
+	check(up < -0.008, "The cable snaps and the arm springs up (%.0f cm at its tip)" % (-up * 4000.0))
+	await ticks(600)
+	near(c._dip, -BigCrane.NOD, 0.001, "Then it comes to rest, a little higher than before")

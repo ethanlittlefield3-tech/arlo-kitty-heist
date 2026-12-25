@@ -99,21 +99,34 @@ func _hurt() -> void:
 
 func _title() -> void:
 	Menu.title()
-	await _frames(40)
+	Menu.wall.open(true)                 # the letters are out already
+	await _frames(20)
 
-## The title from its first moment: a strip of pictures, --at=2,20,30 (frames).
+## The title from its first moment: a strip of pictures, --at=2,20,30 (frames). --cut begins with the saw,
+## --play=80 picks the first line in that frame, --go=80 opens the settings.
 func _film() -> void:
-	Menu.title()
-	var n := 0
-	for f in str(Game.args.get("at", "6,24,27,31,40,60,80")).split(","):
-		await _frames(int(f) - n)
-		n = int(f)
-		if n == int(str(Game.args.get("play", "-1"))):
+	var a: Dictionary = Game.args
+	if a.has("cut"):
+		Menu.loading()
+		Menu.progress(1.0)
+	else:
+		Menu.title()
+	var last := 0
+	var at := str(a.get("at", "6,24,27,31,40,60,80")).split(",")
+	for f in range(1, int(at[-1]) + 1):
+		await get_tree().process_frame
+		if f == int(str(a.get("open", "-1"))):
+			Menu.title()
+		if f == int(str(a.get("play", "-1"))):
 			Menu.play(&"free")
-			await _frames(6)
-			n += 6
-		await RenderingServer.frame_post_draw
-		get_viewport().get_texture().get_image().save_jpg("%s/film_%03d.jpg" % [str(Game.args.get("out", "/tmp/ui")), n], 0.9)
+		if f == int(str(a.get("go", "-1"))):
+			Menu.go(func() -> MenuPage: return MenuSettings.new())
+		if f == int(str(a.get("down", "-1"))):
+			Menu.again()
+		if str(f) in at:
+			last = f
+			await RenderingServer.frame_post_draw
+			get_viewport().get_texture().get_image().save_jpg("%s/film_%03d.jpg" % [str(a.get("out", "/tmp/ui")), last], 0.9)
 
 func _pause() -> void:
 	Menu.pause()
@@ -121,16 +134,19 @@ func _pause() -> void:
 
 func _settings() -> void:
 	Menu.title()
+	Menu.wall.open(true)
 	Menu.go(func() -> MenuPage: return MenuSettings.new(int(Game.args.get("group", "-1"))))
 	await _frames(50)
 
 func _manual() -> void:
 	Menu.title()
+	Menu.wall.open(true)
 	Menu.go(func() -> MenuPage: return MenuManual.new())
 	await _frames(50)
 
 func _challenges() -> void:
 	Menu.title()
+	Menu.wall.open(true)
 	Menu.go(func() -> MenuPage: return MenuChallenges.new())
 	await _frames(40)
 

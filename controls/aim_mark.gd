@@ -9,8 +9,10 @@ extends Control
 ##   an arrow up                 there is something in your hand or on the hook: it will fly
 ##   four wedges round the point a robot at its end: finish it
 ##   a claw round a part         it can be torn off
+##   three flames under it       the dashes that are left: for a second after each dash, and
+##                               shaking, all out, when a press asks for one and there is none
 ## It stays inside a circle of 34 pixels (at 1080 lines); round that the display draws how full the
-## plate is and how far the pile is charged.
+## plate is and how far the pile is charged. The flames stand under both.
 ## Beside a sign stands its button, until the player has used it a few times (`user://hands.cfg`).
 ## The display adds one of these and is done; everything is read from `exo.hands`.
 
@@ -18,6 +20,7 @@ const INK := Color(0.09, 0.075, 0.06, 0.72)   ## under every shape: half of this
 const PAPER := Color(0.957, 0.937, 0.894)
 const HOT := Color(1.0, 0.478, 0.141)      ## only for "now"
 const ENOUGH := 3              ## uses until a button is known
+const DASH_SHOWS := 1.0        ## seconds the flames stay after a dash or a press for one
 const BUTTON := {
 	&"go": &"grapple", &"bring": &"grapple", &"take": &"guard", Hands.TEAR: &"guard",
 	Hands.THROW: &"pile", Hands.FINISH: &"pile", Hands.HIT: &"pile", &"ram": &"pile",
@@ -42,6 +45,10 @@ var _t := 0.0
 var _hook := Vector2.ZERO
 var _hook_r := 12.0
 var _snap := 0.0               ## the wedge shoots in when the blow goes off
+var _dash := 0.0               ## seconds the flames still show
+var _dash_no := 0.0            ## 1 at a press with none left, and runs out
+var _dash_pop: Array[float] = [9.0, 9.0, 9.0]    ## seconds since each went out or came back
+var _dash_had := 3.0
 
 
 func _init() -> void:
@@ -74,6 +81,13 @@ func _take(exo: Node3D) -> void:
 		if level > 0.1:
 			count(&"ram"))
 	exo.connect(&"grapple_bit", func(_a: Vector3, _n: Vector3, _b: Node) -> void: count(&"go"))
+	exo.connect(&"thrusted", func(_way: Vector3, _left: int) -> void: _dash = DASH_SHOWS)
+	exo.connect(&"thrust_refused", func() -> void:
+		_dash = DASH_SHOWS
+		_dash_no = 1.0)
+	_dash = 0.0
+	_dash_no = 0.0
+	_dash_had = float(exo.get(&"charges"))
 	var belt: Object = exo.get(&"belt")
 	if is_instance_valid(belt):
 		belt.connect(&"hauling", func(_b: Node3D) -> void: count(&"bring"))
@@ -115,6 +129,8 @@ func _process(dt: float) -> void:
 	var real := minf(dt / maxf(Engine.time_scale, 0.02), 0.1)
 	_t += real
 	_snap = move_toward(_snap, 0.0, real * 7.0)
+	_dash = maxf(_dash - real, 0.0)
+	_dash_no = maxf(_dash_no - real * 2.6, 0.0)
 	scale_by = float(Controls.setting(&"hud_size", 1.0))
 	var on := {}
 	var ok: bool = is_instance_valid(_exo) and _exo.is_inside_tree() and _exo.get(&"hands") != null and _exo.get(&"alive") == true
@@ -122,6 +138,10 @@ func _process(dt: float) -> void:
 	if not ok:
 		return
 	_cam = _exo.get(&"cam")
+	var left := float(_exo.get(&"charges"))
+	for i in _dash_pop.size():
+		_dash_pop[i] = 0.0 if (left >= i + 1.0) != (_dash_had >= i + 1.0) else _dash_pop[i] + real
+	_dash_had = left
 	var hands: Hands = _exo.get(&"hands")
 	var m := hands.mark
 	var hook_out: bool = _exo.get(&"grapple").out()
@@ -185,6 +205,15 @@ func button_for() -> StringName:
 	return &""
 
 
+## How much of the three flames is there, 0 to 1, and how hard they shake their heads.
+func dashes() -> float:
+	return minf(clampf(_dash * 6.0, 0.0, 1.0), clampf((DASH_SHOWS - _dash) * 20.0 + 0.3, 0.0, 1.0)) if _dash > 0.0 else 0.0
+
+
+func no_dash() -> float:
+	return _dash_no
+
+
 ## How much of a sign is there, 0 to 1.
 func shows(what: StringName) -> float:
 	return _show.get(what, 0.0)
@@ -234,7 +263,36 @@ func _draw() -> void:
 	if a > 0.0:
 		var hands: Hands = _exo.get(&"hands")
 		_claw(_place(hands.mark.left_at, c + Vector2(-26.0 * u, 0.0)), (21.0 - beat * 4.0 + 10.0 * (1.0 - a)) * u, a, u)
+	_flames(c + Vector2(0.0, 62.0 * u), u)
 	_buttons(c, u)
+
+
+## The dashes: the same flames as in the strip at the bottom, small. One goes out with every dash,
+## the next one fills from the top while its timer runs.
+func _flames(c: Vector2, u: float) -> void:
+	var a := dashes()
+	if a <= 0.0:
+		return
+	var most := int(_exo.get(&"tune").get(&"charges"))
+	c.x += sin(_t * 62.0) * 6.0 * _dash_no * u
+	for i in most:
+		var full := clampf(_dash_had - i, 0.0, 1.0)
+		var pop := maxf(0.0, 1.0 - _dash_pop[i] / 0.25) if i < _dash_pop.size() else 0.0
+		var at := c + Vector2((i - (most - 1) * 0.5) * 17.0 * u, 0.0)
+		var r := (1.0 + 0.45 * pop * pop) * u
+		var all := _flame(at, r, 1.0)
+		all.append(all[0])
+		draw_polyline(all, Color(INK, INK.a * a), 5.0 * u, true)
+		if full >= 0.05:
+			draw_colored_polygon(_flame(at, r, full), Color(HOT if full >= 1.0 else PAPER, a * (1.0 if full >= 1.0 else 0.6)))
+		draw_polyline(all, Color(HOT if full >= 1.0 else PAPER, a * (1.0 if full >= 1.0 else 0.75)), 1.8 * u, true)
+
+
+## Flat on top, narrow below, filled from the top down to `h`.
+func _flame(at: Vector2, r: float, h: float) -> PackedVector2Array:
+	var w := lerpf(6.0, 2.2, h)
+	var y := lerpf(-7.0, 7.5, h)
+	return [at + Vector2(-6.0, -7.0) * r, at + Vector2(6.0, -7.0) * r, at + Vector2(w, y) * r, at + Vector2(-w, y) * r]
 
 
 func _much(what: StringName) -> float:

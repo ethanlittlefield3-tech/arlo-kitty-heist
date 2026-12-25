@@ -7,10 +7,13 @@
 Starts the game without a window, listens to what Godot tells its editor's profiler, and adds it
 up. The game switches the profiler on by itself: the autoload `Quality` does when it sees
 --measure. Times are higher than in a normal run (counting costs time): compare, don't quote.
-`self` is a function without the ones it calls; engine calls are listed by themselves.
+`self` is a function without the ones it calls; engine calls are listed by themselves, all
+scripts together. A call by name (`x.call("y")`) counts what it calls once more, so those are
+left out.
 """
 import socket, struct, subprocess, sys, os, threading
 
+BY_NAME = ("Object.call", "Object.callv", "Object.call_deferred", "Callable.call", "Object.emit_signal", "Node.call")
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 GODOT = os.environ.get("GODOT", os.path.join(ROOT, "tools/godot/godot"))
 
@@ -102,7 +105,8 @@ def main():
                     i += 2 + data[i + 1]
                 k = data[i]
                 i += 1
-                frames.append((data[0], data[1:6], [[names.get(data[j], "?")] + data[j + 1:j + 5] for j in range(i, i + k, 5)]))
+                rows = [[names.get(data[j], "?")] + data[j + 1:j + 5] for j in range(i, i + k, 5)]
+                frames.append((data[0], data[1:6], [r for r in rows if not r[0].endswith(BY_NAME)]))
             elif what == "speed:step":        # worst.gd: from here on something else is measured
                 if data[0] == "":
                     frames.clear()
@@ -121,6 +125,8 @@ def main():
     def show(rows, n):
         for name, (calls, own, whole) in sorted(rows.items(), key=lambda r: -r[1][1])[:n]:
             name = name.replace("res://", "").replace("::", ":")
+            if ":0:" in name:
+                name = "(engine) " + name.split(":0:")[1]
             print(f"  {own * 1000:9.2f} ms self {whole * 1000:9.2f} ms whole {calls:8d} calls  {name}")
 
     steps = steps or [("", 0)]

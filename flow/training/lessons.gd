@@ -85,7 +85,7 @@ func _finish() -> void:
 ## Off the building site, past the station, into the yard: the arrows are over the yard's crane.
 func _roof() -> void:
 	await _ask(&"jump", &"jump", "Jump, twice", null, func() -> bool: return heard(&"double") > 0, 14.0)
-	await _ask(&"thrust", &"thrust", "Burst", null, func() -> bool: return heard(&"thrusted") > 0, 10.0)
+	await _ask(&"thrust", &"thrust", "Dash", null, func() -> bool: return heard(&"thrusted") > 0, 10.0)
 	if not is_instance_valid(_yard) or not is_instance_valid(_yard.crane):
 		await _ask(&"hook", &"grapple", "Hook a wall", null, func() -> bool: return heard(&"grapple_bit") > 0, 14.0)
 		return
