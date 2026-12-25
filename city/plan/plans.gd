@@ -15,11 +15,14 @@ static func all() -> Array[CityPlan]:
 			_at(CityCrane.make(), CityLayout.CRANE, 0.0),
 			_at(CityWater.make(), CityLayout.WATER_TOWER, 0.0),
 			CityStreet.make(),
+			_at(CityCorners.shops(), CityLayout.SHOPS, PI),
+			_at(CityCorners.fuel(), CityLayout.FUEL, PI),
 		]
 		for id: StringName in CityFrame.made:
 			CityRoofs.dress(CityFrame.made[id])
-			if ResourceLoader.exists("res://city/inside/inside.gd"): load("res://city/inside/inside.gd").call(&"furnish", CityFrame.made[id])
-			(CityFrame.made[id] as CityFrame).p.measure()
+		if ResourceLoader.exists("res://city/inside/walls.gd"):            # CityInsideWalls: light walls between rooms
+			for p in _all: load("res://city/inside/walls.gd").call(&"add", p)
+		for p in _all: p.measure()
 	return _all
 
 static func get_plan(id: StringName) -> CityPlan:
@@ -57,7 +60,7 @@ const CARS := [      # kind, x, y, z, turn in degrees (0 = looks north), color
 	# the garage: decks and roof
 	[&"sedan", 76.0, 23.02, -84.0, 90.0], [&"pickup", 101.0, 23.02, -90.0, -90.0], [&"hatch", 79.0, 4.62, -94.0, 90.0], [&"sedan", 101.0, 4.62, -80.0, -90.0], [&"van", 79.0, 9.22, -80.0, 90.0], [&"sedan", 101.0, 13.82, -94.0, -88.0],
 	# the car park behind Halden Court, the filling station, the yard
-	[&"sedan", 92.0, 0.15, 28.0, 0.0], [&"hatch", 98.4, 0.15, 28.2, 180.0], [&"van", 111.0, 0.15, 44.0, 180.0], [&"pickup", -92.0, 0.15, 98.0, 88.0], [&"truck", -78.0, 0.15, -28.0, 70.0, Color(0.62, 0.30, 0.10)],
+	[&"sedan", 92.0, 0.15, 28.0, 0.0], [&"hatch", 98.4, 0.15, 28.2, 180.0], [&"van", 111.0, 0.15, 44.0, 180.0], [&"pickup", -93.3, 0.15, 98.4, 2.0], [&"sedan", -78.7, 0.15, 97.0, 181.0], [&"hatch", 96.0, 0.12, 106.5, 84.0], [&"van", 70.5, 0.12, 105.6, -92.0, Color(0.86, 0.56, 0.08)], [&"truck", -78.0, 0.15, -28.0, 70.0, Color(0.62, 0.30, 0.10)],
 ]
 
 static func _at(p: CityPlan, at: Vector3, turn: float) -> CityPlan:

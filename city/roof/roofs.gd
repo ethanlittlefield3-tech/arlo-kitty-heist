@@ -13,6 +13,8 @@ static func dress(f: CityFrame) -> void:
 		&"halden": _halden(f)
 		&"garage": _garage(f)
 		&"lot9": _lot9(f)
+		&"shops": _shops(f)
+		&"fuel": _fuel(f)
 
 # ================================================================ pieces. Front towards +z, standing on y = 0
 
@@ -304,3 +306,14 @@ static func _legs() -> StringName:
 		for z in [0.12, 1.72]: m.block(Vector3(x, 2.3, z), Vector3(0.07, 4.6, 0.07), 0.0); m.box(Vector3(x, 0.03, z), Vector3(0.3, 0.06, 0.3), 0.0)
 	m.bar(Vector3(-3.4, 0.2, 1.77), Vector3(0, 4.4, 1.77), 0.05).bar(Vector3(3.4, 0.2, 0.08), Vector3(0, 4.4, 0.08), 0.05)
 	return CityKit.put(m.piece(&"rf_legs", &"steel", 300.0, 35.0))
+
+static func _shops(f: CityFrame) -> void:
+	_f = f
+	put(CityStreet.board(0), 1, -7.0, 3.6); put(unit(), 1, -10.0, -3.6); put(vent(), 1, -3.0, -4.6)
+	put(unit(), 2, -24.0, -3.4); put(duct(), 2, -17.6, -4.6); put(vent(), 2, -19.0, 2.0)
+	put(tank(), 3, 17.6, -3.2, 0.5); put(unit(), 3, 10.6, 2.4); put(dish(), 3, 9.2, -3.4, 0.8); put(unit(), 2, 24.4, 2.6); put(vent(), 2, 25.0, -3.6)
+	for q in [[5, 1, 1, CityFrame.W, true], [5, 2, 1, CityFrame.W, false]]: f.p.add(ledge(4.6, q[4]), f.side_xf(q[0], q[1], q[2], q[3], 0.24), CityPart.STAIR, q[1], PackedInt32Array([f.wall[Vector4i(q[0], q[1], q[2], q[3])]]))
+
+static func _fuel(f: CityFrame) -> void:
+	_f = f
+	put(unit(), 1, 3.0, 0.4); put(vent(), 1, -3.4, 0.6); put(vent(), 1, -1.8, 0.6)
