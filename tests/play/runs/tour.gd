@@ -32,8 +32,6 @@ func play() -> void:
 		cam.global_position = v[1]
 		cam.look_at(v[2])
 		cam.make_current()
-		for k in 3:
-			await get_tree().process_frame
 		await shot("tour-%s" % v[0])
 		var draws := int(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME))
 		var tris := int(Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME))

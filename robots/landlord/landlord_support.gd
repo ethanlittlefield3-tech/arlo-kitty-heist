@@ -9,8 +9,8 @@ extends RobotPart
 const TRAVEL := 1.35           ## metres it slides before it is free
 const NOTCHES := 3.0           ## it never slides back past one of these
 
-## The gadgets take it for a thing of its own (GadgetKit.robot_of), not for the whole robot.
-var own_grip := true
+## The gadgets take hold of the column, not of the robot it is in.
+var for_itself := true
 ## 0 = seated, 1 = free.
 var slid := 0.0
 ## The way out, in the deck's space.
@@ -35,6 +35,14 @@ func hauled(on: bool) -> void:
 ## A blow moves it by its strength.
 func knocked(points: float, who: Node) -> void:
 	slid += points / 300.0
+	_rest_t = 0.0
+	if who:
+		by = who
+
+
+## Somebody has it in their hands and takes it out for good.
+func yank(who: Node) -> void:
+	slid = 1.0
 	_rest_t = 0.0
 	if who:
 		by = who

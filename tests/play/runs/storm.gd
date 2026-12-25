@@ -1,43 +1,61 @@
 extends PlayRun
-## Breaks the block, building by building, and looks at what that costs: the worst ticks, how
-## much is awake, how long until it lies still. --blasts=10 a place.
+## Breaks the block, building by building: takes the pillars of the ground floor along one side,
+## as the player would, and looks at what comes down and what that costs. How much of the building
+## still stands, the worst ticks, how much moves, how long until it lies still.
+## --share=0.34 of the pillars, --only=tower,exchange, --middle
 
 func play() -> void:
 	bot.on = false
 	Game.exo.set(&"no_harm", true)
-	var blasts := int(Game.args.get("blasts", "10"))
-	var places := _places()
-	numbers.places = places.size()
 	await wait(1.0)
-	var rest := int(Performance.get_monitor(Performance.PHYSICS_3D_ACTIVE_OBJECTS))
-	numbers.awake_at_rest = rest
+	var rest := clock.moving()
 	result(rest < 40, "The block lies still until somebody touches it", {"awake": rest})
-	for i in places.size():
-		if i % parts != part:
+	var share := float(Game.args.get("share", "0.34"))
+	var only := names_in("only")
+	var i := -1
+	for plan in CityPlans.all():
+		if not only.is_empty() and not only.has(plan.id):
 			continue
-		clock.clear()
-		var at := places[i]
-		var t0 := time
-		for b in blasts:
-			var a := b * 2.4
-			Wreck.blast(at + Vector3(cos(a) * 9.0, 1.5 + float(b % 3), sin(a) * 9.0), 8.0, 420.0, 6000.0, Game.exo)
-			await ticks(12)
-		var still := -1.0
-		while time - t0 < 45.0:
-			await ticks(30)
-			if Performance.get_monitor(Performance.PHYSICS_3D_ACTIVE_OBJECTS) < rest + 12:
+		i += 1
+		if i % parts == part:
+			await _bring_down(plan, share, rest)
+
+func _bring_down(plan: CityPlan, share: float, rest: int) -> void:
+	var feet: Array[Vector3] = []
+	for p in plan.parts:
+		if p.on.is_empty() and p.role in [CityPart.COLUMN, CityPart.CORE]:
+			feet.append(plan.xf * p.xf.origin)
+	feet.sort_custom(func(a: Vector3, b: Vector3) -> bool: return a.x < b.x)
+	if Game.args.has("middle"):              # the ones nearest the middle of the block first
+		feet.sort_custom(func(a: Vector3, b: Vector3) -> bool: return a.length() < b.length())
+	feet = feet.slice(0, maxi(1, ceili(feet.size() * share)))
+	var house: Object = Game.city.get(&"buildings").get(plan.id) if in_city() else null
+	# Stands well back, on the side of the block's middle, and looks at it.
+	var mid := (plan.xf * plan.bounds.get_center()) * Vector3(1, 0, 1)
+	var off := (-mid if mid.length() > 30.0 else Vector3.BACK).normalized() * (25.0 + 0.5 * minf(plan.bounds.size.x, 80.0))
+	put(mid + off + Vector3.UP * 0.2, atan2(off.x, off.z))
+	clock.clear()
+	var t0 := time
+	for f in feet:
+		for y: float in [0.8, 2.4]:
+			Wreck.blast(f + Vector3.UP * y, 2.0, 700.0, 3000.0, Game.exo)
+		await ticks(6)
+	await wait(1.0)
+	await shot("storm-%s-falls" % plan.id)
+	var still := -1.0
+	while time - t0 < 60.0:
+		await ticks(30)
+		if clock.moving() <= rest + 6:
+			await wait(1.5)                  # a groan, and the next floor goes
+			if clock.moving() <= rest + 6:
 				still = time - t0
 				break
-		var n := clock.numbers()
-		n.still_after = snappedf(still, 0.1)
-		n.loose = get_tree().get_nodes_in_group(&"loose").size()
-		result(still > 0.0, "What fell at %s lies still again" % Vector3i(at), n)
-
-func _places() -> Array[Vector3]:
-	var out: Array[Vector3] = []
-	for b in get_tree().get_nodes_in_group(&"building"):
-		if b is Node3D:
-			out.append((b as Node3D).global_position)
-	if out.is_empty():
-		out = [Vector3(-48, 0, -44), Vector3(48, 0, -50), Vector3(-52, 0, 46), Vector3(50, 0, 44), Vector3(0, 0, -70)]
-	return out
+	var n := clock.numbers()
+	n.pillars_taken = feet.size()
+	n.still_after = snappedf(still, 0.1)
+	n.loose = get_tree().get_nodes_in_group(&"loose").size()
+	if house and house.get(&"full_kg"):
+		n.stands = snappedf(house.stands_kg / house.full_kg, 0.01)
+	Game.exo.eye.pitch = 0.12
+	await shot("storm-%s" % plan.id)
+	result(still > 0.0, "What fell of the %s lies still again" % plan.id, n)

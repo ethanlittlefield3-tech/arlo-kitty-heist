@@ -25,11 +25,10 @@ const LOTS := [
 	[-101.5, 11.5, 48.5, 38.5, &"dirt", Color(1.0, 0.96, 0.90), &"dirt", false],        # Lot 9
 	[-118, -34, 60, 36, &"gravel", Color(0.86, 0.84, 0.82), &"dirt", true],             # the yard under the viaduct
 	[69.5, -103.5, 41, 35, &"asphalt", Color(1.25, 1.22, 1.2), &"asphalt", false],      # inside the garage
-	[-31, -118, 30, 38, &"asphalt", Color(0.75, 1.0, 1.05), &"asphalt", true],          # the ball court
-	[4, -118, 26, 46, &"dirt", Color(0.74, 0.82, 0.52), &"dirt", true],                 # grass
+	[-30.5, -117.5, 61, 48.5, &"dirt", Color(0.92, 0.90, 0.88), &"dirt", true],         # the scrap yard (flow/training builds here)
 	[-118, -124, 58, 20, &"dirt", Color(0.74, 0.82, 0.52), &"dirt", true],
 	[-117, -98, 15, 24, &"dirt", Color(0.74, 0.82, 0.52), &"dirt", true],
-	[86, -10, 30, 26, &"dirt", Color(0.74, 0.82, 0.52), &"dirt", true],                 # behind Halden Court
+	[86, -13, 31, 29, &"asphalt", Color(0.75, 1.0, 1.05), &"asphalt", true],            # the ball court behind Halden Court
 	[86, 21, 30, 31, &"asphalt", Color(1.2, 1.2, 1.2), &"asphalt", true],               # its car park
 	[-28, 86, 24, 32, &"dirt", Color(0.74, 0.82, 0.52), &"dirt", true],                 # the park
 	[5, 86, 24, 32, &"dirt", Color(0.74, 0.82, 0.52), &"dirt", true],
@@ -40,10 +39,10 @@ var _bodies := {}
 
 func _ready() -> void:
 	name = &"Ground"
-	var road := _body(&"asphalt"); _box(road, Vector3(0, -2, 0), Vector3(FAR * 2, 4, FAR * 2))
-	var sheet := MeshInstance3D.new(); var pm := PlaneMesh.new(); pm.size = Vector2(FAR * 2, FAR * 2); sheet.mesh = pm; sheet.name = &"Streets"
+	var road := _body(&"asphalt"); _box(road, Vector3(0, -20, 0), Vector3(FAR * 2, 40, FAR * 2))      # deep: a falling building presses hard
+	var sheet := MeshInstance3D.new(); var pm := PlaneMesh.new(); pm.size = Vector2(1500, 1700); sheet.mesh = pm; sheet.name = &"Streets"
 	sheet.material_override = road_mat(); sheet.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	sheet.position.x = FAR - 176.0                          # the water begins west of here
+	sheet.position.x = 750.0 + CityFar.SHORE                          # the water begins west of here
 	add_child(sheet)
 	var m := CityMesher.new()
 	for p in PADS: _pad(m, Rect2(p[0], p[1], p[2], p[3]), p[4], p[5], p[6], p[7])
@@ -131,9 +130,9 @@ func _square(m: CityMesher) -> void:
 		if m.b.n[-1].y < 0.0: push_warning("square: a spoke lies upside down")
 	m.mat(&"steel", Color(0.72, 0.52, 0.34)); _ring(m, c, 7.32, 7.5, y + 0.009)
 
-## The ball court north of the station: painted lines.
+## The ball court behind Halden Court: painted lines.
 func _court(m: CityMesher) -> void:
-	var y := UP + 0.026; var c := Vector2(-16, -99); var hx := 13.5; var hz := 7.6
+	var y := UP + 0.026; var c := Vector2(101.5, 1.5); var hx := 13.5; var hz := 7.6
 	m.mat(&"plaster", Color(0.95, 0.94, 0.90))
 	var ln := func(x0: float, z0: float, x1: float, z1: float) -> void: _flat(m, c.x + minf(x0, x1) - 0.04, c.y + minf(z0, z1) - 0.04, c.x + maxf(x0, x1) + 0.04, c.y + maxf(z0, z1) + 0.04, y)
 	ln.call(-hx, -hz, hx, -hz); ln.call(-hx, hz, hx, hz); ln.call(-hx, -hz, -hx, hz); ln.call(hx, -hz, hx, hz); ln.call(0, -hz, 0, hz)
