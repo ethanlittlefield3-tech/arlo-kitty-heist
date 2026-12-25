@@ -64,19 +64,12 @@ class Kite extends RobotPart:
 	var shine := 1.0
 	var phase := 0.0
 
-	func get_push_mass() -> float:
-		return mass
-
+	## Its own weight, not the swarm's: the rest comes along on the cable.
 	func push_mass() -> float:
 		return INF if freeze else mass
 
 	func held() -> bool:
 		return on_hook or ropes > 0 or in_puck
-
-	func hauled(on: bool) -> void:
-		on_hook = on
-		if alive and is_instance_valid(swarm):
-			swarm._held(self, on)
 
 	func tethered(count: int) -> void:
 		var more := count > ropes
@@ -84,10 +77,9 @@ class Kite extends RobotPart:
 		if alive and is_instance_valid(swarm):
 			swarm._held(self, more)
 
-	func caught_by_puck(on: bool) -> void:
-		in_puck = on
+	func trip(at: Vector3, dir: Vector3, power: float) -> void:
 		if alive and is_instance_valid(swarm):
-			swarm._held(self, on)
+			swarm._caught_on_cable(self, at, dir, power)
 
 	func stun(seconds: float) -> void:
 		daze = maxf(daze, seconds)
@@ -105,6 +97,10 @@ var step_time := 0.0
 var brushes := 0
 
 var _live: Array[Kite] = []
+## The one that finds the way: the first that still flies. `core` is the same, but for the time
+## the grapple holds another one: what swings a robot moves its core.
+var _first: Kite
+var _puck: Node3D
 var _heat := 0.0
 var _heat_to := 0.0
 var _touch_wait := 0.0
@@ -216,6 +212,9 @@ func _add_kite(i: int) -> void:
 	_live.append(k)
 	if i == 0:
 		core = k
+		_first = k
+	# How big it is for a hook: this one alone, not the seven.
+	k.set_meta(&"g_radius", 1.15 * k.grown)
 	add_child(k)
 	k.contact_monitor = true
 	k.max_contacts_reported = 3
@@ -296,7 +295,7 @@ func _next() -> void:
 
 
 func _leader() -> Kite:
-	return core as Kite
+	return _first
 
 
 ## Round the player, high enough to be out of reach, until it is its turn.
@@ -397,6 +396,58 @@ func _held(k: Kite, on: bool) -> void:
 		_heat_to = 0.0
 		if k.stuck > 0.0 and not k.pinned:
 			_pull_out(k)
+
+
+## The grapple, the puck and the palm take hold of a robot, and say of which part.
+func _hooked(p: RobotPart, by: Node, kind: StringName) -> void:
+	var k := p as Kite
+	if k == null or not k.alive:
+		return
+	if kind == &"puck":
+		_puck = by as Node3D
+	elif kind != &"tether":
+		k.on_hook = true
+		core = k
+	_held(k, true)
+
+
+func _unhooked(p: RobotPart, _by: Node, kind: StringName) -> void:
+	var k := p as Kite
+	if kind == &"puck":
+		_puck = null
+		for o in kites:
+			if is_instance_valid(o):
+				o.in_puck = false
+	elif kind != &"tether" and k:
+		k.on_hook = false
+		if is_instance_valid(_first):
+			core = _first
+
+
+## It flew into a cable that somebody strung across its way.
+func _caught_on_cable(k: Kite, at: Vector3, dir: Vector3, power: float) -> void:
+	k.stun(0.5 + power)
+	_swung = 3.0
+	Fx.play(&"kite_snag", at, 1.0, dir)
+	_part_hurt(k, Hit.make(Hit.TEAR, 10.0 + 26.0 * power, at, dir, Game.exo))
+
+
+## A gravity puck pulls a robot by its core, once, however many parts it has. Each of these is a
+## body of its own, so the others are pulled here, in the same way.
+func _feel_puck(dt: float) -> void:
+	if not is_instance_valid(_puck):
+		_puck = null
+		return
+	var mid: Vector3 = _puck.get(&"at") if _puck.get(&"at") is Vector3 else _puck.global_position
+	for k in _live:
+		var to := mid - k.global_position
+		var far := maxf(to.length(), 0.05)
+		k.in_puck = far < 14.0
+		if not k.in_puck or k == core or k.freeze:
+			continue
+		var want := to / far * minf(24.0, 3.2 * maxf(far - 0.8, 0.0))
+		var a := ((want - k.linear_velocity) * 5.5).limit_length(78.0) * clampf(1.25 - far / 14.0, 0.0, 1.0)
+		k.apply_central_impulse(a * k.mass * dt)
 
 
 # --- ring ------------------------------------------------------------------------------------
@@ -685,7 +736,7 @@ func _dart_flies(dt: float) -> void:
 			_dart.apply_central_impulse((-_dart_dir * 14.0 + Vector3.UP * 8.0) * _dart.mass)
 			if got <= 0.0:
 				_dart.stun(1.2)
-				_part_hurt(_dart, JOLT, Hit.REBOUND, near[1], -_dart_dir, target)
+				_zap(_dart, JOLT, target, Hit.REBOUND)
 			_next()
 			return
 	if v.length() < 9.0 and step_time < 0.35:
@@ -797,7 +848,7 @@ func _watch_tangles(dt: float) -> void:
 	for k in knot.duplicate():
 		k.daze = maxf(k.daze, 0.35)
 		if k.alive:
-			_part_hurt(k, 3.0, Hit.SHOCK, k.global_position, Vector3.ZERO, self)
+			_zap(k, 3.0, target)
 
 
 func _tangled(_dt: float) -> void:
@@ -880,7 +931,7 @@ func _loose(dt: float) -> void:
 
 
 func _lay_trail() -> void:
-	var p := core.global_position
+	var p := _first.global_position
 	var last := _trail[_head]
 	var d := p - last
 	var far := d.length()
@@ -897,7 +948,7 @@ func _lay_trail() -> void:
 
 ## The place `metres` back along the way the leader came.
 func _behind(metres: float) -> Vector3:
-	var f := maxf(metres - _trail[_head].distance_to(core.global_position), 0.0) / TRAIL_GAP
+	var f := maxf(metres - _trail[_head].distance_to(_first.global_position), 0.0) / TRAIL_GAP
 	var i := int(f)
 	if i >= TRAIL_KEEP - 2:
 		return _trail[(_head + 1) % TRAIL_KEEP]
@@ -911,7 +962,7 @@ func _refill_trail() -> void:
 		if is_instance_valid(k) and k.place >= _leader().place:
 			way.append(k.global_position)
 	if way.size() < 2:
-		way.append(way[0] - core.global_basis.z * -20.0)
+		way.append(way[0] - _first.global_basis.z * -20.0)
 	way.append(way[-1] + (way[-1] - way[-2]).normalized() * 40.0)
 	_head = TRAIL_KEEP - 1
 	var seg := 0
@@ -954,6 +1005,8 @@ func _follow_trail(speed: float) -> void:
 func _move(dt: float) -> void:
 	if _live.is_empty():
 		return
+	if _puck:
+		_feel_puck(dt)
 	var lead_kite := _leader()
 	# While it soars or comes closer the base finds the leader's way round the buildings.
 	var free_way := (mode == Mode.SOAR or mode == Mode.LOOSE or (mode == Mode.STRAIN and mode_time > 3.0 and not lead_kite.held())
@@ -1074,7 +1127,7 @@ func _jolt_back() -> void:
 	for k in _live.duplicate():
 		k.stun(1.5)
 		Fx.play(&"kite_zap", k.global_position, 0.8)
-		_part_hurt(k, JOLT, Hit.REBOUND, k.global_position, Vector3.UP, target)
+		_zap(k, JOLT, target, Hit.REBOUND)
 	if not _live.is_empty() and mode != Mode.LOOSE:
 		_go(Mode.SOAR)
 		_rest = 4.5
@@ -1083,64 +1136,77 @@ func _jolt_back() -> void:
 # --- what is done to it ----------------------------------------------------------------------
 
 
-## A kite that flies into something hard is hurt by its speed.
-func _part_hit(part_: RobotPart, other: Node3D, impulse: float, at: Vector3, _kind: StringName) -> void:
+## A kite that flies into something hard is hurt by its speed. What is loose and hits it does the
+## hurting itself (`Wreck`).
+func _part_hit(part_: RobotPart, other: Node3D, impulse: float, at: Vector3, speed: float) -> void:
 	var k := part_ as Kite
-	if k == null or not k.alive or other == target or k.freeze:
+	if k == null or not k.alive or k.freeze or other.is_in_group(&"player"):
 		return
-	var heavy := INF
-	var body := other as RigidBody3D
-	if body and not body.freeze:
-		heavy = Phys.mass(body)
-		if body.is_in_group(&"loose") and body.linear_velocity.length() > k.linear_velocity.length():
-			return  # it was hit, and what hit it does the hurting
-		if heavy < 60.0:
-			return
-	var m := mass_total
-	var speed := impulse / (m if heavy == INF else m * heavy / (m + heavy))
 	if speed > 3.0:
 		brushes += 1
+	if other.is_in_group(&"loose"):
+		return
 	var slam := pow(maxf(speed - 7.0, 0.0), 2.0) * 0.36
 	if slam < 1.0:
 		return
-	if heavy < INF:
-		slam *= clampf(heavy / 400.0, 0.2, 1.0)
-		if speed > 8.0:
-			Hit.deal(other, Hit.make(Hit.CRUSH, Hit.crush_points(k.mass, speed) * 3.0, at, k.linear_velocity, self, k))
-	_part_hurt(k, slam, Hit.CRUSH, at, (k.global_position - at).normalized(), other)
+	var by: Node = null
+	if k.has_meta(&"by") and is_instance_valid(k.get_meta(&"by")):
+		by = k.get_meta(&"by")
+	var dir := (k.global_position - at).normalized()
+	if speed > 8.0:
+		var back := Hit.make(Hit.CRUSH, Hit.crush_points(k.mass, speed) * 3.0, at, -dir, by if by else self, k, impulse)
+		back.speed = speed
+		Hit.deal(other, back)
+	var h := Hit.make(Hit.CRUSH, slam, at, dir, by, other)
+	h.speed = speed
+	_part_hurt(k, h)
 
 
-func _part_hurt(part_: RobotPart, amount: float, kind: StringName, at: Vector3, dir: Vector3, by: Node) -> float:
+func _part_hurt(part_: RobotPart, hit: Hit) -> float:
 	var k := part_ as Kite
-	if dead or k == null or not k.alive or amount <= 0.0:
+	if dead or k == null or not k.alive:
 		return 0.0
-	if k.stuck > 0.0 and (kind == Hit.SPIKE or kind == Hit.PILE):
+	if hit.push > 0.0 and not k.freeze:
+		k.push(hit.dir * hit.push, hit.at)
+	if hit.stun > 0.0:
+		k.stun(hit.stun)
+	if hit.amount <= 0.0:
+		return 0.0
+	if k.stuck > 0.0 and (hit.kind == Hit.SPIKE or hit.kind == Hit.PILE):
 		# Driven into what it sits in: from now on it is a peg, and the others hang on it.
 		k.pinned = true
-		Fx.play(&"kite_snag", at, 1.4, -dir)
-	var lost := minf(amount, k.hp)
-	k.hp -= amount
+		Fx.play(&"kite_snag", hit.at, 1.4, -hit.dir)
+	var lost := minf(hit.amount, k.hp)
+	k.hp -= hit.amount
 	hull = maxf(hull - lost, 0.0)
 	k.set_scorch(clampf(1.0 - k.hp / k.max_hp, 0.0, 1.0) * 0.7)
-	Fx.play(&"robot_weak_hit", at, clampf(amount / 60.0, 0.3, 2.0), -dir)
-	hurt_taken.emit(lost, kind, at)
+	Fx.play(&"robot_weak_hit", hit.at, clampf(hit.amount / 60.0, 0.3, 2.0), -hit.dir)
+	hurt_taken.emit(hit)
 	if k.hp <= 0.0:
-		_kite_dies(k, kind, at, dir)
+		hit.broke = true
+		_kite_dies(k, hit)
 	return lost
 
 
+## A hit of its own making: a spark, a jolt.
+func _zap(k: Kite, points: float, by: Node, kind := Hit.SHOCK) -> void:
+	_part_hurt(k, Hit.make(kind, points, k.global_position, Vector3.ZERO, by))
+
+
 ## It goes dark and hangs on the cable; a spark runs to its neighbours.
-func _kite_dies(k: Kite, kind: StringName, at: Vector3, dir: Vector3) -> void:
+func _kite_dies(k: Kite, hit: Hit) -> void:
 	var fast := k.linear_velocity.length()
 	k.alive = false
 	_live.erase(k)
-	Fx.play(&"robot_die_small", k.global_position, 1.0, dir)
+	Fx.play(&"robot_die_small", k.global_position, 1.0, hit.dir)
 	Fx.play(&"kite_zap", k.global_position, 1.0)
 	k.set_scorch(0.85)
 	k.set_glow(0.0)
-	var was_leader := k == core
+	var was_leader := k == _first
 	if was_leader and not _live.is_empty():
-		core = _live[0]
+		_first = _live[0]
+	if (k == core or was_leader) and not _live.is_empty():
+		core = _first
 	if k.pinned:
 		# It stays where the spike holds it, and the chain with it.
 		part_broken.emit(k)
@@ -1152,10 +1218,9 @@ func _kite_dies(k: Kite, kind: StringName, at: Vector3, dir: Vector3) -> void:
 			k.freeze = false
 		k.stuck = 0.0
 		k.break_off()
-		Wreck.adopt(k, &"metal")
 		Wreck.keep(k)
-	if kind == Hit.CRUSH and fast > 10.0:
-		Wreck.blast(at, 3.0, 22.0, 700.0, self)
+	if hit.kind == Hit.CRUSH and fast > 10.0:
+		Wreck.blast(hit.at, 3.0, 22.0, 700.0, hit.by if is_instance_valid(hit.by) else self)
 	for i: int in [k.place - 1, k.place + 1]:
 		if i < 0 or i >= COUNT or not is_instance_valid(kites[i]) or not kites[i].alive:
 			continue
@@ -1164,16 +1229,16 @@ func _kite_dies(k: Kite, kind: StringName, at: Vector3, dir: Vector3) -> void:
 		var n := kites[i]
 		n.stun(0.4)
 		Fx.play(&"kite_zap", n.global_position, 0.5)
-		_part_hurt(n, SPARK, Hit.SHOCK, n.global_position, Vector3.ZERO, self)
+		_zap(n, SPARK, hit.by)
 	if dead:
 		return
 	if _live.is_empty():
-		die()
+		die(hit)
 		return
 	if was_leader:
 		if _hum and _hum[0]:
 			_hum[0].stop()
-			_hum[0] = Fx.loop(&"kite_loop", core)
+			_hum[0] = Fx.loop(&"kite_loop", _first)
 		_refill_trail()
 		_way_time = 0.0
 	if _live.size() <= 2 and mode != Mode.LOOSE:
@@ -1189,13 +1254,13 @@ func _cut_loose() -> void:
 	for k in _live:
 		if k.pinned:
 			k.hp = 0.0
-			_kite_dies(k, Hit.SPIKE, k.global_position, Vector3.UP)
+			_kite_dies(k, Hit.make(Hit.SPIKE, 0.0, k.global_position, Vector3.UP, Game.exo))
 			if dead:
 				return
 	_go(Mode.LOOSE)
 
 
-func _die() -> void:
+func _die(_hit: Hit) -> void:
 	if _attacking:
 		_attacking = false
 		attack_over()

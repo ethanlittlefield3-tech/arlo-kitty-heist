@@ -1,6 +1,8 @@
 """One kite of the KITES swarm: a small armoured manta that flies on a cable. Nose +Y, up +Z, 2.4 m across.
 Pieces: Body, Flap_L, Flap_R (hinged at the trailing edge), Crest (only the leader wears it)."""
+import json
 import os
+import struct
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -149,6 +151,27 @@ def crest():
     return obs
 
 
+def colours_first(path):
+    """This Blender writes a white COLOR_0 and puts the real paint in COLOR_1: make the paint the first one."""
+    with open(path, "rb") as f:
+        data = f.read()
+    n = struct.unpack("<I", data[12:16])[0]
+    j = json.loads(data[20:20 + n])
+    rest = data[20 + n:]
+    changed = False
+    for m in j["meshes"]:
+        for p in m["primitives"]:
+            if "COLOR_1" in p["attributes"]:
+                p["attributes"]["COLOR_0"] = p["attributes"].pop("COLOR_1")
+                changed = True
+    if changed:
+        text = json.dumps(j, separators=(",", ":")).encode()
+        text += b" " * (-len(text) % 4)
+        with open(path, "wb") as f:
+            f.write(struct.pack("<4sII", b"glTF", 2, 20 + len(text) + len(rest)))
+            f.write(struct.pack("<I4s", len(text), b"JSON") + text + rest)
+
+
 if __name__ == "__main__":
     out = os.environ.get("KITE_OUT")
     reset()
@@ -161,6 +184,7 @@ if __name__ == "__main__":
     part("Crest", crest(), (0, 0, 0), "Body")
     print("TRIS", tris())
     finish("kite", out, size=1024, samples=24, ao=0.35, edge=0.012, bake="--nobake" not in sys.argv)
+    colours_first(os.path.join(out or os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."), "kite.glb"))
     if "--look" in sys.argv:
         for n, v, z in (("front", (0.7, 1.35, -0.28), 0.8), ("back", (-0.8, -1.2, 0.7), 0.8), ("below", (0.25, 0.35, -1.0), 0.75), ("top", (0.02, 0.1, 1.0), 0.75)):
             preview("/tmp/kite/%s.png" % n, view=v, size=(720, 460), samples=14, zoom=z)
