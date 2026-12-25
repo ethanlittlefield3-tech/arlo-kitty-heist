@@ -8,11 +8,15 @@ extends Node3D
 ##
 ## The Robot node follows its core, so `global_position` is where the robot is.
 
-signal hurt_taken(amount: float, kind: StringName, at: Vector3)
+signal hurt_taken(hit: Hit)
 ## Just before a part lets go.
 signal part_broken(part: RobotPart)
 signal stunned(seconds: float)
-signal died(robot: Robot)
+## A taut cable caught its legs, or it fell over something.
+signal tripped(at: Vector3, dir: Vector3, power: float)
+## Anything that touches a part harder than its `touch_min`, before `_part_hit` deals with it.
+signal touched(part: RobotPart, other: Node3D, impulse: float, at: Vector3, speed: float)
+signal died(hit: Hit)
 
 @export var hud_name := "ROBOT"
 @export var max_hull := 300.0
@@ -31,14 +35,27 @@ var target: Node3D
 var stun_left := 0.0
 ## The grapple swings it: it goes limp.
 var is_hauled := false
+## It is not steering itself (swung, thrown, falling): crashes hurt it and what it hits.
+var flung := false
 var mass_total := 0.0
 ## 0..1, what the weak spots shine with. `_glow_extra` is added for warnings.
 var glow := 1.0
+## What it does about what is done to it: cables, rubble, walls in its way (robots/react).
+var react: RobotReact
+## How heavy it looks while it does all that: sway, flinch, sag, fall (motion/).
+var motion: RobotMotion
 
 var _by_id: Dictionary[StringName, RobotPart] = {}
 var _hooks: Dictionary[RobotPart, Array] = {}
 var _glow_sent := -1.0
 var _wreck := 0.0
+var _flash := 0.0
+var _crash_at := -99            # physics frame it last crashed into something
+var _crash_points := 0.0
+var _wave_at := -1              # physics frame of the last wave that reached it
+var _wave_by := 0
+var _wave_kind: StringName = &""
+var _wave_paid := 0.0           # what its hull lost by that one
 
 
 func _init() -> void:
@@ -51,6 +68,9 @@ func _ready() -> void:
 	for p in parts:
 		p.snap(global_transform * _rest_of(p))
 	_ready_robot()
+	react = RobotReact.of(self)
+	add_child(react)
+	motion = RobotMotion.of(self)
 
 
 # --- to fill in ----------------------------------------------------------------------------
@@ -81,41 +101,83 @@ func _pose(_dt: float) -> void:
 	pass
 
 
-## Something touched a part (rubble, a wall, a robot, the player), `impulse` in N s.
-## Call `super` for the ordinary damage.
-func _part_hit(part: RobotPart, other: Node3D, impulse: float, at: Vector3, kind: StringName) -> void:
-	if dead or impulse * part.impact_scale < part.impact_min:
+## Something touched a part (rubble, a wall, a robot, the player) with `impulse` N s at `speed`
+## m/s. Call `super` for the ordinary damage: two robots that meet hurt each other, and one that
+## is thrown (`flung`) hurts itself and what it hits. Rubble (group `loose`) hurts by itself.
+func _part_hit(part: RobotPart, other: Node3D, impulse: float, at: Vector3, speed: float) -> void:
+	if dead or other.is_in_group(&"loose") or other.is_in_group(&"player"):
 		return
-	# Its own weight against the world does not hurt it; `_move` decides what a fall does.
-	# Rubble (group `loose`) hurts by itself, through `take_hit`.
-	if not other is RigidBody3D or other.is_in_group(&"loose"):
+	var from_robot := other is RobotPart
+	if not from_robot and not flung:
 		return
-	var amount := impulse * part.impact_scale / RobotDefs.IMPULSE_PER_HP
-	_part_hurt(part, amount, kind, at, (part.global_position - other.global_position).normalized(), other)
+	# The energy of the two coming together: impulse x speed / 2.
+	var points := minf(impulse * speed * 0.5 / 3000.0, 600.0) * part.impact_scale
+	if points < part.impact_min:
+		return
+	# One fall hurts it once, not with every part that bounces after it. What it falls on feels each.
+	var now := Engine.get_physics_frames()
+	var bounce := not from_robot and now - _crash_at < 27 and points < _crash_points * 1.5
+	if not from_robot and not bounce:
+		_crash_at = now
+		_crash_points = points
+	var dir := (part.global_transform * part.center_of_mass - at).normalized()
+	var by: Node = other.robot if from_robot else null
+	if has_meta(&"by") and is_instance_valid(get_meta(&"by")):
+		by = get_meta(&"by")
+	var h := Hit.make(Hit.CRUSH, points, at, dir, by, other)
+	h.speed = speed
+	if not bounce:
+		_part_hurt(part, h)
+	if not from_robot:
+		var back := Hit.make(Hit.CRUSH, points, at, -dir, by if by else self, self, impulse)
+		back.speed = speed
+		Hit.deal(other, back)
 
 
-## A part was hurt. Returns what the hull lost.
-func _part_hurt(part: RobotPart, amount: float, kind: StringName, at: Vector3, dir: Vector3, by: Node) -> float:
+## A part takes a hit. Returns what the hull lost.
+func _part_hurt(part: RobotPart, hit: Hit) -> float:
 	if dead:
 		return 0.0
-	var lost := amount * part.armor
-	if part.weak:
-		lost = amount * part.weak_scale
-	part.hp -= amount
+	# A wave reaches many of its parts in one tick. Each plate takes it, the whole robot takes it
+	# once: one push, and as much as the part lost that it met worst.
+	var from := hit.by.get_instance_id() if is_instance_valid(hit.by) else 0
+	var again: bool = hit.radius > 0.0 and _wave_at == Engine.get_physics_frames() and _wave_by == from and _wave_kind == hit.kind
+	if hit.push > 0.0 and not again:
+		part.push(hit.dir * hit.push, hit.at)
+	if hit.stun > 0.0:
+		stun(hit.stun)
+	var share := part.weak_scale if part.weak else part.armor
+	if hit.radius > 2.0:
+		# A wide wave finds no weak spot, that takes aim; but it goes round most armour. Not round a
+		# shield: what lets next to nothing through does so here too.
+		share = 1.0 if part.weak else (part.armor if part.armor < 0.25 else maxf(part.armor, 0.8))
+	var lost := hit.amount * share
+	if hit.radius > 0.0:
+		var worst := lost
+		lost = maxf(lost - _wave_paid, 0.0) if again else lost
+		_wave_paid = maxf(_wave_paid, worst) if again else worst
+		_wave_at = Engine.get_physics_frames()
+		_wave_by = from
+		_wave_kind = hit.kind
+	part.hp -= hit.amount
 	part.set_scorch(clampf(1.0 - part.hp / part.max_hp, 0.0, 1.0))
 	hull -= lost
+	var power := clampf(hit.amount / 100.0, 0.3, 3.0)
 	if part.weak:
-		Fx.play(&"robot_weak_hit", at, clampf(amount / 100.0, 0.3, 3.0), -dir)
-	elif lost < amount * 0.12:
-		Fx.play(&"robot_blocked", at, clampf(amount / 100.0, 0.3, 3.0), -dir)
+		Fx.play(&"robot_weak_hit", hit.at, power, -hit.dir)
+	elif lost < hit.amount * 0.12:
+		Fx.play(&"robot_blocked", hit.at, power, -hit.dir)
 	else:
-		Fx.play(&"robot_hit", at, clampf(amount / 100.0, 0.3, 3.0), -dir)
-	hurt_taken.emit(lost, kind, at)
+		Fx.play(&"robot_hit", hit.at, power, -hit.dir)
+	_flash = 1.0
+	hurt_taken.emit(hit)
 	if hull <= 0.0:
-		die()
+		hit.broke = true
+		die(hit)
 	elif part.hp <= 0.0 and part.breaks and part != core:
-		Fx.play(&"robot_part_off", part.global_position, size, dir)
-		part.break_off(dir * part.mass * 4.0)
+		hit.broke = true
+		Fx.play(&"robot_part_off", part.global_position, size, hit.dir)
+		part.break_off(hit.dir * part.mass * 4.0)
 	return lost
 
 
@@ -150,9 +212,10 @@ func _unhooked(_part: RobotPart, _by: Node, _kind: StringName) -> void:
 	pass
 
 
-## What dying looks like. The default is to come apart.
-func _die() -> void:
-	drop_dead()
+## What dying looks like. The default is to fall over, or out of the sky, and to come apart there.
+func _die(hit: Hit) -> void:
+	if motion == null or not motion.go_down(hit):
+		drop_dead()
 
 
 # --- to call -------------------------------------------------------------------------------
@@ -160,8 +223,9 @@ func _die() -> void:
 
 ## Adds a part. `rest` is its place on the holder (on the robot, for the core). `look` is a mesh,
 ## or an array of meshes and nodes; `shapes` is an array of shapes or [shape, transform] pairs.
-func add_part(id: StringName, mass: float, on: RobotPart, rest: Transform3D, look: Variant = null, shapes: Array = []) -> RobotPart:
-	var p := RobotPart.new()
+## `made` is for a robot that brings its own kind of RobotPart.
+func add_part(id: StringName, mass: float, on: RobotPart, rest: Transform3D, look: Variant = null, shapes: Array = [], made: RobotPart = null) -> RobotPart:
+	var p := made if made else RobotPart.new()
 	p.name = String(id)
 	p.id = id
 	p.robot = self
@@ -204,13 +268,16 @@ func add_part(id: StringName, mass: float, on: RobotPart, rest: Transform3D, loo
 	return p
 
 
+## Null once it is gone for good: a part that came off is cleared away after a while.
 func part(id: StringName) -> RobotPart:
-	return _by_id.get(id)
+	var p: Variant = _by_id.get(id)
+	return p if is_instance_valid(p) else null
 
 
 ## True while that part is still on.
 func has(id: StringName) -> bool:
-	return id in _by_id and not _by_id[id].loose
+	var p: Variant = _by_id.get(id)
+	return is_instance_valid(p) and not (p as RobotPart).loose
 
 
 func set_target(node: Node3D) -> void:
@@ -225,13 +292,21 @@ func velocity() -> Vector3:
 	return core.linear_velocity if is_instance_valid(core) else Vector3.ZERO
 
 
-func hurt(amount: float, kind := &"impact", at := Vector3.INF, dir := Vector3.ZERO, by: Node = null) -> void:
-	if core:
-		core.hurt(amount, kind, at, dir, by)
+## A hit on no part in particular goes to the nearest one.
+func take_hit(hit: Hit) -> float:
+	return part_near(hit.at).take_hit(hit) if not dead and is_instance_valid(core) else 0.0
 
 
-func take_hit(h: Variant) -> bool:
-	return core.take_hit(h) if is_instance_valid(core) else false
+## It has its wits about it and nothing that keeps it busy: it can do what it wants. Ask this in
+## `_move` too, not `stun_left` alone.
+func can_act() -> bool:
+	return stun_left <= 0.0 and not (react and react.busy)
+
+
+## Water went over it: no more fire, and current finds it for a while.
+func douse() -> void:
+	if react:
+		react.soak()
 
 
 ## Out of action for a moment.
@@ -245,31 +320,34 @@ func stun(seconds: float) -> void:
 
 
 ## A push in N s at a place in the world, for whoever holds the robot and not one part of it.
-func push(impulse: Vector3, point := Vector3.INF) -> void:
+func push(impulse: Vector3, at := Vector3.INF) -> void:
 	if is_instance_valid(core):
-		core.push(impulse, point)
+		core.push(impulse, at)
 
 
-func get_push_mass() -> float:
+func push_mass() -> float:
 	return mass_total
 
 
-func velocity_at(point: Vector3) -> Vector3:
-	return core.velocity_at(point) if is_instance_valid(core) else Vector3.ZERO
+func velocity_at(at: Vector3) -> Vector3:
+	return core.velocity_at(at) if is_instance_valid(core) else Vector3.ZERO
 
 
-func shake(point: Vector3, power: float, delta: float) -> void:
+func shake(at: Vector3, power: float, delta: float) -> void:
 	if not dead and is_instance_valid(core):
-		_shaken(part_near(point), point, power, delta)
+		_shaken(part_near(at), at, power, delta)
 
 
 ## A taut cable caught its legs. `power` 0..1.
-func trip(_point: Vector3, _dir: Vector3, power: float) -> void:
+func trip(at: Vector3, dir: Vector3, power: float) -> void:
+	tripped.emit(at, dir, power)
 	stun(power * 1.5)
 
 
 func hauled(on: bool) -> void:
 	is_hauled = on
+	if on:
+		flung = true
 
 
 func caught_by_puck(_on: bool) -> void:
@@ -308,16 +386,16 @@ func is_hooked(p: RobotPart = null) -> bool:
 	return not _hooks.is_empty() if p == null else _hooks.has(p)
 
 
-func die() -> void:
+func die(hit: Hit = null) -> void:
 	if dead:
 		return
 	hull = 0.0
 	dead = true
 	alert = false
 	remove_from_group(&"robots")
-	died.emit(self)
+	died.emit(hit)
 	Fx.play(&"robot_die_small" if size < 0.8 else (&"robot_die_big" if size > 2.0 else &"robot_die"), center(), size)
-	_die()
+	_die(hit)
 
 
 ## Every part lets go and becomes debris. `burst` is the speed (m/s) they fly apart with.
@@ -325,6 +403,8 @@ func drop_dead(burst := 3.0) -> void:
 	dead = true
 	var mid := center()
 	for p in parts.duplicate():
+		if not is_instance_valid(p) or p.loose:
+			continue
 		var away: Vector3 = (p.global_position - mid).normalized() + Vector3.UP * 0.6
 		p.break_off(away * p.mass * burst * randf_range(0.6, 1.4))
 
@@ -362,22 +442,28 @@ static func nearest(at: Vector3, tree: SceneTree, group := &"robots", within := 
 
 func _physics_process(dt: float) -> void:
 	if dead:
+		if motion and motion.falling(dt):
+			return
 		_wreck += dt
 		if _wreck > 3.0 and not parts.any(func(p: Variant) -> bool: return is_instance_valid(p)):
 			queue_free()
 		return
-	for p in parts:
+	for p in parts.duplicate():
 		p.measure(dt)
 		if dead:
 			return
 	if target != null and not is_instance_valid(target):
 		target = null
 	stun_left = maxf(stun_left - dt, 0.0)
-	if stun_left <= 0.0:
+	react.tick(dt)
+	if dead:
+		return
+	if can_act():
 		_brain(dt)
 	_move(dt)
 	if dead:
 		return
+	react.drive(dt)
 	_feel(dt)
 	var next := _core_next(dt)
 	for p in parts:
@@ -386,10 +472,15 @@ func _physics_process(dt: float) -> void:
 		else:
 			p.goal = next
 	_pose(dt)
+	motion.apply(dt)
 	for p in parts.duplicate():
 		if not p.loose:
 			p.follow(dt)
 	global_transform = Transform3D(core.global_basis.orthonormalized(), core.global_position)
+	if _flash > 0.0:
+		_flash = maxf(_flash - dt * 9.0, 0.0)
+		for p in parts:
+			p.set_flash(_flash)
 	if absf(glow - _glow_sent) > 0.01:
 		_glow_sent = glow
 		for p in parts:

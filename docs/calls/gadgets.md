@@ -1,0 +1,75 @@
+# The gadgets: tether, gravity puck, resonator, magnet palm, wrecking ball
+
+Folder `res://gadgets/`. One scene, `res://gadgets/belt.tscn` (`class GadgetBelt`, group `gadget_belt`), goes under the exo and finds the rest by itself: `cam`, `hand_l`, `palm_l`, `velocity`, `input_on`, `plate`, `pose_l()`, `kick()`. It reads its own buttons. Everything works on anything loose, on robots and on buildings, and on what the other gadgets hold: that is the point.
+
+## One button each
+| Button | What it does |
+| --- | --- |
+| `tether` | Press on one thing, press on another (as fast as you like, both ends fly at once): a cable pulls them together. Between two fixed things it is a tight line to trip over. Pressed at nothing: the end in the hand is let go |
+| `puck` | Throws it: it sticks to anything and pulls all that is loose for 14 m round into one lump. Again: while it flies, it stays hanging there; while it pulls, it flips and everything flies apart (the exo too, when close). By itself it stops after 5.5 s |
+| `resonator` | Shoots a fork that shakes what it hits until it breaks. Three on the belt, one comes back every 4 s |
+| `palm` (the guard button) | Held: catches rockets and bombs, takes what is loose where you look, small robots too (up to 330 kg), or pulls a piece out of the wall in front. Six pieces or 1,900 kg. `pile` throws one, letting go throws all, the plate's charge makes them faster |
+| `grapple` on something loose | Hangs on the cable. `pile` held: winds it up. Let go of the grapple: it flies where you look |
+| `reel_in`, `reel_out`, `cut` | extras, never needed: cables shorter or longer, all cables off |
+
+They work on each other without another button: a puck on the car you swing gathers rubble; a slab that hums (resonator) bursts on the first thing it meets when thrown or swung; shaking runs along tethers to the other end; a resonator's burst flips a puck near it.
+
+## For the exo
+| Call | What it does |
+| --- | --- |
+| `belt.hand_full()` | **something hangs on the hook or in the left hand: the pile button throws that, so the exo must not strike** |
+| `belt.haul.begin(grip)` | The hook has bitten something that can be swung (`Grip.from_hit(hit)`, `grip.is_haulable()`: loose or a robot, up to 6,500 kg). It is yanked in and hangs where you look |
+| `belt.haul.release()`, `.drop()` | let go: thrown at the crosshair (from far away it only keeps its speed). `drop`: at once, no throw |
+| `belt.haul.is_active()` | while true `pile` winds the thing up |
+| `haul.pull_on_exo` | newtons, add to the exo every tick: `velocity += haul.pull_on_exo / 450 * dt` |
+| `haul.tension` 0..1, `haul.swing_dir`, `haul.speed`, `haul.state` | for the camera's lean, the arm and the display |
+| `belt.palm.take(body)` | puts a body into the left hand: a torn-off arm, a car door. Something long is held upright at the left like a club. It stays until `pile` throws it, or the guard button is pressed and let go |
+| `belt.palm.would_take() -> Node3D` | what guard would bring into the hand now, also while it is not pressed; null for nothing. Cheap: asked every third tick |
+| `GadgetKit.aim(exo, reach) -> Dictionary` | what tether, puck and resonator would get, like a ray hit. Steady: a robot 2.4 degrees beside the crosshair wins over the wall behind it, and stays picked up to 4 degrees |
+| `belt.palm.held`, `.weight()`, `.has(body)` | what is in the hand |
+| `Grip.from_hit(hit).strain(force, dt, exo)` | call it while a taut cable pulls on a wall: enough pull tears the part out |
+| `grip.rip(toward) -> Grip` | a cracked part comes out at once; hand the new grip to `haul.begin()` |
+| `belt.hud_state()`, `belt.aim_state()` | for `hud_state().gadgets` and `.aim` |
+
+Signals of the belt: `hauling(body)`, `threw(body, speed)`, `tethered(a, b)`, `puck_thrown`, `resonator_stuck`, `palm_caught(body)`, `palm_threw(body)`.
+
+## For whoever fights back
+| Call | What it does |
+| --- | --- |
+| `belt.tether.on_body(part) -> Array[Tether.Link]` | the tethers on a body; `link.a`, `link.b` are Grips, `link.cable.tension` newtons |
+| `link.wear` 0..1 | gnawed or burnt: it frays, pulls less, and snaps at 1. `belt.tether.snap(link, at)` ends it at once |
+| `belt.tether.ring(body, power 0..1)` | shakes whatever hangs on that body's cables, dying away slowly |
+| `link.cable.flow` 0..1, `link.cable.flow_tint` | light running along a cable |
+| `belt.resonator.drop_off(body) -> bool` | every fork on that robot falls off, no burst. It is told `hooked(part, resonator, &"resonator")` when one sticks |
+| `belt.puck.taken(by) -> bool` | somebody snatched the puck. `belt.puck.at`, `.state`, `.held`, `.flip()` |
+
+## Cables for everybody
+```gdscript
+var c := Cable.new()
+add_child(c)
+c.link(Grip.on(kite_a, kite_a.global_position), Grip.on(kite_b, kite_b.global_position), 6.0)   # 6 m; leave it out: as long as the gap
+c.rest = 4.0                       # shorter: it pulls
+c.reel_to = 1.0; c.reel_speed = 8.0; c.pull_max = 40000.0    # a winch
+c.tension, c.taut, c.gap()         # newtons, bool, metres
+c.cut()                            # gone, at once
+c.show_between(a, b, slack)        # only the drawing, no force
+```
+All cables in the world are worked out together after everything else has moved in a tick (`Cables`), with real masses, so a chain or a net behaves like one. It draws itself (one draw call, thickness `thickness`, `shake` for a twang). An end on a wall feels the pull as `Hit.TEAR`, and when that part breaks, `grip.again(node)` finds the piece that came loose.
+
+## What a robot can answer (all optional, called when the method is there)
+| Method | When |
+| --- | --- |
+| `hauled(on: bool)` | the grapple swings it, or the palm holds it: go limp |
+| `tethered(count: int)` | how many cables are on this part now |
+| `trip(at, dir, power 0..1)` | it walked into a tight cable. Without it, it just gets the push |
+| `shake(at, power, delta)` | a Resonator is stuck to it, or to the other end of its cable |
+| `caught_by_puck(on: bool)` | a gravity puck has it |
+| `hooked(part, by, kind)`, `unhooked(part, by, kind)` | `kind` is grapple, tether, puck or palm |
+| meta `no_palm` | the palm leaves it alone, however light it is |
+
+A robot made of parts (`RobotPart`) is one thing: swinging, pulling and throwing it moves its core. A part with `own_grip` or `loose` is a thing of its own.
+
+`meta "by"` is set on everything the player pulls, swings or throws, so `Wreck` and `robots/common` give the player the credit. `meta "way"` (swing, puck, hum, catch) says how, for flow/ways.gd, as long as it is true.
+
+## Pushing loose things
+`GadgetKit.shove(body, dv)` changes the speed of a whole thing, a robot of many parts too, whatever it weighs. (`Phys.push` tells `Wreck` that a push is no crash. Who sets `linear_velocity` by hand calls `Wreck.pushed(body, dv)`.)

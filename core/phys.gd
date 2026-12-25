@@ -16,6 +16,17 @@ static func owner_of(n: Object) -> Node:
 	var r := receiver(n)
 	return r if r else n as Node
 
+## The robot that `n` is a part of. null for anything else, also for a part that was torn off.
+static func robot_of(n: Variant) -> Node3D:
+	if not is_instance_valid(n) or not n is Node or n.get(&"loose") == true or n.get(&"for_itself") == true:
+		return null
+	var at := n as Node
+	while at:
+		if at.is_in_group(&"robots"):
+			return at as Node3D
+		at = at.get_parent()
+	return null
+
 ## True when a push can move it: a loose body, or anything with its own `push`.
 static func movable(b: Object) -> bool:
 	if not is_instance_valid(b):
@@ -56,6 +67,7 @@ static func push(b: Object, impulse: Vector3, point: Vector3) -> void:
 		var r := b as RigidBody3D
 		r.sleeping = false
 		r.apply_impulse(impulse, point - r.global_position)
+		Wreck.pushed(r, impulse / r.mass)
 
 ## A steady pull, in newtons, for this physics tick. Call it from `_physics_process`.
 static func pull(b: Object, force: Vector3, point: Vector3, dt: float) -> void:

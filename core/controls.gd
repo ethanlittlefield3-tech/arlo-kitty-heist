@@ -15,11 +15,14 @@ const ACTIONS := {
 	"thrust":       {"name": "Thrust", "keys": [KEY_SHIFT, KEY_V], "mouse": [MOUSE_BUTTON_XBUTTON2], "pad": [JOY_BUTTON_LEFT_SHOULDER, JOY_BUTTON_LEFT_STICK]},
 	"grapple":      {"name": "Grapple", "mouse": [MOUSE_BUTTON_RIGHT], "axis": [JOY_AXIS_TRIGGER_LEFT, 1.0]},
 	"pile":         {"name": "Piledriver", "mouse": [MOUSE_BUTTON_LEFT], "axis": [JOY_AXIS_TRIGGER_RIGHT, 1.0]},
-	"plate":        {"name": "Rebound Plate", "keys": [KEY_CTRL, KEY_C], "mouse": [MOUSE_BUTTON_XBUTTON1], "pad": [JOY_BUTTON_RIGHT_SHOULDER]},
-	"palm":         {"name": "Magnet Palm", "keys": [KEY_F], "mouse": [MOUSE_BUTTON_MIDDLE], "pad": [JOY_BUTTON_B]},
+	# One button for the left hand: plate, palm and tearing things off. core/hands.gd decides which.
+	"guard":        {"name": "Guard", "keys": [KEY_F, KEY_CTRL, KEY_C], "mouse": [MOUSE_BUTTON_XBUTTON1], "pad": [JOY_BUTTON_RIGHT_SHOULDER]},
+	# Its two old names, for prompts that still use them. Nothing reads them as buttons any more.
+	"plate":        {"name": "Guard", "keys": [KEY_F, KEY_CTRL, KEY_C], "mouse": [MOUSE_BUTTON_XBUTTON1], "pad": [JOY_BUTTON_RIGHT_SHOULDER]},
+	"palm":         {"name": "Guard", "keys": [KEY_F, KEY_CTRL, KEY_C], "mouse": [MOUSE_BUTTON_XBUTTON1], "pad": [JOY_BUTTON_RIGHT_SHOULDER]},
 	"tether":       {"name": "Tether", "keys": [KEY_Q], "pad": [JOY_BUTTON_X]},
 	"puck":         {"name": "Gravity Puck", "keys": [KEY_E], "pad": [JOY_BUTTON_Y]},
-	"resonator":    {"name": "Resonator", "keys": [KEY_R], "pad": [JOY_BUTTON_RIGHT_STICK, JOY_BUTTON_DPAD_UP]},
+	"resonator":    {"name": "Resonator", "keys": [KEY_R], "pad": [JOY_BUTTON_B, JOY_BUTTON_RIGHT_STICK]},
 	"reel_in":      {"name": "Reel in", "mouse": [MOUSE_BUTTON_WHEEL_UP], "pad": [JOY_BUTTON_DPAD_RIGHT]},
 	"reel_out":     {"name": "Reel out", "mouse": [MOUSE_BUTTON_WHEEL_DOWN], "pad": [JOY_BUTTON_DPAD_LEFT]},
 	"cut":          {"name": "Cut all cables", "keys": [KEY_X], "pad": [JOY_BUTTON_DPAD_DOWN]},
@@ -27,6 +30,19 @@ const ACTIONS := {
 	"menu":         {"name": "Pause", "keys": [KEY_ESCAPE], "pad": [JOY_BUTTON_START]},
 	"stats":        {"name": "Speed readout", "keys": [KEY_F3]},
 }
+
+## The whole manual: eight buttons and what each one does, for the pause screen. Nothing else has to
+## be explained; the same words are used wherever the game speaks of a button.
+const MANUAL: Array[Array] = [
+	[&"jump", "Jump, twice"],
+	[&"thrust", "Burst"],
+	[&"grapple", "Hold: hook"],
+	[&"pile", "Hit, throw. Hold: ram"],
+	[&"guard", "Hold: block, catch, grab"],
+	[&"tether", "Tie two things"],
+	[&"puck", "Pull it all in"],
+	[&"resonator", "Shake it down"],
+]
 
 const PAD_NAMES := {
 	JOY_BUTTON_A: "A", JOY_BUTTON_B: "B", JOY_BUTTON_X: "X", JOY_BUTTON_Y: "Y",
@@ -44,9 +60,24 @@ const MOUSE_NAMES := {
 ## The player's last input came from a controller. Prompts read it.
 var pad := false
 signal device_changed(pad: bool)
+var device := 0                ## which controller
+var stick := PadFeel.new()     ## controls/pad_feel.gd: dead zones, curve, aim help
+var rumble: Rumble             ## controls/rumble.gd: Controls.rumble.knock(0.6, 0.2, 0.15)
+
+## Radians the right stick turns the eye this frame, x to the right, y up.
+func look(exo: Node3D, dt: float) -> Vector2:
+	return stick.look(exo, dt)
+
+## A setting, or this when the settings do not know it yet.
+func setting(name: StringName, otherwise: Variant) -> Variant:
+	var v: Variant = Settings.get_value(name)
+	return otherwise if v == null else v
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
+	rumble = Rumble.new()
+	rumble.name = "Rumble"
+	add_child(rumble)
 	for action: String in ACTIONS:
 		var a: Dictionary = ACTIONS[action]
 		if not InputMap.has_action(action):
@@ -73,6 +104,7 @@ func _input(e: InputEvent) -> void:
 	var now := pad
 	if e is InputEventJoypadButton or (e is InputEventJoypadMotion and absf(e.axis_value) > 0.4):
 		now = true
+		device = e.device
 	elif e is InputEventKey or e is InputEventMouseButton or (e is InputEventMouseMotion and e.relative.length() > 2.0):
 		now = false
 	if now != pad:
