@@ -35,6 +35,8 @@ class Wound extends RefCounted:
 	var t := 0.0
 	var near := INF            ## the closest it has been
 	var still := 0.0
+	## How well the part held before: with the cable round it, it does not come off by itself.
+	var held := Vector3.ZERO
 	var look: MultiMeshInstance3D
 
 
@@ -88,6 +90,10 @@ func _wind(l: Tether.Link, mine: Grip, other: Grip, p: RobotPart, dt: float) -> 
 		w.part = p
 		w.x = mine.local.x
 		w.look = _laps(p, r, w.x)
+		w.held = Vector3(p.tear_force, p.tear_dist, p.hold_accel)
+		p.tear_force = INF
+		p.tear_dist = 6.0
+		p.hold_accel = maxf(p.hold_accel, pull * 4.0 / p.mass)
 		_on[l] = w
 	# It leaves the roller at the bottom on the side of what it pulls: that is dragged under.
 	var to := p.global_transform.affine_inverse() * other.pos()
@@ -119,6 +125,10 @@ func _unwind(l: Tether.Link) -> void:
 	_on.erase(l)
 	if w and is_instance_valid(w.look):
 		w.look.queue_free()
+	if w and is_instance_valid(w.part):
+		w.part.tear_force = w.held.x
+		w.part.tear_dist = w.held.y
+		w.part.hold_accel = w.held.z
 
 
 ## Rings of cable side by side round the axle. None shows yet.

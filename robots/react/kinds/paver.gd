@@ -1,5 +1,5 @@
 class_name PaverReact
-extends RobotReact
+extends VehicleReact
 ## 21 tons of road machine: nothing holds it, so it does not fight what holds it. What gets it is
 ## its own strength. A cable on the roller winds up until something heavy jams it; a shaken, shocked
 ## or trodden hopper springs open; tar that burns leaves a trail of fire; and water sets the
@@ -9,18 +9,13 @@ const JAMS := 260.0            ## kg that stop the roller. Less than that it gri
 const HARD := 5.0              ## seconds it stands in its own concrete after a soaking
 const TRAIL := 2.3             ## metres between two fires behind it
 
-var winder: RobotWinder
-
 var _burnt_at := Vector3.INF
 var _was_wet := false
 
 
 func _ready() -> void:
-	drives = true
 	top_speed = 10.5
 	smash = 420.0
-	arms = 0.0
-	temper = 0.0
 	patience = 2.5
 	heaves = 2
 	heave_every = 1.1
@@ -29,16 +24,13 @@ func _ready() -> void:
 	tips_at = 8.0
 	gets_up = 1.6
 	limps_at = 0.25
-	stumbles = false
 	scald = 9.0
 	super()
-	winder = RobotWinder.new(robot, self)
 	winder.rolls = {&"drum": Paver.DRUM_R}
-	winder.arrived.connect(_on_arrived)
 
 
 func _more(dt: float) -> void:
-	winder.tick(dt)
+	super(dt)
 	if fire > 0.0:
 		_leave_fire()
 	else:
@@ -69,11 +61,6 @@ func _deal_with(what: StringName, seconds: float, dt: float) -> bool:
 func _run_down(part: RobotPart, _speed: float, stomp: bool) -> void:
 	if stomp and part.id in [&"wing_l", &"wing_r"]:
 		_call(&"gape", [2.6])
-
-
-func _call(what: StringName, args: Array) -> void:
-	if robot.has_method(what):
-		robot.callv(what, args)
 
 
 # ------------------------------------------------------------ the roller
