@@ -128,6 +128,11 @@ func hauled(on: bool) -> void:
 		robot.hauled(on)
 
 
+func douse() -> void:
+	if not loose and robot:
+		robot.douse()
+
+
 func tethered(count: int) -> void:
 	if not loose and robot:
 		robot._tethered(self, count)
@@ -217,6 +222,7 @@ func measure(dt: float) -> void:
 	if _hits:
 		for h in _hits:
 			if is_instance_valid(h.other):
+				robot.touched.emit(self, h.other, h.impulse, h.at, h.speed)
 				robot._part_hit(self, h.other, h.impulse, h.at, h.speed)
 			if loose:
 				break

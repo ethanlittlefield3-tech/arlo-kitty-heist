@@ -64,6 +64,7 @@ func _ready() -> void:
 	if way != &"":
 		set_meta(&"way", way)
 	sleeping_state_changed.connect(_on_sleep)
+	Wreck.changed.connect(_ground_changed)
 	set_physics_process(not standing)
 
 
@@ -311,6 +312,7 @@ func _cut(p: BigPart, hit: Hit) -> BigBody:
 	var one: Array[BigPart] = [p]
 	var v := Vector3.ZERO if standing else linear_velocity
 	var w := Vector3.ZERO if standing else angular_velocity
+	var com := global_transform * center_of_mass
 	var out: Array = [one]
 	for g in groups:
 		if not g.all(func(q: BigPart) -> bool: return stays.has(q)):
@@ -330,6 +332,9 @@ func _cut(p: BigPart, hit: Hit) -> BigBody:
 		queue_free()
 	else:
 		_weigh()
+		if not standing:
+			# The same turn about another middle.
+			linear_velocity = v + w.cross(global_transform * center_of_mass - com)
 	part_cut.emit(p, hit)
 	pieces_made.emit(made)
 	return made[0] if made else null
@@ -354,9 +359,17 @@ func _new_piece(g: Array[BigPart], v: Vector3, w: Vector3, clear := 0.5) -> BigB
 	for q in g:
 		q.xf.origin -= mid
 		q.grounded = false
+	if g.all(func(q: BigPart) -> bool: return q.box_xf.is_empty()) and g[0].mesh:
+		# Wires and braces on their own: without a shape they would fall through the ground.
+		var size := g[0].mesh.get_aabb().size
+		var long := size.max_axis_index()
+		var thin := Vector3.ONE * 0.3
+		thin[long] = size[long] * 0.9
+		g[0].box(thin, g[0].mesh.get_aabb().get_center())
 	var b := BigBody.new()
 	b.way = way
 	b.crash_radius = crash_radius if kg > 4000.0 else 0.0
+	b.crash_scale = crash_scale if kg > 4000.0 else 1.0
 	b.max_contacts_reported = 16 if kg > 8000.0 else 8
 	b.tough = tough
 	b.take_parts(g)
@@ -376,11 +389,19 @@ func _new_piece(g: Array[BigPart], v: Vector3, w: Vector3, clear := 0.5) -> BigB
 	return b
 
 
-## Small steel may be cleaned up after a while; big pieces stay as cover and as ammunition.
+## Small steel goes after a while, when it lies still, nobody holds it and nobody looks. Big
+## pieces stay as cover and as ammunition.
 func _goes_later(seconds: float) -> void:
-	await get_tree().create_timer(seconds, true, true).timeout
-	set_meta(&"stay", false)
-	Wreck.adopt(self, &"metal")
+	remove_meta(&"stay")
+	while true:
+		await get_tree().create_timer(seconds, false, true).timeout
+		seconds = 6.0
+		if Wreck.is_kept(self) or linear_velocity.length() > 1.0:
+			continue
+		var cam := get_viewport().get_camera_3d()
+		if cam == null or not cam.is_position_in_frustum(global_position) or cam.global_position.distance_to(global_position) > 70.0:
+			queue_free()
+			return
 
 
 func _drop_part(p: BigPart) -> void:
@@ -455,6 +476,11 @@ func _physics_process(_dt: float) -> void:
 		for c in now:
 			if is_instance_valid(c.other):
 				_crash(c)
+	if global_position.y < -30.0 and (global_transform * center_of_mass).y < -30.0:
+		if Game.args.has("crashes"):
+			print("%d %s %s fell out of the world" % [Engine.get_physics_frames(), name, parts.map(func(p: BigPart) -> StringName: return p.tag)])
+		queue_free()
+		return
 	_was_v = linear_velocity
 	_was_w = angular_velocity
 
@@ -505,6 +531,12 @@ func _crashed(points: float, at: Vector3, dir: Vector3, other: Node3D, by: Node,
 			print("%d %s %s took %.0f of %.0f" % [Engine.get_physics_frames(), name, p.tag, points * tough, p.hp])
 		var h := Hit.make(Hit.CRUSH, points * tough, at, -dir, by, other)
 		_hurt(p, h.amount, h)
+
+
+## Something broke nearby: it may have been what this rests on.
+func _ground_changed(area: AABB) -> void:
+	if sleeping and not standing and area.grow(4.0).has_point(global_position):
+		sleeping = false
 
 
 func _on_sleep() -> void:

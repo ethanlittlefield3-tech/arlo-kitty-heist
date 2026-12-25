@@ -102,7 +102,7 @@ func mass() -> float:
 
 ## Physics moves it, and nothing else has a say: a part of a robot only once it is off.
 func is_rigid() -> bool:
-	return rb != null and not rb.freeze and (not rb.has_method(&"push") or rb.get(&"loose") == true)
+	return rb != null and not rb.freeze and (not rb is RobotPart or (rb as RobotPart).loose)
 
 
 ## Nothing we do moves it: a wall, the ground, a robot too big to care.

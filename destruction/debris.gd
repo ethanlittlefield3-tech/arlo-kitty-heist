@@ -14,12 +14,30 @@ var bits := PackedInt32Array()        ## Single chunks in it: part * 64 + chunk.
 var el := PackedInt32Array()          ## Per shape, as in BreakBody.
 var shape_no := {}                    ## Element to its first shape.
 var reach := 1.0                      ## Rough radius.
+var kg := 0.0                         ## What it really weighs (`mass` has a ceiling, for the physics).
 var born := 0.0
 var last_v := Vector3.ZERO
 var last_w := Vector3.ZERO
 var quiet := 0.0                      ## Seconds without a blow given or taken.
 var fading := false
+var in_moving := false
+var torn := 0.0                       ## When to look whether it still hangs together (0 = no need).
+var topple: Topple                    ## Set while it goes over (topple.gd moves it).
+var settled := false                  ## Lies for good: a slope of floors that is not simulated.
+var rests_at := 0.0                   ## The height it came to lie at.
+var boomed := 0.0
+var snapped := 0.0
 var struck := 0.0                     ## No new blow dealt before this moment.
+
+func _init() -> void:
+	sleeping_state_changed.connect(_woke)
+
+func _woke() -> void:
+	if not sleeping and house and not in_moving:
+		in_moving = true
+		last_v = linear_velocity
+		last_w = angular_velocity
+		Wreck.moving.append(self)
 
 func _exit_tree() -> void:
 	if house and not fading:
@@ -27,6 +45,10 @@ func _exit_tree() -> void:
 
 func at_rest() -> Transform3D:
 	return global_transform * rest_inv
+
+## How far it leans, in radians.
+func lean() -> float:
+	return acos(clampf((global_basis * rest_inv.basis).y.normalized().y, -1.0, 1.0))
 
 func count() -> int:
 	return parts.size() + bits.size()
@@ -83,3 +105,7 @@ func drop(element: int) -> void:
 		off(s)
 		s += 1
 	shape_no.erase(element)
+
+## Roughly where it is, as a box in the world.
+func where() -> AABB:
+	return AABB(global_position - Vector3.ONE * reach * 0.7, Vector3.ONE * reach * 1.4)
