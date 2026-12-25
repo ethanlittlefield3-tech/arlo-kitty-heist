@@ -37,6 +37,7 @@ func _write() -> void:
 	key(&"right", STROKE, tip.bind(0.0))
 	key(&"left", OFF, null)
 	key(&"right", OFF, null)
+	beat(0.01, throw_in.bind(on(c, _neck)))
 	beat(LAND, func() -> void:
 		Fx.play(&"crash", Seen.at(c) * _neck, 1.2, Vector3.UP)
 		exo.eye.land(9.0)

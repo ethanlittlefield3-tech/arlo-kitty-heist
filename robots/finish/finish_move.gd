@@ -22,17 +22,23 @@ const REACH := 0.09                ## seconds a hand takes to get to its first k
 const LEASH := 3.6                 ## radians a second his eye is drawn to what his hands do, at the most
 const NIMBLE := 2.8                ## metres from its middle to its far end that a robot is still thrown about with
 const COCKED := Vector3(0.40, -0.15, -0.72)     ## the tip of the pile drawn back for a blow, as he sees it
+const EATEN := 0.13                ## seconds from his hand into the robot, for what he has in his fist
 
 var _keys := {}                    ## track -> array of [time, value or Callable, which way round to the next]
 var _beats: Array[Array] = []      ## [time, Callable], in order
 var _next := 0
 var _was_eye := Vector3.ZERO
 var _ghosts: Array[RobotPart] = []
-var _apart := 0.0
+var _apart := 0.6                  ## seconds after it that he still goes through what is left of the robot
 var _lit := []                     ## the parts that flash with a blow
 var _flash := 0.0                  ## and how brightly they still do
 var _nods := -1.0                  ## how much of a lean it takes, 0 to 1
 var _turning := Vector2.ZERO       ## radians a second his eye is drawn, yaw and pitch
+var _fed: RigidBody3D              ## what he had in his fist, on its way
+var _fed_at := 0.0
+var _fed_from := Transform3D.IDENTITY
+var _fed_to := Callable()
+var _fed_stays := false
 
 
 # --- for the moves -------------------------------------------------------------------------
@@ -146,6 +152,63 @@ func glow(level: float) -> void:
 		p.set_glow(level)
 
 
+func hands() -> RipMoves:
+	return exo.moves as RipMoves
+
+
+## What he has in his fist flies at it first, and the hand is free for the rest. `to` answers where to,
+## in the world. The robot swallows it, or it glances off.
+func throw_in(to: Callable, swallowed := false) -> void:
+	var h := hands().held
+	if h == null or not is_instance_valid(h.body):
+		return
+	_fed = h.body
+	_fed_at = t
+	_fed_to = to
+	_fed_stays = swallowed or _fed.has_meta(&"rip_blast")
+	hands().held = null
+	h.let_go(Vector3.ZERO, Vector3.ZERO)
+	_fed.freeze = true
+	_fed.collision_layer = 0
+	_fed.collision_mask = 0
+	_fed_from = _fed.global_transform
+	exo.arms.lead_l(Transform3D.IDENTITY, 0.0, 0.0, true)
+	exo.pose_l(&"throw")
+	Fx.play(&"magnet_throw", _fed.global_position, 1.0, (to.call() as Vector3) - _fed.global_position)
+
+
+func _fly_in() -> void:
+	if not is_instance_valid(_fed):
+		return
+	var k := clampf((t - _fed_at) / EATEN, 0.0, 1.0)
+	var where: Vector3 = _fed_to.call()
+	_fed.global_transform = Transform3D(Basis(Vector3(1, 0.4, 0).normalized(), 4.0 * k) * _fed_from.basis, _fed_from.origin.lerp(where, k))
+	if k >= 1.0:
+		Fx.hit(where, exo.eye.eye_now() - where, 1.8, &"metal")
+		Game.hitstop(0.03)
+		_flown_in()
+
+
+func _flown_in() -> void:
+	if not is_instance_valid(_fed):
+		return
+	if _fed_stays:
+		_fed.queue_free()
+	else:
+		# Off to the right of him, and it hurts nobody any more.
+		var v := (exo.eye.basis_now().x + Vector3.UP * 0.8 + towards() * 0.3) * 7.0
+		_fed.freeze = false
+		_fed.collision_layer = Layers.LOOSE
+		_fed.collision_mask = Layers.LOOSE_MASK
+		_fed.add_collision_exception_with(exo)
+		exo.get_tree().create_timer(_apart, false, true).timeout.connect(hands()._solid_again.bind(_fed.get_instance_id()))
+		_fed.reset_physics_interpolation()
+		_fed.linear_velocity = v
+		_fed.angular_velocity = Vector3(5, 3, -4)
+		_fed.set_meta(&"struck", Wreck.now + 1.2)
+	_fed = null
+
+
 ## The end of it, by the hand of the player. `dir` is the way its pieces go.
 func kill(at: Vector3, dir: Vector3, push := 6000.0) -> void:
 	puppet.give_back()
@@ -206,6 +269,7 @@ func step(dt: float) -> bool:
 	_fade(dt)
 	if over:
 		return false
+	_fly_in()
 	_bend(dt)
 	puppet.step(dt)
 	_lead_body(dt)
@@ -292,6 +356,7 @@ func stop() -> void:
 		_flash = 0.0
 		_fade(0.0)
 	puppet.give_back()
+	_flown_in()
 	if _apart > 0.0:
 		exo.get_tree().create_timer(_apart, false, true).timeout.connect(_solid)
 	else:

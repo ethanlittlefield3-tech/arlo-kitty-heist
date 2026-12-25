@@ -1,0 +1,107 @@
+extends FinishCase
+## A robot with a shield in front of it, plates round its heart and bent arms, like the Bulwark: his
+## hands and his eye find their way there as well.
+
+var r: TestBrute
+
+func run() -> void:
+	await the_shield()
+	await between_the_plates()
+	await a_bent_arm()
+	await off_its_top()
+	await with_a_piece_in_his_fist()
+
+func _stand(at: Vector3, share := 1.0) -> void:
+	await start(at, atan2(at.x, at.z))
+	r = brute(Vector3.ZERO, PI, true)
+	await ticks(8)
+	look_at_point(r.center())
+	if share < 1.0:
+		r.hull = r.max_hull * share
+	else:
+		r.stun(3.0)
+	await ticks(3)
+
+## The nearest his eye comes to the robot while his hands are at it, besides what they hold.
+func _at_it(but: Array[StringName] = []) -> float:
+	var near := INF
+	var n := 0
+	while moves.busy() and n < 120:
+		n += 1
+		for p: Variant in r.parts.duplicate():
+			if is_instance_valid(p) and not (p as RobotPart).loose and (p as RobotPart).id not in but:
+				near = minf(near, TestGrips.gap(p, exo.eye.eye_now()))
+		await ticks(1)
+	return near
+
+func the_shield() -> void:
+	await _stand(Vector3(0.2, 0, 5.4), 0.12)
+	var shield := r.part(&"shield")
+	await click()
+	check(moves.state == RipMoves.Is.FINISH, "A robot at its end is finished from the front, also behind its shield")
+	var near := await _at_it()
+	check(shield.loose, "He tears the shield out of the way")
+	check(near > 0.3, "his eye never goes through it (%.2f m)" % near)
+	check(r.dead, "and ends the robot")
+	await ticks(60)
+	check(exo.hull >= 99.0, "What falls down there does not hurt him (%.0f)" % exo.hull)
+
+func between_the_plates() -> void:
+	await _stand(Vector3(0.2, 0, -4.4), 0.12)
+	await click()
+	await _at_it()
+	check(r.dead and moves.move.title == &"heart_out", "From behind he reaches in between the plates")
+	var near_all_let_him_by := (r.parts + [r.core]).all(func(p: Variant) -> bool: return not is_instance_valid(p) or exo in (p as RobotPart).get_collision_exceptions())
+	var fast := 0.0
+	for i in 45:
+		await ticks(1)
+		fast = maxf(fast, exo.velocity.length())
+	check(near_all_let_him_by, "What is left of it lets him by for half a second")
+	check(fast < 8.0 and exo.global_position.y < 1.0, "and what is left of it does not throw him about (%.0f m/s, %.1f m up)" % [fast, exo.global_position.y])
+
+func a_bent_arm() -> void:
+	await _stand(Vector3(3.4, 0, 0.4))
+	look_at_point(middle(r.part(&"arm_l")))
+	await ticks(2)
+	await guard()
+	await until(func() -> bool: return moves.holding() != null, 60)
+	var h := moves.held
+	var thick := 0.0
+	if h != null:
+		var sizes := [h.half.x, h.half.y, h.half.z]
+		sizes.sort()
+		thick = sizes[1]
+	check(h != null and thick < 0.3 and h.kind == HeldPiece.Kind.CLUB, "A bent arm comes off straight, for his fist (%.2f m thick)" % (thick * 2.0))
+
+func off_its_top() -> void:
+	await _stand(Vector3(0.0, 0, -3.6))
+	exo.global_position = Vector3(0.0, 1.2, -2.6)
+	exo.velocity = Vector3.ZERO
+	exo._leave_floor()
+	look_at_point(middle(r.part(&"head")))
+	await ticks(1)
+	want.plate = true
+	await ticks(2)
+	want.plate = false
+	check(moves.busy(), "He takes its head from behind, in the air")
+	var near := await _at_it([&"head"])
+	check(moves.holding() != null and near > 0.25, "His eye stays out of its body (%.2f m)" % near)
+
+## Three ways that need his left hand: what was in it goes first.
+func with_a_piece_in_his_fist() -> void:
+	for at: Vector3 in [Vector3(0.2, 0, 5.4), Vector3(0.2, 0, -4.4), Vector3(0.2, 5.4, 0.6)]:
+		await _stand(at, 0.12)
+		var b := crate(exo.eye.eye_now() + exo.eye.forward() * 1.2, 120.0, 0.6)
+		moves.take(b, Seen.hand(Vector3(0, 0.3, 0), Vector3.FORWARD, Vector3.UP), &"torn")
+		if at.y > 1.0:
+			exo.global_position = at
+			exo.velocity = Vector3(0, -6, 0)
+			exo._leave_floor()
+			await ticks(1)
+		await click()
+		var how: StringName = moves.move.title if moves.move else &"nothing"
+		var empty := await until(func() -> bool: return moves.held == null, 20)
+		await until(func() -> bool: return not moves.busy(), 100)
+		check(r.dead and empty >= 0, "With a piece in his fist: %s, and the piece flies in first" % how)
+		await ticks(20)
+		check(is_instance_valid(b) and not b.freeze and b.linear_velocity.length() < 25.0 and exo.hull >= 99.0, "It glances off and lies about like anything else")

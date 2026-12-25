@@ -49,7 +49,7 @@ func _write() -> void:
 	key(&"look", _in, at(-0.05, 2.35, -4.5))
 	key(&"look", _out, at(-0.05, 2.4, -4.9))
 	if thrown:
-		beat(0.02, throw_in.bind(NOSE))
+		beat(0.02, throw_in.bind(at(NOSE.x, NOSE.y, NOSE.z), true))
 		beat(minf(0.03 + EATEN, _go), _knock_in)
 	elif _grille != null:
 		_grille_keys()
@@ -201,8 +201,7 @@ func _cut() -> void:
 
 # --- how it is bent ------------------------------------------------------------------------
 
-func _bend(dt: float) -> void:
-	super(dt)
+func _bend(_dt: float) -> void:
 	var nose := 0.035 * knock(_go, 7.0) - 0.03 * rise(_in, _out) * (1.0 - rise(_out, _out + 0.05)) + 0.05 * knock(_out, 7.0)
 	puppet.lean = Transform3D(Basis(Vector3.RIGHT, -nose), Vector3(0, -0.06 * knock(_go, 8.0), 0))
 	if _first != null and t >= _go and t < _bare:

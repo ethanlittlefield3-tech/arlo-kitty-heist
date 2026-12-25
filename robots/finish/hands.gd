@@ -44,6 +44,7 @@ static func warm_list() -> Array:
 const STAND := 1.15                ## metres from the eye to what the hand holds: a bent arm
 const OVER := 0.85                 ## metres the eye may be over it: what is lower he kneels for
 const KNEEL := 0.95                ## metres he goes down at the most
+const CLEAR := 0.4                 ## metres of air between his eye and what stands round it
 const GAIN := 8.0                  ## metres a second more than he came with: he never leaves faster
 const STEP_SPEED := 22.0           ## metres a second the suit comes at most
 const REACH_TIME := 0.14           ## seconds until the hand closes
@@ -355,9 +356,32 @@ func _hang_on(dt: float, within: float) -> void:
 		away.y *= 0.5
 		if away.length() < 0.1:
 			away = -exo.eye.forward()
-		to = g + away.normalized() * STAND - eye
+		to = _clear(g + away.normalized() * STAND) - eye
 	exo.velocity = spot.velocity() + (to / maxf(within, dt)).limit_length(STEP_SPEED)
 	exo.move_and_slide()
+
+
+## A place for his eye that is not inside of another part of what he pulls at: out through its nearest
+## side.
+func _clear(at: Vector3) -> Vector3:
+	if not spot.on is RobotPart:
+		return at
+	for p in (spot.on as RobotPart).robot.parts:
+		if p == spot.on or p.loose or p.holder == spot.on:
+			continue
+		var box := HeldPiece.box_round(p).grow(CLEAR)
+		var l := p.global_transform.affine_inverse() * at
+		if not box.has_point(l):
+			continue
+		var out := Vector3.ZERO
+		var least := INF
+		for axis in 3:
+			for side: float in [box.position[axis], box.end[axis]]:
+				if absf(side - l[axis]) < least:
+					least = absf(side - l[axis])
+					out = HeldPiece.unit(axis, side - l[axis])
+		at = p.global_transform * (l + out)
+	return at
 
 
 ## The right arm pushes while the left one pulls: the pile finds a hold a step to the right of the
