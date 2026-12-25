@@ -21,6 +21,8 @@ var last_v := Vector3.ZERO
 var last_w := Vector3.ZERO
 var quiet := 0.0                      ## Seconds without a blow given or taken.
 var looked := 0                       ## The tick of `last_v`: slow ones are looked at in every second one.
+var place := Vector3.INF              ## Where it was when somebody looked whether it gets anywhere,
+var placed := 0.0                     ## and when to look again.
 var fading := false
 var in_moving := false
 var torn := 0.0                       ## When to look whether it still hangs together (0 = no need).
@@ -35,6 +37,7 @@ var on_what: Array[Array] = []        ## What carries it while it is bedded: [bo
 var boomed := 0.0
 var snapped := 0.0
 var struck := 0.0                     ## No new blow dealt before this moment.
+var waits := false                    ## A blow it took has not been dealt with yet (Wreck._hits).
 
 func _init() -> void:
 	sleeping_state_changed.connect(_woke)
