@@ -96,6 +96,14 @@ func _ready() -> void:
 	add_child(lamp)
 
 
+## Whose doing it is: the player, when a thing of theirs pulled, cut or threw it.
+func credit() -> Node:
+	var m: Variant = get_meta(&"by") if has_meta(&"by") else null
+	if is_instance_valid(m):
+		return m
+	return by if is_instance_valid(by) else null
+
+
 ## Where the lug is that it hangs by, in the world.
 func lug() -> Vector3:
 	return global_transform * LUG
@@ -257,21 +265,20 @@ func _blow() -> void:
 		return
 	state = State.GONE
 	var at := global_position
-	var who: Node = by if is_instance_valid(by) else null
+	var cause := credit()
 	collision_layer = 0
 	collision_mask = 0
-	remove_from_group(&"catchable")
-	remove_from_group(&"loose")
 	went_off.emit(at)
-	boom(at, who)
+	if Game.home().is_inside_tree():
+		boom(at, cause, self)
 	queue_free()
 
 
 ## The explosion by itself: the exo feels `HARM`, robots and walls a good deal more.
-static func boom(at: Vector3, who: Node = null) -> void:
+static func boom(at: Vector3, cause: Node = null, via: Node = null) -> void:
 	Fx.play(&"blast", at, 1.3)
-	Wreck.blast(at, REACH, HARM, 1500.0, who)
-	Wreck.hit(at, Vector3.DOWN, HEAVY, 3.4, Hit.BLAST, who)
+	Wreck.blast(at, REACH, HARM, 1500.0, cause)
+	Wreck.hit(at, Vector3.DOWN, HEAVY, 3.4, Hit.BLAST, cause)
 	var done: Array[Node] = []
 	for n in Phys.around(Game.home(), at, REACH, Layers.ROBOTS, 32):
 		var r := Phys.receiver(n)
@@ -280,6 +287,6 @@ static func boom(at: Vector3, who: Node = null) -> void:
 		done.append(r)
 		var away := n.global_position - at
 		var near := clampf(1.0 - away.length() / (REACH * 1.25), 0.12, 1.0)
-		var h := Hit.make(Hit.BLAST, HEAVY * near, n.global_position, away, who, null, 900.0 * near)
+		var h := Hit.make(Hit.BLAST, HEAVY * near, n.global_position, away, cause, via, 900.0 * near)
 		h.radius = REACH
 		Hit.deal(r, h)

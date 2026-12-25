@@ -22,8 +22,9 @@ const G := 12.0
 const LOADED := KG_CAB + KG_BAG + 2.0 * KG_FAN + 4.0 * AirBomb.KG
 const FULL := 1.35 * LOADED * G      ## Newtons with the bag full of hot gas.
 const NOMINAL := 1.0 / 1.35          ## Gas that carries it with all four bombs.
-const TRIM := 0.14                   ## The burner works this far either way,
-const BURN := 0.056                  ## and this fast, a second.
+const TRIM_UP := 0.14                ## The burner can add this much, the vent can let out more:
+const TRIM_DOWN := 0.24              ## two bombs less it can make up for, not four.
+const BURN := 0.056                  ## How fast, a second.
 const SINK_DRAG := 2000.0            ## N for each m/s: a full bag is a parachute,
 const RISE_DRAG := 520.0             ## and slips upwards easily.
 const SIDE_DRAG := 230.0
@@ -96,6 +97,7 @@ var _hang_kg := 0.0                  # the exo standing on the bag
 var _free_bag: RobotPart
 var _free_for := 0.0
 var _home := Vector3.ZERO
+var _shake := 0.0
 var _loop: Object
 
 
@@ -201,22 +203,8 @@ func _ready_robot() -> void:
 		_reach(i, _hands[i])
 
 
-## Kilograms it carries now, bombs and all.
-func weight() -> float:
-	var kg := mass_total
-	for b in bombs:
-		if b:
-			kg += b.mass
-	return kg
-
-
 func bomb_count() -> int:
 	return bombs.reduce(func(n: int, b: AirBomb) -> int: return n + (1 if b else 0), 0)
-
-
-## The most that can pull on it is the whole thing.
-func push_mass() -> float:
-	return weight()
 
 
 func weak_points() -> Array[Vector3]:
@@ -275,9 +263,10 @@ func _attack(dt: float, at: Vector3, away: float) -> void:
 			_t_attack -= dt
 			if _t_attack > 0.0 or bomb_count() < 2 or is_hauled:
 				return
-			_lob = at.y > core.global_position.y - 5.0
-			var far := 35.0 if _lob else 13.0
-			if away > far or (_lob and not sight) or not may_attack():
+			# Level with it or higher: it throws. It also throws when it can not get over someone.
+			var high := at.y > core.global_position.y - 5.0
+			_lob = high or away > 13.0
+			if away > 35.0 or (_lob and not sight) or (_lob and not high and _t_attack > -2.0) or not may_attack():
 				return
 			_pick = _best_bomb()
 			if _pick < 0:
@@ -391,6 +380,7 @@ func _new_bomb(i: int, slide: float) -> void:
 			o.add_collision_exception_with(b)
 	b.went_off.connect(_rack_blast.bind(b))
 	bombs[i] = b
+	mass_total += b.mass
 	_slide[i] = slide
 	_load[i] = Vector3.ZERO
 
@@ -417,11 +407,12 @@ func _open(i: int, v := Vector3.INF, who: Node = null) -> void:
 func _gone(i: int) -> void:
 	var b := bombs[i]
 	bombs[i] = null
+	mass_total -= AirBomb.KG
 	if is_instance_valid(b):
 		_leaving.append({"b": b, "t": 0.7})
 	if i == _pick:
 		_in_hand = false
-	if bomb_count() == 0 and not dead and gas * FULL - weight() * G > 0.2 * LOADED * G:
+	if bomb_count() == 0 and not dead and gas * FULL - mass_total * G > 0.2 * LOADED * G:
 		runaway = true
 
 
@@ -473,8 +464,9 @@ func _rack_blast(_at: Vector3, b: AirBomb) -> void:
 	if i < 0 or dead:
 		return
 	bombs[i] = null
+	mass_total -= AirBomb.KG
 	_rack_went = true
-	hurt(9999.0, Hit.BLAST, b.global_position, Vector3.UP, b.by if is_instance_valid(b.by) else null)
+	_finish_off(b.global_position, b.credit(), b)
 
 
 # --- floating ------------------------------------------------------------------------------
@@ -498,7 +490,7 @@ func _move(dt: float) -> void:
 
 
 func _thrust(accel: Vector3, dt: float) -> void:
-	var kg := weight()
+	var kg := mass_total
 	var up := Vector3.UP
 	# Sideways: two small fans.
 	var share := _fans.reduce(func(n: float, f: RobotPart) -> float: return n + (0.5 if is_instance_valid(f) and not f.loose else 0.0), 0.0) as float
@@ -511,12 +503,22 @@ func _thrust(accel: Vector3, dt: float) -> void:
 	# Up and down: only gas, and the air it hangs in.
 	var v := bag.linear_velocity
 	var full := clampf(gas_cap / NOMINAL, 0.0, 1.0)
-	var drag := lerpf(300.0, SINK_DRAG, full) if v.y < 0.0 else RISE_DRAG
+	var drag := lerpf(240.0, SINK_DRAG, full * full) if v.y < 0.0 else RISE_DRAG
 	var want := (kg * (G + accel.y) + drag * v.y) / FULL
-	gas = move_toward(gas, clampf(want, NOMINAL * (1.0 - TRIM), NOMINAL * (1.0 + TRIM)), BURN * dt)
+	gas = move_toward(gas, clampf(want, NOMINAL * (1.0 - TRIM_DOWN), NOMINAL * (1.0 + TRIM_UP)), BURN * dt)
 	gas = minf(gas, gas_cap)
-	bag.apply_force(up * gas * FULL, bag.global_basis * Vector3(0, 0.8, 0))
-	bag.apply_central_force(Vector3(-v.x, 0, -v.z) * SIDE_DRAG * (0.4 + 0.6 * full) - up * drag * v.y)
+	var side := SIDE_DRAG * (0.4 + 0.6 * full)
+	var carry := gas * FULL
+	if is_hauled:
+		# On the exo's cable: the hook carries the cab, the bag only itself and the bombs, and it
+		# comes along at once instead of braking the swing.
+		carry = minf(carry, (kg - KG_CAB) * G)
+		drag *= 0.1
+		side *= 0.1
+		var along := core.velocity_at(bag.global_transform * bag.center_of_mass) - v
+		bag.apply_central_force(along * bag.mass * 14.0)
+	bag.apply_force(up * carry, bag.global_basis * Vector3(0, 0.8, 0))
+	bag.apply_central_force(Vector3(-v.x, 0, -v.z) * side - up * drag * v.y)
 
 
 func _turn(dt: float) -> void:
@@ -543,10 +545,11 @@ func _leak(dt: float) -> void:
 	if holes.is_empty():
 		return
 	var press := clampf(gas_cap * 1.6, 0.0, 1.0)
+	var rush := 1.7 if holes.size() >= 3 else 1.0
 	for h in holes:
 		var out: Vector3 = bag.global_basis * h.n
-		bag.apply_force(-out * JET * minf(h.size, 1.5) * press, bag.global_basis * h.at)
-		gas_cap -= LEAK * h.size * dt
+		bag.apply_force(-out * JET * rush * minf(h.size, 1.5) * press, bag.global_basis * h.at)
+		gas_cap -= LEAK * rush * h.size * dt
 		if h.jet:
 			h.jet.level = press
 	gas_cap = maxf(gas_cap, 0.0)
@@ -590,51 +593,90 @@ func _drop_valves() -> void:
 # --- what is done to it --------------------------------------------------------------------
 
 
-func _part_hurt(part: RobotPart, amount: float, kind: StringName, at: Vector3, dir: Vector3, by: Node) -> float:
+func _part_hurt(part: RobotPart, hit: Hit) -> float:
 	if dead:
 		return 0.0
+	if hit.by and hit.by_player():
+		set_meta(&"by", hit.by)
 	if part != bag:
-		return super(part, amount, kind, at, dir, by)
-	var l := bag.global_transform.affine_inverse() * at
+		return super(part, hit)
+	# Cloth gives way: most of a blow on it is lost, and the ropes hand the rest to the cab.
+	if hit.push > 0.0:
+		var j := hit.dir * minf(hit.push, 9000.0) * 0.5
+		bag.push(j * 0.25, hit.at)
+		core.push(j * 0.75, core.global_transform * PIVOT)
+		hit.push = 0.0
+	var l := bag.global_transform.affine_inverse() * hit.at
 	for v in _valves:
-		if v.position.distance_to(l) < 1.05 and kind != Hit.SHOT:
+		if v.position.distance_to(l) < 1.05 and hit.kind != Hit.SHOT and hit.amount >= 8.0:
 			_puncture(l, 2.0)
+			hit.amount = maxf(hit.amount, 60.0)
 			part.weak = true
 			part.weak_scale = 0.65
-			var lost := super(part, maxf(amount, 60.0), kind, at, dir, by)
+			var lost := super(part, hit)
 			part.weak = false
 			return lost
-	_strike(l, clampf(amount / 220.0, 0.12, 0.6))
-	match kind:
-		Hit.PILE, Hit.SPIKE, Hit.TEAR:
-			_puncture(l, 1.0 if amount < 200.0 else 1.3)
-		Hit.CRUSH, Hit.SLAM, &"impact":
-			if amount >= 11.0:
+	_strike(l, clampf(hit.amount / 220.0, 0.10, 0.6))
+	match hit.kind:
+		Hit.PILE, Hit.SPIKE, Hit.TEAR, Hit.SHAKE:
+			# The spike that only stands in the cloth bleeds it with tiny hits: no new hole for those.
+			if hit.amount >= 8.0:
+				_puncture(l, clampf(0.62 + hit.amount / 260.0, 0.7, 1.5))
+		Hit.CRUSH, Hit.SLAM:
+			if hit.amount >= 11.0:
 				_puncture(l, 1.0)
 		Hit.BLAST:
-			if amount >= 50.0:
+			if hit.amount >= 50.0:
 				_puncture(l, 1.2)
-				hull -= amount * 0.35
+				hull -= hit.amount * 0.35
 		Hit.SHOT:
 			gas_cap = maxf(gas_cap - 0.006, 0.0)
-	return super(part, amount, kind, at, dir, by)
+	return super(part, hit)
 
 
-func _part_hit(part: RobotPart, other: Node3D, impulse: float, at: Vector3, kind: StringName) -> void:
+func _part_hit(part: RobotPart, other: Node3D, impulse: float, at: Vector3, speed: float) -> void:
 	if part == bag:
-		if other is RigidBody3D and not other.is_in_group(&"loose") and not other is AirBomb and impulse > 1500.0:
-			_part_hurt(bag, impulse / 90.0, &"impact", at, (bag.global_position - at).normalized(), other)
+		# Swung or thrown into a wall, or another robot's beak in the cloth: it tears.
+		if speed > 9.0 and not other.is_in_group(&"loose") and not other is AirBomb and not other is CharacterBody3D:
+			_puncture(bag.global_transform.affine_inverse() * at, 1.0)
+			super(part, other, impulse, at, speed)
 		return
-	super(part, other, impulse, at, kind)
+	super(part, other, impulse, at, speed)
 	if part != core or dead or other is RigidBody3D or other is CharacterBody3D:
 		return
-	var speed := impulse / maxf(mass_total, 1.0)
 	if speed > 9.0:
 		for i in 4:
 			if bombs[i]:
 				bombs[i].set_off(0.03 + 0.05 * i)
-	if speed > 6.0:
-		hurt((speed - 5.0) * 16.0, Hit.FALL, at, Vector3.UP)
+	if speed > 6.0 and not flung:
+		_part_hurt(core, Hit.make(Hit.FALL, (speed - 5.0) * 32.0, at, Vector3.UP, _blame()))
+
+
+## Whoever of the player's things last had a hand in it.
+func _blame() -> Node:
+	var who: Variant = get_meta(&"by") if has_meta(&"by") else null
+	return who if is_instance_valid(who) else null
+
+
+## The Resonator. On the bag it works a seam open; on the cab it shakes the bombs off the rack.
+func _shaken(part: RobotPart, at: Vector3, power: float, dt: float) -> void:
+	if part != bag and part != core:
+		super(part, at, power, dt)
+		return
+	_shake += power * dt
+	if fmod(_t, 0.12) < dt:
+		_strike(bag.global_transform.affine_inverse() * at, 0.16 * power)
+	if part == bag and _shake > 1.8:
+		_shake = 0.0
+		_part_hurt(bag, Hit.make(Hit.SHAKE, 40.0, at, Vector3.ZERO, _blame()))
+	elif part == core and _shake > 0.7:
+		_shake = 0.0
+		var i := _best_bomb()
+		if i >= 0:
+			Fx.play(&"balloon_cut", bombs[i].lug(), 1.0, Vector3.DOWN)
+			_open(i, bombs[i].linear_velocity, _blame())
+		else:
+			super(part, at, power, 0.7)
 
 
 ## A tear in the cloth at a place in the bag's space.
@@ -682,7 +724,12 @@ func _burst_high() -> void:
 	_hole_age = 9.0
 	_puncture(Vector3(0, HALF.y, 0), 4.0)
 	gas_cap = minf(gas_cap, 0.3)
-	hurt(9999.0, Hit.BLAST, bag.global_position)
+	_finish_off(bag.global_position, _blame(), null)
+
+
+## Nothing is left of it, whatever armour it had.
+func _finish_off(at: Vector3, who: Node, with: Node) -> void:
+	die(Hit.make(Hit.BLAST, max_hull, at, Vector3.UP, who, with))
 
 
 func hauled(on: bool) -> void:
@@ -694,11 +741,14 @@ func hauled(on: bool) -> void:
 # --- the end -------------------------------------------------------------------------------
 
 
-func _die() -> void:
+func _die(hit: Hit) -> void:
 	_end_attack()
 	for i in 4:
 		var b := bombs[i]
+		if b == null:
+			continue
 		bombs[i] = null
+		mass_total -= AirBomb.KG
 		if not is_instance_valid(b):
 			continue
 		if _rack_went:
@@ -708,7 +758,7 @@ func _die() -> void:
 	_cut_bag()
 	if _loop:
 		_loop.stop()
-	super()
+	super(hit)
 
 
 ## The bag is on its own: it flies off, whirling, until the gas is out of it.
