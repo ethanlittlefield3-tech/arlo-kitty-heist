@@ -425,14 +425,14 @@ func take_hit(h: Hit, body: Node) -> float:
 
 ## A blow at a point in rest space on whatever hangs on `body`. Answers how much came off.
 ## A round blow (`burst`) throws outward from the point; the others throw along `dir`.
-func strike(at: Vector3, dir: Vector3, amount: float, r: float, body: Node, hot := -1, burst := false) -> int:
+func strike(at: Vector3, dir: Vector3, amount: float, r: float, body: Node, hot := -1, burst := false, only := false) -> int:
 	if amount <= 0.0:
 		return 0
 	var s := _slot_of(body)
 	var hits := 0
 	var lost := PackedInt32Array()
 	var push := clampf(2.0 + amount / 22.0, 2.0, 15.0)
-	var found := near(at, r)
+	var found := PackedInt32Array([hot]) if only else near(at, r)
 	if hot >= 0 and not found.has(hot):
 		found.append(hot)
 	var loose: Debris = body as Debris
@@ -602,16 +602,24 @@ func _drop_nodes(p: int) -> void:
 				n.queue_free()
 		_nodes.erase(p)
 
-## Takes a standing part's shapes out of its storey.
+## Takes a standing part's shapes out of its storey. It is still seen.
 func _unsolid(p: int) -> void:
-	if shape0[p] < 0:
+	var body: BreakBody = storey_of.get(level[p])
+	if body == null:
 		return
-	var body: BreakBody = storey_of[level[p]]
 	body.open()
-	for s in kind[p].box_rid.size():
-		body.off(shape0[p] + s)
+	if shape0[p] >= 0:
+		for s in kind[p].box_rid.size():
+			body.off(shape0[p] + s)
+		shape0[p] = -1
+	var b: Bits = bits.get(p)
+	if b:
+		b.solid = false
+		for c in b.shape.size():
+			if b.shape[c] >= 0:
+				body.off(b.shape[c])
+				b.shape[c] = -1
 	body.close()
-	shape0[p] = -1
 
 ## Tells the drawing what a whole part does: which body it moves with, and whether it is drawn.
 ## Only noted here, and handed over once a picture. Never by `MultiMesh.set_instance_*`: after
@@ -884,6 +892,8 @@ func _after(lost: PackedInt32Array) -> void:
 		if state[p] == CUT:
 			_loose_groups(p)
 		_judge(p)
+		if not stands[p]:
+			_ask_ups(p)
 	_weigh_at = Wreck.now + 0.05
 	area = _home() * area
 	Wreck.wake(area.grow(1.5))
@@ -1029,6 +1039,7 @@ func _ask() -> void:
 		if state[p] == CUT:
 			_loose_groups(p)
 			if state[p] == CUT and (bits[p] as Bits).held <= 0:
+				_ask_ups(p)
 				continue
 		if not _carried(p):
 			fall[p] = true
@@ -1214,8 +1225,9 @@ func press(p: int, at_world: Vector3, over: float, body: Node) -> void:
 		if not _strain.has(p):
 			_strain[p] = 0.0
 		return
+	# Only what is touched: its neighbours lie under the block too, and have their own turn.
 	var a := kind[p].hp * clampf(0.07 * over * over, 0.08, 0.7)
-	strike(_where_is(body).affine_inverse() * at_world, Vector3.DOWN, a, 1.2, body, p)
+	strike(_where_is(body).affine_inverse() * at_world, Vector3.DOWN, a, 1.2, body, p, false, true)
 
 ## How a stiff block of `W` kg with its middle over (X, Z) lies on supports at these points: kg on
 ## each. load = stiffness * (a + b x + c z), with a, b, c from the balance of forces and moments.
@@ -1557,12 +1569,16 @@ func _drop_storey(L: int) -> void:
 
 ## The columns of a storey that is going, each at its moment.
 func _burn() -> void:
+	var n := 0
 	for p: int in _fuse.keys():
 		if state[p] > CUT:
 			_fuse.erase(p)
 			continue
 		var left: float = _fuse[p] - Wreck.now
 		if left <= 0.0:
+			if n > 0 and not Wreck.may():
+				continue
+			n += 1
 			_fuse.erase(p)
 			crumble(p)
 		elif left < 0.5 and kind[p].n > 1:
@@ -2072,7 +2088,8 @@ func holds(e: int, _d: Debris) -> float:
 		return maxf(float(_floor_cap.get(level[p], 0.0)), 15000.0)
 	return bears(p)
 
-## Standing parts burst at once.
+## Standing parts burst. From now on they are in nobody's way; they fly to pieces as fast as there is
+## time for it, the last ones a few ticks later.
 func burst_all(list: PackedInt32Array) -> void:
 	var opened := {}
 	for p in list:
@@ -2080,8 +2097,14 @@ func burst_all(list: PackedInt32Array) -> void:
 		if b and not opened.has(b):
 			opened[b] = true
 			b.open()
+	var n := 0
 	for p in list:
-		crumble(p)
+		if n < 2 or Wreck.may():
+			crumble(p)
+		elif state[p] <= CUT:
+			_unsolid(p)
+			_fuse[p] = Wreck.now + 0.016 * (n - 1)
+		n += 1
 	for b: BreakBody in opened:
 		b.close()
 

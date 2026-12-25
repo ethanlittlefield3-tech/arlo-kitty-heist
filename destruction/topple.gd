@@ -344,7 +344,7 @@ func _what_is_in_the_way() -> void:
 	for b: RigidBody3D in Wreck.others.duplicate():
 		if is_instance_valid(b) and b.is_inside_tree() and world_box.has_point(b.global_position):
 			_hurt(b, inv)
-	for r: Node in Game.home().get_tree().get_nodes_in_group(&"robots") + Game.home().get_tree().get_nodes_in_group(&"player"):
+	for r: Node in Wreck.get_tree().get_nodes_in_group(&"robots") + Wreck.get_tree().get_nodes_in_group(&"player"):
 		if r is Node3D and world_box.has_point((r as Node3D).global_position):
 			_hurt(r as Node3D, inv)
 
