@@ -687,6 +687,8 @@ func _land(l: LandlordLeg, power: float) -> void:
 	_step_no += 1
 	_bounce_v -= 0.75 * power
 	Fx.play(&"landlord_step", l.at, power)
+	if power <= 1.0:
+		LandlordMark.leave(Game.home(), l.at, 4.6, 6.0)
 	var box := Transform3D(Basis(Vector3.UP, l.yaw), l.at + Vector3.UP * 1.0)
 	_crush(Vector3(3.0, 2.6, 3.4), box, 500.0 * power, Vector3.DOWN * 12.0)
 	# Loose things that were not flattened are thrown out sideways.
@@ -697,8 +699,8 @@ func _land(l: LandlordLeg, power: float) -> void:
 	if is_instance_valid(target) and power <= 1.0:
 		var d := target.global_position - l.at
 		d.y = 0.0
-		if d.length() < 6.0 and target.global_position.y < l.at.y + 1.5:
-			_hurt(target, 6.0, l.at, d.normalized() + Vector3.UP * 0.6, 2200.0)
+		if d.length() < 5.0 and target.global_position.y < l.at.y + 1.0:
+			_hurt(target, 3.0, l.at, d.normalized() + Vector3.UP * 0.6, 2200.0)
 
 
 ## Nobody is pushed through the street: whoever is under a foot is hurt and thrown clear.
@@ -714,7 +716,8 @@ func _spare(l: LandlordLeg) -> void:
 				p.add_collision_exception_with(target)
 			d.y = 0.0
 			var way := d.normalized() if d.length() > 0.3 else (l.at - core.global_position).slide(Vector3.UP).normalized()
-			_hurt(target, 34.0 if act == Do.STOMP else 22.0, l.at, way + Vector3.UP * 0.35, 6500.0)
+			# A step is no attack: it hurts, but only what was aimed hurts badly.
+			_hurt(target, 34.0 if act == Do.STOMP else 14.0, l.at, way + Vector3.UP * 0.35, 6500.0)
 	elif _under.has(l):
 		_under[l] -= get_physics_process_delta_time()
 		if _under[l] <= 0.0 and not is_under:

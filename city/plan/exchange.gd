@@ -105,7 +105,9 @@ static func make() -> CityPlan:
 			f.pillar(i, l, k, mid if k == 2 and l < 2 else (c if l < 4 else cs), on)
 		for i in NX: for s in [CityFrame.S, CityFrame.N]:
 			var k := NZ - 1 if s == CityFrame.S else 0
-			if l == 0: f.p.add(arch(), f.side_xf(i, 0, k, s, 0.35), CityPart.WALL, 0)
+			if l == 0:
+				var a := f.p.add(arch(), f.side_xf(i, 0, k, s, 0.35), CityPart.WALL, 0)
+				if s == CityFrame.S and i > 0: f.p.nodes.append({part = a, node = CityBanner.make.bind(i % 2), xf = f.side_xf(i, 0, k, s, 1.05, 8.7).translated_local(Vector3(-B / 2, 0, 0))})
 			elif l == 2:
 				f.side(i, 2, k, s, tall(), CityPart.WALL, 0.3); f.pane(i, 2, k, s, tall_glass, 0.3, 1.0)
 			elif l >= 4:
