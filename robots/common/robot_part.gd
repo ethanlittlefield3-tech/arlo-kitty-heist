@@ -41,6 +41,7 @@ var weak_scale := 2.0
 var breaks := true
 
 # How well it holds on.
+const FASTEST_OFF := 26.0      ## m/s a part leaves its robot with, at most
 var hold_accel := 500.0  ## m/s² the servo may use
 var hold_spin := 600.0  ## rad/s²
 var tear_force := INF  ## newtons from outside that rip it off, when they last `tear_time`
@@ -172,6 +173,11 @@ func break_off(impulse := Vector3.ZERO) -> RigidBody3D:
 	if impulse != Vector3.ZERO:
 		apply_central_impulse(impulse)
 		apply_torque_impulse(impulse.cross(Vector3.UP + Vector3(0.3, 0, 0.2)) * 0.4)
+	# The blow that broke it was meant for tons: it tumbles away, it does not leave like a bullet.
+	_sync()
+	var with := robot.velocity() if robot else Vector3.ZERO
+	linear_velocity = with + (linear_velocity - with).limit_length(FASTEST_OFF)
+	angular_velocity = angular_velocity.limit_length(12.0)
 	return self
 
 

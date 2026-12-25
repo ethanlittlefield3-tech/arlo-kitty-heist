@@ -72,3 +72,26 @@ func run() -> void:
 	var before := a.hull
 	await ticks(120)
 	check(a.hull < before, "A robot that is swung and dropped hurts itself")
+
+	# A blow meant for tons, on something that weighs as much as a child.
+	var b := Box.new()
+	b.position = Vector3(-20, 4, 30)
+	add_child(b)
+	b.motion.on = false
+	var fan_box := BoxShape3D.new()
+	fan_box.size = Vector3(0.5, 0.3, 0.5)
+	var fan := b.add_part(&"fan", 14.0, b.core, Transform3D(Basis.IDENTITY, Vector3(0, 0, -1.6)), null, [fan_box])
+	fan.hp = 60.0
+	fan.snap(b.core.global_transform * fan.rest)
+	await ticks(20)
+	var blow := Hit.make(Hit.PILE, 20.0, fan.global_position, Vector3.BACK, null, null, 4500.0)
+	Hit.deal(fan, blow)
+	check(not fan.loose and fan.linear_velocity.length() < 20.0, "A light part that a blow leaves on does not shoot off its place (%.0f m/s)" % fan.linear_velocity.length())
+	check(b.core.linear_velocity.z > 4500.0 / b.mass_total * 0.6, "The robot behind it takes the rest of the push (%.1f m/s)" % b.core.linear_velocity.z)
+	await ticks(20)
+	blow = Hit.make(Hit.PILE, 140.0, fan.global_position, Vector3.BACK, null, null, 4500.0)
+	Hit.deal(fan, blow)
+	check(fan.loose and blow.broke, "A hard blow breaks it off")
+	await ticks(1)
+	var fast := (fan.linear_velocity - b.core.linear_velocity).length()
+	check(fast > 4.0 and fast < 30.0, "And it tumbles away, it does not leave like a bullet (%.0f m/s)" % fast)
