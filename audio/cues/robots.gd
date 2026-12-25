@@ -163,6 +163,10 @@ const CUES := {
 		{"s": "robots/hornet_loop", "db": -7.0, "q": -10.0, "p0": 0.82, "p1": 1.22, "reach": 22.0, "bus": R}]},
 	&"hornet_spin": {"gap": 0.3, "most": 2, "stir": 0.8, "layers": [
 		{"s": "robots/hornet_spin", "db": -1.0, "grow": 2.0, "reach": 26.0, "bus": R, "vary": 0.02}]},
+	&"hornet_dodge": {"gap": 0.3, "most": 2, "stir": 0.5, "layers": [
+		{"s": "robots/hornet_dodge", "db": -1.0, "grow": 2.0, "reach": 20.0, "bus": R, "vary": 0.04}]},
+	&"hornet_jam": {"gap": 0.2, "most": 3, "stir": 1.0, "duck": -2.0, "layers": [
+		{"s": "robots/hornet_jam", "db": -1.0, "grow": 3.0, "reach": 20.0, "bus": R, "vary": 0.05}]},
 	&"hornet_shot": {"gap": 0.045, "most": 6, "stir": 0.12, "layers": [
 		{"s": "robots/hornet_shot", "db": -2.5, "grow": 3.0, "reach": 18.0, "bus": R, "far": 80.0, "vary": 0.05},
 		{"s": "robots/gun_far", "near": 45.0, "db": -3.0, "reach": 60.0, "bus": R}]},
@@ -173,6 +177,8 @@ const CUES := {
 	# ------------------------------------------------ the Balloonist: gas, rope and cloth
 	&"balloon_loop": {"rise": 0.3, "fall": 0.5, "layers": [
 		{"s": "robots/balloon_loop", "db": -6.0, "q": -10.0, "p0": 0.92, "p1": 1.10, "reach": 20.0, "bus": R}]},
+	&"balloon_leak": {"rise": 0.03, "fall": 0.35, "layers": [
+		{"s": "robots/balloon_leak", "db": -7.0, "q": -14.0, "p0": 0.72, "p1": 1.12, "reach": 12.0, "bus": R}]},
 	&"balloon_drop": {"gap": 0.12, "most": 3, "stir": 0.4, "layers": [
 		{"s": "robots/balloon_drop", "db": -1.5, "grow": 3.0, "reach": 18.0, "bus": R, "vary": 0.05}]},
 	&"balloon_cut": {"gap": 0.1, "most": 3, "stir": 0.6, "layers": [

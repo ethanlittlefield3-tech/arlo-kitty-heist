@@ -14,6 +14,7 @@ import numpy as np
 from scipy import signal as sg
 from dsp import *
 from maker import sound
+from real import rec, big, scatter, dense, felt, cutout, pick, STONE, BREAKS, POUR, GLASS, CLANG, SHEET, JUNK, WOOD, BLAST, SHOT, DEEP, IRON, RING, CREAK, TWANG
 import dsp
 
 
@@ -1136,6 +1137,49 @@ def gun_far(i):
     return far_of(x, 0.0, 1500, "street")
 
 
+def bite(t, f, chord=0.0009, hollow=0.35):
+    """Blades that change their speed: the slaps of `rotor`, once through instead of round and round."""
+    ph = turn(f, dsp.R().random())
+    k = np.floor(ph)
+    train = np.zeros(secs(t))
+    train[np.nonzero(np.diff(k, prepend=k[0]))[0]] = 1.0
+    x = (np.arange(secs(chord * 12)) / SR - chord * 4) / chord
+    return n1(ringing(train, -x * np.exp(-0.5 * x * x) + hollow * np.exp(-0.5 * (x / 3.0) ** 2) * np.sin(x * 0.9))[: secs(t)])
+
+
+@sound("robots/hornet_dodge", n=3, lufs=-17, push=5)
+def hornet_dodge(i):
+    """It throws itself aside: four rotors bite at once, and a wall of air goes past you."""
+    t = 1.15
+    k = (1, 1.06, 0.95)[i]
+    f = k * glide(t, (0, 70), (0.09, 132), (0.30, 122), (0.7, 84), (t, 72))
+    e = env(t, (0, 0), (0.03, 1), (0.28, 0.85), (0.65, 0.3), (t, 0))
+    s = sum(bite(t, f * r, uni(0.0007, 0.0010)) * g for r, g in ((1.0, 1.0), (1.045, 0.9), (0.96, 0.9), (1.09, 0.7)))
+    body = formant(n1(s), [(150, 3, 4), (300, 3, 3), (620, 3, 2), (1250, 3, 1)])
+    esc = 0.5 * np.sin(2 * np.pi * turn(f * 13.6) + 0.9 * np.sin(2 * np.pi * turn(f * 6.8)))
+    return drive(blend((n1(s) * e, -3), (n1(body) * e, 0), (esc * e, -14), (whoosh(0.75, 260, 1500, 240, 0.9, 0.16, 1.4), -1), (weight(0.5, 190, 74, 0.05, 0.3), -4, 0.02), (slap(0.12, 500, 6000, 0.05), -8)), 4)
+
+
+@sound("robots/hornet_jam", n=3, lufs=-15, push=7)
+def hornet_jam(i):
+    """A rotor meets something harder than itself: it hammers, chews, and stands still."""
+    t = 1.5
+    y = big(IRON[i], ((0.55, 0), (0.95, -3)))
+    y = fit(y, t) * decay(t, 0.7)
+    at, gap = 0.0, 0.021
+    k = 0
+    while at < 0.62:
+        blade = rec(pick(IRON + CLANG, i * 5 + k), uni(1.1, 1.9), stop=0.12)
+        y = add(y, blade * decay(len(blade) / SR, 0.08), at, uni(0.55, 0.9) * (1 - 0.5 * at / 0.62))
+        at += gap
+        gap *= 1.085
+        k += 1
+    f = glide(t, (0, 900), (0.05, 520), (0.30, 610), (0.62, 150), (t, 70))
+    choke = bp(saw(f) + 0.6 * saw(f * 1.013) + fm(f * 1.5, 1, 1.4), 250, 5200, 1) * env(t, (0, 0), (0.02, 1), (0.5, 0.6), (0.95, 0))
+    chew = scrape(0.7, glide(0.7, (0, 5.0), (0.7, 0.6)), 330, "iron", 1.0) * env(0.7, (0, 0), (0.03, 1), (0.7, 0))
+    return drive(blend((n1(fit(y, t)), 0), (choke, -9), (chew, -7), (weight(0.5, 240, 82, 0.03, 0.26), -2), (slap(0.1, 900, 12000, 0.02), -3), (arc(0.35, 90) * decay(0.35, 0.3), -13, 0.05), (clatter(0.7, 5, "robot", (0.03, 0.2), (0.0, 0.4)), -11, 0.62)), 5)
+
+
 @sound("robots/hornet_crash", n=2, lufs=-13, push=7)
 def hornet_crash(i):
     """The blades eat the street, one after the other."""
@@ -1170,6 +1214,22 @@ def balloon_loop():
     f = restless(t, 220, 0.012, (1, 2, 3))
     song = (np.sin(2 * np.pi * turn(f)) + 0.45 * np.sin(2 * np.pi * turn(closed(f * 2.005))) + 0.16 * np.sin(2 * np.pi * turn(closed(f * 3.01)))) * np.roll(breath, secs(0.18)) ** 2
     return still(blend((fire, 0), (song, -1), (leak, -15), (rope, -3), (skin, -10)))
+
+
+@sound("robots/balloon_leak", loop=True, lufs=-20, cut=70)
+def balloon_leak():
+    """Gas out of a torn seam: a hard hiss, and the lips of the cloth beat in it."""
+    t = 3.0
+    n = secs(t)
+    f = restless(t, 27.0, 0.10, (1, 2, 3, 5, 7))
+    lips = np.zeros(n)
+    lips[pulses(f)[1]] = 1.0
+    flap = ringing(lips, slap(0.05, 160, 1500, 0.024), True)
+    beat = 0.45 + 0.55 * np.maximum(np.sin(2 * np.pi * turn(f)), 0) ** 0.6
+    jet = around(lambda v: svf(v, 2500, 1.3, "bp"), air(t, white)) * beat
+    high = around(lambda v: bp(v, 4200, 12000, 1), air(t, white)) * (0.75 + 0.25 * beat)
+    chest = around(lambda v: formant(v, [(210, 3, 3), (430, 3, 2), (860, 3, 1)]), air(t)) * beat
+    return still(blend((jet, 0), (n1(flap), -4), (chest, -4), (high, -13)))
 
 
 @sound("robots/balloon_drop", n=4, lufs=-17, push=5)
