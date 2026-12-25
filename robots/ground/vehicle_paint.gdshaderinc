@@ -22,6 +22,7 @@ instance uniform float glow = 1.0;     // 0 off, 1 lit, 2 and up: wide open, hit
 instance uniform float flash = 0.0;    // a blow just landed
 instance uniform float scorch = 0.0;   // 0 clean .. 1 burnt out
 instance uniform float heat = 0.0;     // 0 cold .. 1 red hot
+instance uniform float alarm = 0.0;    // 0 .. 1: thrown out of step, its lamps stutter
 instance uniform float stands = 1.0;   // metres its origin is over the street: near the street it is dirty
 
 struct Coat {
@@ -88,7 +89,10 @@ Coat paint(vec3 code, float high, vec3 at3, vec3 n3, vec2 uv, float facing, floa
 	// Light behind thick glass: white hot in the middle, its colour at the rim, and slowly turning.
 	float swirl = texture(grime, at * 0.45 + vec2(TIME * 0.05, TIME * -0.13)).r;
 	vec3 weak = mix(glow_color * glow_color * 0.55, glow_color * 1.15, clamp(pow(facing, 2.5) * 0.8 + (swirl - 0.45) * 1.5, 0.0, 1.3)) * (glow * glow_energy);
-	vec3 lamp = lamp_color * (lamp_energy * step(0.02, glow));
+	// Thrown out of step its lamps burn much too bright, and stutter.
+	float beat = fract(sin(floor(TIME * 19.0) * 12.9898) * 43758.5453);
+	float burn = mix(1.0, beat > 0.42 ? 3.0 + 2.0 * beat : 0.08, alarm);
+	vec3 lamp = mix(lamp_color, vec3(1.0, 0.93, 0.80), alarm * 0.7) * (lamp_energy * burn * step(0.02, glow));
 	c.light = code.g * mix(weak, lamp, code.b) + vec3(1.0, 0.82, 0.6) * flash * 1.2;
 	// Red hot, first where it is thin; a box that swells where it bulges, and along its ribs.
 	float hot = heat * heat * middle * (middle * (0.25 + 0.9 * big.r + 0.5 * fine.r) + m.g * 2.2);
