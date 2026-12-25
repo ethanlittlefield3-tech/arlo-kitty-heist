@@ -62,7 +62,8 @@ func _loose() -> void:
 	most_loose = maxi(most_loose, n)
 
 func _body(b: RigidBody3D, what: String) -> void:
-	var at := b.global_position
+	# Where its weight is: the origin of a piece of a building can be metres away from it.
+	var at := b.to_global(b.center_of_mass)
 	if not at.is_finite() or not b.linear_velocity.is_finite():
 		run.note(what + "'s place or speed is no number", Vector3.ZERO, run.path_of(b))
 	elif at.y < DEEP:
