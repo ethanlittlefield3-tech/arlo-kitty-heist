@@ -82,6 +82,7 @@ var _mm: Array[MultiMesh] = []
 var _mi: Array[MultiMeshInstance3D] = []
 var _mm_buf: Array[PackedFloat32Array] = [] # what each of them was last given, 20 numbers a part
 var _mm_new := PackedByteArray()            # 1 = changed since then
+var _shade: CityShade                       # what the sun sees of it: plain blocks
 var _mm_of := PackedInt32Array()
 var _at := PackedInt32Array()
 var _redraw := false
@@ -213,13 +214,21 @@ func _draw_all(per_kind: Dictionary) -> void:
 		mi.custom_aabb = full.grow(0.5)
 		if k.seen > 0.0:
 			mi.visibility_range_end = k.seen + full.size.length() * 0.5
-		if k.stuff == &"glass":
+		if k.stuff == &"glass" or not k.casts:
 			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(mi)
 		_mm.append(mm)
 		_mm_buf.append(buf)
 		_mm_new.append(0)
 		_mi.append(mi)
+	var blocks: Array = []
+	var area := AABB()
+	for i in count:
+		blocks.append(kind[i].shade)
+		area = box[i] if i == 0 else area.merge(box[i])
+	_shade = CityShade.of(rest, blocks, home_slot, area.grow(0.5))
+	add_child(_shade)
+	_mi.append(_shade)
 
 func _solid_all() -> void:
 	for i in count:
@@ -582,16 +591,16 @@ func _unsolid(p: int) -> void:
 ## first big hole used to stop the game for half a second.
 func _show(p: int, s: int, mode: int, crack := 0.0, shaking := 0.0) -> void:
 	var m := _mm_of[p]
-	if m < 0:
-		return
-	var o := _at[p] * 20 + 16
-	var buf := _mm_buf[m]
-	buf[o] = s
-	buf[o + 1] = mode
-	buf[o + 2] = crack
-	buf[o + 3] = shaking
-	_mm_buf[m] = buf
-	_mm_new[m] = 1
+	if m >= 0:
+		var o := _at[p] * 20 + 16
+		var buf := _mm_buf[m]
+		buf[o] = s
+		buf[o + 1] = mode
+		buf[o + 2] = crack
+		buf[o + 3] = shaking
+		_mm_buf[m] = buf
+		_mm_new[m] = 1
+	_shade.show_part(p, Color(s, mode, crack, shaking))
 	if not _redraw:
 		_redraw = true
 		Wreck.redraw.append(self)
@@ -603,6 +612,7 @@ func hand_over() -> void:
 		if _mm_new[m] == 1:
 			_mm_new[m] = 0
 			_mm[m].buffer = _mm_buf[m]
+	_shade.hand_over()
 
 func _roam() -> void:
 	if _roomy:
