@@ -58,6 +58,7 @@ func _ready() -> void:
 				t += 1.0 / 60.0
 			await RenderingServer.frame_post_draw
 			get_viewport().get_texture().get_image().save_jpg("%s_%02d.jpg" % [a.shots, i], 0.9)
+			_card()
 			RenderingServer.render_loop_enabled = false
 	get_tree().quit()
 
@@ -72,6 +73,18 @@ func _list_awake() -> void:
 			var o := st.get_contact_collider_object(i)
 			with[("%.0ft" % ((o as Debris).kg / 1000.0) + ("s" if (o as Debris).sleeping else "")) if o is Debris else str(o).left(12)] = true
 		print("   %7.0f kg, %d parts %d bits, y %.1f, v %.2f w %.2f, quiet %.2f, %s" % [d.kg, d.parts.size(), d.bits.size(), d.global_position.y, d.linear_velocity.length(), d.angular_velocity.length(), d.quiet, with.keys()])
+
+## What the card draws: the picture itself, and the sun's shadows.
+func _card() -> void:
+	var vp := get_viewport().get_viewport_rid()
+	var n := []
+	for kind in [RenderingServer.VIEWPORT_RENDER_INFO_TYPE_VISIBLE, RenderingServer.VIEWPORT_RENDER_INFO_TYPE_SHADOW]:
+		n.append(RenderingServer.viewport_get_render_info(vp, kind, RenderingServer.VIEWPORT_RENDER_INFO_DRAW_CALLS_IN_FRAME))
+		n.append(RenderingServer.viewport_get_render_info(vp, kind, RenderingServer.VIEWPORT_RENDER_INFO_PRIMITIVES_IN_FRAME) / 1e6)
+	var used := 0
+	for s: Wreck.CutSet in Wreck._cut_sets.values():
+		used += 1 if s.used > s.spare.size() else 0
+	print("   card: %d draws %.2f M triangles, shadows %d draws %.2f M, %d of %d cut sets in use" % (n + [used, Wreck._cut_sets.size()]))
 
 func _biggest() -> String:
 	var b: Debris = null

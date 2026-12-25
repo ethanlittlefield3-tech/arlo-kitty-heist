@@ -35,7 +35,7 @@ static func arch() -> StringName:
 	m.box(Vector3(0, h - 0.2, 0.45), Vector3(B, 0.5, 0.36), 0.05)
 	m.solid(Vector3(-hw + 0.57, h / 2, 0), Vector3(1.15, h, 0.7)).solid(Vector3(hw - 0.57, h / 2, 0), Vector3(1.15, h, 0.7)).solid(Vector3(0, h - 0.65, 0), Vector3(4.7, 1.3, 0.7))
 	m.solid(Vector3(-1.95, 7.1, 0), Vector3(0.9, 1.4, 0.7), Basis(Vector3.BACK, 0.7)).solid(Vector3(1.95, 7.1, 0), Vector3(0.9, 1.4, 0.7), Basis(Vector3.BACK, -0.7))
-	return CityKit.put(m.piece(id, &"concrete", 9000.0, 220.0, Vector3i(6, 7, 1)), &"own")
+	return CityKit.put(m.sun_solid().piece(id, &"concrete", 9000.0, 220.0, Vector3i(6, 7, 1)))
 
 ## A tall station window between brick piers, two storeys.
 static func tall() -> StringName:

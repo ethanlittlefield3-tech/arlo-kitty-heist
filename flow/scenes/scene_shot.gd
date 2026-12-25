@@ -25,6 +25,10 @@ func begin() -> void:
 func frame(_t: float, _dt: float) -> void:
 	pass
 
+## One physics tick, before anything else moves.
+func tick(_dt: float) -> void:
+	pass
+
 func finish() -> void:
 	pass
 
