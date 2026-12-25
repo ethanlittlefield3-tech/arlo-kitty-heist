@@ -31,6 +31,19 @@ const ACTIONS := {
 	"stats":        {"name": "Speed readout", "keys": [KEY_F3]},
 }
 
+## The whole manual: eight buttons and what each one does, for the pause screen. Nothing else has to
+## be explained; the same words are used wherever the game speaks of a button.
+const MANUAL: Array[Array] = [
+	[&"jump", "Jump, twice"],
+	[&"thrust", "Burst"],
+	[&"grapple", "Hold: hook"],
+	[&"pile", "Hit, throw. Hold: ram"],
+	[&"guard", "Hold: block, catch, grab"],
+	[&"tether", "Tie two things"],
+	[&"puck", "Pull it all in"],
+	[&"resonator", "Shake it down"],
+]
+
 const PAD_NAMES := {
 	JOY_BUTTON_A: "A", JOY_BUTTON_B: "B", JOY_BUTTON_X: "X", JOY_BUTTON_Y: "Y",
 	JOY_BUTTON_LEFT_SHOULDER: "LB", JOY_BUTTON_RIGHT_SHOULDER: "RB",
