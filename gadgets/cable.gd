@@ -8,7 +8,7 @@ extends Node3D
 signal went_taut(power: float)
 signal snapped(at: Vector3)
 
-const RING := 6
+const RING := 9
 const PARTS := 40
 
 static var _mesh: ArrayMesh
@@ -34,6 +34,7 @@ var only_drawn := false
 var tension := 0.0           ## newtons, smoothed
 var taut := false
 var sag := 0.0
+var bow_most := 6.0          ## metres: a heavy load pulls the line nearly straight
 var coil := 0.0              ## loose turns while it flies out
 var shake := 0.0
 var flow := 0.0              ## pulses of light that run along it (the Resonator, electricity)
@@ -113,7 +114,7 @@ func _process(delta: float) -> void:
 		# A slack cable hangs in a bow as long as the spare length.
 		var spare := maxf(rest - d, 0.0)
 		var want := sqrt(3.0 * d * spare / 8.0) if spare > 0.01 else d * d * 0.0004
-		sag = lerpf(sag, minf(want, 6.0), 1.0 - exp(-12.0 * delta))
+		sag = lerpf(sag, minf(want, bow_most), 1.0 - exp(-12.0 * delta))
 		show_between(p, q)
 
 

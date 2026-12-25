@@ -48,6 +48,10 @@ func _read_settings() -> void:
 	_flip = bool(Settings.get_value(&"invert_y"))
 	_feel = clampf(float(Settings.get_value(&"shake")), 0.0, 1.0)
 
+## How much of all this the player wants: 0 holds the eye still, 1 is the whole weight.
+func feel() -> float:
+	return _feel
+
 func reset() -> void:
 	pitch = 0.0
 	for s: ExoSpring in [place, tilt, lean, zoom, over]:

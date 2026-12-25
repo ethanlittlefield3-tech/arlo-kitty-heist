@@ -25,6 +25,7 @@ const RISE := 0.5              ## seconds straight up, clear of the house, befor
 
 var _to := Vector3.ZERO
 var _fly := 0.0
+var _whole := 2.6             ## seconds from the chimney to the street
 
 
 ## Goes straight up out of the chimney, then kicks over and flies to `to`, `time` seconds in all.
@@ -39,6 +40,7 @@ static func shoot(who: Node3D, from: Vector3, to: Vector3, time: float, over: Ar
 	s.reset_physics_interpolation()
 	s._to = to
 	s._fly = maxf(time - RISE, 0.8)
+	s._whole = s._fly + RISE
 	s.linear_velocity = Vector3.UP * (12.5 / RISE)
 	s.angular_velocity = Vector3(randf_range(-4, 4), randf_range(-4, 4), randf_range(-4, 4))
 	s._mark(to)
@@ -78,23 +80,51 @@ func _ready() -> void:
 	_loop = Fx.loop(&"rocket_fly", self)
 
 
+## An iron keg: bulging staves, hoops, and fire showing in the gaps and at the fuse.
 static func _look() -> Mesh:
-	if _mesh == null:
-		var s := CylinderMesh.new()
-		s.top_radius = 0.42
-		s.bottom_radius = 0.42
-		s.height = 0.95
-		s.radial_segments = 12
-		s.rings = 1
+	if _mesh:
+		return _mesh
+	const IRON := Color(0.055, 0.05, 0.05)
+	const HOOP := Color(0.30, 0.11, 0.06)
+	const FIRE := Color(1.0, 0.36, 0.08)
+	# Up the side: height, radius, colour of what lies above it.
+	var side := [[-0.5, 0.0, IRON], [-0.5, 0.30, IRON], [-0.46, 0.34, HOOP], [-0.36, 0.385, FIRE], [-0.30, 0.36, IRON], [-0.10, 0.43, HOOP],
+			[0.10, 0.43, IRON], [0.30, 0.36, FIRE], [0.36, 0.385, HOOP], [0.46, 0.34, IRON], [0.5, 0.30, IRON], [0.5, 0.13, IRON], [0.62, 0.11, FIRE], [0.60, 0.0, FIRE]]
+	var mesh := ArrayMesh.new()
+	for hot: bool in [false, true]:
+		var t := SurfaceTool.new()
+		t.begin(Mesh.PRIMITIVE_TRIANGLES)
+		t.set_smooth_group(-1)
+		const ROUND := 14
+		for i in side.size() - 1:
+			var low: Array = side[i]
+			var up: Array = side[i + 1]
+			if (low[2] == FIRE) != hot:
+				continue
+			t.set_color(low[2])
+			for j in ROUND:
+				var d := [Vector3.RIGHT.rotated(Vector3.UP, TAU * j / ROUND), Vector3.RIGHT.rotated(Vector3.UP, TAU * (j + 1) / ROUND)]
+				var a: Vector3 = d[0] * low[1] + Vector3.UP * low[0]
+				var b: Vector3 = d[1] * low[1] + Vector3.UP * low[0]
+				var c: Vector3 = d[0] * up[1] + Vector3.UP * up[0]
+				var e: Vector3 = d[1] * up[1] + Vector3.UP * up[0]
+				for v: Vector3 in [a, c, b, b, c, e]:
+					t.add_vertex(v)
+		t.generate_normals()
+		t.commit(mesh)
 		var mat := StandardMaterial3D.new()
-		mat.albedo_color = Color(0.16, 0.09, 0.07)
-		mat.metallic = 0.4
-		mat.roughness = 0.5
-		mat.emission_enabled = true
-		mat.emission = Color(1.0, 0.42, 0.12)
-		mat.emission_energy_multiplier = 1.4
-		s.material = mat
-		_mesh = s
+		mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+		if hot:
+			mat.albedo_color = Color.BLACK
+			mat.emission_enabled = true
+			mat.emission = FIRE
+			mat.emission_energy_multiplier = 5.0
+		else:
+			mat.vertex_color_use_as_albedo = true
+			mat.metallic = 0.55
+			mat.roughness = 0.5
+		mesh.surface_set_material(mesh.get_surface_count() - 1, mat)
+	_mesh = mesh
 	return _mesh
 
 
@@ -104,14 +134,10 @@ func _mark(to: Vector3) -> void:
 	if down.is_empty():
 		return
 	if _ring_mesh == null:
-		var t := TorusMesh.new()
-		t.inner_radius = 0.9
-		t.outer_radius = 1.0
-		t.rings = 40
-		t.ring_segments = 4
-		var mat := StandardMaterial3D.new()
-		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		mat.albedo_color = Color(1.0, 0.42, 0.12)
+		var t := PlaneMesh.new()
+		t.size = Vector2(2, 2)
+		var mat := ShaderMaterial.new()
+		mat.shader = load("res://robots/landlord/aim.gdshader")
 		t.material = mat
 		_ring_mesh = t
 	_ring = MeshInstance3D.new()
@@ -121,7 +147,7 @@ func _mark(to: Vector3) -> void:
 	_ring.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	add_child(_ring)
 	_ring.position = down.position + down.normal * 0.06
-	_ring.scale = Vector3(RADIUS, 0.35, RADIUS)
+	_ring.scale = Vector3(RADIUS, 1.0, RADIUS)
 
 
 func _physics_process(dt: float) -> void:
@@ -131,8 +157,7 @@ func _physics_process(dt: float) -> void:
 	if _fly > 0.0 and _t >= RISE:
 		_kick_over()
 	if is_instance_valid(_ring):
-		var s := RADIUS * (1.0 - 0.55 * clampf(_t / 2.6, 0.0, 1.0))
-		_ring.scale = Vector3(s, 0.35, s)
+		_ring.set_instance_shader_parameter(&"left", clampf(1.0 - _t / _whole, 0.0, 1.0))
 	if _t > 9.0 or global_position.y < -20.0:
 		burst()
 
@@ -199,6 +224,10 @@ func burst() -> void:
 		return
 	_gone = true
 	Fx.play(&"rocket_blast", global_position, 1.4)
+	var down := PhysicsRayQueryParameters3D.create(global_position + Vector3.UP * 0.5, global_position + Vector3.DOWN * 1.6, Layers.WORLD)
+	var street := get_world_3d().direct_space_state.intersect_ray(down)
+	if not street.is_empty() and street.normal.y > 0.8:
+		LandlordMark.leave(Game.home(), street.position, 10.0, 20.0, 1.0)
 	Wreck.blast(global_position, RADIUS, POINTS if by == mine else POINTS * 2.5, 3200.0, by)
 	if _loop:
 		_loop.stop()

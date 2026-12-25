@@ -35,7 +35,7 @@ static func arch() -> StringName:
 	m.box(Vector3(0, h - 0.2, 0.45), Vector3(B, 0.5, 0.36), 0.05)
 	m.solid(Vector3(-hw + 0.57, h / 2, 0), Vector3(1.15, h, 0.7)).solid(Vector3(hw - 0.57, h / 2, 0), Vector3(1.15, h, 0.7)).solid(Vector3(0, h - 0.65, 0), Vector3(4.7, 1.3, 0.7))
 	m.solid(Vector3(-1.95, 7.1, 0), Vector3(0.9, 1.4, 0.7), Basis(Vector3.BACK, 0.7)).solid(Vector3(1.95, 7.1, 0), Vector3(0.9, 1.4, 0.7), Basis(Vector3.BACK, -0.7))
-	return CityKit.put(m.piece(id, &"concrete", 9000.0, 220.0, Vector3i(6, 7, 1)))
+	return CityKit.put(m.piece(id, &"concrete", 9000.0, 220.0, Vector3i(6, 7, 1)), &"own")
 
 ## A tall station window between brick piers, two storeys.
 static func tall() -> StringName:
@@ -105,7 +105,9 @@ static func make() -> CityPlan:
 			f.pillar(i, l, k, mid if k == 2 and l < 2 else (c if l < 4 else cs), on)
 		for i in NX: for s in [CityFrame.S, CityFrame.N]:
 			var k := NZ - 1 if s == CityFrame.S else 0
-			if l == 0: f.p.add(arch(), f.side_xf(i, 0, k, s, 0.35), CityPart.WALL, 0)
+			if l == 0:
+				var a := f.p.add(arch(), f.side_xf(i, 0, k, s, 0.35), CityPart.WALL, 0)
+				if s == CityFrame.S and i > 0: f.p.nodes.append({part = a, node = CityBanner.make.bind(i % 2), xf = f.side_xf(i, 0, k, s, 1.05, 8.7).translated_local(Vector3(-B / 2, 0, 0))})
 			elif l == 2:
 				f.side(i, 2, k, s, tall(), CityPart.WALL, 0.3); f.pane(i, 2, k, s, tall_glass, 0.3, 1.0)
 			elif l >= 4:

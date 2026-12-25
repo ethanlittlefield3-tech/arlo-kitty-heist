@@ -48,6 +48,7 @@ var stands_kg := 0.0                ## What still stands.
 var full_kg := 0.0
 var span := AABB()                  ## The whole of it, as built.
 var ground_y := 0.0                 ## The street under it.
+var _spent := 0.0
 var down := false
 
 var kind: Array[WreckPiece] = []
@@ -355,6 +356,7 @@ func near(at: Vector3, r: float) -> PackedInt32Array:
 static func reach_of(amount: float) -> float:
 	return 0.5 + 0.72 * sqrt(maxf(amount, 0.0) / 100.0)
 
+## Answers how much of the blow it took to break what broke: the rest is still in whatever hit it.
 func take_hit(h: Hit, body: Node) -> float:
 	var m := _where_is(body)
 	var inv := m.affine_inverse()
@@ -366,11 +368,13 @@ func take_hit(h: Hit, body: Node) -> float:
 		var el: PackedInt32Array = body.get(&"el")
 		if h.shape < el.size():
 			hot = el[h.shape] >> 6
+	_spent = 0.0
 	var broke := strike(at, dir, h.amount, r, body, hot, h.radius > 0.05)
 	h.broke = h.broke or broke > 0
 	if body is Debris and h.push > 0.0 and is_instance_valid(body) and (body as Debris).house == self:
+		(body as Debris).back()
 		Phys.push(body, h.dir * h.push, h.at)
-	return h.amount
+	return minf(_spent, h.amount)
 
 ## A blow at a point in rest space on whatever hangs on `body`. Answers how much came off.
 ## A round blow (`burst`) throws outward from the point; the others throw along `dir`.
@@ -402,12 +406,15 @@ func strike(at: Vector3, dir: Vector3, amount: float, r: float, body: Node, hot 
 			var a := amount * (1.0 - pow(d / r, 1.5))
 			if _hurt_single(p, a, at, dir, push, loose, burst):
 				hits += 1
+				_spent += k.hp
 				if _structural(p) and loose == null:
 					lost.append(p)
 			continue
 		var list := _hurt_chunks(p, at, amount, r, s)
 		if not list.is_empty():
 			hits += list.size()
+			for e in list:
+				_spent += k.hp * k.share[e & 63]
 			freed.append(list)
 			if loose == null:
 				lost.append(p)
@@ -1612,6 +1619,37 @@ func shake_at(at_world: Vector3, power: float, dt: float, body: Node) -> void:
 			_come_apart(body)
 		else:
 			_after(PackedInt32Array([p]))
+
+## Does the part hang loose at this point already: cracked there, or only standing on the floor?
+## The hook asks: it takes such a piece along, while a sound wall carries whoever hangs on it.
+func loose_at(at_world: Vector3, body: Node) -> bool:
+	var at := _where_is(body).affine_inverse() * at_world
+	var s := _slot_of(body)
+	var p := -1
+	var best := 1.0
+	for i in near(at, 1.0):
+		if role[i] == TRIM or (state[i] != CUT and slot[i] != s):
+			continue
+		var d := at.distance_to(at.clamp(box[i].position, box[i].end))
+		if d < best:
+			best = d
+			p = i
+	if p < 0:
+		return false
+	var k := kind[p]
+	if k.n < 2:
+		return role[p] == PROP or (role[p] != GLASS and wear[p] >= k.hp * 0.5)
+	var bt: Bits = bits.get(p)
+	if bt == null:
+		return false
+	var q := rest[p].affine_inverse() * at
+	var c := -1
+	best = INF
+	for i in k.n:
+		if bt.where[i] == s and q.distance_squared_to(k.mid[i]) < best:
+			best = q.distance_squared_to(k.mid[i])
+			c = i
+	return c >= 0 and bt.hurt[c] >= k.hp * CHUNK_HP * 0.35
 
 ## Pulls a chunk out towards a point. Sound concrete does not let go; cracked parts, walls, glass
 ## and furniture do.
