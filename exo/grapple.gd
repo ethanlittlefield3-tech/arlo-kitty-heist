@@ -8,6 +8,8 @@ extends Node
 enum State { READY, FLYING, HELD, HAULING, BACK }
 
 const MASK := Layers.WORLD | Layers.LOOSE | Layers.ROBOTS | Layers.SHOTS
+const EDGE := 3.4                    ## metres: a wall that ends this close over the hook is climbed
+const ARMS := 2.35                   ## so high over the feet the arms are sure to get an edge
 
 var exo: Exo
 var state := State.READY
@@ -34,6 +36,8 @@ var _strain: Object
 var _face := Vector3.ZERO            ## the hooked surface's normal, in its body's own space
 var _on: Node3D
 var _thrown := false                 ## what hung on the cable is on its way, or let go
+var _lift := Vector3.ZERO            ## it holds on this far from the hook: over it is an edge
+var _held := Vector3.ZERO            ## the part of that which counted a tick ago: none in a swing
 
 func holding() -> bool:
 	return state == State.HELD
@@ -211,6 +215,9 @@ func _bite() -> void:
 	_on = can_hit.get("collider") as Node3D
 	_face = _on.global_basis.inverse() * (can_hit.normal as Vector3) if _on != null else Vector3.ZERO
 	reeling = 1.0
+	_lift = _edge_over(at, can_hit.normal)
+	_held = _lift
+	at += _lift
 	rope = exo.chest().distance_to(at)
 	var n := (at - exo.chest()).normalized()
 	var v := exo.velocity - (grip.vel() as Vector3)
@@ -265,9 +272,9 @@ func _follow_haul() -> void:
 
 func _pull(dt: float) -> void:
 	_t += dt
-	var a: Vector3 = grip.pos()
+	hook_at = grip.pos()
+	var a := hook_at + _lift * reeling
 	var av: Vector3 = grip.vel()
-	hook_at = a
 	var to := a - exo.chest()
 	var dist := maxf(to.length(), 0.01)
 	var n := to / dist
@@ -309,6 +316,40 @@ func _perch(a: Vector3) -> Vector3:
 		return a + Vector3.UP * (exo.tune.height * 0.6 + 0.1)
 	return a + Vector3.DOWN * exo.tune.hang
 
+## When the wall ends a little over the hook, somebody who hooked it there wants to be on top. So
+## the suit is pulled up that much further, to where the arms get the edge. The same for a hook in
+## the underside of something, close to its rim. Answers how far, from the hook; zero for no edge.
+func _edge_over(at: Vector3, normal: Vector3) -> Vector3:
+	if normal.y > 0.5:
+		return Vector3.ZERO
+	var way := -Vector3(normal.x, 0.0, normal.z)
+	var back := 0.0
+	if normal.y < -0.5:
+		way = Vector3(at.x - exo.global_position.x, 0.0, at.z - exo.global_position.z)
+		for far: float in [0.4, 0.9, 1.5]:
+			var rim := at - way.normalized() * far
+			if exo.ray(rim + Vector3.DOWN * 0.2, rim + Vector3.UP * EDGE).is_empty():
+				back = far
+				break
+		if back == 0.0:
+			return Vector3.ZERO
+	if way.length() < 0.1:
+		return Vector3.ZERO
+	way = way.normalized()
+	for deep: float in [0.15, 0.5]:
+		var on := at + way * (deep - back * 0.5)
+		var top := exo.ray(on + Vector3.UP * EDGE, on)
+		if top.is_empty() or top.normal.y < 0.8:
+			continue
+		# Inside a wall of many blocks a ray finds edges that are none: over a real one it is free.
+		var free := Vector3(at.x, top.position.y + 0.35, at.z) - way * (0.5 + back)
+		if not exo.ray(free, free + way * (deep + back + 0.9)).is_empty() or not exo.fits(top.position + Vector3.UP * 0.05 + way * 0.3):
+			continue
+		if back > 0.0:
+			_face = _on.global_basis.inverse() * -way
+		return Vector3.UP * maxf(top.position.y - at.y + 0.45 + exo.tune.height * 0.6 - ARMS, 0.0) - way * back
+	return Vector3.ZERO
+
 ## The hooked surface's normal now (it may be a robot that turns).
 func facing() -> Vector3:
 	return (_on.global_basis * _face).normalized() if is_instance_valid(_on) else Vector3.ZERO
@@ -327,10 +368,13 @@ func constrain(dt: float) -> void:
 	if state != State.HELD or hanging or grip == null or not grip.alive():
 		taut = move_toward(taut, 0.0, dt * 5.0)
 		return
-	var a: Vector3 = grip.pos()
-	var av: Vector3 = grip.vel()
 	var c := exo.chest()
+	var a := (grip.pos() as Vector3) + _lift * reeling
+	var av: Vector3 = grip.vel()
 	var dist := c.distance_to(a)
+	if _lift != Vector3.ZERO:
+		rope += dist - c.distance_to((grip.pos() as Vector3) + _held)     # looking away from the edge is no pull
+		_held = _lift * reeling
 	rope = clampf(minf(rope, dist), exo.tune.hang, exo.tune.hook_range * 1.2)
 	if not exo.on_foot and exo.velocity.y < 4.0:
 		# Close to the street: wind in a little, so a swing clears the ground instead of dragging.
