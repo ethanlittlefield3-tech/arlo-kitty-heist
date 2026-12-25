@@ -32,8 +32,38 @@ func run() -> void:
 	var car := BigCar.park(&"sedan", Transform3D(Basis.IDENTITY, Vector3(-100, 5.05, 0)))
 	y.add_child(car)
 	y.exo.global_position = Vector3(-20, 0.1, 30)
-	t.call_now()
+	# Something loose in the middle of the world, where a wagon must never pass.
 	await ticks(3)
+	var stones: Array[RigidBody3D] = []
+	for k in 12:
+		var stone := RigidBody3D.new()
+		var block := CollisionShape3D.new()
+		block.shape = BoxShape3D.new()
+		stone.add_child(block)
+		stone.mass = 200.0
+		stone.collision_layer = Layers.LOOSE
+		stone.collision_mask = Layers.LOOSE_MASK
+		stone.position = Vector3(-1.4 + 1.4 * (k % 3), 0.5 + 1.0 * (k / 6), -5.0 + 3.0 * (k / 3))
+		y.add_child(stone)
+		stones.append(stone)
+	await ticks(20)
+	t.call_now()
+	var fastest := 0.0
+	var slowest := 0.0
+	var after := 0
+	for i in 120:
+		var t0 := Time.get_ticks_usec()
+		await ticks(1)
+		slowest = maxf(slowest, (Time.get_ticks_usec() - t0) / 1000.0)
+		for q in stones:
+			fastest = maxf(fastest, q.linear_velocity.length())
+		after += 1 if t.running else 0
+		if after > 15:
+			break
+	print("slowest tick while the train is put together: %.1f ms" % slowest)
+	check(fastest < 8.0, "A new train throws nothing in the middle of the city (%.1f m/s)" % fastest)
+	for q in stones:
+		q.queue_free()
 	check(t.running and t.wagons.size() == 6, "A train of six comes when it is called")
 	near(t.wagons[1].global_position.distance_to(t.wagons[0].global_position), TrainLook.GAP, 0.05, "The wagons follow each other")
 	await ticks(60 * 5)
@@ -69,7 +99,7 @@ func run() -> void:
 	check(down >= 3, "They pile up in the street (%d of 6)" % down)
 	check(not is_instance_valid(under) or under.dead, "The robot in the street is under it (%s)" % (under.hull if is_instance_valid(under) else -1.0))
 	t.call_now()
-	await ticks(5)
+	await ticks(60)
 	check(not t.running, "On broken rails no second train comes")
 	a.queue_free()
 
