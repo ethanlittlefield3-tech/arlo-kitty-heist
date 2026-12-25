@@ -30,6 +30,7 @@ func _ready() -> void:
 	if a.has("measure") and EngineDebugger.is_active():
 		EngineDebugger.send_message("speed:step", [""])
 		EngineDebugger.send_message("speed:step", ["the fall"])
+	var stick := yardstick()
 	clock.clear()
 	Wreck.costs.clear()
 	Wreck.counting = true
@@ -58,6 +59,7 @@ func _ready() -> void:
 	sorted.sort()
 	var phys := clock.physics.duplicate()
 	phys.sort()
+	print("yardstick %.2f and %.2f ms (this machine changes its speed: compare only runs that are alike)" % [stick, yardstick()])
 	print("DROP %s: %d parts, went after %.2f s, most awake %d | scripts usual %.2f, 1 in 100 %.1f, worst %.1f ms, %d of %d ticks over 6 | physics %.2f, %.1f, %.1f" % [house.name, house.count, went[0] / 60.0, most,
 		sorted[sorted.size() / 2], sorted[int(sorted.size() * 0.99)], sorted[-1], over, sorted.size(), phys[phys.size() / 2], phys[int(phys.size() * 0.99)], phys[-1]])
 	for i in mini(int(a.get("top", "12")), order.size()):
@@ -65,6 +67,17 @@ func _ready() -> void:
 		print("  %6.2f s  scripts %5.1f physics %4.1f  %s" % [(t - went[0]) / 60.0, clock.scripts[t], clock.physics[t], _list(by.get(t, {}), 0.4)])
 	print("  in all: ", _list(sum, sum.values().max() * 0.03 if not sum.is_empty() else 0.0))
 	get_tree().quit()
+
+## How long some fixed work takes on this machine right now.
+func yardstick() -> float:
+	var best := INF
+	for round in 5:
+		var t := Time.get_ticks_usec()
+		var x := Vector3.ONE
+		for i in 20000:
+			x = x.cross(Vector3(i, 1, 2)).normalized()
+		best = minf(best, (Time.get_ticks_usec() - t) / 1000.0)
+	return best
 
 func _list(d: Dictionary, least: float) -> String:
 	var names := d.keys()
