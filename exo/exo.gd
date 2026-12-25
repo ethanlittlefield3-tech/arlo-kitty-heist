@@ -48,6 +48,7 @@ const SOLID := Layers.WORLD | Layers.LOOSE | Layers.ROBOTS
 const THROUGH_KG := 2500.0       ## the heaviest piece that swings aside when it goes through a wall
 const RIDE := 0.1                ## seconds it stands on a light thing that moves before that takes it along
 const RIDE_KG := 900.0           ## what is this heavy (a car, a train) does so at once
+const SOFT := 2.1                ## metres a second: feet that go up or down faster leave the eye behind
 
 @export var tune: ExoTune
 
@@ -94,6 +95,7 @@ var left_pose: StringName = &""
 ## Feet at the last two ticks: the eye draws between them.
 var feet_was := Vector3.ZERO
 var feet_now := Vector3.ZERO
+var _hopped := Vector3.ZERO          ## how far a step has taken the feet from under the eye in this tick
 
 var _moved := false              ## put somewhere else since the last step
 var _ride := 0.0                 ## seconds it has been standing on something that moves
@@ -408,10 +410,15 @@ func _physics_process(dt: float) -> void:
 		_fall(dt)
 		grapple.constrain(dt)
 		_plow()
+		var stood := on_foot
 		if not _step_up(dt):
 			_try_mantle()
 		_move(dt)
-	feet_was = feet_now
+		if stood and on_foot:
+			_soften(dt)
+	# What went too quickly for the eye is in `eye.over`: the picture goes on from where it was.
+	feet_was = feet_now + _hopped
+	_hopped = Vector3.ZERO
 	feet_now = global_position
 	_remember_safe(dt)
 	sounds.tick(dt)
@@ -1077,9 +1084,24 @@ func _step_up(dt: float) -> bool:
 	var rise := t.origin.y - global_position.y
 	if rise < 0.01:
 		return false
-	eye.step_over(t.origin - global_position - hv * dt)
+	_hop(t.origin - global_position - hv * dt)
 	global_position = t.origin
 	return true
+
+## The feet go up or down there at once, the eye and the body come after them: over a high one
+## slower, as 450 kg have to be heaved up.
+func _hop(by: Vector3) -> void:
+	_hopped += by
+	eye.step_over(by)
+	eye.over.hz = lerpf(5.0, 3.2, clampf(absf(eye.over.x.y) / 0.5, 0.0, 1.0))
+
+## A kerb under the round bottom of the suit is up in two ticks, and down again in as many: more
+## than `SOFT` in one tick is for the eye to come after. What carries the suit takes it along.
+func _soften(dt: float) -> void:
+	var up := global_position.y - feet_now.y - _hopped.y - get_platform_velocity().y * dt
+	var most := SOFT * dt
+	if absf(up) > most and absf(up) < tune.step + 0.1:
+		_hop(Vector3(0.0, up - signf(up) * most, 0.0))
 
 ## An edge in reach while in the air (or a chest-high block in the way on foot): the arms go over it.
 func _try_mantle() -> void:

@@ -44,6 +44,7 @@ var _yaw := 0.0                          ## chest
 var _hip_yaw := 0.0
 var _lean := ExoSpring.new(2.4, 0.85)    ## x forward, z to the right, radians
 var _give := 0.0                         ## metres the hips are lower than standing
+var _low := 0.0                       ## and how far more the hips are down, so that both legs reach
 var _body := Transform3D.IDENTITY        ## the spine from the hips up, before the legs pull it down
 var _down: Array[bool] = [true, true]
 var _at: Array[Vector3] = [Vector3.ZERO, Vector3.ZERO]      ## the ball of each foot, in the world
@@ -176,6 +177,7 @@ func stand() -> void:
 	_hip_yaw = _yaw
 	_lean.rest()
 	_give = 0.0
+	_low = 0.0
 	_v_was = exo.velocity
 	_seen_at = exo.feet_now
 	_s_was = exo.stride()
@@ -219,12 +221,13 @@ func _process(dt: float) -> void:
 	var flat := Vector2(v.x, v.z).length()
 	_choose(flat)
 	_turn_hips(v, flat, dt)
-	_body = _pose_body(at, v, flat, dt)
+	# Over a kerb the feet are quicker than the rest: the body comes up with the eye.
+	_body = _pose_body(at + exo.eye.over.x, v, flat, dt)
 	if _go == Go.AIR:
 		_in_air(_body, dv, dt)
 	else:
 		_on_foot_now(at, _body, v, flat, floor_v, dt)
-	_draw_body(_body)
+	_draw_body(_body, dt)
 
 func _choose(flat: float) -> void:
 	var was := _go
@@ -537,20 +540,22 @@ func _landing_in() -> float:
 func _foot_basis(f: int) -> Basis:
 	return Basis(Vector3.UP, _face[f]) * Basis(Vector3.RIGHT, _tip[f])
 
-func _draw_body(body: Transform3D) -> void:
+func _draw_body(body: Transform3D, dt: float) -> void:
 	var ankle: Array[Vector3] = [Vector3.ZERO, Vector3.ZERO]
 	for f in 2:
 		ankle[f] = _at[f] - _foot_basis(f) * BALL
-	# Hips no higher than the legs reach.
+	# Hips no higher than the legs reach. They never go there at once: over an edge a leg hangs for a
+	# moment instead.
+	var low := 0.0
 	if _go != Go.AIR:
-		var low := 0.0
 		for f in 2:
 			var j := _joint(f, body)
 			var d := Vector2(j.x - ankle[f].x, j.z - ankle[f].z).length()
 			var high := sqrt(maxf(0.04, REACH * REACH - d * d))
 			if _down[f] or _go == Go.SKID or _step_t[f] >= 0.0:
 				low = maxf(low, j.y - ankle[f].y - high)
-		body.origin.y -= minf(low, 0.5)
+	_low = move_toward(_low, minf(low, 0.5), dt * (2.6 if low > _low else 1.6))
+	body.origin.y -= _low
 	var turn := Basis(Vector3.UP, _hip_yaw)
 	var tilt := body.basis if _go == Go.AIR else turn * Basis.from_euler(Vector3(-_lean.x.x * 0.4, 0.0, -_lean.x.z * 0.4))
 	lap.transform = Transform3D(tilt, body.origin)

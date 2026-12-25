@@ -31,6 +31,9 @@ A press that comes a little early still counts as soon as it can be done: a jump
 | `grapple.holding()`, `.hauling()`, `.holds(thing)`, `.anchor()` | on the cable; pulling something; is this thing on the hook; where the hook sits |
 | `plate.covers()`, `.level()`, `.spend()`, `.fold()` | is it up in front; how full, 0 to 1; takes what it kept out of it; folds it at once |
 | `pile.gift` | seconds in which the next click is a full ram |
+| `pile.now()`, `beat_in`, `beat_left`, `combo`, `timed` | the rhythm: is this the moment for the heavy third, how far off it is (INF: none due), how long it stays, which punch this is (1 to 3), was the third in time |
+| `has_hold_of(body)` | the suit itself, what hangs on its hook, on its cable or on its hand: its own blasts leave that alone. Never ask `get_collision_exceptions()`: it prints an error for every partner that is gone |
+| `grapple.hangs() -> Node3D` | the thing the hook sits in, or null |
 | `suit` | the suit's own body, see below |
 | `pose_l(name)` | `&"throw"` (a flick), `&"palm"`, `&"haul"`, `&""` |
 | `blast(at, radius, push, damage, kind, cone, half_angle)` | a shockwave from the exo |
@@ -46,7 +49,8 @@ A press that comes a little early still counts as soon as it can be done: a jump
 ## How it fights
 | Blow | How | `Hit` |
 | --- | --- | --- |
-| Jab | tap the pile | `pile` 20, push 1,100 |
+| Jab | tap the pile | `pile` 20, push 1,100. Faster than about 3.5 a second it is mashing: 12, no push, until he rests for half a second |
+| Heavy third | tap, tap, wait for the click, tap | after two jabs that landed: `pile` 70, `heavy`, a leap of up to 4 m, `open_up(1.4, &"stagger")` on a closed robot. The moment comes 0.32 s after the second and stays 0.34 s; 0.12 s too early still counts |
 | Ram | hold, let go: the suit throws itself at what is under the crosshair, up to 13 m | `pile` 45 to 140, push 3,500 to 11,000, stun 0.4 to 1.4, radius 0.5 to 1.5 |
 | Spike | a ram from 45% leaves it in the target: 5 points a second in a robot | `pile`, small |
 | Driven spike | strike the spike again | `spike` 170 to 260, push 6,000 to 14,000, radius 2.2, stun 1.6 |
@@ -55,10 +59,15 @@ A press that comes a little early still counts as soon as it can be done: a jump
 | Rebound Plate | hold; let go to let out what it kept | `rebound` 45 to 200 in a cone, 7 to 17 m; sends `catchable` shots back |
 | Plate ram | plate up, over 13 m/s | `slam` 1.6 a m/s |
 
+Openings: a full ram, a driven spike and the timed third are `heavy`. A ram into an open robot (`robot.is_open()`) counts 2.6 times and uses the opening up; `_enormous` in the pile shows it. A driven spike opens nothing, and the fall a big blow brings is no new opening for 1.5 s, so no button works by itself: ten seconds on closed armour (0.3) are worth 64 points by mashing, 330 by rhythm, 940 by holding, and 360 to 500 with one ram into an opening. `pile_beat(n)` tells 1 and 2 as they land, 3 at the moment, 0 when it is over.
 Speed counts: from 8 to 30 m/s every blow of the pile grows to twice its harm and push.
 
 ## What carries it
-What the suit stands on, climbs or hangs on takes it along, up to `tune.carry` (32 m/s). What spins or shoots off faster leaves it behind: the hook slips out, the climb ends without it. Whoever moves the suit with a thing's speed himself must keep to that too.
+What the suit stands on, climbs or hangs on takes it along, up to `tune.carry` (32 m/s). What spins or shoots off faster leaves it behind: the hook slips out, the climb ends without it. Whoever moves the suit with a thing's speed himself must keep to that too. A light thing under its feet (a kite, a crate) takes it along only after 0.1 s; a car or a train (900 kg or an `AnimatableBody3D`) at once.
+Pushes on the suit: `Phys.mass(exo)` is INF on purpose (nothing swings it about), so scale a push by `exo.tune.mass` and give it to `exo.kick` or `add_impulse`.
+
+## Over kerbs
+The feet go up and down at once, the eye and the body come after them (`eye.over`, a spring; `_hop` and `_soften` in `exo/exo.gd`). The picture goes from `feet_was` to `feet_now`, plus `eye.over.x`: whoever draws something at the suit's place between two ticks takes all three.
 
 ## Its own body
 `exo.suit` (`ExoSuit`, `exo/exo_suit.gd`) is made by the exo itself and only follows it: legs that walk on whatever ground there is, and a shadow that is the whole suit. The pilot sees the legs and the waist when looking down; hips, chest, head and upper arms are only a shadow for that eye.
