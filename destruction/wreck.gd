@@ -893,10 +893,12 @@ func _plough(d: Debris, v0: Vector3, w0: Vector3, v1: Vector3, dt: float) -> voi
 	var h := d.house
 	var com := d.global_position + st.center_of_mass
 	var stop := v1 - v0 + Vector3(0, 12.0 * dt, 0)
-	var force := stop.length() / (12.0 * dt) * d.kg
+	# What stops it gives way over a hand's breadth or two, so a slow bump is hardly more than its
+	# weight and a fall from ten metres is twenty times that.
+	var force := d.kg * (1.0 + stop.length_squared() / 7.2)
 	# Lying still it does not grind itself and the heap under it to dust.
 	var patient := 1.0 if stop.length_squared() > 1.0 or v0.length_squared() > 0.5 else 4.0
-	patient *= 1.0 + clampf((now - d.born - 5.0) * 0.6, 0.0, 5.0)
+	patient *= 1.0 + clampf((now - d.born - 5.0) * 0.4, 0.0, 3.0)
 	var at := PackedVector3Array()
 	var mine := PackedInt32Array()
 	var who: Array[Node] = []
