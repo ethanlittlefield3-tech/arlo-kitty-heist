@@ -397,6 +397,17 @@ func can_act() -> bool:
 	return stun_left <= 0.0 and not (react and react.busy)
 
 
+## Ask this right before an attack begins: two robots at most attack at the same moment, on the ground
+## and in the air together (`RobotTurns`). False: keep moving, and ask again. Not while it stands open.
+func may_attack() -> bool:
+	return not is_open() and RobotTurns.ask(self)
+
+
+## The attack is over, or came to nothing: the next one may.
+func attack_over() -> void:
+	RobotTurns.done(self)
+
+
 ## Water went over it: no more fire, and current finds it for a while.
 func douse() -> void:
 	if react:

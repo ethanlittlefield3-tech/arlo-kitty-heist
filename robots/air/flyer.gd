@@ -16,6 +16,8 @@ var lift := 2.4
 ## m/s2 it can change its speed with, sideways and up or down.
 var agility := 9.0
 var climb := 7.0
+## m/s it sinks with while it stands open.
+var sags := 5.0
 ## How hard it goes for the speed it wants: m/s2 for each m/s that is missing.
 var gain := 2.0
 ## Metres from its middle to where it would touch, and where that middle is on the core.
@@ -41,10 +43,6 @@ var want_dir := Vector3.FORWARD
 const _FLY_WAYS: Array[Vector2] = [Vector2(0.45, 0.0), Vector2(-0.45, 0.0), Vector2(0.9, 0.0), Vector2(-0.9, 0.0),
 	Vector2(1.4, 0.0), Vector2(-1.4, 0.0), Vector2(2.0, 0.0), Vector2(-2.0, 0.0), Vector2(0.0, 0.7), Vector2(0.0, 1.3)]
 const _FLY_LOOK := 7           ## ticks between two looks for a way
-const _FLY_TURN := 540         ## ticks one may keep its turn
-
-## Whose turn it is: robot -> the tick it began.
-static var _fly_turns: Dictionary = {}
 
 var _fly_wait := 0
 var _fly_goal := Vector3.INF
@@ -159,24 +157,6 @@ func room_to(from: Vector3, way: Vector3, far: float, thick: float) -> float:
 	return get_world_3d().direct_space_state.cast_motion(q)[0] * far
 
 
-## Asks for a turn to attack: only two of them come at the player at once, the others wait, so there
-## is always somebody to watch and somebody to go after. Give it back with `attack_over`.
-func may_attack() -> bool:
-	var now := Engine.get_physics_frames()
-	for r: Variant in _fly_turns.keys():
-		if not is_instance_valid(r) or r.dead or now - _fly_turns[r] > _FLY_TURN:
-			_fly_turns.erase(r)
-	if not _fly_turns.has(self):
-		if _fly_turns.size() >= 2:
-			return false
-		_fly_turns[self] = now
-	return true
-
-
-func attack_over() -> void:
-	_fly_turns.erase(self)
-
-
 ## What the target lost.
 func hurt_target(amount: float, kind: StringName, at: Vector3, dir: Vector3, push_ := 0.0) -> float:
 	return Hit.deal(target, Hit.make(kind, amount, at, dir, self, self, push_)) if is_instance_valid(target) else 0.0
@@ -215,8 +195,12 @@ func _move(dt: float) -> void:
 	var want := want_vel * react.pace
 	if stun_left > 0.0 and not is_hauled:
 		want = _reel()
+	var grip := 1.0
+	if stun_left <= 0.0 and is_open() and not is_hauled:
+		want = _falter(want)
+		grip = 0.5
 	var a := (want - core.linear_velocity) * gain
-	var flat := Vector3(a.x, 0.0, a.z).limit_length(agility)
+	var flat := Vector3(a.x, 0.0, a.z).limit_length(agility * grip)
 	_thrust(Vector3(flat.x, clampf(a.y, -climb, climb), flat.z), dt)
 	_turn(dt)
 
@@ -227,6 +211,14 @@ func _reel() -> Vector3:
 	var me := core.global_position
 	var t := Engine.get_physics_frames() / 60.0
 	return Vector3(sin(t * 2.3) * 1.3, clampf((ground_at(me) + reach * 0.4 + 1.6 - me.y) * 1.4, -6.0, 3.0), cos(t * 1.7) * 1.3)
+
+
+## Out of step (`open_up`) it lurches about and loses height, down into reach of somebody who stands
+## in the street. That is how a flyer shows it, and what makes the moment worth something.
+func _falter(want: Vector3) -> Vector3:
+	var me := core.global_position
+	var t := Engine.get_physics_frames() / 60.0
+	return Vector3(want.x * 0.3 + sin(t * 5.3) * 1.5, clampf((ground_at(me) + reach * 0.4 + 2.2 - me.y) * 1.3, -sags, 1.0), want.z * 0.3 + cos(t * 4.1) * 1.5)
 
 
 ## m/s2 it has to hold itself up against.
