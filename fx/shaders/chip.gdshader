@@ -1,5 +1,6 @@
 shader_type spatial;
 render_mode cull_back;
+#include "res://look/light.gdshaderinc"
 // A chip: rough stone, or bare steel, or glass that flashes when it turns into the sun.
 
 uniform vec3 sun_to = vec3(-0.82, 0.34, 0.46);
@@ -30,4 +31,5 @@ void fragment() {
 	vec3 v = normalize((INV_VIEW_MATRIX * vec4(VIEW, 0.0)).xyz);
 	float g = pow(max(dot(reflect(-v, n), sun_to), 0.0), 24.0);
 	EMISSION = sun_light * g * (glass * 5.0 + steel * 1.2);
+	LOOK_LIGHT;
 }

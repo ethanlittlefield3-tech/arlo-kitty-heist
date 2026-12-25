@@ -17,11 +17,12 @@ void vertex() {
 	float wide = max(width, pixel * 1.7);
 	float faint = sqrt(width / wide);
 	float len = max(length(along), wide * 1.6);
-	along = normalize(along) * len;
-	vec3 side = normalize(cross(along, to_eye)) * wide;
+	along = along / max(length(along), 0.0001) * len;
+	vec3 side = cross(along, to_eye);
+	side = side / max(length(side), 0.0001) * wide;         // seen exactly end on it is nothing, never an impossible number
 	VERTEX = mid + side * (UV.x - 0.5) * 2.0 + along * (0.5 - UV.y);
 	float hot = INSTANCE_CUSTOM.x;
-	tone = mix(vec3(1.0, 0.16, 0.03), mix(vec3(1.0, 0.5, 0.14), vec3(1.0, 0.9, 0.7), smoothstep(0.55, 1.0, hot)), smoothstep(0.05, 0.6, hot));
+	tone = mix(vec3(1.0, 0.16, 0.03), mix(vec3(1.0, 0.42, 0.09), vec3(1.0, 0.74, 0.38), smoothstep(0.55, 1.0, hot)), smoothstep(0.05, 0.6, hot));
 	tone = mix(tone, vec3(1.0), COLOR.a) * COLOR.rgb * INSTANCE_CUSTOM.y * faint;
 	kind = step(2.5, INSTANCE_CUSTOM.z) * (1.0 - COLOR.a);
 	own = float(INSTANCE_ID) * 0.37;
@@ -30,7 +31,9 @@ void vertex() {
 void fragment() {
 	float u = (UV.x - 0.5) * 2.0;
 	float line = exp(-u * u * 16.0) + 0.10 * exp(-u * u * 3.5) * (1.0 - u * u);
-	float tail = smoothstep(0.0, 0.05, UV.y) * pow(1.0 - UV.y, 1.3);
+	// The very last pixel can lie a hair past the end. The root of less than nothing is no number, and the glow
+	// makes a white ball with a black heart of it.
+	float tail = smoothstep(0.0, 0.05, UV.y) * pow(max(1.0 - UV.y, 0.0), 1.3);
 	tail *= mix(1.0, 0.25 + 0.75 * step(0.45, fract(UV.y * 3.3 + own)), kind);
 	ALBEDO = tone * line * tail;
 }

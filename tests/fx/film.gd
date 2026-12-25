@@ -17,20 +17,61 @@ var _struck := false
 func _init() -> void:
 	super()
 	Game.headless = true
-	RenderingServer.render_loop_enabled = false
+	draw(false)
+
+## Turning the render loop off is not enough: Godot still draws a whole picture in every frame in which a
+## mesh or a picture was made or let go (4.8, Main::iteration), and in this game that is nearly every one.
+func draw(on: bool) -> void:
+	RenderingServer.render_loop_enabled = on
+	var root := (Engine.get_main_loop() as SceneTree).root.get_viewport_rid()
+	RenderingServer.viewport_set_update_mode(root, RenderingServer.VIEWPORT_UPDATE_ALWAYS if on else RenderingServer.VIEWPORT_UPDATE_DISABLED)
+
+func shot(name_of: String) -> void:
+	if Game.headless:
+		return
+	draw(true)
+	for i in 2:
+		await RenderingServer.frame_post_draw
+	get_viewport().get_texture().get_image().save_jpg(out_dir.path_join(name_of + ".jpg"), 0.9)
+	draw(false)
+
+## As every play run waits, but nothing is drawn meanwhile.
+func standing() -> bool:
+	for i in 1200:
+		await get_tree().process_frame
+		if is_instance_valid(Game.exo) and Game.exo.is_inside_tree():
+			await ticks(20)
+			return true
+	return false
 
 func play() -> void:
 	title = "fx-film"
 	print("the game stands after %.1f s" % (Time.get_ticks_msec() * 0.001))
 	Game.headless = DisplayServer.get_name() == "headless"
-	RenderingServer.render_loop_enabled = false
 	await wait(1.5)                      # the map of shade is made in the first second
 	bot.on = false
 	Game.exo.set(&"no_harm", true)
 	Game.exo.pile_hit.connect(func(_h: Variant) -> void: _struck = true)
+	if not Game.headless:
+		await _first_look()
 	await _acts(names_in("only"))
 	if Game.args.has("stay"):
 		await _stay()
+
+## The first time a thing is drawn its shader is the big slow one: a few tiny pictures, until the quick ones are made.
+func _first_look() -> void:
+	var v := get_viewport()
+	var was := v.scaling_3d_scale
+	v.scaling_3d_scale = 0.1
+	draw(true)
+	for i in 6:
+		var from := Time.get_ticks_msec()
+		await RenderingServer.frame_post_draw
+		print("tiny picture %d: %.1f s" % [i, (Time.get_ticks_msec() - from) * 0.001])
+		if i == 1:
+			OS.delay_msec(3000)
+	v.scaling_3d_scale = was
+	draw(false)
 
 func _acts(names: Array[StringName]) -> void:
 	for act in names:
@@ -70,12 +111,13 @@ func _stay() -> void:
 
 ## Takes up what has changed in the effects since the game started.
 func _newest() -> void:
-	var code := FileAccess.get_file_as_string("res://fx/fx.gd")
-	var script: GDScript = Fx.get_script()
-	if script.source_code != code:
-		script.source_code = code
-		if script.reload(true) == OK:
-			Fx.call(&"_learn")
+	for at: Object in [Fx.marks, Fx.sunlight, Fx]:
+		var script: GDScript = at.get_script()
+		var code := FileAccess.get_file_as_string(script.resource_path)
+		if script.source_code != code:
+			script.source_code = code
+			if script.reload(true) == OK and at == Fx:
+				Fx.call(&"_learn")
 	for f in DirAccess.get_files_at("res://fx/shaders"):
 		if f.ends_with(".gdshader"):
 			var shader: Shader = load("res://fx/shaders/" + f)
@@ -118,8 +160,13 @@ func _wall_from(from: Vector3, toward: Vector3, high := 2.4) -> Dictionary:
 	var a := from + Vector3.UP * high
 	return Phys.ray(Game.exo, a, a + (toward - from).normalized() * 80.0, Layers.WORLD)
 
-func _hold(action: StringName, secs: float) -> void:
-	bot.press(action, secs)
+## The same, a few metres further along when an earlier act has taken that one out.
+func _whole_wall() -> Dictionary:
+	for i in 8:
+		var w := _wall_from(_spot() + Vector3(5.0 * i, 0, 0), _toward() + Vector3(5.0 * i, 0, 0))
+		if not w.is_empty() and w.position.distance_to(_spot()) < 45.0:
+			return w
+	return {}
 
 # --- the acts -----------------------------------------------------------------
 
@@ -132,7 +179,7 @@ func _toward() -> Vector3:
 	return Vector3(float(s[0]), 0.2, float(s[1]))
 
 func _ram() -> void:
-	var w := _wall_from(_spot(), _toward())
+	var w := _whole_wall()
 	if w.is_empty():
 		result(false, "No wall there")
 		return

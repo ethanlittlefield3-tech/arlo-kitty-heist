@@ -16,7 +16,7 @@ export VK_ICD_FILENAMES=${VK_ICD_FILENAMES:-/usr/share/vulkan/icd.d/lvp_icd.json
 one() {
   local act=$1; shift
   timeout -k 5 "${LIMIT:-240}" xvfb-run -a -s "-screen 0 ${SIZE}x24" "$G" --path . --windowed --resolution "$SIZE" --rendering-driver vulkan \
-    --audio-driver Dummy --fixed-fps 60 res://tests/play/play.tscn -- --do=../../fx/film --only="$act" --out="$OUT" --tag="$act" "$@" >"$OUT/$act.log" 2>&1
+    --audio-driver Dummy --fixed-fps 60 ${GODOT_MORE:-} res://tests/play/play.tscn -- --do=../../fx/film --only="$act" --out="$OUT" --tag="$act" "$@" >"$OUT/$act.log" 2>&1
   grep -E "SCRIPT ERROR|FAIL|ERROR:" "$OUT/$act.log" | sort | uniq -c | head -8
   echo "$act: $(ls "$OUT" | grep -c "^$act-[0-9]*.jpg") pictures"
 }
