@@ -12,7 +12,7 @@ static func _mat(key: StringName, path: String) -> ShaderMaterial:
 	if not _m.has(key):
 		var m := ShaderMaterial.new()
 		m.shader = load(path)
-		for p in [["t_alb", "arch_alb.webp"], ["t_nrm", "arch_nrm.webp"], ["t_orm", "arch_orm.webp"], ["t_grime", "grime.png"]]:
+		for p in [["t_alb", "arch_alb.webp"], ["t_nrm", "arch_nrm.webp"], ["t_orm", "arch_orm.webp"], ["t_grime", "grime.png"], ["t_cracks", "cracks.png"]]:
 			m.set_shader_parameter(p[0], load("res://city/textures/" + p[1]))
 		m.resource_name = key
 		_m[key] = m

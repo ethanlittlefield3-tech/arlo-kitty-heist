@@ -17,7 +17,9 @@ extends Node
 ## the materials fall back to Godot's own light.
 ##
 ##   LightVolume.begin(), LightVolume.rest()    the block goes up, and goes away (city/sky/sky.gd)
-##   LightVolume.add_lamp(at, size, light)      a lamp that belongs to no building part (before it starts)
+##   LightVolume.add_lamp(at, size, light)      a lamp that belongs to no building part (before it starts);
+##                                              it answers with the lamp's number
+##   LightVolume.lamp_out(number)               it was smashed, or is no longer there
 ##   await LightVolume.wait()                   until the first light has been worked out (behind a cover)
 ##   ... -- --light                             use it although no card is there (pictures in software)
 
@@ -48,7 +50,7 @@ const SURFACE: Array[Color] = [
 	Color(0.23, 0.23, 0.22), Color(0.18, 0.17, 0.16), Color(0.40, 0.36, 0.30), Color(0.26, 0.13, 0.06), Color(0.28, 0.27, 0.28),
 	Color(0.29, 0.28, 0.25), Color(0.15, 0.10, 0.05), Color(0.07, 0.07, 0.07), Color(0.38, 0.34, 0.15), Color(0.15, 0.15, 0.16),
 	Color(0.22, 0.10, 0.07), Color(0.22, 0.22, 0.21), Color(0.31, 0.30, 0.27), Color(0.05, 0.05, 0.05), Color(0.33, 0.28, 0.23),
-	Color(0.09, 0.10, 0.03), Color(0.19, 0.18, 0.17), Color(0.25, 0.23, 0.20), Color(0.3, 0.3, 0.3), Color(0.3, 0.3, 0.3),
+	Color(0.09, 0.10, 0.03), Color(0.19, 0.18, 0.17), Color(0.25, 0.23, 0.20), Color(0.80, 0.80, 0.80), Color(0.3, 0.3, 0.3),
 	Color(0.3, 0.3, 0.3), Color(0.3, 0.3, 0.3)]
 
 static var now: LightVolume
@@ -92,7 +94,9 @@ var _is := 0                                # which block this is: a sum over al
 var _torn := {}                         # blocks whose walls have to be put in again
 var _broken := {}                       # blocks whose walls are no longer those of the whole block
 var _moved := {}                        # blocks whose light is no longer that of the whole block
-var _dark := {}                         # lamps that went out with their part: lamp -> [house, part]
+var _dark := {}                         # lamps that went out: lamp -> [house, part], or [] when it hung on none
+var _out := PackedInt32Array()          # lamps that hung on no part, on their way out
+var _more_from := 0                     # the number of the first of those
 var _queue: Array[PackedInt32Array] = []    # blocks that wait for light, by place in the queue
 var _waits := PackedByteArray()         # per block: its place in the queue + 1, 0 = its light is right
 var _rounds := PackedByteArray()        # per block: rounds done
@@ -105,8 +109,15 @@ var _pace := 0.0                        # blocks the card does in a millisecond,
 var _measure := true
 var _began := 0                         # when the first round began
 
-static func add_lamp(at: Vector3, size: Vector3, light: Color) -> void:
+static func add_lamp(at: Vector3, size: Vector3, light: Color) -> int:
 	_more_lamps.append([at, size, light])
+	return _more_lamps.size() - 1
+
+static func lamp_out(number: int) -> void:
+	if is_instance_valid(now) and now._live and not now._resting and number >= 0 and number < _more_lamps.size():
+		now._out.append(number)
+		for b in _blocks_in(AABB(_more_lamps[number][0], Vector3.ZERO)):
+			now._torn[b] = true
 
 ## The block goes up in this frame. The first time everything is worked out, after that only what
 ## was broken when the last one went away.
@@ -197,6 +208,7 @@ func _gather() -> void:
 	else:
 		for h in _standing():
 			_take_house(h)
+	_more_from = _lamp_rows.size() / 12
 	for l in _more_lamps:
 		_add_lamp(l[0], l[1], l[2])
 	_lamp_count = _lamp_rows.size() / 12
@@ -234,11 +246,14 @@ func _again() -> void:
 		c.clear()
 	for id: int in _dark:
 		var where: Array = _dark[id]
+		if where.is_empty():
+			continue
 		if not _lamps_in[where[0]].has(where[1]):
 			_lamps_in[where[0]][where[1]] = PackedInt32Array()
 		_lamps_in[where[0]][where[1]].append(id)
 	RenderingServer.call_on_render_thread(_lamps_on.bind(_dark.keys()))
 	_dark = {}
+	_out.clear()
 	_torn.merge(_broken)
 	_broken = {}
 	for i in RINGS:
@@ -256,7 +271,7 @@ func _forget() -> void:
 	_bunches.clear(); _houses.clear(); _first.clear(); _cuts.clear(); _lamps_in.clear()
 	_in.clear(); _in.resize(ALL_BLOCKS)
 	_walls.fill(0); _waits.fill(0); _rounds.fill(0)
-	_torn.clear(); _broken.clear(); _moved.clear(); _dark.clear()
+	_torn.clear(); _broken.clear(); _moved.clear(); _dark.clear(); _out.clear()
 	_queue.clear(); _queue.resize(RINGS)
 	_sweep = 0; _sweep_round = 0
 	_seen = Texture3DRD.new()
@@ -553,6 +568,11 @@ func _put_in_again() -> Array:
 	var list := PackedInt32Array()
 	var from := _count
 	var out := PackedInt32Array()
+	for id in _out:
+		if not _dark.has(_more_from + id):
+			_dark[_more_from + id] = []
+			out.append(_more_from + id)
+	_out.clear()
 	for b in now_:
 		_torn.erase(b)
 		blocks.append_array([b % BLOCKS.x, b / BLOCKS.x % BLOCKS.y, b / (BLOCKS.x * BLOCKS.y), 0])

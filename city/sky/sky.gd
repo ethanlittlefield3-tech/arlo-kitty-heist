@@ -38,10 +38,10 @@ func _ready() -> void:
 func _exit_tree() -> void:
 	LightVolume.rest()
 
-## Eyes that get used to the dark. In the open the picture is always the same: there the average is
-## over DAY. In a dark room it gets up to DARK times as bright, within a second or so.
-const DAY := 0.35
-const DARK := 2.6
+## Eyes that get used to the dark. In the open and in a lit room the picture is always the same: there
+## the average is over DAY. A dark room gets up to DARK times as bright, within a second or so.
+const DAY := 0.22
+const DARK := 2.4
 
 func _eye() -> CameraAttributesPractical:
 	var eye := CameraAttributesPractical.new()

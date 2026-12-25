@@ -129,6 +129,18 @@ func run() -> void:
 			right = right and not out.has(i)
 	check(gone > 0 and right, "the lamps on what fell went out, the others burn on (%d parts gone)" % gone)
 
+	# a lamp that hangs on nothing (furniture)
+	LightVolume._more_lamps.append([Vector3(-8.75, 2.0, -16.0), Vector3(0.2, 0.2, 0.2), Color.WHITE])
+	l._more_from = 5000
+	LightVolume.lamp_out(0)
+	LightVolume.lamp_out(0)
+	LightVolume.lamp_out(7)
+	check(l._torn.size() == 1, "a lamp that is smashed is noticed at once")
+	job = l.next_job()
+	check(job[0][4] == PackedInt32Array([5000]) and not (job[1] as PackedInt32Array).is_empty(), "it goes out, once, and the air round it is asked again")
+	while not l.quiet:
+		l.next_job()
+
 	# starting over: the same block goes up again
 	var broken := l._broken.size()
 	var moved := l._moved.size()
