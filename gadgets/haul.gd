@@ -37,6 +37,7 @@ var _kg := 1000.0
 var _heft := 0.4
 var _size := 1.0
 var _whole := false                   ## a robot hangs on it, not a single body
+var _seated := false                  ## its robot still holds it
 var _arm := 0.0                       ## from its middle to where the hook sits
 var _turn := 1.0
 var _t := 0.0
@@ -75,7 +76,8 @@ func begin(g: Grip) -> void:
 	cable.muzzle = exo.get(&"hand_l")
 	add_child(cable)
 	cable.link(Grip.on_exo(self, exo), g)
-	cable.only_drawn = _whole
+	_seated = _in_its_seat()
+	cable.only_drawn = _whole or _seated
 	cable.thickness = 0.04
 	cable.shake = 0.12
 	GadgetKit.mine(g.body, exo)
@@ -129,6 +131,13 @@ func _weigh() -> void:
 	_heft = GadgetKit.heft(_kg)
 	_size = GadgetKit.radius(grip.body)
 	_arm = minf(grip.pos().distance_to(_middle()), _size)
+
+
+## A part that its robot still holds, though it answers for itself: the Landlord's columns. The hook
+## pulls at it as hard as it can, but its seat says when it is out. The cable's own length does not:
+## who walks away with it would else draw the column through the air behind him, still seated.
+func _in_its_seat() -> bool:
+	return grip.rb is RobotPart and not (grip.rb as RobotPart).loose
 
 
 ## The exo is in the middle of the circle: what it swings goes past it, not into it.
@@ -211,8 +220,13 @@ func _physics_process(delta: float) -> void:
 	if _whole != grip.is_robot():
 		# The arm it hung on came off, or the robot fell apart: go on with what is left.
 		_weigh()
-		cable.only_drawn = _whole
 		_soften()
+	if _seated and not _in_its_seat():
+		# Out at last, and he may be far away by now: it is yanked in like anything else.
+		_seated = false
+		state = Is.YANK
+		_t = 0.0
+	cable.only_drawn = _whole or _seated
 	_t += delta
 	GadgetKit.way(grip.body, &"swing", 0.1)
 	var pivot := _pivot()
