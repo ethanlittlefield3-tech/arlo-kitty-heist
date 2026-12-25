@@ -76,7 +76,7 @@ static func _parcels(q: InsideRooms) -> void:
 		for n in 4: q.put(&"cage", s * (15.3 + q.r.randf_range(-0.2, 0.3)), -4.9 + n * 3.9, q.r.randf_range(-0.5, 0.5))
 		q.heap(&"sack", s * 16.2, 12.0, 6, 1.3); q.heap(&"sack", s * 8.9, -11.8, 5, 1.2); q.line(&"shelf", s * 17.4, -13.4, 4, 1.52)
 	for x in [-3.6, 0.0, 3.6]: var t := q.put(&"table_long", x, -10.6); q.on(t, &"trays", -1.2, 0.2); q.on(t, &"trays", 0.4, -0.2, 0.3); q.on(t, &"box", 1.2, 0.0, 0.2); q.drop(&"chair", x, -9.4, 0.0, T.ORANGE)
-	q.line(&"cards", 0.0, -13.3, 4, 1.55); q.line(&"locker", 0.0, 13.3, 6, 1.22, PI, T.TEAL * 2.0); q.heap(&"boxes", 0.0, 10.4, 7, 2.6); q.put(&"trolley", -4.8, 9.4, 0.5); q.put(&"trolley", 4.9, 10.0, 2.0); q.put(&"extinguisher", 6.6, 13.2)
+	q.line(&"cards", 0.0, -13.3, 4, 1.55); q.line(&"locker", 0.0, 13.3, 6, 1.22, PI, T.TEAL * 2.0); q.heap(&"boxes", 0.0, 9.8, 7, 2.2); q.put(&"trolley", -4.8, 9.4, 0.5); q.put(&"trolley", 4.9, 10.0, 2.0); q.put(&"extinguisher", 6.6, 13.2)
 
 ## Files up to the ceiling, 1.6 m apart: push one.
 static func _archive(q: InsideRooms) -> void:

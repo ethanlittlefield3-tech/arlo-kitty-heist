@@ -32,7 +32,7 @@ static func _deck(q: InsideRooms, l: int) -> void:
 	for i in 6: if (i + l) % 2 == 0: q.put(&"charger", q.f.mid(i, 0).x, -16.95)
 	for k in 5: if (k + l) % 2 == 0: q.put(&"charger", 20.45, q.f.mid(0, k).z, -PI / 2)
 	q.put(&"paydesk", -17.2, 6.4, PI / 2); q.put(&"bin", -17.2, 7.4); q.put(&"extinguisher", -13.3, 3.0); q.put(&"extinguisher", 7.6, -2.9)
-	for n in 5: q.drop(&"cone", -17.2 + n * 7.0, 0.4 + (n + l) % 3 * 1.2, 0.0, Color.WHITE, 1.0)
+	for n in 5: if l != 3 or n != 2: q.drop(&"cone", -17.2 + n * 7.0, 0.4 + (n + l) % 3 * 1.2, 0.0, Color.WHITE, 1.0)
 	q.drop(&"trolley", -4.0 + l * 3.0, 11.4, l * 1.3); q.drop(&"trolley", 16.8 - l * 2.2, -1.0, l * 2.1)
 	q.hang(&"sign_exit", -14.0 + 0.6, 10.5, PI / 2, Color.WHITE, 4.05); q.hang(&"sign_pay", 0.0 + 0.6, 0.0, PI / 2, Color.WHITE, 4.05)
 	if l == 1: for n in 5: q.put(&"motorcycle", -2.6 + n * 1.35, -15.4, PI / 2 + 0.2, [T.WHITE, T.RED, T.WHITE, T.TEAL * 2.0, T.MUSTARD][n])
@@ -43,7 +43,7 @@ static func _market(q: InsideRooms) -> void:
 	q.storey(2)
 	for n in 4:
 		var x := -3.4 + n * 2.9; var a := q.put(&"table", x, -12.6, 0.0); q.on(a, &"trays", 0.4, 0.0, 0.4); q.on(a, &"lamp_desk", -0.5, 0.1); q.drop(&"seat", x, -13.7, 0.0, T.CLOTH[n])
-		var b := q.put(&"table", x, -9.6, PI); q.on(b, &"screen", 0.2, 0.0, 2.8); q.drop(&"boxes", x + (1.4 if n < 3 else -1.4), -10.0, 0.4, Color.WHITE, 0.4)
+		var b := q.put(&"table", x, -9.6, PI); q.on(b, &"screen", 0.2, 0.0, 2.8); q.drop(&"boxes", x + (1.4 if n < 3 else 0.2), -10.0 if n < 3 else -11.1, 0.4, Color.WHITE, 0.3)
 	q.put(&"wardrobe", -6.2, -14.0, PI / 2, T.WALNUT); q.put(&"tallclock", -6.3, -12.2, PI / 2); q.put(&"piano", -5.6, -10.2, PI / 2 - 0.3, T.WALNUT); q.line(&"bookcase", 9.6, -13.2, 2, 1.32, -PI / 2, T.OAK); q.put(&"globe", 8.0, -14.6); q.put(&"bicycle", 7.2, -8.0, 0.3, T.RED); q.put(&"bicycle", 5.6, -7.4, 0.5, T.SKY); q.put(&"drums", 11.4, -9.4, -1.2); q.put(&"bust", 1.0, -15.6); q.put(&"sofa", 3.6, -15.8, 0.0, T.OLIVE * 1.6); q.put(&"easel", 6.6, -15.4, 0.3)
 
 ## Deck 3: somebody lives here.
