@@ -56,3 +56,4 @@ Sizes below: metres, x right, y up, -z forward, from the ground under the robot'
 - The Paver lays no wall under a ceiling, and what its own work shakes loose does not choke it.
 - Whoever stands on them is thrown off after 2.4 s.
 - Current dazes them once, then they drive out of it. On fire they look for water for 3 s, then fight on.
+- The truck turns round in several goes where a wall stands in its turning circle (`_turns_into_a_wall`).
