@@ -48,6 +48,12 @@ var _hooks: Dictionary[RobotPart, Array] = {}
 var _glow_sent := -1.0
 var _wreck := 0.0
 var _flash := 0.0
+var _crash_at := -99            # physics frame it last crashed into something
+var _crash_points := 0.0
+var _wave_at := -1              # physics frame of the last wave that reached it
+var _wave_by := 0
+var _wave_kind: StringName = &""
+var _wave_paid := 0.0           # what its hull lost by that one
 
 
 func _init() -> void:
@@ -105,13 +111,20 @@ func _part_hit(part: RobotPart, other: Node3D, impulse: float, at: Vector3, spee
 	var points := minf(impulse * speed * 0.5 / 3000.0, 600.0) * part.impact_scale
 	if points < part.impact_min:
 		return
+	# One fall hurts it once, not with every part that bounces after it. What it falls on feels each.
+	var now := Engine.get_physics_frames()
+	var bounce := not from_robot and now - _crash_at < 27 and points < _crash_points * 1.5
+	if not from_robot and not bounce:
+		_crash_at = now
+		_crash_points = points
 	var dir := (part.global_transform * part.center_of_mass - at).normalized()
 	var by: Node = other.robot if from_robot else null
 	if has_meta(&"by") and is_instance_valid(get_meta(&"by")):
 		by = get_meta(&"by")
 	var h := Hit.make(Hit.CRUSH, points, at, dir, by, other)
 	h.speed = speed
-	_part_hurt(part, h)
+	if not bounce:
+		_part_hurt(part, h)
 	if not from_robot:
 		var back := Hit.make(Hit.CRUSH, points, at, -dir, by if by else self, self, impulse)
 		back.speed = speed
@@ -122,11 +135,27 @@ func _part_hit(part: RobotPart, other: Node3D, impulse: float, at: Vector3, spee
 func _part_hurt(part: RobotPart, hit: Hit) -> float:
 	if dead:
 		return 0.0
-	if hit.push > 0.0:
+	# A wave reaches many of its parts in one tick. Each plate takes it, the whole robot takes it
+	# once: one push, and as much as the part lost that it met worst.
+	var from := hit.by.get_instance_id() if is_instance_valid(hit.by) else 0
+	var again: bool = hit.radius > 0.0 and _wave_at == Engine.get_physics_frames() and _wave_by == from and _wave_kind == hit.kind
+	if hit.push > 0.0 and not again:
 		part.push(hit.dir * hit.push, hit.at)
 	if hit.stun > 0.0:
 		stun(hit.stun)
-	var lost := hit.amount * (part.weak_scale if part.weak else part.armor)
+	var share := part.weak_scale if part.weak else part.armor
+	if hit.radius > 2.0:
+		# A wide wave finds no weak spot, that takes aim; but it goes round most armour. Not round a
+		# shield: what lets next to nothing through does so here too.
+		share = 1.0 if part.weak else (part.armor if part.armor < 0.25 else maxf(part.armor, 0.8))
+	var lost := hit.amount * share
+	if hit.radius > 0.0:
+		var worst := lost
+		lost = maxf(lost - _wave_paid, 0.0) if again else lost
+		_wave_paid = maxf(_wave_paid, worst) if again else worst
+		_wave_at = Engine.get_physics_frames()
+		_wave_by = from
+		_wave_kind = hit.kind
 	part.hp -= hit.amount
 	part.set_scorch(clampf(1.0 - part.hp / part.max_hp, 0.0, 1.0))
 	hull -= lost
