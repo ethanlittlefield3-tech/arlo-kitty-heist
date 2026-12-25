@@ -6,9 +6,9 @@ extends Node
 ##
 ##   left    TEAR    a part that can come off is under the crosshair: it comes off, into the hand
 ##           GUARD   else: the plate goes up and the palm opens; let go, and all of it goes back
-##   right   THROW   something is on the hook or in the left hand: a tap throws it, holding winds
+##   right   FINISH  a robot at its end stands close under the crosshair
+##           THROW   something is on the hook or in the left hand: a tap throws it, holding winds
 ##                   it up (or throws piece after piece), letting go sends it
-##           FINISH  a robot at its end stands close under the crosshair
 ##           HIT     else: the pile driver, a tap or a ram
 ##
 ## A press belongs to its job until it is let go. The exo makes one of these (`exo.hands`) and calls
@@ -31,7 +31,7 @@ const AGAIN := 0.2             ## seconds between two pieces while the button st
 var exo: Node3D
 ## The finishing moves (robots/finish/) put themselves here. Asked every tick, so quick answers:
 ##   offer(hand: StringName) -> Dictionary   what a press of that hand would do now, or {}:
-##                                           {what = TEAR or FINISH, body, at, name}; with
+##                                           {what = TEAR, FINISH or THROW, body, at, name}; with
 ##                                           held = true it also comes while guard is already held
 ##   go(offer: Dictionary)                   the press is yours
 ##   busy() -> bool                          both hands are yours until this is false
@@ -57,6 +57,7 @@ var _l_wait := false           ## pressed while the hand was busy: it still coun
 var _r_wait := false
 var _next := 0.0
 var _tapped := false           ## let go before the thing on the hook had arrived: throw it then
+var _theirs := false           ## the finishing moves have the right hand's press
 var _brief := 0                ## ticks a press that came early and is over already still lasts
 var _look := 0
 
@@ -77,7 +78,7 @@ func in_hand() -> bool:
 
 
 func busy() -> bool:
-	return is_instance_valid(moves) and moves.call(&"busy")
+	return is_instance_valid(moves) and moves.has_method(&"busy") and moves.call(&"busy")
 
 
 ## Forgets every press: the exo is down, or somewhere else.
@@ -161,27 +162,22 @@ func _right_hand(down: bool, taken: bool, dt: float) -> void:
 		_press_right(down)
 	elif not down:
 		_r_wait = false
-	match right:
-		THROW:
-			_throwing(down, dt)
-		FINISH:
-			if not down:
-				_set_right(&"")
-		HIT:
-			if not down and _brief <= 0:
-				_set_right(&"")
+	if right == THROW and not _theirs:
+		_throwing(down, dt)
+	elif not down and _brief <= 0:
+		_set_right(&"")
 
 
 func _press_right(down: bool) -> void:
 	_next = 0.0
 	_tapped = false
-	if full() or _coming():
-		_set_right(THROW)
-		return
 	var o := _offer(&"right")
-	if not o.is_empty():
-		_set_right(FINISH)
+	_theirs = not o.is_empty()
+	if _theirs:
+		_set_right(o.get("what", FINISH))
 		moves.call(&"go", o)
+	elif full() or _coming():
+		_set_right(THROW)
 	else:
 		_brief = 0 if down else 3
 		_set_right(HIT)
@@ -242,13 +238,13 @@ func _look_ahead() -> void:
 				mark.left = &"take"
 				mark.left_at = (body as Node3D).global_position
 	mark.right = &""
-	if full():
-		mark.right = THROW
-		return
 	var r := _offer(&"right")
 	if not r.is_empty():
-		mark.right = FINISH
+		mark.right = r.get("what", FINISH)
 		mark.right_at = r.get("at", Vector3.ZERO)
+		return
+	if full():
+		mark.right = THROW
 		return
 	var pile: Object = exo.get(&"pile")
 	if pile == null or not pile.has_method(&"find"):
@@ -263,7 +259,7 @@ func _look_ahead() -> void:
 # ------------------------------------------------------------ small
 
 func _offer(hand: StringName) -> Dictionary:
-	if not is_instance_valid(moves):
+	if not is_instance_valid(moves) or not moves.has_method(&"offer"):
 		return {}
 	return moves.call(&"offer", hand)
 

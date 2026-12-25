@@ -189,7 +189,6 @@ func fold() -> void:
 	if not up:
 		return
 	up = false
-	exo.free_l(&"plate")
 	_quiet()
 	exo.plate_down.emit()
 	Fx.play(&"plate_down", exo.palm_l.global_position, 0.6)

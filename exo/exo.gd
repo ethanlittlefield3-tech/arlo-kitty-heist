@@ -284,7 +284,7 @@ func take_hit(h: Hit) -> float:
 func respawn(to: Transform3D) -> void:
 	var at := to.origin
 	put(to)
-	eye.yaw = to.basis.get_euler().y
+	eye.yaw = to.basis.get_euler().y             # the way the spot looks, not on top of the old way
 	eye.pitch = 0.0
 	velocity = Vector3.ZERO
 	hull = tune.hull
