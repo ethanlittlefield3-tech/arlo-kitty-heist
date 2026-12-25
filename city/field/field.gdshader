@@ -43,13 +43,15 @@ void fragment() {
 		float r = distance(at, touches[i].xyz);
 		float w = 1.0 + 0.8 * powers[i];
 		float front = t * 26.0;
-		wave += powers[i] * exp(-pow((r - front) / (1.2 * w), 2.0)) * exp(-t * 1.7);
+		float off = (r - front) / (1.2 * w);                   // squared by hand: pow() of a negative number is undefined
+		wave += powers[i] * exp(-off * off) * exp(-t * 1.7);
 		glow += powers[i] * exp(-r / (2.2 * w)) * exp(-t * 2.4);
 	}
 	float foot = exp(-at.y / 1.4) * 0.55 + exp(-at.y / 7.0) * 0.10;
-	float edge = 1.0 - abs(dot(normalize(VIEW), normalize(NORMAL)));
+	float edge = max(1.0 - abs(dot(normalize(VIEW), normalize(NORMAL))), 0.0);
 	float along = pow(edge, 5.0);
-	float sweep = exp(-pow((fract(at.y / 60.0 - now * 0.045) - 0.5) * 34.0, 2.0)) * 0.05;
+	float band = (fract(at.y / 60.0 - now * 0.045) - 0.5) * 34.0;
+	float sweep = exp(-band * band) * 0.05;
 	float rim = open > 0.0 ? exp(-(ragged - at.y) / 1.6) * 1.8 : 0.0;
 	float want = near * 0.55 + wave + glow + foot + along * 0.14 + sweep + rim + 0.006;
 
