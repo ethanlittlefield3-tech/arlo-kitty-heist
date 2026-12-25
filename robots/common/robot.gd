@@ -57,6 +57,7 @@ var _hooks: Dictionary[RobotPart, Array] = {}
 var _glow_sent := -1.0
 var _wreck := 0.0
 var _flash := 0.0
+var _gape: Object               # sparks and steam, as long as it stands open
 var _crash_at := -99            # physics frame it last crashed into something
 var _crash_points := 0.0
 var _wave_at := -1              # physics frame of the last wave that reached it
@@ -196,7 +197,7 @@ func _part_hurt(part: RobotPart, hit: Hit) -> float:
 		Fx.play(&"robot_part_off", part.global_position, size, hit.dir)
 		part.break_off(hit.dir * part.mass * 4.0)
 	if hit.in_opening:
-		_use_opening()
+		_use_opening(hit)
 	return lost
 
 
@@ -233,7 +234,8 @@ func is_open() -> bool:
 
 func _say_open(why: StringName, seconds: float) -> void:
 	_was_open = true
-	Fx.play(&"robot_stagger", center(), size)
+	if motion == null:                 # RobotMotion shows and sounds it for as long as it lasts
+		Fx.play(&"robot_open", center(), size)
 	opened.emit(why, seconds)
 
 
@@ -253,7 +255,7 @@ func _in_the_opening(part: RobotPart, hit: Hit, share: float) -> float:
 
 
 ## One opening, one heavy blow.
-func _use_opening() -> void:
+func _use_opening(hit: Hit) -> void:
 	open_left = 0.0
 	_down_used = is_down()
 	_spent = 1.5

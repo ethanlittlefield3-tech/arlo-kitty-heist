@@ -3,6 +3,7 @@ render_mode unshaded, blend_add, depth_draw_never, cull_disabled, shadows_disabl
 
 uniform sampler2D shapes : filter_linear_mipmap, repeat_disable;     // 4 x 2: four flashes, a ring, a disc, a thick ring, a star
 uniform sampler2D depth_tex : hint_depth_texture, filter_nearest, repeat_disable;
+#include "res://fx/bank.gdshaderinc"
 varying flat vec3 tone;
 varying flat vec2 cell;
 varying flat float soft;
@@ -21,6 +22,9 @@ void vertex() {
 	vec2 q = UV - 0.5;
 	VERTEX = mid + ((r * c + u * s) * q.x + (u * c - r * s) * q.y) * size;
 	tone = COLOR.rgb * INSTANCE_CUSTOM.z;
+	if (banks > 0) {
+		tone *= 0.15 + 0.85 * exp(-0.6 * bank_all(CAMERA_POSITION_WORLD, -to_eye, distance(CAMERA_POSITION_WORLD, mid)));    // light finds its way through dust
+	}
 	cell = vec2(mod(INSTANCE_CUSTOM.x, 4.0), floor(INSTANCE_CUSTOM.x / 4.0)) * vec2(0.25, 0.5);
 	soft = faces_eye ? size * 0.12 : 0.03;
 }

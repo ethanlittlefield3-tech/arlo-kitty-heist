@@ -21,4 +21,5 @@ one() {
   echo "$act: $(ls "$OUT" | grep -c "^$act-[0-9]*.jpg") pictures"
 }
 export -f one; export G OUT SIZE
+[[ " $* " == *" --stay "* ]] && { one "$acts" "$@"; exit; }      # one game plays them all
 tr ',' '\n' <<<"$acts" | xargs -P "$JOBS" -I{} bash -c 'one "$@"' _ {} "$@"

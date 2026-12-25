@@ -18,6 +18,7 @@ uniform sampler2D shade_map : filter_linear, repeat_disable, hint_default_black;
 uniform vec4 shade_box = vec4(-200.0, -200.0, 400.0, 400.0);
 uniform vec4 blast_at[3];
 uniform vec4 blast_light[3];
+#include "res://fx/bank.gdshaderinc"
 
 varying flat vec3 sheet;      // layer, first frame, second frame
 varying flat float between;
@@ -29,6 +30,7 @@ varying vec3 above;           // what falls on it from above and from below
 varying vec3 below;
 varying float near_fade;
 varying float soft;
+varying float seen;           // through the big cloud in front of it
 
 void vertex() {
 	vec3 mid = MODEL_MATRIX[3].xyz;
@@ -72,6 +74,19 @@ void vertex() {
 		below = mix(below, light_from(at, vec3(0.0, -1.0, 0.0)), here);
 		sun = mix(sun, min(sun, smoothstep(0.05, 0.5, air.g / max(air.a, 0.05))), here);
 	}
+	seen = 1.0;
+	if (banks > 0) {
+		// A puff alone knows only its own light and dark. Inside a big cloud the sun has that to go through too,
+		// and deep enough in it, one sees the cloud and no longer the puff.
+		float deep = bank_all(VERTEX, sun_to, 90.0);
+		sun *= 0.82 * exp(-deep) + 0.18 * exp(-0.22 * deep);      // some of it finds its way through
+		deep = bank_all(VERTEX, vec3(0.0, 1.0, 0.0), 60.0);
+		above *= 0.25 + 0.75 * exp(-0.7 * deep);
+		below *= 0.15 + 0.85 * exp(-0.9 * deep);
+		vec3 way = VERTEX - CAMERA_POSITION_WORLD;
+		float len = length(way);
+		seen = exp(-0.8 * bank_all(CAMERA_POSITION_WORLD, way / max(len, 0.001), len));
+	}
 	vec3 l = vec3(dot(sun_to, pr), dot(sun_to, pu), dot(sun_to, f));
 	vec3 w = l * l;
 	vec3 plus = step(vec3(0.0), l);
@@ -98,7 +113,7 @@ void fragment() {
 	vec2 uv0 = (vec2(mod(sheet.y, 8.0), floor(sheet.y / 8.0)) + at) * cell;
 	vec2 uv1 = (vec2(mod(sheet.z, 8.0), floor(sheet.z / 8.0)) + at) * cell;
 	vec4 a = mix(texture(sheet_a, vec3(uv0, sheet.x)), texture(sheet_a, vec3(uv1, sheet.x)), between);
-	float alpha = a.a * COLOR.a * near_fade;
+	float alpha = a.a * COLOR.a * near_fade * seen;
 	if (alpha < 0.004) {
 		discard;
 	}
@@ -109,7 +124,7 @@ void fragment() {
 	alpha *= clamp((VERTEX.z - behind.z / behind.w) / soft, 0.0, 1.0);
 
 	float round_ = (a.r + b.r + a.g + b.b) * 0.25;
-	vec3 light = sun_light * (dot(a.rgb, lit_a) + dot(b.rgb, lit_b));
+	vec3 light = sun_light * 0.66 * (dot(a.rgb, lit_a) + dot(b.rgb, lit_b));       // dust in the sun is no lighter than the wall it was
 	light += above * (0.45 * a.g + 0.55 * round_) + below * b.g * 0.5;
 	light += sky * (0.35 + 0.65 * round_);
 	vec3 color = COLOR.rgb * light;
