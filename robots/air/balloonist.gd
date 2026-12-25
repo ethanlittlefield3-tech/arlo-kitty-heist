@@ -135,6 +135,7 @@ func _init() -> void:
 	super()
 	hud_name = "BALLOONIST"
 	max_hull = 240.0
+	chain_most = 0.55
 	size = 1.4
 	agility = 3.0
 	climb = 1.6
@@ -805,12 +806,13 @@ func _part_hurt(part: RobotPart, hit: Hit) -> float:
 func _take(part: RobotPart, hit: Hit) -> float:
 	if hit.by and hit.by_player():
 		set_meta(&"by", hit.by)
+	# The blow it was opened for. One is not the end of nine hundred kilos.
+	var most := INF
 	if is_open() and hit.by_player() and hit.kind in [Hit.PILE, Hit.SPIKE] and (hit.heavy or hit.amount >= HEAVY_BLOW):
-		# The blow it was opened for. One is not the end of nine hundred kilos.
 		hit.heavy = true
-		if part != bag:
-			hit.amount = minf(hit.amount, max_hull * OPEN_MOST / OPEN_HEAVY)
+		most = max_hull * OPEN_MOST / OPEN_HEAVY
 	if part != bag:
+		hit.amount = minf(hit.amount, most)
 		return super._part_hurt(part, hit)
 	if hit.kind == Hit.SLAM and hit.by_player() and hit.speed < LANDS:
 		# He came down on it: a cushion. Up there he may stand.
@@ -826,7 +828,7 @@ func _take(part: RobotPart, hit: Hit) -> float:
 	for v in _valves:
 		if v.position.distance_to(l) < 1.05 and hit.kind != Hit.SHOT and hit.amount >= 8.0:
 			_puncture(l, 2.0)
-			hit.amount = maxf(hit.amount, 60.0)
+			hit.amount = minf(maxf(hit.amount, 60.0), most)
 			part.weak = true
 			part.weak_scale = 0.65
 			var lost := super._part_hurt(part, hit)
@@ -847,6 +849,7 @@ func _take(part: RobotPart, hit: Hit) -> float:
 				_puncture(l, 1.2)
 		Hit.SHOT:
 			gas_cap = maxf(gas_cap - 0.006, 0.0)
+	hit.amount = minf(hit.amount, most)          # the hole is as big as the blow, the cab feels so much
 	return super._part_hurt(part, hit)
 
 

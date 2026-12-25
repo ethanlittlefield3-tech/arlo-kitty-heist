@@ -363,7 +363,7 @@ func _dies_with_cargo() -> void:
 	var b := _block(200.0, Vector3(10, 0, 10))
 	await _carrying()
 	var bird := m
-	Hit.deal(m.core, Hit.make(Hit.SPIKE, 900.0, m.global_position, Vector3.DOWN, exo))
+	bird.die()
 	await ticks(2)
 	check(bird.dead and bird.cargo == null, "It lets go of the cargo when it dies")
 	await ticks(150)

@@ -367,6 +367,17 @@ func rule_soft_bombs_have_a_fuse() -> void:
 	check(_off(c), "and takes the bomb beside it along")
 
 
+func rule_one_heavy_blow_is_not_the_end() -> void:
+	for where: StringName in [&"cab", &"bag"]:
+		var r := _one(Vector3(0, 20, 0), false)
+		await ticks(60)
+		r.open_up(2.0, &"jam")
+		var p: RobotPart = r.part(where)
+		Hit.deal(p, Hit.make(Hit.PILE, 200.0, p.global_transform * p.center_of_mass, Vector3.FORWARD, Game.exo, Game.exo))
+		check(not r.dead and r.hull01() > 0.4 and r.hull01() < 0.75, "a full ram in an opening, into the %s: it takes a good part of it, not all (%.2f left)" % [where, r.hull01()])
+		await ticks(5)
+
+
 func rule_valves_are_weak() -> void:
 	var r := _one(Vector3(0, 20, 0), false)
 	await ticks(30)

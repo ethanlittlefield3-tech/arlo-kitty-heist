@@ -2,12 +2,14 @@ extends PlayRun
 ## One robot at a time against one way of fighting, by the bot: can it be beaten that way, how
 ## long does it take, how much does it hurt the player, does it do anything to a player who only
 ## stands there. --kinds=... --ways=close,gadgets,shield,idle --limit=60
-## --ways=mash only hammers buttons: that must never be the quickest way.
+## --ways=hammer only runs up and clicks the punch as fast as it can: that must not win.
+## --ways=mash presses every button at random, with its eye on the weak spot.
 
 const WAYS := {
 	"close": [&"ram", &"ram", &"jabs", &"slam", &"swing_at"],
 	"gadgets": [&"car", &"car", &"tether", &"puck", &"palm", &"swing_at"],
 	"shield": [&"shield", &"shield", &"jabs"],
+	"hammer": [&"jabs"],
 	"mash": [&"mash"],
 	"idle": [],
 }

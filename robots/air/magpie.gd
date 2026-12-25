@@ -106,6 +106,7 @@ var _tries: Dictionary[int, int] = {}
 var _rakes := 0
 var _raids := 0                   # things it took since it last sat down
 var _stole := 0                   # and in its whole life
+var _searched := 0                # times it looked for a place to sit and found none
 var _startled := 0.0              # seconds the player has been coming at it on its perch
 var _look := Vector3.FORWARD      # what the head turns to, a direction
 var _look_next := 0.0
@@ -134,6 +135,7 @@ func _init() -> void:
 	super()
 	hud_name = "MAGPIE"
 	max_hull = 240.0
+	chain_most = 0.55
 	size = 0.9
 	lift = 3.4
 	agility = 15.0
@@ -358,13 +360,22 @@ func _seek() -> void:
 ## rounds of that it sits down for a while and looks at what it has done: the moment to get at it.
 func _choose() -> void:
 	if _in_hand() == null:
-		if _raids >= 2 and _rakes >= 4 and _find_perch():
-			go(Mind.TO_PERCH)
-			return
 		if _rakes < _raids * 2 and _near():
 			_rakes += 1
 			go(Mind.REAR_UP)
 			return
+		if _raids >= 2:
+			_searched += 1
+			if _find_perch():
+				_searched = 0
+				go(Mind.TO_PERCH)
+				return
+			if _searched < 5:
+				since = 0.0      # it circles and looks on for a place to sit
+				return
+			_searched = 0
+			_raids = 0
+			_rakes = 0
 	if _set_out():
 		return
 	if _rakes < 2 and _near():
@@ -791,12 +802,11 @@ func _find_loot() -> Array[RigidBody3D]:
 	var goal := target.global_position if is_instance_valid(target) else here
 	var in_hand := _in_hand()
 	var wants_big := _stole % 3 == 2
-	var best: Array[RigidBody3D] = []
-	var score: Array[float] = []
+	var score := {}
 	for group: StringName in [&"loose", &"catchable", &"gadget"]:
 		for n in get_tree().get_nodes_in_group(group):
 			var b := n as RigidBody3D
-			if b == null or best.has(b) or (b != in_hand and not _fits(b)):
+			if b == null or score.has(b) or (b != in_hand and not _fits(b)):
 				continue
 			var d := b.global_position.distance_to(here)
 			if d > 60.0:
@@ -811,19 +821,19 @@ func _find_loot() -> Array[RigidBody3D]:
 				s += 60.0
 			if b == in_hand:
 				s += 200.0
-			var i := 0
-			while i < score.size() and score[i] > s:
-				i += 1
-			if i < 5:
-				score.insert(i, s)
-				best.insert(i, b)
-				if best.size() > 5:
-					best.pop_back()
-					score.pop_back()
-	# Only what has free air over it.
-	return best.filter(func(b: RigidBody3D) -> bool:
+			score[b] = s
+	var all := score.keys()
+	all.sort_custom(func(a: RigidBody3D, b: RigidBody3D) -> bool: return score[a] > score[b])
+	# Only what has free air over it: much of what falls off a house lies too close to its foot.
+	var best: Array[RigidBody3D] = []
+	for i in mini(all.size(), 16):
+		var b: RigidBody3D = all[i]
 		var top := _middle(b) + Vector3.UP * _size_of(b) * 0.6
-		return clear(top + Vector3.UP * 7.0, top + Vector3.UP * 0.3) and fits(top + Vector3.UP * 3.6, 2.6))
+		if clear(top + Vector3.UP * 7.0, top + Vector3.UP * 0.3) and fits(top + Vector3.UP * 3.6, 2.6):
+			best.append(b)
+			if best.size() == 5:
+				break
+	return best
 
 
 ## Loose, of the right weight, lying still, and nothing the player stands on.
