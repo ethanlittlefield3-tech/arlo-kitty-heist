@@ -66,8 +66,7 @@ var _wave_by := 0
 var _wave_kind: StringName = &""
 var _wave_paid := 0.0           # what its hull lost by that one
 var _down_used := false         # it lies there, and its opening has been used
-var _spent := 0.0               # seconds in which a fall is still the work of the big blow, not a new opening
-var _on_guard := 0.0            # seconds in which only its own blow, caught on the plate, opens it again
+var _spent := 0.0               # seconds after the big blow in which neither a fall nor the same thing opens it again
 var _was_open := false
 var _wary := 0.0
 var _from_pile := false         # the stun that comes now is the piledriver's own
@@ -226,8 +225,6 @@ const OPEN_HEAVY := 2.6
 const SHUT_JAB := 0.5
 ## From this many points on a blow of the pile is a heavy one, also when nobody marked it.
 const HEAVY_BLOW := 45.0
-## After a heavy blow into an opening it is on its guard for so long: gadgets and stuns open nothing.
-const ON_GUARD := 2.5
 ## A stun shorter than this opens nothing.
 const OPENS_FROM := 0.35
 ## From this weight on (kg) a robot that is in step can not be swung on the hook...
@@ -239,9 +236,11 @@ const SWING_REST := 7.0
 
 
 ## It stands open for a moment: a heavy blow counts OPEN_HEAVY times now, wherever it lands.
-## Whatever throws a robot out of step calls this; `why` is one word for the display.
+## Whatever throws a robot out of step calls this; `why` is one word for the display. Right after the
+## big blow the same thing does not open it again, or one cable would be two big blows; something
+## else does.
 func open_up(seconds: float, why: StringName) -> void:
-	if dead or seconds <= 0.0 or (_on_guard > 0.0 and why != &"guard"):
+	if dead or seconds <= 0.0 or _spent > 0.0 and why == open_why:
 		return
 	var was := is_open()
 	open_left = maxf(open_left, seconds)
@@ -284,7 +283,6 @@ func _use_opening() -> void:
 	open_left = 0.0
 	_down_used = is_down()
 	_spent = 1.5
-	_on_guard = ON_GUARD
 	_was_open = false
 	closed_up.emit(true)
 
@@ -293,7 +291,6 @@ func _mind_opening(dt: float) -> void:
 	open_left = maxf(open_left - dt, 0.0)
 	_wary = maxf(_wary - dt, 0.0)
 	_spent = maxf(_spent - dt, 0.0)
-	_on_guard = maxf(_on_guard - dt, 0.0)
 	if not is_down():
 		_down_used = false
 	elif _spent > 0.0:

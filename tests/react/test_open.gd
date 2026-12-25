@@ -36,7 +36,6 @@ func a_cable() -> void:
 	await ticks(3)
 	await link(r.center() + Vector3(0, 0, 1.0), Vector3(10.4, 4, -15.0))
 	r.react.heaves = 99
-	# The cable that jerks tight may have opened it a moment before.
 	var on := await until(func() -> bool: return r.is_open() and r.react.with == &"cable", 240)
 	check(on >= 0 and r.open_why == &"tied", "While it gathers itself against a cable it stands open (after %.1f s)" % (on / 60.0))
 	r._use_opening()

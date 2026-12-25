@@ -19,7 +19,6 @@ func calm() -> void:
 	r._brace = 0.0
 	r.stun_left = 0.0
 	r.open_left = 0.0
-	r._on_guard = 0.0
 	for i in 60:
 		r._rest = 9999.0
 		await ticks(1)
