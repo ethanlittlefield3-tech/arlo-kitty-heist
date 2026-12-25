@@ -134,11 +134,8 @@ func _make() -> void:
 		touch.append(PackedInt32Array())
 		hung.append(PackedInt32Array())
 		if not per_kind.has(k):
-			per_kind[k] = PackedInt32Array()
-		(per_kind[k] as PackedInt32Array).append(i)
-		var l := per_kind[k] as PackedInt32Array
-		l.append(i)
-		per_kind[k] = l
+			per_kind[k] = []
+		(per_kind[k] as Array).append(i)
 	stands_kg = full_kg
 	_draw_all(per_kind)
 	_solid_all()
@@ -147,6 +144,7 @@ func _make() -> void:
 		_join(i)
 	_find_bearing()
 	Wreck.houses.append(self)
+	Wreck.fresh = true
 	var nd: Variant = plan.get(&"nodes")
 	if nd:
 		for e: Dictionary in nd:
@@ -155,19 +153,12 @@ func _make() -> void:
 		Wreck.set_slot(home_slot, frame.global_transform * frame_inv)
 
 func _exit_tree() -> void:
-	Wreck.houses.erase(self)
+	Wreck.forget(self)
 
 ## One draw call per kind of piece.
 func _draw_all(per_kind: Dictionary) -> void:
 	for k: WreckPiece in per_kind:
-		var list: PackedInt32Array = per_kind[k]
-		# Every index was added twice above (a packed array inside a dictionary is a copy).
-		var once := PackedInt32Array()
-		var last := -1
-		for i in list:
-			if i != last:
-				once.append(i)
-			last = i
+		var once := PackedInt32Array(per_kind[k])
 		if k.mesh == null:
 			for i in once:
 				_mm_of[i] = -1
@@ -426,6 +417,7 @@ func _hurt_chunks(p: int, at: Vector3, amount: float, r: float, s: int) -> Packe
 	var out := PackedInt32Array()
 	var bt: Bits = bits.get(p)
 	var worst := 0.0
+	var little := 0.0
 	for c in k.n:
 		if bt and bt.where[c] != s:
 			continue
@@ -436,11 +428,15 @@ func _hurt_chunks(p: int, at: Vector3, amount: float, r: float, s: int) -> Packe
 			continue
 		var a := amount * (1.0 - pow(d / r, 1.5))
 		if bt == null:
-			if a < hp * 0.12:
+			# Little blows add up on the whole part until it is worth cutting.
+			if a + wear[p] < hp * 0.12:
+				little = maxf(little, a)
 				continue
 			bt = _cut(p)
 			if bt == null:
 				return out
+			a += wear[p]
+			wear[p] = 0.0
 		bt.hurt[c] += a
 		var x := bt.hurt[c] / hp
 		worst = maxf(worst, x)
@@ -448,6 +444,8 @@ func _hurt_chunks(p: int, at: Vector3, amount: float, r: float, s: int) -> Packe
 			out.append(p * 64 + c)
 		else:
 			Wreck.set_chunk(bt.base + c, s, 0.0, x, 0.0)
+	if bt == null:
+		wear[p] += little
 	if worst > 0.12 and out.is_empty():
 		var w := _where_is_slot(s) * at
 		Fx.play(&"crack", w, clampf(worst, 0.2, 1.0))
@@ -992,6 +990,53 @@ func _let_go(whole: PackedInt32Array, loose: PackedInt32Array, v: Vector3, w: Ve
 		down = true
 		Wreck.building_down.emit(self)
 	return d
+
+## What a part can take on top of it (kg) before it gives way.
+func bears(p: int) -> float:
+	if _cap.has(p):
+		return maxf(_cap[p] * clampf(sound[p], 0.05, 1.0), 4000.0)
+	return kind[p].hp * 55.0
+
+## A floor's edge lies on the columns round it and is held down by those above. When only one of
+## the two goes, the edge tears off there: the loose floor's box is a little smaller on that side.
+## Answers what to put behind the box's own place.
+func fit_loose(p: int, mine: Dictionary) -> Transform3D:
+	var k := kind[p]
+	if k.box_rid.size() != 1 or not _structural(p):
+		return Transform3D.IDENTITY
+	var t := rest[p] * k.box_xf[0]
+	var inv := t.affine_inverse()
+	var half := k.box_size[0] * 0.5
+	var lo := -half
+	var hi := half
+	for q in touch[p]:
+		if mine.has(q) or state[q] > CUT:
+			continue
+		var g := (inv * box[q]).grow(0.03)
+		# The way out that costs least, never more than a metre.
+		var best := 1.0
+		var axis := -1
+		var high := false
+		for a in 3:
+			var up := hi[a] - g.position[a]
+			var dn := g.end[a] - lo[a]
+			if up <= 0.0 or dn <= 0.0:
+				axis = -1
+				best = 0.0
+				break
+			if hi[a] - lo[a] < 1.6 and a != k.box_size[0].max_axis_index():
+				continue
+			if up < best:
+				best = up; axis = a; high = true
+			if dn < best:
+				best = dn; axis = a; high = false
+		if axis >= 0:
+			if high: hi[axis] -= best
+			else: lo[axis] += best
+	if lo == -half and hi == half:
+		return Transform3D.IDENTITY
+	var size := (hi - lo) * 0.5
+	return Transform3D(Basis.from_scale(size / half), (hi + lo) * 0.5)
 
 func _middle(whole: PackedInt32Array, loose: PackedInt32Array) -> Vector3:
 	var s := Vector3.ZERO

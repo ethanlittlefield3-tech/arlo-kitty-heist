@@ -61,6 +61,18 @@ func _ready() -> void:
 	process_physics_priority = 50
 	process_priority = 900
 
+func _exit_tree() -> void:
+	for t in _work:
+		WorkerThreadPool.wait_for_task_completion(t)
+	_work.clear()
+	for d in _pool:
+		if is_instance_valid(d):
+			d.free()
+	_pool.clear()
+	for k: WreckPiece in _pieces.values():
+		k.free_shapes()
+	_pieces.clear()
+
 # ================================================================ calls for everybody
 
 ## An explosion: breaks parts, throws loose things, hurts robots and the exo in reach.
@@ -222,14 +234,18 @@ func piece(id: Variant, plan: Object = null) -> WreckPiece:
 		return null
 	var w := WreckPiece.from_kit(src)
 	_pieces[id] = w
+	WreckLook.layer(&"rubble")          # Read the list of layers here, not on the worker.
 	w.read()
 	_work.append(WorkerThreadPool.add_task(w.cut_up, false, "cut %s" % id))
 	w.task = _work[-1]
 	return w
 
+var fresh := false             ## Something was built since the last `prepare`.
+
 ## Waits for the cutting and warms the graphics card up, so nothing stutters at the first hit.
-## Call it behind the loading picture, after the last `Breakable.build`.
+## Runs by itself in the frame after a building went up: build behind the loading picture.
 func prepare() -> void:
+	fresh = false
 	for k: WreckPiece in _pieces.values():
 		_finish(k)
 		if k.n > 1:
@@ -241,6 +257,7 @@ func _finish(k: WreckPiece) -> void:
 		return
 	if k.task >= 0:
 		WorkerThreadPool.wait_for_task_completion(k.task)
+		_work.erase(k.task)
 		k.task = -1
 	k.finish()
 
@@ -411,6 +428,9 @@ func loosen(h: Breakable, whole: PackedInt32Array, bits: PackedInt32Array, m: Tr
 	var to := Transform3D(Basis.IDENTITY, -mid)
 	d.rest_inv = to
 	var big := whole.size() > 220
+	var mine := {}
+	for p in whole:
+		mine[p] = true
 	for p in whole:
 		var k := h.kind[p]
 		kg += h.kg[p]
@@ -420,8 +440,9 @@ func loosen(h: Breakable, whole: PackedInt32Array, bits: PackedInt32Array, m: Tr
 		h._show(p, s, 0)
 		if h.role[p] == Breakable.TRIM or (big and not h._structural(p)):
 			continue
+		var fit := h.fit_loose(p, mine)
 		for i in k.box_rid.size():
-			d.add(k.box_rid[i], to * h.rest[p] * k.box_xf[i], p * 64)
+			d.add(k.box_rid[i], to * h.rest[p] * k.box_xf[i] * fit, p * 64)
 	for e in bits:
 		var p := e >> 6
 		var c := e & 63
@@ -466,6 +487,34 @@ func loosen(h: Breakable, whole: PackedInt32Array, bits: PackedInt32Array, m: Tr
 	live.append(d)
 	_put(s, t * d.rest_inv)
 	return d
+
+## A building goes with its scene: so does all that came off it.
+func forget(h: Breakable) -> void:
+	houses.erase(h)
+	for d: Debris in live.duplicate():
+		if d.house == h:
+			lost(d)
+			d.queue_free()
+	for p: int in h.bits:
+		var b: Breakable.Bits = h.bits[p]
+		_drop_cut(h.kind[p], b.row, b.base)
+	h.bits.clear()
+	for i in range(_leaving.size() - 1, -1, -1):
+		if houses.is_empty():
+			_drop_cut(_leaving[i][1], _leaving[i][2], _leaving[i][3])
+			_leaving.remove_at(i)
+	if h.home_slot > 0:
+		_free_slots.append(h.home_slot)
+
+## A loose body left the scene by itself (the arena was thrown away).
+func lost(d: Debris) -> void:
+	d.fading = true
+	live.erase(d)
+	_kept.erase(d)
+	_by_slot.erase(d.slot)
+	_free_slots.append(d.slot)
+	d.house = null
+	d.gone.emit()
 
 func _to_dust(h: Breakable, bits: PackedInt32Array, _m: Transform3D) -> void:
 	for e in bits:
@@ -535,6 +584,8 @@ func _blows(dt: float) -> void:
 			d.quiet = 0.0
 		else:
 			d.quiet += dt
+			if d.mass > 2500.0 and v.length_squared() < 9.0 and (Engine.get_physics_frames() + d.slot) % 5 == 0:
+				_lean(d)
 		if d.house:
 			d.last_v = d.linear_velocity
 			d.last_w = d.angular_velocity
@@ -571,6 +622,8 @@ func _blow(b: RigidBody3D, v0: Vector3, w0: Vector3, v1: Vector3) -> void:
 	var at := st.get_contact_local_position(best)
 	var nrm := st.get_contact_local_normal(best)
 	var other := st.get_contact_collider_object(best) as Node
+	if other and not other.is_inside_tree():
+		other = null                       # It broke up earlier in this very tick.
 	var arm := at - b.global_position
 	var vc := v0 + w0.cross(arm)
 	var ov := Phys.velocity_at(other, at)
@@ -585,7 +638,7 @@ func _blow(b: RigidBody3D, v0: Vector3, w0: Vector3, v1: Vector3) -> void:
 	var broke_it := false
 	var t: float = d.struck if d else float(b.get_meta(&"struck", 0.0))
 	if points > 4.0 and now >= t and is_instance_valid(other):
-		var h := Hit.make(Hit.CRUSH, points, at, vc, b.get_meta(&"by", null), b)
+		var h := Hit.make(Hit.CRUSH, points, at, vc, _who(b), b)
 		h.speed = speed
 		h.shape = st.get_contact_collider_shape(best)
 		if b.mass > 1200.0:
@@ -611,6 +664,55 @@ func _blow(b: RigidBody3D, v0: Vector3, w0: Vector3, v1: Vector3) -> void:
 		b.linear_velocity = v0 * 0.7
 		b.angular_velocity = w0.lerp(b.angular_velocity, 0.4)
 
+## Who threw it, if somebody did.
+func _who(b: Node) -> Node:
+	if not b.has_meta(&"by"):
+		return null
+	var by: Variant = b.get_meta(&"by")
+	return by if is_instance_valid(by) else null
+
+## A heavy thing that lies on something too weak for it goes through. The weight is shared out over
+## what it lies on; whatever has more than it can take gets worn down.
+func _lean(d: Debris) -> void:
+	var st := PhysicsServer3D.body_get_direct_state(d.get_rid())
+	if st == null:
+		return
+	var n := st.get_contact_count()
+	var under := {}          # what carries it -> [body, element, point]
+	for i in n:
+		if st.get_contact_local_normal(i).y < 0.4:
+			continue
+		var c := st.get_contact_collider_object(i)
+		if c is BreakBody or c is Debris:
+			var el: PackedInt32Array = c.get(&"el")
+			var sh := st.get_contact_collider_shape(i)
+			if sh >= 0 and sh < el.size():
+				under[[c, el[sh]]] = st.get_contact_local_position(i)
+				continue
+		under[c] = null
+	if under.is_empty():
+		return
+	var each := d.mass / under.size()
+	for k: Variant in under:
+		if not k is Array:
+			continue
+		var body: Node = k[0]
+		if not is_instance_valid(body):
+			continue
+		var h: Breakable = body.get(&"house")
+		if h == null or (body is Debris and (body as Debris).mass < d.mass * 0.2):
+			continue
+		var p: int = (k[1] as int) >> 6
+		var over := each / h.bears(p)
+		if over <= 1.0:
+			continue
+		var at: Vector3 = under[k]
+		h.strike(h._where_is(body).affine_inverse() * at, Vector3.DOWN, h.kind[p].hp * clampf(0.12 * over, 0.1, 0.8), 1.3, body, p)
+		d.quiet = 0.0
+		d.sleeping = false
+		if d.house == null:
+			return
+
 ## A falling block that eats itself keeps most of its speed.
 func ate_keep(d: Debris) -> float:
 	return 0.86 if d.count() > 40 else 0.72
@@ -626,7 +728,7 @@ func _tidy() -> void:
 	# Fell out of the world.
 	var i := 0
 	while i < live.size():
-		if live[i].global_position.y < -30.0:
+		if live[i].is_inside_tree() and live[i].global_position.y < -30.0:
 			retire(live[i])
 		else:
 			i += 1
@@ -649,6 +751,8 @@ func _tidy() -> void:
 				break
 
 func _process(_dt: float) -> void:
+	if fresh:
+		prepare()
 	for d in live:
 		if not d.sleeping:
 			_put(d.slot, d.get_global_transform_interpolated() * d.rest_inv)

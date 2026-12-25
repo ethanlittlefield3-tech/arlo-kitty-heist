@@ -130,6 +130,14 @@ func finish() -> void:
 	_out.clear()
 	ready = true
 
+func free_shapes() -> void:
+	for r in box_rid:
+		PhysicsServer3D.free_rid(r)
+	for r in hull_rid:
+		PhysicsServer3D.free_rid(r)
+	box_rid.clear()
+	hull_rid.clear()
+
 # ---------------------------------------------------------------- cells
 
 class Cell extends RefCounted:

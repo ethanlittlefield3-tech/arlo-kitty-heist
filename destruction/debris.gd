@@ -21,6 +21,10 @@ var quiet := 0.0                      ## Seconds without a blow given or taken.
 var fading := false
 var struck := 0.0                     ## No new blow dealt before this moment.
 
+func _exit_tree() -> void:
+	if house and not fading:
+		Wreck.lost(self)
+
 func at_rest() -> Transform3D:
 	return global_transform * rest_inv
 
