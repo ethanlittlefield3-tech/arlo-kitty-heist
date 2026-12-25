@@ -23,7 +23,7 @@ const LEASH := 3.6                 ## radians a second his eye is drawn to what 
 const NIMBLE := 2.8                ## metres from its middle to its far end that a robot is still thrown about with
 const COCKED := Vector3(0.40, -0.15, -0.72)     ## the tip of the pile drawn back for a blow, as he sees it
 
-var _keys := {}                    ## track -> array of [time, value or Callable]
+var _keys := {}                    ## track -> array of [time, value or Callable, which way round to the next]
 var _beats: Array[Array] = []      ## [time, Callable], in order
 var _next := 0
 var _was_eye := Vector3.ZERO
@@ -48,7 +48,7 @@ func _write() -> void:
 func key(track: StringName, when: float, what: Variant) -> void:
 	if not _keys.has(track):
 		_keys[track] = []
-	_keys[track].append([when, what])
+	_keys[track].append([when, what, OneWay.new()])
 
 
 func beat(when: float, what: Callable) -> void:
@@ -74,7 +74,7 @@ func now(track: StringName, clock := t) -> Variant:
 	var k01 := smoothstep(0.0, 1.0, clampf((clock - float(a[0])) / (float(b[0]) - float(a[0])), 0.0, 1.0))
 	var to: Variant = _of(b[1])
 	if from is Transform3D:
-		return (from as Transform3D).interpolate_with(to, k01)
+		return (a[2] as OneWay).between(from, to, k01)
 	return lerp(from, to, k01)
 
 

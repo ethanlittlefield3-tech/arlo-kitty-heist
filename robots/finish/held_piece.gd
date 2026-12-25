@@ -67,6 +67,8 @@ var _palm := Transform3D.IDENTITY  ## and on the body
 var _above := 0.0                  ## metres it stands up over the hand
 var _lag := ExoSpring.new(2.4, 0.55)
 var _turn := ExoSpring.new(2.0, 0.5)
+var _hand_round := OneWay.new()    ## which way round the hand comes to its pose,
+var _piece_round := OneWay.new()   ## and the piece in the hand
 
 
 ## Takes a loose body into the fist. `on_it`: how the palm lies on it, in its own space.
@@ -90,6 +92,10 @@ func take(b: RigidBody3D, on_it: Transform3D, cam: Transform3D) -> void:
 	_above = tall - (palm.origin - mid).dot(palm.basis.x)
 	hold_at = palm.origin
 	fresh = 1.0
+	# He turns it over in his hand: its far end comes past in front of him, never past his face.
+	var half_way := _from.interpolate_with(pose(), 0.5)
+	var far := palm * (beyond() * length())
+	_piece_round.choose(_palm.affine_inverse(), palm.affine_inverse(), func(at: Transform3D) -> float: return -(half_way * at * far).z)
 	Wreck.keep(b, true)
 	b.freeze_mode = RigidBody3D.FREEZE_MODE_KINEMATIC
 	b.freeze = true
@@ -129,10 +135,11 @@ func _lie(com: Vector3, eye: Basis) -> Transform3D:
 			var top := _nearest(sky * 0.6 + eye.z, [thin, mid])
 			return Transform3D(Basis(top.cross(-ahead), top, -ahead), com - ahead * half[long] * 0.12 + top * absf(top.dot(half)) * 0.96)
 		Kind.CLUB:
-			# Where the hand already is, only never quite at the end. The rest of it is thumb side.
+			# Where the hand already is, only never quite at the end. The rest of it is thumb side. Taken
+			# by its middle the hand slides down on it: it never turns end for end.
 			var at := clampf(off[long], -half[long] * 0.8, half[long] * 0.8)
 			if absf(at) < half[long] * 0.25:
-				at = half[long] * 0.5 * (-1.0 if at < 0.0 else 1.0)
+				at = half[long] * 0.5 * (1.0 if _palm.basis.x[long] < 0.0 else -1.0)
 			var x := unit(long, -signf(at))
 			var y := _nearest(_palm.basis.y, [thin, mid])
 			return Transform3D(Basis(x, y, x.cross(y)), com + unit(long, at) + y * absf(y.dot(half)) * 0.92)
@@ -228,7 +235,7 @@ func want(turn_rate: Vector2, dt: float) -> Transform3D:
 	var to := pose()
 	to.origin += _lag.x
 	to.basis = Basis.from_euler(_turn.x) * to.basis
-	return _from.interpolate_with(to, _settled()) if fresh > 0.0 else to
+	return _hand_round.between(_from, to, _settled()) if fresh > 0.0 else to
 
 
 ## After the hand has moved: the piece hangs in it, wherever it is. `at`: the palm in the world.
@@ -240,7 +247,7 @@ func draw(at: Transform3D) -> void:
 ## How the piece lies in the palm right now.
 func in_palm() -> Transform3D:
 	var t := Transform3D(Basis(Vector3.RIGHT, deg_to_rad(_mix(3)) * (1.0 - led)), Vector3.ZERO) * palm.affine_inverse()
-	return _palm.affine_inverse().interpolate_with(t, _settled()) if fresh > 0.0 else t
+	return _piece_round.between(_palm.affine_inverse(), t, _settled()) if fresh > 0.0 else t
 
 
 ## Quick at first, since it comes off with a swing, but never a jump.
