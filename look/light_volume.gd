@@ -45,11 +45,11 @@ const FIRST_MOST := 6                           ## and so many when the card has
 const FIRST_MS := 1000                          ## a second.
 ## The colors the surfaces have on average (city/textures, linear), by number.
 const SURFACE: Array[Color] = [
-	Color(0.34, 0.34, 0.33), Color(0.28, 0.29, 0.30), Color(0.63, 0.61, 0.55), Color(0.21, 0.09, 0.06), Color(0.46, 0.38, 0.27),
+	Color(0.34, 0.34, 0.33), Color(0.28, 0.29, 0.30), Color(0.63, 0.61, 0.55), Color(0.20, 0.09, 0.07), Color(0.46, 0.38, 0.27),
 	Color(0.59, 0.59, 0.58), Color(0.32, 0.33, 0.34), Color(0.16, 0.05, 0.02), Color(0.47, 0.45, 0.43), Color(0.04, 0.04, 0.04),
-	Color(0.23, 0.23, 0.22), Color(0.18, 0.17, 0.16), Color(0.40, 0.36, 0.30), Color(0.26, 0.13, 0.06), Color(0.28, 0.27, 0.28),
+	Color(0.23, 0.23, 0.22), Color(0.18, 0.17, 0.16), Color(0.40, 0.36, 0.30), Color(0.22, 0.14, 0.10), Color(0.28, 0.27, 0.28),
 	Color(0.29, 0.28, 0.25), Color(0.15, 0.10, 0.05), Color(0.07, 0.07, 0.07), Color(0.38, 0.34, 0.15), Color(0.15, 0.15, 0.16),
-	Color(0.22, 0.10, 0.07), Color(0.22, 0.22, 0.21), Color(0.31, 0.30, 0.27), Color(0.05, 0.05, 0.05), Color(0.33, 0.28, 0.23),
+	Color(0.21, 0.10, 0.08), Color(0.22, 0.22, 0.21), Color(0.31, 0.30, 0.27), Color(0.05, 0.05, 0.05), Color(0.33, 0.28, 0.23),
 	Color(0.09, 0.10, 0.03), Color(0.19, 0.18, 0.17), Color(0.25, 0.23, 0.20), Color(0.80, 0.80, 0.80), Color(0.3, 0.3, 0.3),
 	Color(0.3, 0.3, 0.3), Color(0.3, 0.3, 0.3)]
 
@@ -68,13 +68,14 @@ var sky := Color(1.0, 1.0, 1.0)         ## Tints and turns up the light of the s
 var bounce := 1.0                       ## How much light a surface throws back (1 = what its color says).
 var lamps := 9.0                        ## Lamps do more in a room than their own brightness lets on.
 var ground := Color(0.10, 0.10, 0.10)   ## What the streets look like from afar.
-var least := Color(0.030, 0.033, 0.042) ## So much light there is in the darkest corner.
+var least := Color(0.050, 0.054, 0.066) ## So much light there is in the darkest corner.
 
 var _rd: RenderingDevice
 var _pipe := {}                         # step -> [shader, pipeline, uniform set]
 var _buf := {}
 var _tex := {}
-var _seen := Texture3DRD.new()
+var _seen := Texture3DRD.new()          # the light, for everything that is drawn
+var _stands := Texture3DRD.new()        # the color of what stands in each metre, for mirrors
 var _live := false                      # the card's side stands
 var _resting := false                   # no block stands
 var _rows := PackedFloat32Array()       # boxes on their way to the card, 16 numbers each
@@ -167,7 +168,9 @@ func _exit_tree() -> void:
 func _let_go() -> void:
 	RenderingServer.global_shader_parameter_set(&"light_on", 0.0)
 	RenderingServer.global_shader_parameter_set(&"light_box", null)
-	_seen = null                        # lets go of the texture before the texture itself goes
+	RenderingServer.global_shader_parameter_set(&"light_paint", null)
+	_seen = null                        # lets go of the textures before the textures themselves go
+	_stands = null
 	RenderingServer.call_on_render_thread(_free_all)
 
 func _ready() -> void:
@@ -275,6 +278,7 @@ func _forget() -> void:
 	_queue.clear(); _queue.resize(RINGS)
 	_sweep = 0; _sweep_round = 0
 	_seen = Texture3DRD.new()
+	_stands = Texture3DRD.new()
 
 ## Glass lets light through, and thin rods, rails and wires do not keep any out.
 static func _blocks(stuff: StringName, size: Vector3) -> bool:
@@ -418,12 +422,11 @@ func _build(boxes: PackedByteArray, n: int, lamp_bytes: PackedByteArray, lamp_n:
 	f.texture_type = RenderingDevice.TEXTURE_TYPE_3D
 	f.width = CELLS.x; f.height = CELLS.y; f.depth = CELLS.z
 	f.format = RenderingDevice.DATA_FORMAT_R8G8B8A8_UNORM
-	f.usage_bits = RenderingDevice.TEXTURE_USAGE_STORAGE_BIT | RenderingDevice.TEXTURE_USAGE_CAN_COPY_TO_BIT
+	f.usage_bits = RenderingDevice.TEXTURE_USAGE_STORAGE_BIT | RenderingDevice.TEXTURE_USAGE_SAMPLING_BIT | RenderingDevice.TEXTURE_USAGE_CAN_COPY_TO_BIT
 	_tex[&"paint"] = _rd.texture_create(f, RDTextureView.new())
 	_rd.texture_clear(_tex[&"paint"], Color(0, 0, 0, 0), 0, 1, 0, 1)
 	f.format = RenderingDevice.DATA_FORMAT_R8G8_UNORM
 	f.mipmaps = 2
-	f.usage_bits |= RenderingDevice.TEXTURE_USAGE_SAMPLING_BIT
 	_tex[&"sun"] = _rd.texture_create(f, RDTextureView.new())
 	_rd.texture_clear(_tex[&"sun"], Color(0, 0, 0, 0), 0, 2, 0, 1)
 	for m in 2:
@@ -464,8 +467,10 @@ func _build(boxes: PackedByteArray, n: int, lamp_bytes: PackedByteArray, lamp_n:
 		_run(&"far", _push(a), Vector3i(BRICKS.x / 8, BRICKS.y / 5, BRICKS.z / 8))
 	_run(&"share", _push(0, lamp_n), Vector3i(BLOCKS.x / 6, BLOCKS.y / 5, BLOCKS.z / 6))
 	_seen.texture_rd_rid = _tex[&"light"]
+	_stands.texture_rd_rid = _tex[&"paint"]
 	_live = true
 	RenderingServer.global_shader_parameter_set(&"light_box", _seen)
+	RenderingServer.global_shader_parameter_set(&"light_paint", _stands)
 
 func _uniform(type: RenderingDevice.UniformType, binding: int, ids: Array) -> RDUniform:
 	var u := RDUniform.new()
@@ -483,6 +488,7 @@ func _world() -> PackedByteArray:
 		var l := sun.light_color.srgb_to_linear() * sun.light_energy
 		c = Color(l.r, l.g, l.b)
 	RenderingServer.global_shader_parameter_set(&"light_sun", Vector4(c.r, c.g, c.b, 1.0))
+	RenderingServer.global_shader_parameter_set(&"light_from_sun", Vector4(from.x, from.y, from.z, 0.0))
 	return PackedFloat32Array([from.x, from.y, from.z, 0.0, c.r, c.g, c.b, 0.0, sky.r, sky.g, sky.b, lamps,
 		ground.r, ground.g, ground.b, bounce, least.r, least.g, least.b, 0.0]).to_byte_array()
 

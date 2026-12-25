@@ -13,7 +13,7 @@ func _ready() -> void:
 	# Soft sun shadows (an angular distance over 0) lose every shadow whose caster is far away: at this
 	# low sun that is most of them. Plain filtered ones are right, clean and cheaper.
 	sun.light_angular_distance = 0.0
-	sun.light_volumetric_fog_energy = 1.0
+	sun.light_volumetric_fog_energy = 3.0  # the shafts: the open air is made thinner for it (below)
 	sun.shadow_enabled = true; sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
 	sun.directional_shadow_max_distance = 300.0; sun.directional_shadow_split_1 = 0.05; sun.directional_shadow_split_2 = 0.15; sun.directional_shadow_split_3 = 0.42
 	sun.shadow_bias = 0.05; sun.shadow_normal_bias = 1.4; sun.shadow_blur = 1.0; sun.directional_shadow_blend_splits = false
@@ -56,6 +56,10 @@ func _best() -> void:
 	env.ssil_enabled = false; env.ssil_radius = 6.0; env.ssil_intensity = 0.9
 	env.ssr_enabled = true; env.ssr_max_steps = 48; env.ssr_fade_in = 0.1; env.ssr_fade_out = 1.6
 	env.volumetric_fog_enabled = true
-	env.volumetric_fog_density = 0.0009; env.volumetric_fog_albedo = Color(0.95, 0.88, 0.80); env.volumetric_fog_emission = Color(0, 0, 0)
-	env.volumetric_fog_anisotropy = 0.5; env.volumetric_fog_length = 170.0; env.volumetric_fog_detail_spread = 1.6; env.volumetric_fog_ambient_inject = 0.0; env.volumetric_fog_sky_affect = 0.25
+	env.volumetric_fog_density = 0.0005; env.volumetric_fog_albedo = Color(0.95, 0.88, 0.80); env.volumetric_fog_emission = Color(0, 0, 0)
+	env.volumetric_fog_anisotropy = 0.3; env.volumetric_fog_length = 170.0; env.volumetric_fog_detail_spread = 1.6; env.volumetric_fog_ambient_inject = 0.0; env.volumetric_fog_sky_affect = 0.25
 	env.volumetric_fog_temporal_reprojection_enabled = true
+	# dust in the air of closed places, for the sun's shafts: it goes with the haze on a lower level
+	var air := FogVolume.new(); air.name = &"DustyAir"; air.shape = RenderingServer.FOG_VOLUME_SHAPE_WORLD
+	var am := ShaderMaterial.new(); am.shader = load("res://look/dusty_air.gdshader"); air.material = am
+	add_child(air)

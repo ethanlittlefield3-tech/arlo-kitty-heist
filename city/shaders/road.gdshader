@@ -9,8 +9,7 @@ uniform sampler2DArray t_nrm : filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2DArray t_orm : filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D t_grime : filter_linear_mipmap, repeat_enable;
 uniform sampler2D t_marks : filter_linear_mipmap_anisotropic, repeat_disable;
-uniform sampler2D t_kind : filter_linear_mipmap, repeat_disable;
-uniform float wet : hint_range(0.0, 1.0) = 1.0;
+#include "res://city/shaders/wet.gdshaderinc"
 
 const float SIDE = 260.0;
 varying vec3 at;
@@ -18,8 +17,6 @@ varying vec3 at;
 void vertex() {
 	at = VERTEX;
 	NORMAL = vec3(0.0, 1.0, 0.0);
-	TANGENT = vec3(1.0, 0.0, 0.0);
-	BINORMAL = vec3(0.0, 0.0, -1.0);
 }
 
 void fragment() {
@@ -27,7 +24,6 @@ void fragment() {
 	vec2 on = p / SIDE + 0.5;
 	float inside = step(max(abs(on.x - 0.5), abs(on.y - 0.5)), 0.499);
 	vec3 marks = texture(t_marks, on).rgb * inside;
-	vec3 kind = texture(t_kind, on).rgb;
 	vec3 g1 = texture(t_grime, p * 0.041).rgb;
 	vec3 g2 = texture(t_grime, p * 0.33).rgb;
 
@@ -51,17 +47,19 @@ void fragment() {
 	alb = mix(alb, vec3(0.62, 0.40, 0.09) * (0.8 + 0.3 * g1.r), yellow * 0.90);
 	rough = mix(rough, 0.62, max(white, yellow));
 
-	float pool = wet * smoothstep(0.42, 0.62, kind.g + (g2.r - 0.5) * 0.35 - (orm.r - 0.8) * 0.4) * inside;
-	float damp = wet * smoothstep(0.12, 0.55, kind.g + (g2.r - 0.5) * 0.35) * inside;
-	alb *= 1.0 - 0.42 * damp;
-	rough = mix(mix(rough, 0.48, damp * 0.7), 0.035, pool);
+	vec3 w = wet_here(at, dFdx(p), dFdy(p), (g2.r - 0.5) * 0.10 - (orm.r - 0.8) * 0.13);
+	alb = wet_color(alb, w, g2.r);
+	rough = mix(mix(mix(rough, 0.92, w.z), 0.44, w.y * 0.8), 0.035, w.x);
 
 	ALBEDO = alb;
-	AO = mix(orm.r, 1.0, pool);
+	AO = mix(orm.r, 1.0, w.x);
 	AO_LIGHT_AFFECT = 0.3;
 	ROUGHNESS = rough;
-	SPECULAR = mix(0.42, 0.5, pool);
-	NORMAL_MAP = vec3(n * mix(1.0, 0.03, pool) * mix(1.0, 0.35, max(max(white, yellow), marks.b)) * 0.5 + 0.5, 1.0);
-	NORMAL_MAP_DEPTH = 1.0;
-	LOOK_LIGHT;
+	SPECULAR = mix(0.42, 0.65, w.x);
+	n *= mix(1.0, 0.35, max(max(white, yellow), marks.b)) * (1.0 - w.x);
+	if (w.x > 0.02) n += wet_waves(p, length(VERTEX)) * vec2(1.0, -1.0) * w.x;
+	vec3 flat_n = NORMAL;
+	NORMAL = normalize((VIEW_MATRIX * vec4(n.x, sqrt(max(1.0 - dot(n, n), 0.0)), -n.y, 0.0)).xyz);
+	if (w.x > 0.02) { LOOK_WATER_N(flat_n); }
+	else { LOOK_LIGHT_N(flat_n); }
 }
