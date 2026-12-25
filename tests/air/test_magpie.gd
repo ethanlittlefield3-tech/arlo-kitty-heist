@@ -397,6 +397,24 @@ func _perches() -> void:
 	check(sat and not feet.is_empty() and at.y > 7.0, "With nothing to do it sits down on the edge of a roof (at %.1f m)" % at.y)
 	check(t > 2.0 and far < 0.15, "It sits there without sliding (%.2f m in %.1f s)" % [far, t])
 
+	await _start()
+	for k in 3:
+		_block(200.0, Vector3(8 - k * 8, 0, 12))
+	var raids := [0]
+	m.let_go.connect(func(_b: Variant) -> void: raids[0] += 1)
+	var rests := await until(func() -> bool: return m.mind == Magpie.Mind.PERCH and m.since > 0.3, 90.0)
+	check(rests and raids[0] in [1, 2], "It never makes more than two raids without sitting down for a while (%d)" % raids[0])
+
+	# The player comes flying at it: held in the air in front of it, with the speed of a leap.
+	var front := m.global_position - m.global_basis.z * Vector3(1, 0, 1) * 9.0 + Vector3.DOWN * 1.3
+	var left := 0.0
+	while m.mind == Magpie.Mind.PERCH and left < 3.0:
+		exo.global_position = front
+		exo.velocity = (m.global_position - front).normalized() * 12.0
+		left += DT
+		await ticks(1)
+	check(left > 0.4 and left < 0.9, "It takes it half a second to see somebody flying at its perch, then it is off (%.2f s)" % left)
+
 
 func _rakes() -> void:
 	await _start()
