@@ -87,6 +87,10 @@ func _init() -> void:
 	turns = 0.6
 	base = 6.6
 	girth = Vector3(7.4, 7.6, 1.7)
+	grinds = 1000.0
+	grinds_round = 1.3
+	belly = AABB(Vector3(-2.0, -1.35, -5.2), Vector3(4.0, 1.0, 9.4))
+	on_street = [&"door", &"jack_l", &"jack_r"]
 
 
 func _build() -> void:
@@ -180,7 +184,7 @@ func _tune_react() -> void:
 	react.smash = 230.0
 	react.arms = 0.0
 	react.carries = 0.5
-	react.tips_at = 5.5
+	react.tips_at = 10.0
 	react.gets_up = 1.3
 	react.heave_speed = 4.0
 	react.limps_at = 0.25

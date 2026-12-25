@@ -74,6 +74,8 @@ var _rolls: Node3D
 var _hum: RefCounted
 var _look: VehicleLook
 var _n := 0
+## How it holds itself on its springs, and how its engine shakes it (motion/).
+var sway: VehicleMotion
 
 
 func _init() -> void:
@@ -82,8 +84,8 @@ func _init() -> void:
 	max_hull = 1000.0
 	size = 2.2
 	bounce = 2.1
-	damp = 0.4
-	droop = 0.25
+	damp = 0.34
+	droop = 0.38
 	power = 4.0
 	brakes = 9.0
 	grip = 15.0
@@ -91,6 +93,9 @@ func _init() -> void:
 	turns = 0.95
 	base = 3.44
 	girth = Vector3(6.1, 7.0, 2.6)
+	grinds = 2600.0
+	grinds_round = 1.8
+	belly = AABB(Vector3(-2.35, -1.9, -5.4), Vector3(4.7, 1.0, 8.7))
 
 
 func _build() -> void:
@@ -158,6 +163,7 @@ func _add(id: StringName, kg: float, on: StringName, shapes: Array, color := Veh
 
 func _ready() -> void:
 	super()
+	sway = motion as VehicleMotion
 	react.ran_into.connect(_on_ran_into)
 
 
@@ -213,7 +219,6 @@ func _calm_down() -> void:
 
 func _brain(dt: float) -> void:
 	t += dt
-	_n += 1
 	_lay_wait -= dt
 	_wave_wait -= dt
 	_charge_wait -= dt
@@ -223,7 +228,14 @@ func _brain(dt: float) -> void:
 		WAVE: _wave(dt)
 		CHARGE: _charge(dt)
 		DAZED: _calm_down()
-		JAM, SET: stop()
+		JAM:
+			stop()
+			sway.rev(1.0)
+		SET:
+			# It throws itself back and forth to get out of the concrete.
+			stop()
+			sway.rev(1.0)
+			sway.poise(0.06 * signf(sin(t * 6.0)), 0.0, 0.0, 3.0)
 
 
 func _prowl(dt: float) -> void:
@@ -415,6 +427,9 @@ func _wave(_dt: float) -> void:
 		_slammed = false
 		_lift_to = 0.62
 		_lift_speed = 1.5
+		# It rears up on the back of its tracks.
+		sway.poise(0.17, 0.03, 0.0, 1.5)
+		sway.rev(1.0)
 		turn = clampf(bearing(to) * 2.0, -1.0, 1.0)
 		_goes_at = to
 		return
@@ -434,7 +449,9 @@ func _slam(to: Vector3) -> void:
 	if not from.is_finite():
 		return
 	_wall_node()
-	core.push(Vector3.DOWN * core.mass * 1.6 - ahead() * core.mass * 0.6, core.global_position + ahead() * 2.5)
+	# All of it falls on the roller: its tail comes off the street.
+	core.push(Vector3.UP * core.mass * 0.9 - ahead() * core.mass * 0.6)
+	core.angular_velocity -= core.global_basis.x * 1.7
 	Fx.play(&"robot_step", from, 3.0, Vector3.UP)
 	Fx.hit(from, Vector3.UP, 3.0, &"asphalt")
 	_shock(from, 4.6, 22.0)
@@ -484,7 +501,13 @@ func _charge(dt: float) -> void:
 		gas = -1.6 if t < 0.6 else 0.0
 		turn = clampf(b * 2.0, -1.0, 1.0)
 		_lift_to = 0.07
+		# Head down, like a bull.
+		sway.poise(-0.075, -0.05, 0.0, 1.6)
+		sway.rev(1.0)
 		return
+	if t < 1.6:
+		sway.poise(0.075, 0.03, 0.0, 2.2)
+	sway.rev(1.0)
 	power = 8.0
 	gas = RUN
 	turn = clampf(b * 1.2, -0.4, 0.4) if absf(b) < 1.2 else 0.0
@@ -521,7 +544,9 @@ func _crash() -> void:
 	_was_fast = 0.0
 	_charge_wait = randf_range(11.0, 15.0)
 	core.linear_velocity *= 0.25
-	core.push(-ahead() * core.mass * 2.5 + Vector3.UP * core.mass * 0.8, at)
+	core.push(-ahead() * core.mass * 2.5 + Vector3.UP * core.mass * 1.0)
+	# Its roller stops, the rest of it does not: the tail comes up.
+	core.angular_velocity -= core.global_basis.x * 1.6
 	hull = maxf(hull - 40.0, 1.0)
 	_begin(DAZED)
 	stun(3.3)
@@ -612,7 +637,8 @@ func _mind_throat() -> void:
 	q.collision_mask = Layers.LOOSE
 	for r in get_world_3d().direct_space_state.intersect_shape(q, 12):
 		var b := r.collider as RigidBody3D
-		if b == null or b.freeze or Wreck.is_kept(b) or b.mass > 1600.0 or GadgetKit.radius(b) > BITE:
+		# Also what a cable or a hand still holds: that is how you feed it.
+		if b == null or b.freeze or b.has_meta(&"stay") or b.mass > 1600.0 or GadgetKit.radius(b) > BITE:
 			continue
 		# What its own slam throws up does not choke it, unless somebody caught that and threw it back.
 		if doing == WAVE and (not b.has_meta(&"by") or b.get_meta(&"by") == self):
@@ -665,6 +691,7 @@ func set_hard(seconds: float) -> void:
 
 
 func _move(dt: float) -> void:
+	_n += 1
 	if doing == JAM:
 		_jam_left -= dt
 		stop()
@@ -708,7 +735,7 @@ func _pose(dt: float) -> void:
 
 	for i in 2:
 		var tr := part([&"track_l", &"track_r"][i])
-		if tr.loose:
+		if tr == null or tr.loose:
 			continue
 		var a := feet[i * 3]
 		var c := feet[i * 3 + 2]
