@@ -1,0 +1,230 @@
+extends PlayRun
+## The effects in the real game, seen through the player's own eye. Each act sets a scene, does one
+## thing with the real buttons and takes pictures at the moments named after it. Nothing is drawn
+## between them, so an act takes seconds even in software. tests/fx/film.sh ram,land --times=0.05,0.3
+
+const TIMES := {
+	&"ram": [0.02, 0.10, 0.25, 0.6, 1.3, 2.5], &"jab": [0.02, 0.10, 0.25, 0.6], &"robot": [0.02, 0.10, 0.25, 0.6],
+	&"thrust": [0.03, 0.12, 0.3, 0.6], &"land": [0.02, 0.12, 0.3, 0.8], &"car": [0.03, 0.15, 0.4, 0.9, 2.0, 4.0],
+	&"wall": [0.03, 0.15, 0.4, 0.9, 1.8, 3.5], &"tower": [1.0, 3.0, 5.0, 7.0, 9.0, 11.0], &"slide": [0.2, 0.5, 0.9],
+	&"puck": [0.3, 0.8, 1.6, 2.4], &"resonator": [0.2, 0.6, 1.2, 2.0], &"palm": [0.3, 0.8, 1.3, 1.8],
+	&"tank": [0.2, 1.0, 2.5, 5.0], &"wire": [0.1, 0.5, 1.0], &"hydrant": [0.2, 0.8, 2.0],
+}
+
+var _struck := false
+
+## Nothing is drawn, warmed up or shown off before the first picture: that saves three minutes in software.
+func _init() -> void:
+	super()
+	Game.headless = true
+	RenderingServer.render_loop_enabled = false
+
+func play() -> void:
+	title = "fx-film"
+	print("the game stands after %.1f s" % (Time.get_ticks_msec() * 0.001))
+	Game.headless = DisplayServer.get_name() == "headless"
+	RenderingServer.render_loop_enabled = false
+	await wait(1.5)                      # the map of shade is made in the first second
+	bot.on = false
+	Game.exo.set(&"no_harm", true)
+	Game.exo.pile_hit.connect(func(_h: Variant) -> void: _struck = true)
+	await _acts(names_in("only"))
+	if Game.args.has("stay"):
+		await _stay()
+
+func _acts(names: Array[StringName]) -> void:
+	for act in names:
+		if not has_method("_" + act):
+			result(false, "No such act: " + act)
+			continue
+		var from := Time.get_ticks_msec()
+		await _clean()
+		await call("_" + act)
+		print("%s: %.1f s, %.0f s since the start" % [act, (Time.get_ticks_msec() - from) * 0.001, Time.get_ticks_msec() * 0.001])
+
+## --stay: the game waits for more to do, so a change to an effect is seen in seconds. Write a line into
+## the file `do` in the pictures' folder: "ram,land --times=0.1,0.5" takes up the newest fx/fx.gd and
+## shaders and plays the acts, "quit" ends it. The file `done` says that it is finished.
+func _stay() -> void:
+	var ask := out_dir.path_join("do")
+	while true:
+		await get_tree().process_frame
+		OS.delay_msec(40)
+		if not FileAccess.file_exists(ask):
+			continue
+		var words := FileAccess.get_file_as_string(ask).strip_edges().split(" ", false)
+		DirAccess.remove_absolute(ask)
+		if words.is_empty() or words[0] == "quit":
+			return
+		for key: String in ["times", "spot", "to", "kind", "power"]:
+			Game.args.erase(key)
+		for i in range(1, words.size()):
+			var pair := words[i].trim_prefix("--").split("=")
+			Game.args[pair[0]] = pair[1] if pair.size() > 1 else true
+		_newest()
+		var names: Array[StringName] = []
+		for n in words[0].split(",", false):
+			names.append(StringName(n))
+		await _acts(names)
+		FileAccess.open(out_dir.path_join("done"), FileAccess.WRITE).store_string(" ".join(words))
+
+## Takes up what has changed in the effects since the game started.
+func _newest() -> void:
+	var code := FileAccess.get_file_as_string("res://fx/fx.gd")
+	var script: GDScript = Fx.get_script()
+	if script.source_code != code:
+		script.source_code = code
+		if script.reload(true) == OK:
+			Fx.call(&"_learn")
+	for f in DirAccess.get_files_at("res://fx/shaders"):
+		if f.ends_with(".gdshader"):
+			var shader: Shader = load("res://fx/shaders/" + f)
+			var now := FileAccess.get_file_as_string("res://fx/shaders/" + f)
+			if shader.code != now:
+				shader.code = now
+
+func _clean() -> void:
+	bot.rest()
+	for r: Node3D in Game.robots():
+		r.queue_free()
+	Fx.clear()
+	await ticks(3)
+
+## The pictures of an act, each so many seconds after now.
+func _roll(act: StringName, look := Vector3.INF) -> void:
+	var at := 0.0
+	var times: Array = TIMES.get(act, [0.05, 0.3, 1.0])
+	if Game.args.has("times"):
+		times = Array(str(Game.args.times).split(",", false)).map(func(s: String) -> float: return s.to_float())
+	var n := 0
+	for t: float in times:
+		var steps := maxi(1, roundi((t - at) * 60.0))
+		for i in steps:
+			if look.is_finite():
+				bot.turn_to(look, 1.0 / 60.0, 3.0)
+			await get_tree().physics_frame
+		at = t
+		await shot("%s-%d" % [act, n])
+		n += 1
+
+func _face(from: Vector3, to: Vector3) -> void:
+	var d := to - from
+	put(from, atan2(-d.x, -d.z))
+	Game.exo.eye.pitch = atan2(to.y - from.y - 2.1, Vector2(d.x, d.z).length())
+	await ticks(12)
+
+## The nearest upright wall of the city from a place in the street: where it is and which way it faces.
+func _wall_from(from: Vector3, toward: Vector3, high := 2.4) -> Dictionary:
+	var a := from + Vector3.UP * high
+	return Phys.ray(Game.exo, a, a + (toward - from).normalized() * 80.0, Layers.WORLD)
+
+func _hold(action: StringName, secs: float) -> void:
+	bot.press(action, secs)
+
+# --- the acts -----------------------------------------------------------------
+
+func _spot() -> Vector3:
+	var s := str(Game.args.get("spot", "-6,20")).split(",")
+	return Vector3(float(s[0]), 0.2, float(s[1]))
+
+func _toward() -> Vector3:
+	var s := str(Game.args.get("to", "-6,-60")).split(",")
+	return Vector3(float(s[0]), 0.2, float(s[1]))
+
+func _ram() -> void:
+	var w := _wall_from(_spot(), _toward())
+	if w.is_empty():
+		result(false, "No wall there")
+		return
+	var from: Vector3 = w.position + (w.normal * Vector3(1, 0, 1)).normalized() * 2.2
+	from.y = 0.2
+	await _face(from, w.position)
+	bot.press(&"pile", 1.2)
+	await _until_struck()
+	await _roll(&"ram")
+
+## Waits until the driver has struck (or two seconds, whichever comes first).
+func _until_struck() -> void:
+	_struck = false
+	for i in 120:
+		if _struck:
+			return
+		await get_tree().physics_frame
+	result(false, "The driver struck nothing")
+
+func _jab() -> void:
+	var w := _wall_from(_spot(), _toward())
+	if w.is_empty():
+		result(false, "No wall there")
+		return
+	var from: Vector3 = w.position + (w.normal * Vector3(1, 0, 1)).normalized() * 2.0
+	from.y = 0.2
+	await _face(from, w.position)
+	bot.press(&"pile", 0.05)
+	await _until_struck()
+	await _roll(&"jab")
+
+func _robot() -> void:
+	var kind := StringName(str(Game.args.get("kind", "bulwark")))
+	var at := _spot()
+	Game.spawn(kind, at + Vector3(0, 0.3, -7))
+	await _face(at, at + Vector3(0, 1.6, -7))
+	await wait(0.6)
+	var r := bot.nearest_robot()
+	await _face(r.global_position + Vector3(0, 0.1, 3.4), bot.heart(r))
+	bot.press(&"pile", 1.0)
+	await _until_struck()
+	await _roll(&"robot")
+
+func _thrust() -> void:
+	await _face(_spot(), _toward() + Vector3.UP * 3)
+	bot.stick(Vector2(0, 1))
+	await wait(0.5)
+	bot.press(&"thrust", 0.3)
+	await ticks(1)
+	await _roll(&"thrust")
+
+func _land() -> void:
+	await _face(_spot() + Vector3.UP * 26.0, _spot() + Vector3(0, 6, -16))
+	for i in 240:
+		if Game.exo.is_on_floor():
+			break
+		await get_tree().physics_frame
+	await _roll(&"land")
+
+func _car() -> void:
+	var best: RigidBody3D
+	for b in get_tree().get_nodes_in_group(&"loose"):
+		if b is RigidBody3D and b.get_script() and b.get_script().resource_path.ends_with("car.gd"):
+			if best == null or b.global_position.distance_to(Vector3.ZERO) < best.global_position.distance_to(Vector3.ZERO):
+				best = b
+	if best == null:
+		result(false, "No car")
+		return
+	var at := best.global_position
+	await _face(at + Vector3(3, 0.2, 9), at + Vector3.UP)
+	Hit.deal(best, Hit.make(Hit.BLAST, 900.0, at, Vector3.UP, Game.exo))
+	await _roll(&"car")
+
+func _wall() -> void:
+	var w := _wall_from(_spot(), _toward())
+	if w.is_empty():
+		result(false, "No wall there")
+		return
+	var out: Vector3 = (w.normal * Vector3(1, 0, 1)).normalized()
+	await _face(w.position + out * 13.0 + Vector3(2, -2.2, 0), w.position + Vector3.UP * 2)
+	Wreck.blast(w.position, 3.5, 1400.0, 3000.0, Game.exo)
+	await _roll(&"wall")
+
+func _tower() -> void:
+	for plan in CityPlans.all():
+		if plan.id == &"tower":
+			var n := 0
+			for p in plan.parts:
+				if p.on.is_empty() and p.role in [CityPart.COLUMN, CityPart.CORE] and n < 14:
+					n += 1
+					var at: Vector3 = plan.xf * p.xf.origin
+					if n == 1:
+						await _face(at + Vector3(6, 0.2, 40), at + Vector3.UP * 14)
+					Wreck.blast(at + Vector3.UP * 1.5, 2.0, 1400.0, 3000.0, Game.exo)
+	await _roll(&"tower")

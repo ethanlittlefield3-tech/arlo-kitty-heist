@@ -1,9 +1,10 @@
 shader_type spatial;
 render_mode unshaded, blend_add, depth_draw_never, cull_disabled, shadows_disabled, world_vertex_coords, fog_disabled;
+// A drop of glowing steel, smeared along its way: a hot thread with a soft shine round it.
 
-uniform sampler2D shapes : filter_linear_mipmap, repeat_disable;
 varying flat vec3 tone;
-varying flat vec2 cell;
+varying flat float kind;       // 0 whole, 1 it splutters
+varying flat float own;
 
 void vertex() {
 	vec3 mid = MODEL_MATRIX[3].xyz;
@@ -11,9 +12,10 @@ void vertex() {
 	float width = MODEL_MATRIX[0].x;
 	vec3 to_eye = CAMERA_POSITION_WORLD - mid;
 	float dist = length(to_eye);
-	// Never thinner than about a pixel, or it flickers: fainter instead.
-	float wide = max(width, dist * 0.0011);
-	float faint = width / wide;
+	// Never thinner than three pixels with its shine, or nobody sees it by day: a little fainter instead.
+	float pixel = 2.0 * dist / (PROJECTION_MATRIX[1][1] * VIEWPORT_SIZE.y);
+	float wide = max(width, pixel * 1.7);
+	float faint = sqrt(width / wide);
 	float len = max(length(along), wide * 1.6);
 	along = normalize(along) * len;
 	vec3 side = normalize(cross(along, to_eye)) * wide;
@@ -21,10 +23,14 @@ void vertex() {
 	float hot = INSTANCE_CUSTOM.x;
 	tone = mix(vec3(1.0, 0.16, 0.03), mix(vec3(1.0, 0.5, 0.14), vec3(1.0, 0.9, 0.7), smoothstep(0.55, 1.0, hot)), smoothstep(0.05, 0.6, hot));
 	tone = mix(tone, vec3(1.0), COLOR.a) * COLOR.rgb * INSTANCE_CUSTOM.y * faint;
-	cell = vec2(mod(INSTANCE_CUSTOM.z, 2.0), floor(INSTANCE_CUSTOM.z / 2.0)) * 0.5;
+	kind = step(2.5, INSTANCE_CUSTOM.z) * (1.0 - COLOR.a);
+	own = float(INSTANCE_ID) * 0.37;
 }
 
 void fragment() {
-	vec4 s = texture(shapes, cell + clamp(UV, 0.01, 0.99) * 0.5);
-	ALBEDO = tone * (s.r + s.g * 1.5) * s.a;
+	float u = (UV.x - 0.5) * 2.0;
+	float line = exp(-u * u * 16.0) + 0.10 * exp(-u * u * 3.5) * (1.0 - u * u);
+	float tail = smoothstep(0.0, 0.05, UV.y) * pow(1.0 - UV.y, 1.3);
+	tail *= mix(1.0, 0.25 + 0.75 * step(0.45, fract(UV.y * 3.3 + own)), kind);
+	ALBEDO = tone * line * tail;
 }
