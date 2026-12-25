@@ -73,6 +73,22 @@ func _draw_whole() -> void:
 	_whole = MeshInstance3D.new()
 	_whole.mesh = parts[0].mesh
 	add_child(_whole)
+	_draw_shade()
+
+
+const SHADE := "res://city/kit/shade.gd"
+
+## The sun draws every car up to four times: it gets a few plain boxes to draw instead, one mesh
+## for all cars of a kind. What is torn off throws its own shadow.
+func _draw_shade() -> void:
+	if not ResourceLoader.exists(SHADE):
+		return
+	var boxes: Array = _look.boxes.duplicate()
+	var r: float = _look.wheel_r
+	for i in range(0, _look.wheels.size(), 2):
+		boxes.append([Vector3(_look.wide * 0.9, r * 1.7, r * 1.8), Vector3(0, r * 0.9, (_look.wheels[i] as Vector3).z)])
+	add_child((load(SHADE) as GDScript).call(&"body", kind, boxes, 160.0) as Node)
+	_whole.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 
 func _hurt(p: BigPart, amount: float, hit: Hit) -> void:
