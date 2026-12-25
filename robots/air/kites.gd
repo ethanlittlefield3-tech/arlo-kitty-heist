@@ -93,6 +93,8 @@ var mode := Mode.SOAR
 var mode_time := 0.0
 var step := 0
 var step_time := 0.0
+## True: it only flies and never attacks by itself. For the tests and for pictures.
+var peaceful := false
 ## How often a kite scraped something hard enough to feel it. For the tests.
 var brushes := 0
 
@@ -100,7 +102,7 @@ var _live: Array[Kite] = []
 ## The one that finds the way: the first that still flies. `core` is the same, but for the time
 ## the grapple holds another one: what swings a robot moves its core.
 var _first: Kite
-var _puck: Node3D
+var _puck: GravityPuck
 var _heat := 0.0
 var _heat_to := 0.0
 var _touch_wait := 0.0
@@ -309,7 +311,7 @@ func _soar(dt: float) -> void:
 	if sight:
 		alert = true
 	_rest -= dt
-	if _rest <= 0.0 and target and alert and lead_kite.global_position.distance_to(aim_point()) < 60.0:
+	if _rest <= 0.0 and not peaceful and target and alert and lead_kite.global_position.distance_to(aim_point()) < 60.0:
 		if may_attack():
 			_attacking = true
 			_choose()
@@ -403,22 +405,16 @@ func _hooked(p: RobotPart, by: Node, kind: StringName) -> void:
 	var k := p as Kite
 	if k == null or not k.alive:
 		return
-	if kind == &"puck":
-		_puck = by as Node3D
-	elif kind != &"tether":
-		k.on_hook = true
-		core = k
+	if kind == &"tether" or kind == &"puck":
+		return  # `tethered` and `_look_for_puck` see to those
+	k.on_hook = true
+	core = k
 	_held(k, true)
 
 
 func _unhooked(p: RobotPart, _by: Node, kind: StringName) -> void:
 	var k := p as Kite
-	if kind == &"puck":
-		_puck = null
-		for o in kites:
-			if is_instance_valid(o):
-				o.in_puck = false
-	elif kind != &"tether" and k:
+	if k and kind != &"tether" and kind != &"puck":
 		k.on_hook = false
 		if is_instance_valid(_first):
 			core = _first
@@ -432,21 +428,45 @@ func _caught_on_cable(k: Kite, at: Vector3, dir: Vector3, power: float) -> void:
 	_part_hurt(k, Hit.make(Hit.TEAR, 10.0 + 26.0 * power, at, dir, Game.exo))
 
 
-## A gravity puck pulls a robot by its core, once, however many parts it has. Each of these is a
-## body of its own, so the others are pulled here, in the same way.
-func _feel_puck(dt: float) -> void:
-	if not is_instance_valid(_puck):
+## A gravity puck moves a robot by its core, once, however many parts it has, and leaves the robot
+## it sits on alone. Each of these is a body of its own, so the swarm asks for the puck itself.
+func _look_for_puck() -> void:
+	var belt := get_tree().get_first_node_in_group(&"gadget_belt")
+	var p: GravityPuck = belt.get(&"puck") as GravityPuck if belt else null
+	var on := p != null and p.state == GravityPuck.Is.PULL
+	if on:
+		_puck = p
+	elif _puck:
+		var flipped: bool = is_instance_valid(_puck) and _puck.left > 0.05
+		var mid := _puck.at if is_instance_valid(_puck) else Vector3.ZERO
 		_puck = null
-		return
-	var mid: Vector3 = _puck.get(&"at") if _puck.get(&"at") is Vector3 else _puck.global_position
+		for k: Kite in _live.duplicate():
+			if flipped and k.in_puck and k != core and k.alive:
+				# It blows them apart; the core got its share from the puck.
+				var out := k.global_position - mid
+				var near := clampf(1.15 - out.length() / GravityPuck.BLOW, 0.0, 1.0)
+				k.push((out.normalized() + Vector3.UP * 0.22) * 30.0 * near * k.mass)
+				_part_hurt(k, Hit.make(Hit.BLAST, 24.0 * near, k.global_position, out, p.exo if p else null))
+			k.in_puck = false
+
+
+## The pull of the puck on every kite the puck itself does not move.
+func _feel_puck(dt: float) -> void:
+	var host := GadgetKit.heart(_puck.grip.body) if _puck.grip and _puck.grip.alive() else null
+	var on_us := _puck.grip != null and _puck.grip.alive() and _puck.grip.robot == self
 	for k in _live:
-		var to := mid - k.global_position
+		var to := _puck.at - k.global_position
 		var far := maxf(to.length(), 0.05)
-		k.in_puck = far < 14.0
-		if not k.in_puck or k == core or k.freeze:
+		var was := k.in_puck
+		k.in_puck = far < GravityPuck.REACH
+		if k.in_puck and not was:
+			_held(k, true)
+		if not k.in_puck or k.freeze or (k == core and not on_us) or (on_us and _puck.grip.body == k):
 			continue
 		var want := to / far * minf(24.0, 3.2 * maxf(far - 0.8, 0.0))
-		var a := ((want - k.linear_velocity) * 5.5).limit_length(78.0) * clampf(1.25 - far / 14.0, 0.0, 1.0)
+		if host is RigidBody3D:
+			want += (host as RigidBody3D).linear_velocity
+		var a := ((want - k.linear_velocity) * 5.5).limit_length(78.0) * clampf(1.25 - far / GravityPuck.REACH, 0.0, 1.0)
 		k.apply_central_impulse(a * k.mass * dt)
 
 
@@ -891,7 +911,7 @@ func _loose(dt: float) -> void:
 		return
 	match step:
 		0:
-			if step_time > 1.6 and _dart.stuck <= 0.0 and not _dart.held() and _dart.global_position.distance_to(here) < 28.0 \
+			if step_time > 1.6 and not peaceful and _dart.stuck <= 0.0 and not _dart.held() and _dart.global_position.distance_to(here) < 28.0 \
 					and clear(_dart.global_position, here) and may_attack():
 				_attacking = true
 				_dart_hit = false
@@ -1005,6 +1025,7 @@ func _follow_trail(speed: float) -> void:
 func _move(dt: float) -> void:
 	if _live.is_empty():
 		return
+	_look_for_puck()
 	if _puck:
 		_feel_puck(dt)
 	var lead_kite := _leader()

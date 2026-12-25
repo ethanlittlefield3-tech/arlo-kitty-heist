@@ -144,7 +144,7 @@ func _ready() -> void:
 	material_override = _get_paint()
 	global_transform = Transform3D.IDENTITY
 	set_instance_shader_parameter(&"thick", thick)
-	if not is_instance_valid(_solver) or not _solver.is_inside_tree():
+	if not is_instance_valid(_solver):
 		_solver = Solver.new()
 		_solver.name = &"AirCables"
 		get_tree().root.add_child.call_deferred(_solver)
@@ -347,13 +347,14 @@ class Solver extends Node:
 		_dirty = false
 		_bodies.clear()
 		_state.clear()
-		for c: AirCable in cables.duplicate():
-			if not is_instance_valid(c) or not is_instance_valid(c.a) or (c._ib != -1 and not is_instance_valid(c.b)):
-				cables.erase(c)
-				if is_instance_valid(c):
-					c.cut()
+		for i in range(cables.size() - 1, -1, -1):
+			var c := cables[i]
+			if not is_instance_valid(c.a) or (c._ib != -1 and not is_instance_valid(c.b)):
+				cables.remove_at(i)
+				c.cut()
 				_dirty = false
 				continue
+		for c in cables:
 			c._ia = _index(c.a)
 			c._ib = _index(c.b)
 		var n := _bodies.size()
