@@ -24,6 +24,9 @@ func plant(target: Node3D, at: Vector3, way: Vector3, which := -1) -> void:
 	global_transform = Transform3D(Basis.looking_at(way, up), at)
 	_way = way
 	set_in = true
+	# Rubble that is swept up goes into a drawer, and comes back as the next piece that breaks off.
+	if target.has_signal(&"gone"):
+		target.connect(&"gone", _swept_up, CONNECT_ONE_SHOT)
 	_draw_it()
 	reset_physics_interpolation()
 
@@ -91,6 +94,10 @@ func drive_home() -> void:
 		tw.tween_callback(queue_free)
 	else:
 		queue_free()
+
+func _swept_up() -> void:
+	if set_in:
+		drop()
 
 ## Its hold is gone: it clatters down as a loose thing and fades.
 func drop() -> void:

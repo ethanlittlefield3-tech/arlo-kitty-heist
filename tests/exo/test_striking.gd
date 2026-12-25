@@ -158,3 +158,55 @@ func run() -> void:
 	await ticks(5)
 	check(absf(exo.velocity.x) < 5.0, "when that is gone on the way, the suit is not pulled to the middle of the map (%.0f m/s to the side)" % absf(exo.velocity.x))
 	d.free()
+
+	await _spike_in_a_wall()
+	await _spike_in_rubble()
+
+## The wall stands on without the part the spike was in.
+func _spike_in_a_wall() -> void:
+	await start(Vector3(0, 0, -4))
+	var house := Breakable.build(CityPlans.get_plan(&"exchange"), place)
+	Wreck.prepare()
+	await ticks(20)
+	var there := Vector3(7.0, 2.2, -16.5)
+	var hit := Phys.ray(exo, exo.eye.eye_now(), there, Layers.WORLD)
+	var s := RailSpike.new()
+	s.exo = exo
+	s.plant(hit.collider, hit.position, Vector3(0, 0, -1), hit.shape)
+	await ticks(40)
+	check(is_instance_valid(s) and s.set_in, "a spike stands in a wall")
+	_off(house, there)
+	await ticks(40)
+	check(not is_instance_valid(s), "that part of the wall falls away: the spike does not stay in the air")
+	house.free()
+	await ticks(2)
+
+## Rubble that is swept up goes into a drawer, and the next piece that breaks off is the same body.
+func _spike_in_rubble() -> void:
+	await start(Vector3(0, 0, -4))
+	var house := Breakable.build(CityPlans.get_plan(&"exchange"), place)
+	Wreck.prepare()
+	await ticks(20)
+	var d := _off(house, Vector3(7.0, 2.2, -16.5))
+	await ticks(5)
+	var s := RailSpike.new()
+	s.exo = exo
+	s.plant(d, d.global_position + Vector3.UP * 0.3, Vector3.DOWN)
+	exo.pile.spikes.append(s)
+	await ticks(20)
+	check(is_instance_valid(s) and s.set_in, "a spike stands in a loose piece of wall")
+	Wreck.retire(d)
+	await ticks(2)
+	check(not is_instance_valid(s) and exo.pile.spikes.is_empty(), "the piece is swept up: the spike falls out of it")
+	var next := _off(house, Vector3(-7.0, 2.2, -16.5))
+	await ticks(2)
+	check(next == d, "the next piece that breaks off is the same body")
+	check(next.get_children().filter(func(n: Node) -> bool: return n is RailSpike).is_empty(), "and carries no spike of an older one")
+	house.free()
+	await ticks(2)
+
+## The piece of the house that stands there comes off it.
+func _off(house: Breakable, at: Vector3) -> Debris:
+	var hit := Phys.ray(exo, exo.eye.eye_now(), at, Layers.WORLD)
+	var body := hit.collider as BreakBody
+	return house._let_go(PackedInt32Array([body.el[hit.shape] >> 6]), PackedInt32Array(), Vector3(0, 0, 7), Vector3.ZERO)

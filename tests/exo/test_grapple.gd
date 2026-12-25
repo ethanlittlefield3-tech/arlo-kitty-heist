@@ -92,3 +92,14 @@ func run() -> void:
 		cart.position.x += 6.0 / 60.0
 		await ticks(1)
 	check(absf(exo.global_position.x - cart.position.x) < 4.0, "a hook in something that moves takes the exo along (%.1f of %.1f)" % [exo.global_position.x, cart.position.x])
+
+	# The force field is a wall you see through.
+	await start()
+	box(Vector3(0, 10, -20), Vector3(60, 40, 1), Layers.FIELD)
+	box(Vector3(0, 20, -45), Vector3(20, 40, 10))
+	aim_at(Vector3(0, 12, -40))
+	await ticks(2)
+	check(not exo.grapple.can, "nothing beyond the force field can be hooked")
+	want.grapple = true
+	await ticks(30)
+	check(not exo.grapple.holding(), "and a shot at it comes back")

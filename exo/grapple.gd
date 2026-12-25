@@ -7,7 +7,7 @@ extends Node
 
 enum State { READY, FLYING, HELD, HAULING, BACK }
 
-const MASK := Layers.WORLD | Layers.LOOSE | Layers.ROBOTS | Layers.SHOTS
+const MASK := Layers.WORLD | Layers.LOOSE | Layers.ROBOTS | Layers.SHOTS | Layers.FIELD
 const EDGE := 3.4                    ## metres: a wall that ends this close over the hook is climbed
 const ARMS := 2.35                   ## so high over the feet the arms are sure to get an edge
 const FROM := 14.0                   ## metres from the hook at which the way over the edge begins
@@ -37,7 +37,6 @@ var _loop: Object
 var _strain: Object
 var _face := Vector3.ZERO            ## the hooked surface's normal, in its body's own space
 var _on: Node3D
-var _thrown := false                 ## what hung on the cable is on its way, or let go
 var _lift := Vector3.ZERO            ## it holds on this far from the hook: over it is an edge
 var _held := Vector3.ZERO            ## the part of that which counted a tick ago
 
@@ -148,7 +147,8 @@ func find() -> Dictionary:
 	return best
 
 func _good(r: Dictionary) -> bool:
-	return not r.is_empty() and r.distance > 2.2 and is_instance_valid(r.collider) and not r.collider.has_meta(&"no_hook")
+	return not r.is_empty() and r.distance > 2.2 and is_instance_valid(r.collider) and not r.collider.has_meta(&"no_hook") \
+		and r.collider.collision_layer & Layers.FIELD == 0      # it stops the hook and gives it no hold
 
 func _fire() -> void:
 	_asked = false
@@ -248,7 +248,6 @@ func _start_haul() -> void:
 	state = State.HAULING
 	hanging = false
 	reeling = 0.0
-	_thrown = false
 	_hush()
 	haul.call(&"begin", grip)
 
@@ -263,10 +262,10 @@ func _torn_off() -> void:
 		let_go(&"lost")
 
 ## Let go of it. Wound up, it stays on the cable for the rest of its round, until it flies the way
-## the pilot looks.
+## the pilot looks. Whatever else hangs there with no button held is let go of too: the piece that is
+## left when the thing broke on that round, or what only then came out of its seat.
 func _throw(kind: StringName) -> void:
-	if not _thrown:
-		_thrown = true
+	if haul.get(&"state") != Haul.Is.SEND:
 		var line: Object = haul.get(&"cable")
 		haul.call(&"release")
 		if line != null and haul.get(&"cable") == null:
@@ -440,13 +439,14 @@ func leap() -> void:
 		exo.velocity += Vector3.UP * exo.tune.leap + flat * 3.0
 	let_go(&"leap")
 
-## release, leap, mantle, lost, dead, respawn, plate
+## release, leap, mantle, slam, ram, finish, lost, dead, respawn
 func let_go(kind: StringName) -> void:
 	if state == State.HAULING:
-		_throw(kind)
-		if kind in [&"dead", &"respawn", &"plate"] and haul.has_method(&"drop"):
+		if kind in [&"dead", &"respawn"]:
 			haul.call(&"drop")
 			_go_back(kind)
+		else:
+			_throw(kind)
 		return
 	if state != State.HELD:
 		if state == State.FLYING:
