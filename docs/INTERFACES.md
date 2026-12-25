@@ -78,7 +78,7 @@ The city writes plans (`CityPlan`, data only), destruction makes them live (`Bre
 - `Fx.play(cue, at, power, dir)` is picture, sound and shake in one. `Fx.loop(cue, node)` for what goes on. `Fx.hit`, `Fx.thud` pick by surface.
 - `Game.spawn(&"bulwark", at)` puts any robot in. `Game.robots()`, `Game.exo`, `Game.city`, `Game.stage` and signals `robot_spawned`, `robot_died`, `stage_changed`.
 - `Game.hitstop(seconds)`, `Game.slowmo(scale, seconds)`: **the only way to touch `Engine.time_scale`**.
-- `Controls.key(&"tether")` is the button's name for the device in hand.
+- `Controls.key(&"tether")` is the button's name for the device in hand. The game reads buttons with `Controls.down(a)` and `Controls.tapped(a)`, not from `Input`: a press made in a menu is not the game's.
 
 ## Buttons: two hands and three gadgets
 | Press | Keyboard and mouse | Controller | What it does |
