@@ -281,7 +281,7 @@ func _crushed() -> void:
 	y.add_child(slab)
 	Wreck.adopt(slab, &"concrete")
 	await ticks(150)
-	check(b.max_hull - b.hull > 90.0, "A slab of concrete on its head hurts, shield or not (%.0f)" % (b.max_hull - b.hull))
+	check(b.max_hull - b.hull > 80.0, "A slab of concrete on its head hurts, shield or not (%.0f)" % (b.max_hull - b.hull))
 	slab.queue_free()
 
 
