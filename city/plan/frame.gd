@@ -3,6 +3,8 @@ class_name CityFrame extends RefCounted
 
 enum { S, E, N, W }                   ## sides of a bay: +z, +x, -z, -x
 
+static var made := {}                 ## plan id -> its frame, for whoever puts things in and on it
+
 var p := CityPlan.new()
 var nx: int
 var nz: int
@@ -80,5 +82,6 @@ func put(l: int, x: float, z: float, piece: StringName, turn := 0.0, role := Cit
 	return p.add(piece, Transform3D(Basis(Vector3.UP, turn), Vector3(x, ys[l] + up, z)), role, l, under(i, l, k), 1, tint)
 
 func done() -> CityPlan:
+	made[p.id] = self
 	p.measure()
 	return p

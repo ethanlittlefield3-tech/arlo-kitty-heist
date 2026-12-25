@@ -16,6 +16,10 @@ static func all() -> Array[CityPlan]:
 			_at(CityWater.make(), CityLayout.WATER_TOWER, 0.0),
 			CityStreet.make(),
 		]
+		for id: StringName in CityFrame.made:
+			CityRoofs.dress(CityFrame.made[id])
+			if ResourceLoader.exists("res://city/inside/inside.gd"): load("res://city/inside/inside.gd").call(&"furnish", CityFrame.made[id])
+			(CityFrame.made[id] as CityFrame).p.measure()
 	return _all
 
 static func get_plan(id: StringName) -> CityPlan:
