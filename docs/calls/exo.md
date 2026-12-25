@@ -50,7 +50,7 @@ A press that comes a little early still counts as soon as it can be done: a jump
 | Blow | How | `Hit` |
 | --- | --- | --- |
 | Jab | tap the pile | `pile` 20, push 1,100. Faster than about 3.5 a second it is mashing: 12, no push, until he rests for half a second |
-| Heavy third | tap, tap, wait for the click, tap | after two jabs that landed: `pile` 70, `heavy`, a leap of up to 4 m, `open_up(1.4, &"stagger")` on a closed robot. The moment comes 0.32 s after the second and stays 0.34 s; 0.12 s too early still counts |
+| Heavy third | tap, tap, wait for the click, tap | after two jabs that landed: `pile` 70, `heavy`, a leap of up to 4 m, `open_up(1.8, &"stagger")` on a closed robot. The moment comes 0.32 s after the second and stays 0.34 s; 0.12 s too early still counts |
 | Ram | hold, let go: the suit throws itself at what is under the crosshair, up to 13 m | `pile` 45 to 140, push 3,500 to 11,000, stun 0.4 to 1.4, radius 0.5 to 1.5 |
 | Spike | a ram from 45% leaves it in the target: 5 points a second in a robot | `pile`, small |
 | Driven spike | strike the spike again | `spike` 170 to 260, push 6,000 to 14,000, radius 2.2, stun 1.6 |
@@ -59,7 +59,7 @@ A press that comes a little early still counts as soon as it can be done: a jump
 | Rebound Plate | hold; let go to let out what it kept | `rebound` 45 to 200 in a cone, 7 to 17 m; sends `catchable` shots back |
 | Plate ram | plate up, over 13 m/s | `slam` 1.6 a m/s |
 
-Openings: a full ram, a driven spike and the timed third are `heavy`. A ram into an open robot (`robot.is_open()`) counts 2.6 times and uses the opening up; `_enormous` in the pile shows it. A driven spike opens nothing, and the fall a big blow brings is no new opening for 1.5 s, so no button works by itself: ten seconds on closed armour (0.3) are worth 64 points by mashing, 330 by rhythm, 940 by holding, and 360 to 500 with one ram into an opening. `pile_beat(n)` tells 1 and 2 as they land, 3 at the moment, 0 when it is over.
+Openings: a full ram, a driven spike and the timed third are `heavy`. A ram into an open robot (`robot.is_open()`) counts 2.6 times and uses the opening up (let go while it is open and it counts, even if it lands a moment later); `_enormous` in the pile shows it. A driven spike opens nothing, and the fall a big blow brings is no new opening for 1.5 s, so no button works by itself: ten seconds on closed armour (0.3) are worth 64 points by mashing, 330 by rhythm, 940 by holding, and 360 to 500 with one ram into an opening. `pile_beat(n)` tells 1 and 2 as they land, 3 at the moment, 0 when it is over.
 Speed counts: from 8 to 30 m/s every blow of the pile grows to twice its harm and push.
 
 ## What carries it
