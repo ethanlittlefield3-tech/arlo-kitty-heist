@@ -1714,6 +1714,8 @@ func look_on(d: Debris, looks: int) -> int:
 	var through := d.hang.done
 	if through:
 		off = d.hang.came_off()
+		if not d.lost.is_empty():
+			d.lost.append_array(d.hang.mark())
 		d.hang = null
 	Freezes.took("hangs together?", from)
 	if through:
@@ -2336,6 +2338,9 @@ func _snapped(b: NewBlock, cut_at: int) -> void:
 	var lost := d.take_lost()
 	var sure := d.sure
 	var o := b.let_go(d.linear_velocity + d.angular_velocity.cross(c - d.global_position), d.angular_velocity)
+	for p in b.whole:                    # Cut up since, so it stayed: with nothing to hang on to, maybe.
+		if state[p] == CUT:
+			lost.append(p * 64)
 	_halved(d, o, cut_at, lost, sure)
 	Fx.play(&"building_groan", c, 4.0)
 	if o:
@@ -2345,3 +2350,4 @@ func _snapped(b: NewBlock, cut_at: int) -> void:
 		Wreck.retire(d)
 	else:
 		Wreck.reweigh(d)
+		_come_apart(d)

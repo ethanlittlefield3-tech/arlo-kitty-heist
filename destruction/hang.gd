@@ -12,7 +12,8 @@ extends RefCounted
 ##
 ## Meanwhile pieces leave the block or are cut up, but nothing is ever added to it. So a group that
 ## has run out of neighbours stays apart whatever happens. And what hung on to a piece that left
-## during the search is found by the next one, which starts round that piece (`Debris.lost`).
+## during the search is found by the next one, which starts round that piece (`Debris.lost`). It has
+## to start in what this one ended with as well (`mark`).
 
 const NONE: Array[Array] = []
 
@@ -195,6 +196,19 @@ func _meet(g: int, o: int) -> int:
 	if small == _big:
 		_big = into
 	return into
+
+## A piece of the last search, which was not gone round to the end: that and all that no search came
+## to are left together, because they did hang together. But if pieces left the block meanwhile, what
+## nobody came to may have hung on to those alone. The next search goes round them, and would never
+## come across this group. (As in Debris.lost: below 0, it is still here.)
+func mark() -> PackedInt32Array:
+	for e in _queue:
+		var g: int = _found[e]
+		while _lead[g] != g:
+			g = _lead[g]
+		if g == _big and _is_here(e):
+			return PackedInt32Array([-64 * ((e >> 6) + 1)])
+	return PackedInt32Array()
 
 ## The pieces that no longer hang on to the rest of the block, as [parts, chunks] each. The
 ## heaviest group stays, so it is not in the answer.

@@ -549,11 +549,15 @@ func new_body() -> Debris:
 	PhysicsServer3D.body_clear_shapes(d.get_rid())
 	return d
 
-## It was not needed after all.
-func put_back(d: Debris) -> void:
+## It was not needed after all. `gone`: because its scene goes, which nothing can be taken out of any
+## more. Then it goes too.
+func put_back(d: Debris, gone := false) -> void:
 	_free_slots.append(d.slot)
 	d.house = null
 	if d.get_parent():
+		if gone:
+			d.queue_free()
+			return
 		d.get_parent().remove_child(d)
 	d.freeze = true
 	_pool.append(d)
