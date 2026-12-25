@@ -26,11 +26,11 @@ So every flyer is a real physical thing: rigid bodies with true masses, moved on
 ## Balloonist: bombs under a gas bag
 **Look.** Bag 9.5 m long, 6 m thick, dark cloth gores between steel hoops, straps, patches; three glowing valves (top, two at the back). Under it a hunched one-eyed cab with two long arms and a rack of four bombs, each on a glowing clamp. Two small fans.
 **Flight.** Floats: gas carries the weight, a burner trims it slowly. Cut the bombs and it shoots up; hang on it and it sinks.
-**Fight.** Drifts to 16 to 24 m over the player at 6 m/s, shows a red ring where the bomb will land, lets go. If the player is level or higher it lobs one. Builds a new bomb every 5 s.
+**Fight.** Comes over the player (10 m/s from afar, 6 near), hangs 16 to 20 m up, shows a red ring where the bomb will land, lets go. If the player is level or higher it lobs one. Builds a new bomb every 5 s. No single accident ends it: a hole is patched, the cab's floor holds one blast.
 **Ways to win.** Set off a bomb on its rack; punch holes (each one is a jet that pushes the bag about and lets it down); cut all bombs loose so it rises into the force field and bursts; catch a bomb and throw it back; pull it down; tether it to the train; or leave it up and use its bombs on the others.
 
 ## Magpie: steals rubble and drops it on you
 **Look.** Bird, 7 m wings, 4.2 m long with the long tail, 250 kg. Black with off-white wing panels and belly like a real magpie, pickaxe beak, one eye, two big three-toed claws. Glowing shoulder joints; a glowing cell in the chest that shows when the claws are full.
-**Flight.** Flaps, glides, banks. Lifts up to 500 kg, slower the heavier it is.
-**Fight.** Perches and looks about; picks loose rubble (likes shiny things best: bombs, pucks, resonators); swoops, grabs, climbs over the player, red ring, drops it where the player will be. With nothing to steal it rakes the player with its claws.
+**Flight.** Flaps, glides, banks. Lifts up to 1,500 kg, slower the heavier it is.
+**Fight.** Perches and looks about; picks loose rubble (likes shiny things best: bombs, pucks, resonators); swoops, grabs, climbs over the player, red ring, drops it where the player will be. After each drop, and with nothing to steal, it dives at the player twice with its claws; then it rests on a perch.
 **Ways to win.** Tether its cargo to something heavy (it is greedy and will not let go: it is torn out of the sky); let it steal a bomb; break a shoulder and it comes down and hops; hook it and swing it; catch what it drops and throw it back; reel up to it and spike it.

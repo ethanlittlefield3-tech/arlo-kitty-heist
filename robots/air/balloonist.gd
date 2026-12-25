@@ -58,6 +58,7 @@ const OPEN_MOST := 0.4               ## What one heavy blow in an opening takes 
 const CRASH_MOST := 0.3              ## what being thrown at a wall takes,
 const BLAST_MOST := 0.55             ## and a blast, with all that goes off on its rack in the same moment.
 const KEEPS := 2                     ## So many bombs it holds on to when it is shaken, jerked or blown at.
+const TOWS := 4.0                    ## Seconds somebody may hang on its cable before he is swatted off.
 const LANDS := 16.0                  ## m/s: whoever comes down on the bag slower than this only dents it.
 
 var bag: RobotPart
@@ -91,6 +92,7 @@ var _fall := 1.8
 var _lob := false
 var _ring: DangerRing
 var _floor := 0.0                    # ground under the player
+var _tow := 0.0
 var _aside := Vector3.ZERO           # from the place over him to the nearest one with room
 var _below := 0.0                    # ground under itself
 var _hands: Array[Vector3] = [Vector3(-1.15, -0.8, -1.5), Vector3(1.15, -0.8, -1.5)]
@@ -283,6 +285,7 @@ func _brain(dt: float) -> void:
 		grounded = core.global_position.y - _below < 3.0
 	var hurtling := holes.size() >= 3 or runaway or (gas_cap < 0.25)
 	_make_bombs(dt, hurtling)
+	_towed(dt)
 	if hurtling:
 		_end_attack()
 		brake()
@@ -307,6 +310,29 @@ func _brain(dt: float) -> void:
 	if flat.length() > 2.0:
 		face(flat)
 	_attack(dt, at, flat.length())
+
+
+## In step it is too heavy for the hook: he hangs on it, and it goes up with him, the burner full on.
+## Time enough to reel himself in; then a long arm strikes the hook off.
+func _towed(dt: float) -> void:
+	var hook := _his_hook() if not is_open() else null
+	_tow = _tow + dt if hook else 0.0
+	if _tow < TOWS:
+		return
+	_tow = 0.0
+	hook.call(&"let_go", &"lost")
+	var way := aim_point() - core.global_position
+	Fx.play(&"balloon_cut", core.global_position + way.normalized() * 1.6, 1.0, way)
+	if way.length() < 7.0:
+		hurt_target(8.0, Hit.SLAM, aim_point(), way + Vector3(way.x, 0.0, way.z), 2600.0)
+
+
+## The player's grapple while it holds on to this.
+func _his_hook() -> Node:
+	var g: Variant = target.get(&"grapple") if is_instance_valid(target) else null
+	if not g is ExoGrapple or (g as ExoGrapple).state != ExoGrapple.State.HELD or (g as ExoGrapple).grip == null:
+		return null
+	return g if g.grip.get(&"robot") == self else null
 
 
 ## Where it wants to hang: over the player, a little ahead of a runner.
