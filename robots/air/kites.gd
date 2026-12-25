@@ -84,7 +84,6 @@ class Kite extends RobotPart:
 	var brakes := 3.6  ## and with how many of its thrusts
 	var shorted := 0.0  ## points this tangle has cost it
 	var wary := Vector3.ZERO  ## what keeps it off the wall it flies at, m/s2
-	var left_eye := false
 
 	## Its own weight, not the swarm's: the rest comes along on the cable.
 	func push_mass() -> float:
@@ -220,7 +219,10 @@ func _ready() -> void:
 
 func _build() -> void:
 	# Before anybody else hears of it: which kite it is that touched something.
-	touched.connect(func(p: RobotPart, _other: Node3D, _j: float, _at: Vector3, _v: float) -> void: _felt = p as Kite)
+	touched.connect(func(p: RobotPart, other: Node3D, _j: float, _at: Vector3, _v: float) -> void:
+		_felt = p as Kite
+		# They know the force field, and it only gets those that are thrown or dragged into it.
+		react.conducts = 1.0 if not other.is_in_group(&"field") or _helpless(_felt) else 0.0)
 	for i in COUNT:
 		_add_kite(i)
 
@@ -734,7 +736,7 @@ func _find_street(here: Vector3, floor_y: float, room: PackedFloat32Array) -> bo
 	me.y = 0.0
 	for i in 8:
 		var back := (i + 4) % 8
-		if room[i] < 24.0 or room[back] < 9.0:
+		if room[i] < 24.0 or room[back] < 10.0:
 			continue
 		var d := Vector3(cos(i * TAU / 8.0), 0.0, sin(i * TAU / 8.0))
 		var score := minf(room[i], 34.0) + 8.0 * me.normalized().dot(d)
@@ -763,7 +765,8 @@ func _find_street(here: Vector3, floor_y: float, room: PackedFloat32Array) -> bo
 		_line_left = left
 		_line_right = right
 		_line_far = far
-		_line_run = far + minf(room[back] - 3.0, 13.0)
+		# Past the player, with room left to pull up in.
+		_line_run = far + clampf(room[back] - 8.0, 2.0, 12.0)
 	return best > 0.0
 
 
@@ -1279,23 +1282,39 @@ func _move(dt: float) -> void:
 			_push_to_goal(k, dt)
 
 
-## Every few ticks each kite looks where it is going, once left and once right of its nose, and
-## brakes for a wall just as hard as it takes.
+## One kite a tick looks where it is going, as wide as it is, and brakes for a wall just as hard as
+## it takes. In the trawl there is no time for that: it goes over what is in its way.
 func _look_out(k: Kite) -> void:
 	k.wary = Vector3.ZERO
 	var v := k.linear_velocity
 	var fast := v.length()
 	if fast < 3.0 or k.freeze or k.on_hook or (k == _dart and (mode == Doing.DART or mode == Doing.LOOSE) and step == 2):
 		return
+	var at := k.global_position
 	var way := v / fast
-	k.left_eye = not k.left_eye
-	var at := k.global_position + way.cross(Vector3.UP) * (-1.1 if k.left_eye else 1.1)
-	var hit := Phys.ray(self, at, at + way * (1.6 + fast * 0.45), Layers.WORLD | Layers.FIELD)
-	if hit:
-		var n: Vector3 = hit.normal
-		var into := -v.dot(n)
-		if into > 0.5:
-			k.wary = n * minf(into * into * 0.5 / maxf((at - hit.position).dot(n) - 1.4, 0.4), 45.0)
+	var ahead := way * (1.6 + fast * 0.45)
+	_ball.radius = 1.0
+	_query.transform.origin = at
+	_query.motion = ahead
+	var space := get_world_3d().direct_space_state
+	var far := space.cast_motion(_query)
+	if far.is_empty() or far[1] >= 1.0:
+		return
+	_query.transform.origin = at + ahead * far[1] + way * 0.05
+	_query.motion = Vector3.ZERO
+	var hit := space.get_rest_info(_query)
+	if not hit:
+		return
+	var n: Vector3 = hit.normal
+	var into := -v.dot(n)
+	if into > 5.0 and mode == Doing.TRAWL and step == 3 and k.lane < 6.0:
+		var up := at + Vector3.UP * 4.0
+		if _way_free(up, up + ahead * far[1] + way * 2.0, 0.8):
+			k.lane += 1.6
+			k.wary = Vector3.UP * 24.0
+			return
+	if into > 0.5:
+		k.wary = n * minf(into * into * 0.5 / maxf((at - hit.point).dot(n) - 1.4, 0.4), 45.0)
 
 
 ## What the base wants the leader to do.
@@ -1444,9 +1463,7 @@ func _part_hit(part_: RobotPart, other: Node3D, impulse: float, at: Vector3, spe
 	if other.is_in_group(&"loose"):
 		return
 	# One that is in control has its own wings under it; swung, thrown or limp it takes it all.
-	var thrown := _flung_time > 0.0 and is_instance_valid(_flung) and absi(k.place - _flung.place) < 2
-	var helpless := k.daze > 0.0 or k.held() or _tied > 0.0 or thrown or is_hauled
-	var slam := pow(maxf(speed - 7.0, 0.0), 2.0) * 0.4 if helpless else pow(maxf(speed - 12.0, 0.0), 2.0) * 0.25
+	var slam := pow(maxf(speed - 7.0, 0.0), 2.0) * 0.4 if _helpless(k) else pow(maxf(speed - 12.0, 0.0), 2.0) * 0.25
 	if slam < 1.0:
 		return
 	# The whole chain is the player's doing while it is swung or has just been thrown.
@@ -1462,6 +1479,12 @@ func _part_hit(part_: RobotPart, other: Node3D, impulse: float, at: Vector3, spe
 	var h := Hit.make(Hit.CRUSH, slam, at, dir, by, other)
 	h.speed = speed
 	_part_hurt(k, h)
+
+
+## Swung, thrown, dragged or dazed: not where it wants to be.
+func _helpless(k: Kite) -> bool:
+	return k.daze > 0.0 or k.held() or _tied > 0.0 or is_hauled \
+		or (_flung_time > 0.0 and is_instance_valid(_flung) and absi(k.place - _flung.place) < 2)
 
 
 func _part_hurt(part_: RobotPart, hit: Hit) -> float:
