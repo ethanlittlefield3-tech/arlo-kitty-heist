@@ -552,7 +552,8 @@ func _lean_from_palm(_dt: float) -> bool:
 ## body. Walking he only leans on it. At speed it is a body check: small ones go flying, middle
 ## ones stagger, on big ones it rings. Out of the air onto its head it is a stomp.
 func bumped(by: Node3D, part: RobotPart, v: Vector3, at: Vector3, into: Vector3) -> void:
-	var speed := (v - part.velocity_at(at)).dot(into)
+	# What counts is how fast HE goes at it: whoever stands still and is run into has checked nobody.
+	var speed := minf((v - part.velocity_at(at)).dot(into), v.dot(into))
 	if speed <= 0.2 or robot.dead:
 		return
 	var kg := robot.mass_total
