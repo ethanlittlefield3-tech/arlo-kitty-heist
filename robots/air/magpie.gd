@@ -23,7 +23,7 @@ const MOST := 500.0                        ## kg it can lift
 const TEAR := 9000.0                       ## newtons on the claws that tear the cargo out of them
 const STUBBORN := 2.5                      ## seconds it will not let go of what is held back
 const WARN := 0.9                          ## seconds the ring shows before it lets go
-const THROW := 8.0                         ## m/s it throws the cargo down with
+const THROW := 14.0                        ## m/s it throws the cargo down with
 const FALL := 12.0                         ## the world's gravity, m/s2
 
 ## Springs of the pose: what each one holds.
@@ -354,7 +354,7 @@ func _line_up_start() -> void:
 	var high := from.y
 	from.y = 0.0
 	var far := from.length()
-	if far > 9.0 and far < 26.0 and high > 5.0 and _room(core.global_position, g, from / far):
+	if far > 9.0 and far < 26.0 and high > 5.0 and high < far * 0.9 + 2.0 and _room(core.global_position, g, from / far):
 		_run = -from / far
 		go(Mind.SWOOP)
 		return
@@ -427,9 +427,14 @@ func _dive(d: float, drop: float, fast: float, slow: float) -> void:
 	var s := clampf(slow + d * 1.05, slow, fast)
 	var h := minf(CURVE * d * d, 13.0)
 	var slope := -2.0 * CURVE * d + (h + drop) / maxf(d * 0.35, 1.0)
-	var way := (_run + Vector3.UP * clampf(slope, -1.7, 1.6)).normalized()
-	var along := core.linear_velocity.dot(_run)
-	_exact(way * s, Vector3.UP * minf(2.0 * CURVE * along * along, 24.0) if d < 14.0 and h < 12.0 else Vector3.ZERO)
+	var want := (_run + Vector3.UP * clampf(slope, -1.7, 1.6)).normalized() * s
+	var bend := 0.0
+	if d < 14.0 and h < 12.0:
+		var v := core.linear_velocity
+		var along := v.dot(_run)
+		# Only as long as it is on that arc: when it is too high it has to come down first.
+		bend = minf(2.0 * CURVE * along * along, 24.0) * clampf(1.0 - (v.y - want.y) / 2.5, 0.0, 1.0)
+	_exact(want, Vector3.UP * bend)
 
 
 ## Holds a speed exactly, with all the strength of the wings, for one tick. `extra`: what it has
