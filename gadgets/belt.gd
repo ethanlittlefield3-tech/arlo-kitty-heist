@@ -49,6 +49,9 @@ func _ready() -> void:
 		palm.spikes.palm = palm
 		palm.spikes.name = "Spikes"
 		add_child(palm.spikes)
+		(exo as Exo).plate_down.connect(puck.wave_comes)
+		(exo as Exo).plate_let_go.connect(puck.blown)
+		(exo as Exo).slammed.connect(palm.thrown_up)
 	haul.hand = func(body: Node3D) -> bool: return palm.hand_over(body)
 	haul.took.connect(func(g: Grip) -> void: hauling.emit(g.body))
 	haul.threw.connect(func(body: Node3D, speed: float) -> void: threw.emit(body, speed))

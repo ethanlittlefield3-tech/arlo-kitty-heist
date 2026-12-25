@@ -4,6 +4,8 @@ extends RefCounted
 ## point on it. A wall, a car, a chunk of rubble, a robot and the exo all answer the same few
 ## questions, so every gadget works on all of them.
 
+const SPIKED := 2.6          ## how much better a rail spike holds than a claw
+
 var body: Node3D
 var rb: RigidBody3D          ## the same body, when physics moves it
 var actor: Node              ## who answers for it: the nearest one that can take a hit
@@ -12,6 +14,8 @@ var shape := 0
 var local := Vector3.ZERO    ## the point, in the body's own space
 var local_normal := Vector3.UP
 var last := Vector3.ZERO     ## where it was when somebody last asked
+
+var firm := 1.0              ## how deep it sits: a wall is torn at so many times less
 
 var _last_n := Vector3.UP
 var _in_parts := false
@@ -42,6 +46,27 @@ static func on(node: Node3D, point: Vector3, normal := Vector3.UP, shape_index :
 	g.local = inv * point
 	g.local_normal = (inv.basis * normal).normalized()
 	return g
+
+
+## The head of a rail spike under the crosshair: the best place for a cable there is. Null for none.
+static func on_a_spike(exo: Node3D, reach: float) -> Grip:
+	var pile: Object = exo.get(&"pile")
+	if not pile is PileDriver:
+		return null
+	var eye := GadgetKit.eye(exo)
+	for s in (pile as PileDriver).spikes:
+		if not is_instance_valid(s) or not s.set_in or not is_instance_valid(s.on):
+			continue
+		var to := s.head() - eye.origin
+		var far := to.length()
+		if far > reach or (-eye.basis.z).angle_to(to) > maxf(0.3 / far, 0.022):
+			continue
+		var hit := Phys.ray(exo, eye.origin, s.head(), Layers.WORLD | Layers.LOOSE | Layers.ROBOTS)
+		if hit.is_empty() or hit.collider == s.on:
+			var g := Grip.on(s.on, s.head(), -s.dir(), maxi(s.shape, 0))
+			g.firm = SPIKED
+			return g
+	return null
 
 
 ## Rides on the exo: follows a node, moves as fast as the exo, and nothing pulls it away (the
@@ -147,7 +172,7 @@ func push(impulse: Vector3) -> void:
 func strain(force: Vector3, delta: float, by: Node = null) -> void:
 	if not is_fixed() or _rider:
 		return
-	_torn += maxf(force.length() - 20000.0, 0.0) * delta
+	_torn += maxf(force.length() - 20000.0 * firm, 0.0) / firm * delta
 	if _torn > 9000.0:
 		var h := Hit.make(Hit.TEAR, _torn / 850.0, pos(), force, by)
 		h.shape = shape

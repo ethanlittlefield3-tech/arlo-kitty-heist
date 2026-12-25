@@ -82,7 +82,9 @@ var _gaze_w := 0.0
 var _gaze_ask := 0.0
 var _led := 0.0                    # 1: somebody else bends this robot
 var _near := true
+var _close := true
 var _rest := true                  # nothing has moved for a while
+var _bobs: Array[Bob] = []
 
 
 ## One part and the spring it hangs on.
@@ -120,6 +122,18 @@ class Joint extends RefCounted:
 		return self
 
 
+## What only hangs there: a lamp, a chain, a hose, a strap. Any mesh of a part named `swing_...`,
+## with its origin where it hangs, hanging down from there.
+class Bob extends RefCounted:
+	var node: Node3D
+	var part: RobotPart
+	var at := Transform3D.IDENTITY # on the part
+	var far := 1.0                 # from where it hangs to where its weight is
+	var end := Vector3.ZERO        # where its weight is, and was a tick ago
+	var was := Vector3.ZERO
+	var set := false
+
+
 # ------------------------------------------------------------ making one
 
 ## The one for this robot: its kind's own, or the plain one.
@@ -152,6 +166,14 @@ func _take(r: Robot) -> void:
 		j.tune(clampf(3.6 / sqrt(maxf(j.far, 0.3)), 1.7, 5.0) * clampf(pow(8000.0 / kg, 0.1), 0.7, 1.4), 0.32)
 		joints.append(j)
 		_by[p] = j
+	for p in r.parts:
+		for n in p.find_children("swing_*", "VisualInstance3D", true, false):
+			var h := Bob.new()
+			h.node = n
+			h.part = p
+			h.at = p.global_transform.affine_inverse() * (n as Node3D).global_transform
+			h.far = maxf(-(n as VisualInstance3D).get_aabb().position.y * 0.65, 0.2)
+			_bobs.append(h)
 	_pivot = r.core.center_of_mass
 	for c in r.core.get_children():
 		if c is Node3D and not c is CollisionShape3D and not c is RobotPart:
@@ -336,6 +358,7 @@ func apply(dt: float) -> void:
 	_led = move_toward(_led, 1.0 if led is Callable and (led as Callable).is_valid() else 0.0, dt * 10.0)
 	_body(b, dt)
 	_parts(core, b, dt)
+	dangle(dt)
 	_sag_ask = 0.0
 	_gaze_ask = 0.0
 	_pull = _pull.move_toward(Vector3.ZERO, dt * 9.0)
@@ -349,7 +372,9 @@ func _wake() -> void:
 ## Far away or behind the player only the body moves.
 func _look_round() -> void:
 	var cam := robot.get_viewport().get_camera_3d() if robot.is_inside_tree() else null
-	_near = cam == null or cam.global_position.distance_squared_to(robot.global_position) < 90.0 * 90.0
+	var far := cam.global_position.distance_to(robot.global_position) if cam else 0.0
+	_near = far < 90.0
+	_close = far < 45.0 + robot.size * 6.0
 
 
 func _measure(core: RobotPart, b: Basis, dt: float) -> void:
@@ -449,6 +474,34 @@ func _parts(core: RobotPart, b: Basis, dt: float) -> void:
 			g.origin += b * j.o * free
 		p.goal = g
 		j.d = g * posed.affine_inverse()
+
+
+## The loose bits swing. `apply` does this; a robot that is dead and still moves its parts by its
+## own code calls it itself.
+func dangle(dt: float) -> void:
+	if not _close:
+		return
+	for h in _bobs:
+		if not is_instance_valid(h.part) or h.part.loose or not is_instance_valid(h.node):
+			continue
+		var hook := h.part.goal * h.at
+		var from := hook.origin
+		var down := -hook.basis.y.normalized()
+		if not h.set or h.end.distance_squared_to(from) > 25.0 * h.far * h.far + 4.0:
+			h.set = true
+			h.end = from + down * h.far
+			h.was = h.end
+		var v := (h.end - h.was) * (1.0 - 1.5 * dt)
+		h.was = h.end
+		var way := (h.end + v + Vector3.DOWN * G * dt * dt - from).normalized()
+		# It hangs under something: it goes no farther up than that.
+		var angle := down.angle_to(way)
+		if angle > 1.25:
+			way = down.slerp(way, 1.25 / angle)
+			h.was = from + way * h.far
+		h.end = from + way * h.far
+		var to := h.part.goal.basis.orthonormalized().inverse()
+		h.node.basis = Basis(Quaternion(to * down, to * way)) * h.at.basis
 
 
 ## One part on its spring, in the robot's own axes.

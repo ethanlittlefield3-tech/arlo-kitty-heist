@@ -144,3 +144,29 @@ func run() -> void:
 	check(not last.broken, "The train runs on while it burns")
 	await ticks(75)
 	check(last.broken, "The bang throws the train off the line")
+
+	# A wagon broken to pieces is freed while the train still counts on it.
+	for i in last.wagons.size():
+		if is_instance_valid(last.wagons[i]):
+			last.wagons[i].queue_free()
+			break
+	await ticks(60 * 12)
+	check(not last.running and last.wagons.is_empty(), "A wagon that is broken to pieces does not hold the others up")
+	last.queue_free()
+	var line3 := Curve3D.new()
+	line3.add_point(Vector3(-60, 40, 120))
+	line3.add_point(Vector3(60, 40, 120))
+	_deck(y, -70, 70).position += Vector3(0, 35, 120)
+	await ticks(3)
+	var t3 := BigThings.train(line3, y)
+	t3.auto = false
+	t3.wait = 1.4
+	t3.auto = true
+	await ticks(20)
+	check(t3.wagons.size() == 6 and not t3.running, "The next train stands ready before its time")
+	t3.wagons[2].queue_free()
+	await ticks(90)
+	check(not t3.running and t3.wait > 10.0, "One of its wagons is gone before it sets off: no train this time")
+	t3.wait = 1.0
+	await ticks(90)
+	check(t3.running and t3.wagons.size() == 6, "And the one after is whole again")

@@ -6,6 +6,9 @@ extends Node3D
 ## whole lump flies apart, and so do you when you stand close (that is a jump, if you mean it).
 ##
 ## It pulls by real forces, so what it holds still crashes, drags cables and breaks things.
+##
+## The plate's wave goes through the lump too: let a stored blow go behind a heap that the puck has
+## gathered, and the whole heap flies to where you look.
 
 signal thrown
 
@@ -19,6 +22,9 @@ const LIFE := 5.5              ## seconds it pulls
 const COOL := 1.4              ## seconds until the next one
 const LUMP := 3.0              ## inside this the things calm down and pack together
 const BLOW := 15.0             ## metres the flip reaches
+const LOOK := 4                ## ticks between two looks round for what is new
+const WAVE_SLOW := 30.0        ## m/s, a lump thrown by a plate that had hardly anything in it
+const WAVE_FAST := 54.0        ## and by a full one
 
 var exo: Node3D
 var state := Is.READY
@@ -32,6 +38,10 @@ var _t := 0.0
 var _rest := 0.0
 var _axis := Vector3.UP
 var _caught := {}              ## robots that were told
+var _lump: Array[Caught] = []  ## what it pulls
+var _look := 0                 ## ticks until it looks round again
+var _spared: Array[Caught] = []  ## the plate's wave goes round these
+var _spare := 0                ## for so many ticks more
 var _base := Vector3.ZERO      ## how fast its host went a tick ago
 var _view: Node3D
 var _spin: Node3D
@@ -41,6 +51,41 @@ var _loop: RefCounted
 var _bite := 0.0
 var _saved := 0.0              ## what is left of its pull after somebody threw it on
 var _thrower: Array[RID] = []  ## it does not stick to that one's hand again at once
+
+
+## One thing it pulls. What stays the same is asked once and not sixty times a second: a heap of a
+## hundred pieces must not cost a hundred searches.
+class Caught:
+	var body: Node3D
+	var heart: Node3D          ## the one body that moves the whole of it
+	var who: Node3D            ## the robot it belongs to, or null
+	var rid: RID               ## its place and speed are read straight from the physics
+	var life := 0.0
+	var kg := 0.0
+	var heft := 0.0
+	var size := 0.0
+	var falls := 1.0
+	var plain := false         ## a push on it is a push on this one body
+
+	func _init(b: Node3D) -> void:
+		body = b
+		var h := GadgetKit.heart(b)
+		heart = h
+		who = GadgetKit.robot_of(b)
+		life = GadgetKit.life(b)
+		kg = Phys.mass(b)
+		heft = GadgetKit.heft(kg)
+		size = GadgetKit.radius(b)
+		if h is RigidBody3D:
+			rid = (h as RigidBody3D).get_rid()
+			falls = (h as RigidBody3D).gravity_scale
+			plain = not h.has_method(&"push")
+
+	## It is still the same thing, and it can move.
+	func same() -> bool:
+		if not is_instance_valid(body) or not is_instance_valid(heart) or GadgetKit.life(body) != life:
+			return false
+		return not (heart is RigidBody3D and (heart as RigidBody3D).freeze)
 
 
 func ready01() -> float:
@@ -113,6 +158,7 @@ func _settle(g: Grip, normal: Vector3) -> void:
 	_saved = 0.0
 	_t = 0.0
 	_bite = 0.0
+	_look = 0
 	_base = g.vel() if g else Vector3.ZERO
 	_axis = (normal + Vector3(0.35, 0.6, 0.15)).normalized()
 	_field = GadgetField.make(self, [&"lens", &"streaks", &"rings", &"light"], REACH * 0.7)
@@ -205,7 +251,71 @@ func _kick_exo() -> void:
 	exo.call(&"kick", dv)
 
 
+## Between here and the plate's wave: near enough, and in front of it.
+func _in_the_wave() -> bool:
+	if state != Is.PULL:
+		return false
+	var plate: Object = exo.get(&"plate")
+	var eye := GadgetKit.eye(exo)
+	var to := at - eye.origin
+	return to.length() < lerpf(7.0, 17.0, plate.call(&"level")) + LUMP and (to.length() < LUMP or (-eye.basis.z).angle_to(to) < 0.66)
+
+
+## The plate comes down. When it lets a blow go through the lump, that must not smash what it throws.
+func wave_comes() -> void:
+	if not _in_the_wave():
+		return
+	for c in _lump:
+		if c.who == null and c.same() and c.heart is PhysicsBody3D:
+			(c.heart as PhysicsBody3D).add_collision_exception_with(exo)
+			_spared.append(c)
+	_spare = 20
+
+
+func _spare_no_more() -> void:
+	for c in _spared:
+		if is_instance_valid(c.heart):
+			(c.heart as PhysicsBody3D).remove_collision_exception_with(exo)
+	_spared.clear()
+
+
+## The wave of the plate, `power` 0..1: all that is in the lump goes to what is under the crosshair,
+## drawing together on the way, and the puck is spent.
+func blown(_from: Vector3, _way: Vector3, power: float) -> void:
+	if _spared.is_empty() or state != Is.PULL:
+		return
+	var skip: Array[RID] = []
+	for c in _lump:
+		if c.rid.is_valid():
+			skip.append(c.rid)
+	var fast := lerpf(WAVE_SLOW, WAVE_FAST, power)
+	var v := GadgetKit.throw_at(exo, at, fast, skip)
+	# On the way it draws together, so that most of it is on one spot when it gets there.
+	var hit := GadgetKit.pick(exo, 160.0, Layers.WORLD | Layers.LOOSE | Layers.ROBOTS, 1.3, skip)
+	var draw := clampf(0.8 * fast / maxf(at.distance_to(hit.position), 1.0), 0.8, 4.0) if not hit.is_empty() else 0.8
+	Fx.play(&"puck_push", at, clampf(1.0 + held * 0.05, 1.0, 2.5), v)
+	for c in _lump:
+		if not c.same():
+			continue
+		var off := GadgetKit.middle(c.body) - at
+		if off.length() > LUMP + c.size + 1.0:
+			continue
+		var to := (v - off * draw) * lerpf(1.0, 0.7, c.heft)
+		if c.kg > GadgetKit.SWING_MAX:
+			to *= clampf(GadgetKit.SWING_MAX / c.kg, 0.12, 1.0)
+		GadgetKit.way(c.body, &"puck", 2.5)
+		GadgetKit.shove(c.body, to - GadgetKit.speed(c.body))
+	if _field:
+		_field.burst(GadgetModels.PUSH, BLOW * 0.7)
+		_field = null
+	_finish()
+
+
 func _physics_process(delta: float) -> void:
+	if _spare > 0:
+		_spare -= 1
+		if _spare == 0:
+			_spare_no_more()
 	match state:
 		Is.REST:
 			_rest -= delta
@@ -279,51 +389,85 @@ func _pull(delta: float) -> void:
 	var turn := ((base - _base) / delta).limit_length(240.0)
 	_base = base
 	var hard := 1.0 + clampf(base.length() / 13.0, 0.0, 2.0)
-	var seen := {}
+	_look -= 1
+	if _look <= 0:
+		_look = LOOK
+		_gather(host)
 	held = 0
-	for body in _things(REACH):
-		if GadgetKit.heart(body) == host:
+	var full := Vector3.UP * GadgetKit.gravity()
+	for c in _lump:
+		if not c.same():
 			continue
-		var kg := Phys.mass(body)
-		var heft := GadgetKit.heft(kg)
-		var mid := GadgetKit.middle(body)
+		var st := PhysicsServer3D.body_get_direct_state(c.rid) if c.rid.is_valid() else null
+		if st == null and c.rid.is_valid():
+			continue                                # out of the world a moment ago
+		var mid := st.transform.origin + st.center_of_mass if st else c.body.global_position
+		var rel := (st.linear_velocity if st else GadgetKit.speed(c.body)) - base
 		var to := at - mid
 		var far := maxf(to.length(), 0.05)
 		var dir := to / far
-		var rel := GadgetKit.speed(body) - base
 		var fade := clampf(1.25 - far / REACH, 0.0, 1.0)
-		var size := GadgetKit.radius(body)
 		# Flat out from afar, then slower and slower into the lump.
-		var want := dir * minf(24.0, 3.2 * maxf(far - size * 0.7, 0.0)) * lerpf(1.0, 0.62, heft)
+		var want := dir * minf(24.0, 3.2 * maxf(far - c.size * 0.7, 0.0)) * lerpf(1.0, 0.62, c.heft)
 		var round_ := _axis.cross(dir)
-		if round_.length() > 0.05:
+		if round_.length_squared() > 0.0025:
 			want += round_.normalized() * lerpf(3.0, 7.5, clampf(far / 7.0, 0.0, 1.0))
-		var a := ((want - rel) * (5.5 if far > LUMP else 9.0)).limit_length(lerpf(78.0, 34.0, heft) * hard) * fade
-		a += turn * clampf(1.6 - (far - size) / LUMP, 0.0, 1.0)
+		var a := ((want - rel) * (5.5 if far > LUMP else 9.0)).limit_length(lerpf(78.0, 34.0, c.heft) * hard) * fade
+		a += turn * clampf(1.6 - (far - c.size) / LUMP, 0.0, 1.0)
 		# It carries what it holds.
-		a += Vector3.UP * GadgetKit.gravity() * clampf(fade * 1.5, 0.0, 1.0) * _falls(body)
-		if kg > GadgetKit.SWING_MAX:
-			a *= clampf(GadgetKit.SWING_MAX / kg, 0.12, 1.0)
-		GadgetKit.mine(body, exo)
-		GadgetKit.shove(body, a * delta * power)
-		if far < LUMP + size:
+		a += full * (clampf(fade * 1.5, 0.0, 1.0) * c.falls)
+		if c.kg > GadgetKit.SWING_MAX:
+			a *= clampf(GadgetKit.SWING_MAX / c.kg, 0.12, 1.0)
+		var dv := a * delta * power
+		if c.plain:
+			var rb := c.heart as RigidBody3D
+			rb.sleeping = false
+			rb.apply_central_impulse(dv * rb.mass)
+			Wreck.pushed(rb, dv)
+		else:
+			GadgetKit.shove(c.body, dv)
+		if far < LUMP + c.size:
 			held += 1
-			GadgetKit.way(body, &"puck", 0.5)
-		var who := GadgetKit.robot_of(body)
-		if who:
-			seen[who] = true
-			if not _caught.has(who):
-				if who.has_method(&"caught_by_puck"):
-					who.call(&"caught_by_puck", true)
-				GadgetKit.tell(GadgetKit.heart(body), self, &"puck", true)
-	for who: Variant in _caught:
-		if not seen.has(who):
-			_let_go_of(who)
-	_caught = seen
+			if _look == LOOK:
+				GadgetKit.way(c.body, &"puck", 0.5)
 	_eat(delta)
 	if _loop:
 		_loop.level = clampf(0.35 + held * 0.04, 0.0, 1.0) * clampf(left / 0.6, 0.2, 1.0)
 	_place(delta)
+
+
+## Looks round for everything it can pull, and tells the robots that it has them, or no longer.
+func _gather(host: Node3D) -> void:
+	var known := {}
+	for c in _lump:
+		# A part of a robot may have come off since: that one is looked at anew.
+		if c.who == null and c.same():
+			known[c.body] = c
+	_lump.clear()
+	var hearts := {host: true}
+	var seen := {}
+	for body in Phys.around(self, at, REACH, Layers.LOOSE | Layers.ROBOTS | Layers.SHOTS, 128):
+		var c: Caught = known.get(body)
+		if c == null:
+			if not Phys.movable(body):
+				continue
+			c = Caught.new(body)
+			GadgetKit.mine(body, exo)
+		# A robot only once, however many parts it has.
+		if hearts.has(c.heart):
+			continue
+		hearts[c.heart] = true
+		_lump.append(c)
+		if c.who:
+			seen[c.who] = true
+			if not _caught.has(c.who):
+				if c.who.has_method(&"caught_by_puck"):
+					c.who.call(&"caught_by_puck", true)
+				GadgetKit.tell(c.heart, self, &"puck", true)
+	for who: Variant in _caught:
+		if not seen.has(who):
+			_let_go_of(who)
+	_caught = seen
 
 
 ## Cracked walls close by come apart, piece by piece.
@@ -339,11 +483,6 @@ func _eat(delta: float) -> void:
 			if chunk:
 				GadgetKit.mine(chunk, exo)
 				return
-
-
-func _falls(body: Node3D) -> float:
-	var h := GadgetKit.heart(body)
-	return (h as RigidBody3D).gravity_scale if h is RigidBody3D else 1.0
 
 
 ## What can be moved within so many metres, a robot only once, however many parts it has.
@@ -375,6 +514,7 @@ func _let_all_go() -> void:
 	for who: Variant in _caught:
 		_let_go_of(who)
 	_caught = {}
+	_lump.clear()
 	if grip and grip.same():
 		GadgetKit.keep(grip.body, false)
 	grip = null
