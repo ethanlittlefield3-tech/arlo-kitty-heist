@@ -38,6 +38,7 @@ class Weight extends RefCounted:
 	var ii := Basis(Vector3.ZERO, Vector3.ZERO, Vector3.ZERO)
 	var com := Vector3.ZERO
 	var m := 0.0
+	var bears := INF           ## newtons it can take
 	var touched := false
 
 	func at(r: Vector3) -> Vector3:
@@ -102,7 +103,7 @@ func _physics_process(delta: float) -> void:
 		# Slack: the ends may part until it is taut. Stretched: they close in again, gently.
 		var reeling := c.reel_speed > 0.0 and over > 0.0
 		l.want = -over / delta if over < 0.0 else -minf(over * BIAS / delta, c.reel_speed if reeling else CATCH_UP)
-		l.most = (c.pull_max if reeling else c.strength) * delta
+		l.most = minf(c.pull_max if reeling else c.strength, minf(l.x.bears, l.y.bears)) * delta
 		lines.append(l)
 	for i in ROUNDS:
 		for l in lines:
@@ -156,6 +157,11 @@ func _weight(weights: Dictionary, g: Grip) -> Weight:
 		if not g.is_fixed():
 			w.m = g.mass()
 			w.im = 1.0 / maxf(w.m, 1.0)
+		# A part of a robot is held in its place by a servo and stands for the whole robot. With more
+		# than the servo makes good again in a step it would be jerked to and fro, harder every time.
+		var p := g.body as RobotPart
+		if p and p.hold == RobotPart.Hold.SERVO:
+			w.bears = p.mass * p.hold_accel * 0.8
 	w.v0 = w.v
 	weights[key] = w
 	return w

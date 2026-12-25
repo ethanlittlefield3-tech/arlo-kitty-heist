@@ -5,6 +5,7 @@ extends Node
 ## two buttons, so one press never does two things, and a new move needs no new button.
 ##
 ##   left    TEAR    a part that can come off is under the crosshair: it comes off, into the hand
+##                   (a full hand keeps what it has)
 ##           GUARD   else: the plate goes up and the palm opens; let go, and all of it goes back
 ##   right   FINISH  a robot at its end stands close under the crosshair
 ##           THROW   something is on the hook or in the left hand: a tap throws it, holding winds
@@ -27,6 +28,7 @@ const TAP := 0.18              ## seconds: a shorter press is a tap
 const GRACE := 0.15            ## a press this early still counts for what comes under the crosshair
 const EARLY := 0.25            ## and this early for a hand that is busy
 const AGAIN := 0.2             ## seconds between two pieces while the button stays down
+const SCRAPS := 400.0          ## kilograms: less than this in the palm falls when an arm can be had
 
 var exo: Node3D
 ## The finishing moves (robots/finish/) put themselves here. Asked every tick, so quick answers:
@@ -137,13 +139,33 @@ func _left_hand(down: bool, taken: bool) -> void:
 		_set_left(GUARD)                         # it has come off, and the button is still down
 		return
 	# A blow that was just caught makes a robot reel: its arm comes with the button still held.
-	var o := _offer(&"left")
+	var o := _tearable()
 	if not o.is_empty() and (fresh or o.get("held") == true):
 		_fold_plate()
+		if in_hand():
+			_of_belt(&"palm").call(&"drop")
 		_set_left(TEAR)
 		moves.call(&"go", o)
 	elif left != GUARD:
 		_set_left(GUARD)
+
+
+## What the left hand could tear off now. What it has caught it keeps, a car or a live rocket: only
+## scraps fall for the arm of a robot that reels.
+func _tearable() -> Dictionary:
+	var o := _offer(&"left")
+	if o.is_empty() or not in_hand():
+		return o
+	return o if o.get("held") == true and _only_scraps() else {}
+
+
+func _only_scraps() -> bool:
+	var kg := 0.0
+	for h: Object in _of_belt(&"palm").get(&"held"):
+		if h.get(&"shot") == true or h.get(&"robot") == true:
+			return false
+		kg += float(h.get(&"kg"))
+	return kg < SCRAPS
 
 
 ## The plate goes down without giving back what it has stored: that waits for the next time.
@@ -243,7 +265,7 @@ func _look_ahead() -> void:
 					mark.hook_at = GadgetKit.middle(hit.collider)
 					mark.hook_size = GadgetKit.radius(hit.collider)
 	mark.left = &""
-	var l := _offer(&"left")
+	var l := _tearable()
 	if not l.is_empty():
 		mark.left = TEAR
 		mark.left_at = l.get("at", Vector3.ZERO)
