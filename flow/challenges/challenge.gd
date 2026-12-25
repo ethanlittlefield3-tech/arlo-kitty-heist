@@ -1,0 +1,60 @@
+class_name Challenge
+extends Node3D
+## One challenge: a short run with one idea. Each has a script of its own in this folder and a row
+## in ChallengeList. challenges.gd puts it in place, starts the clock with the player's first move,
+## calls `tick` until it is `done`, and keeps the best result.
+
+signal done(won: bool)
+
+var row: Dictionary
+var exo: Node3D
+var ways: Ways
+var clock := 0.0            ## Seconds since the first move.
+var limit := 0.0            ## It is over after this many. 0: it takes as long as it takes.
+var running := false
+var score := 0.0            ## What the medal is for.
+
+## Where the exo stands before the first move.
+func start_spot() -> Transform3D:
+	return Game.city.call(&"spawn_point", &"start")
+
+## Puts everything in place. May take a few frames.
+func set_up() -> void:
+	pass
+
+## The first move was made: the clock runs from now on.
+func go() -> void:
+	pass
+
+## Every physics tick while the clock runs.
+func tick(_dt: float) -> void:
+	pass
+
+## The readout at the top: the big line and the small one under it.
+func tally() -> Array[String]:
+	return [ChallengeList.clock(clock if limit <= 0.0 else maxf(0.0, limit - clock)), ""]
+
+## The clock ran out.
+func time_up() -> void:
+	finish(ChallengeList.medal(row, score) > 0)
+
+## The exo lost its hull.
+func died() -> void:
+	finish(ChallengeList.medal(row, score) > 0)
+
+func finish(won: bool) -> void:
+	if running:
+		running = false
+		done.emit(won)
+
+## Puts everything back for another go without building the block again. False: that takes a new block.
+func rewind() -> bool:
+	return false
+
+## More lines for the end card: [["Top speed", "31 m/s"], ...]
+func lines() -> Array:
+	return []
+
+## What is kept with a best result (see Bests.keep).
+func extra() -> Dictionary:
+	return {}

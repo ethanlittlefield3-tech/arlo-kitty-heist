@@ -24,6 +24,8 @@ const SPAWNS := {                      # name: [place, looks towards]
 	&"boss": [Vector3(-6, 0.1, 22), Vector3(44, 0, -10)],
 }
 
+var field: CityField                  ## the border; `field.open(1.0)` takes it away
+var train: Node3D                      ## comes through now and then
 var buildings := {}                    ## plan id -> the node that stands there
 
 func _enter_tree() -> void:
@@ -33,38 +35,21 @@ func _ready() -> void:
 	var t0 := Time.get_ticks_msec()
 	add_child(CitySky.new())
 	add_child(CityGround.new())
+	add_child(CityFar.new())
+	field = CityField.new(); add_child(field)
 	for plan in CityPlans.all():
 		buildings[plan.id] = _stand(plan)
 	if not still:
-		_cars()
+		var cars := Node3D.new(); cars.name = &"Cars"; add_child(cars)
+		BigThings.cars(CityPlans.cars(), cars)
 		CityThings.place(self)
+		train = BigThings.train(CityPlans.rail(), self)
 	print("City up in %d ms, %d pieces, %d parts" % [Time.get_ticks_msec() - t0, CityKit.all().size(), CityPlans.all().reduce(func(a: int, p: CityPlan) -> int: return a + p.parts.size(), 0)])
 
 func _stand(plan: CityPlan) -> Node3D:
-	if not still:
-		for path in ["res://destruction/breakable.gd"]:
-			if ResourceLoader.exists(path): return (load(path) as GDScript).call(&"build", plan, self)
-	return CityPreview.build(plan, self)
-
-## Parked cars: loose from the start. The big-things code makes them; without it they are plain blocks.
-func _cars() -> void:
-	var root := Node3D.new(); root.name = &"Cars"; add_child(root)
-	var path := "res://destruction/big/car.gd"
-	for c in CityPlans.cars():
-		var at: Transform3D = c.xf
-		if ResourceLoader.exists(path): root.add_child((load(path) as GDScript).call(&"park", c.kind, at, c.tint), true)
-		else: root.add_child(_block_car(c.kind, at, c.tint), true)
-
-func _block_car(kind: StringName, at: Transform3D, tint: Color) -> RigidBody3D:
-	var s: Vector3 = {&"van": Vector3(2.0, 2.2, 5.2), &"truck": Vector3(2.5, 3.0, 7.5), &"bus": Vector3(2.55, 3.1, 11.5), &"pickup": Vector3(2.0, 1.8, 5.4)}.get(kind, Vector3(1.85, 1.45, 4.5))
-	var b := RigidBody3D.new(); b.mass = s.x * s.y * s.z * 120.0; b.transform = at; b.add_to_group(&"car")
-	var o := b.create_shape_owner(b); var box := BoxShape3D.new(); box.size = s; b.shape_owner_set_transform(o, Transform3D(Basis.IDENTITY, Vector3(0, s.y / 2 + 0.02, 0))); b.shape_owner_add_shape(o, box)
-	var m := CityMesher.new(); m.mat(&"metal", tint).box(Vector3(0, s.y * 0.38, 0), Vector3(s.x, s.y * 0.5, s.z), 0.1).box(Vector3(0, s.y * 0.8, s.z * 0.06), Vector3(s.x * 0.86, s.y * 0.4, s.z * 0.55), 0.12)
-	m.mat(&"metal", CityKit.DARK)
-	for x in [-1.0, 1.0]: for z in [-1.0, 1.0]: m.tube(Vector3(x * s.x * 0.40, 0.34, z * s.z * 0.32), Vector3(x * s.x * 0.51, 0.34, z * s.z * 0.32), 0.34, 0.34, 12)
-	var mi := MeshInstance3D.new(); mi.mesh = m.mesh(); mi.set_instance_shader_parameter(&"own_space", 1.0); b.add_child(mi)
-	b.sleeping = true; Wreck.adopt(b, &"metal"); b.add_to_group(&"car")
-	return b
+	if still: return CityPreview.build(plan, self)
+	if plan.id in BigThings.MINE: return BigThings.make(plan, self)
+	return Breakable.build(plan, self)
 
 func spawn_point(which: StringName) -> Transform3D:
 	var s: Array = SPAWNS.get(which, SPAWNS[&"start"])
