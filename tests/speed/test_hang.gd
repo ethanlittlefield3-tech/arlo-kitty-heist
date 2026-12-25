@@ -113,6 +113,14 @@ func lose(n: int) -> void:
 	for e in loose:
 		(b.bits[e >> 6] as Breakable.Bits).where[e & 63] = -1
 
+## The block breaks its back. In play the half that goes is made ready over a few ticks; here at once.
+func snap() -> void:
+	b._snap(d)
+	for half: NewBlock in Wreck.making.duplicate():
+		for i in 60:
+			if Wreck.making.has(half):
+				half.work()
+
 func run() -> void:
 	for id: StringName in [&"tower", &"halden"]:
 		await house(id)
@@ -134,7 +142,7 @@ func halves(id: StringName) -> void:
 			lose(1 + rng.randi() % 20)
 		var before := Wreck.live.duplicate()
 		var had := d.count()
-		b._snap(d, Vector3.ZERO)
+		snap()
 		if d.count() == had:
 			break
 		cuts += 1
@@ -189,7 +197,7 @@ func while_it_breaks(id: StringName) -> void:
 			between += 1
 		if i % 23 == 11:
 			var had := d.count()
-			b._snap(d, Vector3.ZERO)
+			snap()
 			snaps += int(d.count() < had)
 		else:
 			lose(1 + rng.randi() % 14 if i % 9 else 60)
