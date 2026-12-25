@@ -3,7 +3,7 @@ class_name CityStreet extends RefCounted
 ## All of it breaks. One plan in world space, everything on the ground.
 
 const POLE := Color(0.23, 0.25, 0.27)
-const LEAF := [Color(0.80, 0.66, 0.34), Color(0.62, 0.62, 0.36), Color(0.86, 0.52, 0.24), Color(0.52, 0.58, 0.36)]
+const LEAF := [Color(0.98, 0.60, 0.15), Color(0.52, 0.52, 0.17), Color(0.96, 0.36, 0.09), Color(0.36, 0.46, 0.15)]
 const BARK := Color(0.42, 0.36, 0.32)
 
 static var p: CityPlan
@@ -92,8 +92,8 @@ static func planter() -> StringName:
 	var m := CityMesher.new(); m.mat(&"board", CityKit.PALE)
 	for z in [-0.6, 0.6]: m.box(Vector3(0, 0.36, z), Vector3(4.0, 0.72, 0.16), 0.03)
 	for x in [-1.92, 1.92]: m.box(Vector3(x, 0.36, 0), Vector3(0.16, 0.72, 1.1), 0.03)
-	m.mat(&"dirt").box(Vector3(0, 0.55, 0), Vector3(3.7, 0.1, 1.05), 0.0); m.mat(&"leaves", Color(0.30, 0.33, 0.20)).box(Vector3(0, 0.92, 0), Vector3(3.5, 0.75, 0.8), 0.1)
-	var r := RandomNumberGenerator.new(); r.seed = 5; CityFoliage.hedge(m, Vector3(0, 0.98, 0), Vector3(3.7, 0.86, 0.96), Color(0.55, 0.62, 0.34), r)
+	m.mat(&"dirt").box(Vector3(0, 0.55, 0), Vector3(3.7, 0.1, 1.05), 0.0); m.mat(&"leaves", Color(0.16, 0.20, 0.09)).box(Vector3(0, 0.92, 0), Vector3(3.5, 0.75, 0.8), 0.1)
+	var r := RandomNumberGenerator.new(); r.seed = 5; CityFoliage.hedge(m, Vector3(0, 0.98, 0), Vector3(3.7, 0.86, 0.96), Color(0.36, 0.48, 0.17), r)
 	m.solid(Vector3(0, 0.36, 0), Vector3(4.0, 0.72, 1.36))
 	return CityKit.put(m.piece(&"st_planter", &"concrete", 1900.0, 90.0, Vector3i(3, 1, 1)))
 

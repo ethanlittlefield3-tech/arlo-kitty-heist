@@ -1,6 +1,6 @@
 class_name Lessons
 extends Node
-## The first two minutes: from the start roof into the scrap yard, and every move and gadget
+## The first two minutes: from the building site into the scrap yard, and every move and gadget
 ## learned by breaking something with it. One prompt at a time, never a mode, never a lecture: the
 ## thing stands there, the arrows point at it, and doing it (or having done it before) is enough.
 ##
@@ -82,7 +82,7 @@ func _finish() -> void:
 	_pointer.leave()
 	Hud.prompt_done()
 
-## Off the roof, over the avenue, into the yard: one long leap.
+## Off the building site, past the station, into the yard: the arrows are over the yard's crane.
 func _roof() -> void:
 	await _ask(&"jump", &"jump", "Jump, twice", null, func() -> bool: return heard(&"double") > 0, 14.0)
 	await _ask(&"thrust", &"thrust", "Burst", null, func() -> bool: return heard(&"thrusted") > 0, 10.0)
@@ -90,7 +90,7 @@ func _roof() -> void:
 		await _ask(&"hook", &"grapple", "Hook a wall", null, func() -> bool: return heard(&"grapple_bit") > 0, 14.0)
 		return
 	var crane := _yard.crane
-	await _ask(&"hook", &"grapple", "Hook the sign", crane.sign_at, func() -> bool: return heard(&"grapple_bit") > 0 and _here(26.0), 26.0)
+	await _ask(&"hook", &"grapple", "Swing to the yard", crane.sign_at, func() -> bool: return heard(&"grapple_bit") > 0 and _here(26.0), 40.0)
 
 func _wall() -> void:
 	var n := _yard.wall
