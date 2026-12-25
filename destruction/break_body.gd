@@ -18,6 +18,10 @@ func shake(at: Vector3, power: float, delta: float) -> void:
 func rip(at: Vector3, toward: Vector3) -> RigidBody3D:
 	return house.rip_at(at, toward, self)
 
+## Cracked at this point, or only standing there: a pull takes a piece out. A sound wall holds.
+func loose_at(at: Vector3) -> bool:
+	return house.loose_at(at, self)
+
 func has_part(shape: int) -> bool:
 	return shape >= 0 and shape < el.size() and house.still_there(el[shape], self)
 

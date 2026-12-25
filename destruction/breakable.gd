@@ -1613,6 +1613,37 @@ func shake_at(at_world: Vector3, power: float, dt: float, body: Node) -> void:
 		else:
 			_after(PackedInt32Array([p]))
 
+## Does the part hang loose at this point already: cracked there, or only standing on the floor?
+## The hook asks: it takes such a piece along, while a sound wall carries whoever hangs on it.
+func loose_at(at_world: Vector3, body: Node) -> bool:
+	var at := _where_is(body).affine_inverse() * at_world
+	var s := _slot_of(body)
+	var p := -1
+	var best := 1.0
+	for i in near(at, 1.0):
+		if role[i] == TRIM or (state[i] != CUT and slot[i] != s):
+			continue
+		var d := at.distance_to(at.clamp(box[i].position, box[i].end))
+		if d < best:
+			best = d
+			p = i
+	if p < 0:
+		return false
+	var k := kind[p]
+	if k.n < 2:
+		return role[p] == PROP or (role[p] != GLASS and wear[p] >= k.hp * 0.5)
+	var bt: Bits = bits.get(p)
+	if bt == null:
+		return false
+	var q := rest[p].affine_inverse() * at
+	var c := -1
+	best = INF
+	for i in k.n:
+		if bt.where[i] == s and q.distance_squared_to(k.mid[i]) < best:
+			best = q.distance_squared_to(k.mid[i])
+			c = i
+	return c >= 0 and bt.hurt[c] >= k.hp * CHUNK_HP * 0.35
+
 ## Pulls a chunk out towards a point. Sound concrete does not let go; cracked parts, walls, glass
 ## and furniture do.
 func rip_at(at_world: Vector3, toward: Vector3, body: Node) -> RigidBody3D:

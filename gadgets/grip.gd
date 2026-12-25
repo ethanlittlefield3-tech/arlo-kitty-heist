@@ -119,6 +119,14 @@ func is_robot() -> bool:
 	return is_instance_valid(robot) and robot.is_in_group(&"robots") and body.get(&"loose") != true
 
 
+## A part of a building that comes out at one pull: it has cracks there, or only stands there. A
+## sound wall does not, it carries whoever hangs on it.
+func comes_out() -> bool:
+	if not alive() or is_rigid() or not body.has_method(&"rip"):
+		return false
+	return not body.has_method(&"loose_at") or body.loose_at(pos())
+
+
 func push(impulse: Vector3) -> void:
 	Phys.push(body, impulse, pos())
 
