@@ -64,3 +64,17 @@ func take_down(f: Node) -> void:
 	var r := _end(f, Vector3(0, 9.0, 1.6))
 	f.lead = 0.55
 	f.at(-0.05, func() -> void: f.look(r.center() + Vector3.UP * 0.6))
+
+## A real car of the city, its driver's door.
+func take_cardoor(f: Node) -> void:
+	f.exo.position = Vector3(3.6, 0, 0.6)
+	f.exo.set_meta(&"yaw", PI * 0.5)
+	var car := BigCar.park(&"sedan", Transform3D.IDENTITY, Color(0.75, 0.2, 0.12))
+	f.yard.add_child(car)
+	f.at(-0.25, func() -> void:
+		for d: Dictionary in car.rip_spots():
+			if d.id == &"door_r":
+				f.look(car.global_transform * d.at))
+	f.press(&"plate", 0.0, 0.05)
+	f.at(1.2, func() -> void: f.look(Vector3(0, 2, -20)))
+	f.press(&"plate", 1.6, 2.6)
