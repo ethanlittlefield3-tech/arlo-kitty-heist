@@ -16,6 +16,8 @@ const ROWS: Array[Dictionary] = [
 		script = "res://flow/challenges/bring_down.gd", unit = &"tonnes", less = false, marks = [400.0, 1500.0, 3000.0]},
 	{id = &"off_rails", title = "Off the rails", line = "Derail the train. Be fast.",
 		script = "res://flow/challenges/off_rails.gd", unit = &"time", less = true, marks = [85.0, 50.0, 20.0]},
+	{id = &"hands_off", title = "Hands off", line = "Only the city may hurt it.",
+		script = "res://flow/challenges/hands_off.gd", unit = &"time", less = true, marks = [150.0, 80.0, 40.0]},
 ]
 
 const MEDALS: Array[String] = ["", "Bronze", "Silver", "Gold"]
