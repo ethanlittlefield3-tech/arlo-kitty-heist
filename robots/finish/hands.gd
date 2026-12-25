@@ -15,8 +15,16 @@ signal took_hold(spot: RipSpot)
 signal tore_off(piece: RigidBody3D, from: Node3D)
 signal threw(piece: RigidBody3D, speed: float)
 signal used_up(at: Vector3)
+signal at_its_end(robot: Robot)           ## it reels, and a finishing move is open
+signal finishing(robot: Robot, how: StringName)
+signal finished(robot: Robot, how: StringName)
 
-enum Is { FREE, REACH, PULL, THROW }
+enum Is { FREE, REACH, PULL, THROW, FINISH }
+
+## The ways to end a robot that fit any of them, by where he stands.
+const THROUGH := preload("res://robots/finish/moves/through.gd")
+const HEART_OUT := preload("res://robots/finish/moves/heart_out.gd")
+const DRIVE_DOWN := preload("res://robots/finish/moves/drive_down.gd")
 
 const STAND := 1.9                 ## metres from the eye to what the hand holds
 const STEP_SPEED := 22.0           ## metres a second the suit comes at most
@@ -29,11 +37,18 @@ const WIND_UP := 0.09              ## seconds from the click to the piece leavin
 const FAST := 58.0                 ## metres a second a light piece leaves with
 const SLOW := 40.0                 ## and a heavy one
 
+const END := 0.2                   ## share of its hull at which a robot is at its end
+const REELS := 3.5                 ## seconds it reels then, once
+const FINISH_REACH := 5.0          ## metres from the eye to its nearest side
+const HULL_BACK := 30.0            ## points of hull for finishing one by hand
+const HULL_BACK_ARM := 10.0        ## and for an arm torn off
+
 var exo: Exo
 var state := Is.FREE
 var t := 0.0                       ## seconds in this state
 var spot: RipSpot                  ## what the left hand is at
 var held: HeldPiece                ## what is in the left fist
+var move: FinishMove               ## the finishing move under way, or the last one
 
 var _seen: RipSpot
 var _seen_for := 0.0
@@ -51,9 +66,14 @@ func _ready() -> void:
 func offer(hand: StringName) -> Dictionary:
 	if state != Is.FREE:
 		return {}
+	if hand == &"right":
+		var r := _at_hand()
+		if r != null:
+			return {what = Hands.FINISH, body = r, at = r.center(), name = r.hud_name}
+		if holding() != null:
+			return {what = Hands.THROW, body = held.body, at = exo.eye.eye_now() + exo.eye.forward() * 3.0, name = ""}
+		return {}
 	if holding() != null:
-		return {what = Hands.THROW, body = held.body, at = exo.eye.eye_now() + exo.eye.forward() * 3.0, name = ""} if hand == &"right" else {}
-	if hand != &"left":
 		return {}
 	_look()
 	if _seen == null:
@@ -68,11 +88,13 @@ func go(o: Dictionary) -> void:
 			_go(Is.REACH)
 		Hands.THROW:
 			throw_it()
+		Hands.FINISH:
+			_finish(o.body)
 
 
 ## True while both hands are in it: nothing else may use them.
 func busy() -> bool:
-	return state == Is.REACH or state == Is.PULL or state == Is.THROW
+	return state != Is.FREE
 
 
 ## What is in the left fist, or null.
@@ -85,6 +107,7 @@ func holding() -> RigidBody3D:
 func tick(dt: float) -> bool:
 	t += dt
 	_seen_for -= dt
+	_watch()
 	match state:
 		Is.REACH:
 			return _reach(dt)
@@ -94,6 +117,10 @@ func tick(dt: float) -> bool:
 			held.back = clampf(t / WIND_UP, 0.0, 1.0)
 			if t >= WIND_UP:
 				_let_fly()
+		Is.FINISH:
+			if move.step(dt):
+				return true
+			_go(Is.FREE)
 	if held != null:
 		_hold(dt)
 	return false
@@ -102,7 +129,7 @@ func tick(dt: float) -> bool:
 ## Nobody can hurt the pilot while he has both hands in a robot, and what is in his fist stops
 ## what comes from the front until it is used up.
 func eat(h: Hit, dir: Vector3) -> bool:
-	if state == Is.REACH or state == Is.PULL:
+	if state == Is.REACH or state == Is.PULL or state == Is.FINISH:
 		return true
 	if holding() == null or not held.covers(dir, exo.eye.forward()):
 		return false
@@ -121,6 +148,8 @@ func reset() -> void:
 	if spot != null:
 		spot.let_go()
 	spot = null
+	if state == Is.FINISH:
+		move.stop()
 	_drop()
 	_go(Is.FREE)
 
@@ -222,7 +251,15 @@ func _tear() -> void:
 	exo.kick((way + Vector3.UP * 0.25).normalized() * 3.0)
 	if not exo.on_foot:
 		exo.air_jumps = exo.tune.air_jumps
+	if from is RobotPart:
+		_mend(HULL_BACK_ARM)
 	tore_off.emit(piece, from)
+
+
+## Going in close pays.
+func _mend(points: float) -> void:
+	exo.hull = minf(exo.tune.hull, exo.hull + points)
+	Fx.play(&"repair", exo.chest(), points / 30.0)
 
 
 ## Holds the suit an arm's length from the grip, on foot or in the air, wherever that goes.
@@ -236,6 +273,94 @@ func _hang_on(dt: float, within: float) -> void:
 	var to := eye - exo.eye.eye_now()
 	exo.velocity = spot.velocity() + (to / maxf(within, dt)).limit_length(STEP_SPEED)
 	exo.move_and_slide()
+
+
+# --- ending a robot by hand ----------------------------------------------------------------
+
+## A robot that falls under a fifth of its hull reels once, glowing: now is the time.
+func _watch() -> void:
+	for n in get_tree().get_nodes_in_group(&"robots"):
+		var r := n as Robot
+		if r == null or r.dead or r.hull <= 0.0 or r.hull01() >= END or r.has_method(&"can_finish"):
+			continue
+		if r.has_meta(&"no_finish") or r.mass_total <= RipSpot.SMALL:
+			continue
+		if not r.has_meta(&"at_its_end"):
+			r.set_meta(&"at_its_end", true)
+			r.stun(REELS)
+			at_its_end.emit(r)
+		if r.stun_left > 0.0:
+			r.glow = 1.2 + sin(Wreck.now * 21.0)
+		elif r.has_meta(&"at_its_end") and r.get_meta(&"at_its_end"):
+			r.set_meta(&"at_its_end", false)
+			r.glow = 1.0
+
+
+static func can_finish(r: Robot, by: Node3D) -> bool:
+	if r.dead or r.has_meta(&"no_finish"):
+		return false
+	if r.has_method(&"can_finish"):
+		return r.call(&"can_finish", by)
+	return r.has_meta(&"at_its_end") and r.stun_left > 0.0 and r.hull01() < END
+
+
+## The robot at its end that he can lay hands on, nearest to the crosshair.
+func _at_hand() -> Robot:
+	var eye := exo.eye.eye_now()
+	var f := exo.eye.forward()
+	var best: Robot = null
+	var least := 0.22
+	for n in get_tree().get_nodes_in_group(&"robots"):
+		var r := n as Robot
+		if r == null or not can_finish(r, exo):
+			continue
+		for p in r.parts:
+			var to := p.global_transform * p.center_of_mass - eye
+			var d := to.length()
+			var wide := GadgetKit.half(p).length() * 0.7
+			if d - wide > FINISH_REACH:
+				continue
+			var off := maxf(f.angle_to(to) - atan2(wide, d), 0.0)
+			if off < least:
+				least = off
+				best = r
+	return best
+
+
+func _finish(r: Robot) -> void:
+	if not is_instance_valid(r):
+		return
+	if exo.grapple.out():
+		exo.grapple.let_go(&"finish")
+	exo.bursting = 0.0
+	exo.mantling = false
+	move = _way_in(r)
+	move.start(exo, r)
+	r.died.connect(_done_for.bind(r, move), CONNECT_ONE_SHOT)
+	_go(Is.FINISH)
+	finishing.emit(r, move.title)
+
+
+## Which move: from above, from behind, or from the front.
+func _way_in(r: Robot) -> FinishMove:
+	var mid := r.center()
+	var d := exo.eye.eye_now() - mid
+	var flat := Vector3(d.x, 0.0, d.z)
+	if not exo.on_foot and exo.global_position.y > mid.y and flat.length() < 3.4:
+		return DRIVE_DOWN.new()
+	if flat.normalized().dot(-r.core.global_basis.z) < -0.25:
+		return HEART_OUT.new()
+	return THROUGH.new()
+
+
+func _done_for(_h: Hit, r: Robot, by: FinishMove) -> void:
+	if by != move or state != Is.FINISH or r.get_meta(&"way", &"") != &"finish":
+		return
+	_mend(HULL_BACK)
+	exo.charges = minf(exo.tune.charges, exo.charges + 1.0)
+	exo.air_jumps = exo.tune.air_jumps
+	exo.thrust_changed.emit(exo.charges)
+	finished.emit(r, by.title)
 
 
 # --- the piece in the fist -----------------------------------------------------------------

@@ -44,6 +44,11 @@ func _ready() -> void:
 	for part: Node3D in [haul, tether, puck, palm, resonator]:
 		part.set(&"exo", exo)
 		add_child(part)
+	if exo is Exo:
+		palm.spikes = SpikeCall.new()
+		palm.spikes.palm = palm
+		palm.spikes.name = "Spikes"
+		add_child(palm.spikes)
 	haul.hand = func(body: Node3D) -> bool: return palm.hand_over(body)
 	haul.took.connect(func(g: Grip) -> void: hauling.emit(g.body))
 	haul.threw.connect(func(body: Node3D, speed: float) -> void: threw.emit(body, speed))

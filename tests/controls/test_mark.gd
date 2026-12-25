@@ -1,0 +1,71 @@
+extends HandsCase
+## The mark at the crosshair: what it shows, and when it stops explaining.
+
+var mark: AimMark
+
+func run() -> void:
+	await _signs()
+	await _learns()
+	Controls.pad = false
+
+func begin() -> void:
+	await start()
+	if is_instance_valid(mark):
+		mark.free()
+	mark = AimMark.new()
+	mark.book = "user://test_hands.cfg"
+	add_child(mark)
+	mark.forget()
+	await ticks(20)
+
+func _signs() -> void:
+	await begin()
+	exo.eye.pitch = 0.5
+	await ticks(20)
+	check(mark.shows(&"go") == 0.0 and mark.shows(&"bring") == 0.0 and mark.shows(Hands.HIT) == 0.0, "nothing but sky: only the point")
+	box(Vector3(0, 14, -20), Vector3(20, 28, 1))
+	await ticks(20)
+	check(mark.shows(&"go") > 0.9, "a wall in reach of the hook: the ring says that it gets you there")
+	check(mark.button_for() == &"go", "with the hook's button beside it")
+	exo.eye.pitch = 0.0
+	var c := crate(Vector3(0, 1.0, -9.0), 900.0, 1.6)
+	await ticks(30)
+	aim_at(c.global_position)
+	await ticks(20)
+	check(mark.shows(&"bring") > 0.9 and mark.shows(&"go") == 0.0, "a loose thing: corners round it say that it can come to you")
+	down(&"grapple")
+	await ticks(80)
+	check(mark.shows(Hands.THROW) > 0.9, "it hangs on the hook: the arrow says that it will fly")
+	check(mark.button_for() == Hands.THROW, "with the right hand's button beside it")
+	await press(&"pile")
+	up(&"grapple")
+	await ticks(40)
+	var t := target(Vector3(0, 1.6, -3.4))
+	exo.eye.pitch = 0.0
+	await ticks(20)
+	check(mark.shows(Hands.HIT) > 0.9, "a robot in reach: the wedge says that a blow lands")
+	with_moves()
+	moves.offers[&"right"] = {what = Hands.FINISH, body = t, at = t.global_position, name = "Bulwark"}
+	await ticks(20)
+	check(mark.shows(Hands.FINISH) > 0.9 and mark.shows(Hands.HIT) == 0.0 and mark.button_for() == Hands.FINISH, "a robot at its end: the sign to finish it, and nothing else")
+
+func _learns() -> void:
+	await begin()
+	target(Vector3(0, 1.6, -3.4))
+	exo.eye.pitch = 0.0
+	await ticks(30)
+	check(mark.button_for() == Hands.HIT, "a new player sees which button hits")
+	for i in 3:
+		await press(&"pile", 3)
+		await ticks(35)
+	check(mark.knows(Hands.HIT) and mark.button_for() != Hands.HIT, "three hits later the button is gone")
+	check(mark.shows(Hands.HIT) > 0.9, "the sign stays")
+	var again := AimMark.new()
+	again.book = mark.book
+	add_child(again)
+	check(again.knows(Hands.HIT), "and it is still known the next time the game starts")
+	again.free()
+	mark.quiet = true
+	check(mark.button_for() == &"", "while a prompt is up, no second button is shown")
+	mark.forget()
+	mark.free()

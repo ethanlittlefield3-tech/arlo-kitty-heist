@@ -112,17 +112,25 @@ func let_go() -> void:
 		(on as RobotPart).rest = _rest
 
 
-## Off. What hung on it stays on it, so an arm is a whole arm. Answers the loose piece.
+## Off, and the robot feels it. Answers the loose piece.
 func come_off(by: Node3D) -> RigidBody3D:
 	var part := on as RobotPart
 	var robot := part.robot
-	var from := grip()
-	var pull := pull_way()
+	var socket := part.holder
+	var h := Hit.make(Hit.TEAR, 40.0, grip(), pull_way(), by, part, 900.0, 0.9)
+	take_out()
+	if not robot.dead and is_instance_valid(socket) and not socket.loose:
+		socket.take_hit(h)
+	return part
+
+
+## Off. What hung on it stays on it, so an arm is a whole arm.
+func take_out() -> RigidBody3D:
+	var part := on as RobotPart
 	var limbs := under(part)
 	var places: Array[Transform3D] = []
 	for q in limbs:
 		places.append(part.global_transform.affine_inverse() * q.global_transform)
-	var socket := part.holder
 	part.rest = _rest
 	part.break_off()
 	for i in limbs.size():
@@ -130,9 +138,6 @@ func come_off(by: Node3D) -> RigidBody3D:
 	# It must not go when the robot is cleaned up.
 	part.reparent(Game.home())
 	Wreck.adopt(part, &"robot")
-	if not robot.dead and is_instance_valid(socket) and not socket.loose:
-		var h := Hit.make(Hit.TEAR, 40.0, from, pull, by, part, 900.0, 0.9)
-		socket.take_hit(h)
 	return part
 
 
