@@ -66,7 +66,15 @@ func from_each_side() -> void:
 			check(exo.velocity.z > 2.0, "It throws him a step back (%.1f m/s)" % exo.velocity.z)
 		await ticks(3)
 		check(not moves.busy(), "and his hands are free")
+		check(_brightest(place) < 0.05, "What is left of it does not stay lit by the blow (%.1f)" % _brightest(place))
 	check(ways.size() == 3, "Three sides, three ways (%s)" % ", ".join(ways.keys()))
+
+## The highest `flash` that any drawn part still has.
+func _brightest(under: Node) -> float:
+	var most := 0.0
+	for g: GeometryInstance3D in under.find_children("*", "GeometryInstance3D", true, false):
+		most = maxf(most, float(g.get_instance_shader_parameter(&"flash") if g.get_instance_shader_parameter(&"flash") != null else 0.0))
+	return most
 
 func finish_front() -> TestBrute:
 	await start(Vector3(0, 0, 3.6))

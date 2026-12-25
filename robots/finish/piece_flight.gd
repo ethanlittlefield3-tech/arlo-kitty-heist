@@ -26,7 +26,7 @@ static func start(b: RigidBody3D, who: Node3D, way: StringName) -> PieceFlight:
 	f.by = who
 	f.kind = way
 	f.fat = clampf(GadgetKit.radius(b) * 0.45, 0.25, 0.7)
-	var h := GadgetKit.half(b)
+	var h := HeldPiece.half_of(b)
 	f.slim = clampf(minf(h.x, minf(h.y, h.z)) * 0.8, 0.08, f.fat)
 	b.max_contacts_reported = maxi(b.max_contacts_reported, 2)
 	f._was = b.linear_velocity

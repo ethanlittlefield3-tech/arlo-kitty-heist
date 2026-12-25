@@ -6,6 +6,8 @@ extends RefCounted
 
 ## How far from the eye a part may be for the left hand, in metres. The suit takes the last step.
 const REACH := 4.6
+## So far under the eye he takes hold of something tall.
+const CHEST := 0.35
 ## Heavier than this the arms cannot tear off.
 const TOO_HEAVY := 1000.0
 ## A robot this light is no matter of parts: the hand takes it whole.
@@ -81,7 +83,7 @@ func _feel_for_a_grip(part: RobotPart, eye: Vector3) -> void:
 ## free half, thumb towards the joint: so the rest of it stands up out of the fist when it is off.
 func lay_hand(eye: Vector3) -> void:
 	var part := on as RobotPart
-	var h := GadgetKit.half(part)
+	var h := HeldPiece.half_of(part)
 	var com := part.center_of_mass
 	var long := h.max_axis_index()
 	var next := maxf(h[(long + 1) % 3], h[(long + 2) % 3])
@@ -95,6 +97,11 @@ func lay_hand(eye: Vector3) -> void:
 	var axis := Vector3.ZERO
 	axis[long] = free
 	var middle := com + axis * clampf((at - com)[long] * free, h[long] * 0.05, h[long] * 0.55)
+	var stands := (part.global_basis * axis).y
+	if h[long] > HeldPiece.RAM_LONG and absf(stands) > 0.6:
+		# Something that stands higher than he does is taken at the height of his chest.
+		var up := (eye.y - CHEST - (part.global_transform * com).y) / stands
+		middle = com + axis * clampf(up, -h[long] * 0.9, h[long] * 0.9)
 	var p := part.global_transform * middle
 	var t := Seen.grip(p, part.global_basis * -axis, eye - p)
 	# An arm does not turn any way: the back of the hand is to the left or up.
