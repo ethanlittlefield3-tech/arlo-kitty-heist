@@ -80,8 +80,11 @@ var storey_of := {}                         # level -> BreakBody
 
 var _mm: Array[MultiMesh] = []
 var _mi: Array[MultiMeshInstance3D] = []
+var _mm_buf: Array[PackedFloat32Array] = [] # what each of them was last given, 20 numbers a part
+var _mm_new := PackedByteArray()            # 1 = changed since then
 var _mm_of := PackedInt32Array()
 var _at := PackedInt32Array()
+var _redraw := false
 var _grid := {}
 var _marks := {}
 var _nodes := {}                            # part -> nodes that go with it
@@ -200,6 +203,7 @@ func _draw_all(per_kind: Dictionary) -> void:
 			_mm_of[i] = _mm.size()
 			_at[i] = j
 			full = box[i] if j == 0 else full.merge(box[i])
+		mm.custom_aabb = full.grow(0.5)
 		mm.buffer = buf
 		mm.physics_interpolation_quality = MultiMesh.INTERP_QUALITY_FAST
 		var mi := MultiMeshInstance3D.new()
@@ -213,6 +217,8 @@ func _draw_all(per_kind: Dictionary) -> void:
 			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(mi)
 		_mm.append(mm)
+		_mm_buf.append(buf)
+		_mm_new.append(0)
 		_mi.append(mi)
 
 func _solid_all() -> void:
@@ -570,10 +576,33 @@ func _unsolid(p: int) -> void:
 	shape0[p] = -1
 
 ## Tells the drawing what a whole part does: which body it moves with, and whether it is drawn.
+## Only noted here, and handed over once a picture. Never by `MultiMesh.set_instance_*`: after
+## `buffer` was set, the first of those reads everything back from the graphics card and waits
+## until the card has finished every picture on its way. A house has 20 to 40 of them, so the
+## first big hole used to stop the game for half a second.
 func _show(p: int, s: int, mode: int, crack := 0.0, shaking := 0.0) -> void:
 	var m := _mm_of[p]
-	if m >= 0:
-		_mm[m].set_instance_custom_data(_at[p], Color(s, mode, crack, shaking))
+	if m < 0:
+		return
+	var o := _at[p] * 20 + 16
+	var buf := _mm_buf[m]
+	buf[o] = s
+	buf[o + 1] = mode
+	buf[o + 2] = crack
+	buf[o + 3] = shaking
+	_mm_buf[m] = buf
+	_mm_new[m] = 1
+	if not _redraw:
+		_redraw = true
+		Wreck.redraw.append(self)
+
+## Once a picture, from Wreck: what changed goes to the card.
+func hand_over() -> void:
+	_redraw = false
+	for m in _mm_new.size():
+		if _mm_new[m] == 1:
+			_mm_new[m] = 0
+			_mm[m].buffer = _mm_buf[m]
 
 func _roam() -> void:
 	if _roomy:
