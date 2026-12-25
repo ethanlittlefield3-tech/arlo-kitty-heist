@@ -9,8 +9,8 @@ uniform sampler2D heat_ramp : filter_linear, repeat_disable;
 uniform sampler2D depth_tex : hint_depth_texture, filter_nearest, repeat_disable;
 uniform vec3 sun_to = vec3(-0.82, 0.34, 0.46);     // towards the sun
 uniform vec3 sun_light = vec3(4.2, 3.0, 1.85);
-uniform vec3 sky_light = vec3(0.42, 0.5, 0.68);
-uniform vec3 street_light = vec3(0.34, 0.26, 0.19);
+uniform vec3 sky_light = vec3(0.60, 0.68, 0.86);
+uniform vec3 street_light = vec3(0.42, 0.33, 0.25);
 uniform float heat_light = 9.0;
 // How high the shade of the buildings reaches over every place of the block (fx/sunlight.gd).
 uniform sampler2D shade_map : filter_linear, repeat_disable, hint_default_black;

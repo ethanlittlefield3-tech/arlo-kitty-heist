@@ -26,7 +26,7 @@ void process() {
 		}
 		TRANSFORM[1] = vec4(VELOCITY * USERDATA1.z + vec3(0.0, 0.004, 0.0), 0.0);
 		TRANSFORM[0] = vec4(USERDATA1.y, 0.0, 0.0, 0.0);
-		float cool = 1.0 - t;
+		float cool = (1.0 - t) * (USERDATA4.a > 0.9 ? smoothstep(0.0, 0.25, t) : 1.0);     // motes and streaks come softly
 		CUSTOM = vec4(cool, USERDATA3.y * cool * (0.75 + 0.5 * fract(sin(float(INDEX) * 12.9 + floor(TIME * 40.0)) * 437.5) * USERDATA3.z), float(INDEX % uint(4)), 0.0);
 		COLOR = USERDATA4;
 	}
