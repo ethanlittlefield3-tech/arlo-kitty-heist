@@ -7,7 +7,7 @@ var _doing := ""
 var _by := {}
 
 func play() -> void:
-	RenderingServer.render_loop_enabled = true
+	draw(true)
 	for i in 3:
 		await RenderingServer.frame_post_draw
 	_new_looks()
@@ -46,9 +46,9 @@ func _first(what: String, act: Callable) -> void:
 	put(Vector3(20, 0.2, 40))
 	act.call()
 	for k in 9:                          # the things of the next second and a half
-		RenderingServer.render_loop_enabled = false
+		draw(false)
 		await ticks(3 if k < 4 else 14)
-		RenderingServer.render_loop_enabled = true
+		draw(true)
 		var t := Time.get_ticks_usec()
 		await RenderingServer.frame_post_draw
 		worst = maxf(worst, (Time.get_ticks_usec() - t) / 1000.0)

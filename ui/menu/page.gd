@@ -11,6 +11,7 @@ var items: Array[MenuItem] = []
 var at := 0
 var top := 330.0                 ## where the list begins
 var reach := 760.0               ## how far right of a line's beginning the mouse still picks it
+var depth := -1                  ## how far down the title's wall this page is written, -1 when there is no wall
 var ink := Ink.new()
 var _spike_x := X
 var _spike_y := 0.0
@@ -52,6 +53,7 @@ func say(text: String, does: Callable, note := "") -> MenuItem:
 
 func _ready() -> void:
 	build()
+	position = _place()
 	at = clampi(at, 0, maxi(items.size() - 1, 0))
 	while at < items.size() - 1 and not items[at].can_pick():
 		at += 1
@@ -72,7 +74,7 @@ func _process(dt: float) -> void:
 	_hit += dt
 	modulate.a = move_toward(modulate.a, 0.0 if _gone else 1.0, dt / 0.16)
 	_jolt = maxf(_jolt - dt / 0.28, 0.0)
-	position = Vector2(sin(_t * 95.0), cos(_t * 71.0) * 0.6) * 9.0 * _jolt * _jolt * float(Settings.get_value(&"shake"))
+	position = _place() + Vector2(sin(_t * 95.0), cos(_t * 71.0) * 0.6) * 9.0 * _jolt * _jolt * float(Settings.get_value(&"shake"))
 	if _gone:
 		if modulate.a <= 0.0:
 			queue_free()
@@ -91,6 +93,14 @@ func _process(dt: float) -> void:
 	for i in items.size():
 		items[i].lit = Look.ease_to(items[i].lit, 1.0 if i == at else 0.0, 18.0, dt)
 	queue_redraw()
+
+## Where the page's corner is: a page on the wall goes where the wall goes.
+func _place() -> Vector2:
+	return Menu.wall.to_screen(Vector2(0.0, MenuWall.DESIGN.y * depth)) if depth >= 0 else Vector2.ZERO
+
+## Where the spike's point is, in the picture.
+func tip() -> Vector2:
+	return _place() + Vector2(_line_x(at) - 24.0, _line_y(at))
 
 ## Where a line begins, from the left. A page with columns has its own answer to these two.
 func _line_x(_i: int) -> float:

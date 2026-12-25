@@ -62,7 +62,7 @@ func _bend(_dt: float) -> void:
 
 func _leap_off() -> void:
 	kill(Seen.at(robot.core) * _neck, Vector3.DOWN, 2000.0)
-	exo.velocity = exo.wish * 5.0 + Vector3.UP * 11.0
 	exo._leave_floor()
+	leave(exo.wish * 5.0 + Vector3.UP * 11.0)
 	exo.jumped.emit(&"pile")
 	exo.eye.push(Vector3(0, -0.8, 0), Vector3(-0.5, 0, 0))

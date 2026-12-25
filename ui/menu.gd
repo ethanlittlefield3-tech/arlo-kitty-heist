@@ -2,6 +2,7 @@ extends CanvasLayer
 ## Autoload `Menu`: title, pause, settings, challenges, the free-play panel and the end card.
 ##
 ##   Menu.title()   Menu.pause()   Menu.end_card(won, numbers)   Menu.sandbox(groups)   Menu.close()
+##   Menu.loading("Building the block again")   Menu.progress(0.5)     while the block is built
 ##
 ## It never changes the game itself: it says what was picked, and flow/main.gd does it.
 ## The pages are in ui/menu/, one at a time; `go` and `back` move between them.
@@ -19,6 +20,7 @@ const LEFT := 0.38                  ## The menus stand on this much of the pictu
 
 var page: MenuPage                  ## what is open, or null
 var root: Control
+var wall := MenuWall.new()          ## stands between the player and the block until there is something to play
 var _trail: Array[Array] = []       # the pages behind this one: how to make each, and its picked line
 var _here := Callable()
 var _shade: ColorRect
@@ -32,6 +34,7 @@ var _place: StringName = &""        ## &"title", &"pause", &"end", &"panel" or &
 func _ready() -> void:
 	layer = 80
 	process_mode = Node.PROCESS_MODE_ALWAYS
+	add_child(wall)
 	root = Control.new()
 	root.set_anchors_preset(Control.PRESET_FULL_RECT)
 	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -51,9 +54,26 @@ func is_open() -> bool:
 
 # ---------------------------------------------------------------- what is called from outside
 
+## The picture while the block is built, until title() or close(). It may stand there already.
+func loading(words := "") -> void:
+	_shut_page()
+	_place = &""
+	wall.words = words
+	if not wall.up or wall.going():
+		wall.stand()
+	wall.saw_to(0.3)
+
+## How much of it is done, 0 to 1. Let a frame pass now and then, or nothing moves.
+func progress(part: float) -> void:
+	wall.saw_to(part)
+
 func title() -> void:
 	_place = &"title"
 	_trail.clear()
+	if not wall.up or wall.going():
+		wall.stand()
+	wall.words = ""
+	wall.open()
 	_open(func() -> MenuPage: return MenuTitle.new())
 
 func pause() -> void:
@@ -74,13 +94,17 @@ func sandbox(groups: Array = []) -> void:
 	_open(func() -> MenuPage: return MenuPanel.new(groups))
 
 func close() -> void:
+	_shut_page()
+	_place = &""
+	wall.give()
+	Hud.dim(1.0)
+
+func _shut_page() -> void:
 	_trail.clear()
 	_here = Callable()
-	_place = &""
 	if is_instance_valid(page):
 		page.leave(true)
 	page = null
-	Hud.dim(1.0)
 
 # ---------------------------------------------------------------- pages
 
@@ -105,7 +129,12 @@ func _open(make: Callable, at := 0) -> void:
 		page.leave()
 	page = make.call()
 	page.at = at
-	page.set_anchors_preset(Control.PRESET_FULL_RECT)
+	if wall.up:                          # written on the wall, each page further down
+		page.depth = _trail.size()
+		page.size = MenuWall.DESIGN
+		wall.walk(page.depth)
+	else:
+		page.set_anchors_preset(Control.PRESET_FULL_RECT)
 	root.add_child(page)
 	_wide = page.shade()
 	_deep = page.deep()
@@ -115,7 +144,7 @@ func _open(make: Callable, at := 0) -> void:
 	set_process(true)
 
 func _process(dt: float) -> void:
-	var want := 1.0 if is_open() else 0.0
+	var want := 1.0 if is_open() and not wall.up else 0.0
 	_shade_a = move_toward(_shade_a, want, dt / 0.25)
 	_shade.visible = _shade_a > 0.0
 	_wide_now = Look.ease_to(_wide_now, _wide, 12.0, dt)
@@ -128,6 +157,8 @@ func _process(dt: float) -> void:
 		set_process(false)
 
 func _input(e: InputEvent) -> void:
+	if wall.coming() and (e is InputEventKey or e is InputEventMouseButton or e is InputEventJoypadButton):
+		get_viewport().set_input_as_handled()
 	if not is_open() or e.is_echo():
 		return
 	if e.is_action_pressed(&"menu") or (_place == &"panel" and e.is_action_pressed(&"sandbox")) or _is_back(e):
@@ -143,18 +174,39 @@ func _is_back(e: InputEvent) -> bool:
 
 func play(mode: StringName) -> void:
 	Sfx.ui(&"pick")
-	close()
-	start.emit(mode)
+	if _place == &"title":
+		_through(func() -> void: start.emit(mode))
+	else:
+		_come_down(func() -> void: start.emit(mode))
 
 func again() -> void:
 	Sfx.ui(&"pick")
-	close()
-	restart.emit()
+	_come_down(func() -> void: restart.emit())
 
 func leave_to_title() -> void:
 	Sfx.ui(&"pick")
+	_come_down(func() -> void: quit_to_title.emit(), "")
+
+## From the title: the spike goes into the wall, it cracks, and it breaks when the game behind it runs.
+func _through(then: Callable) -> void:
+	var at := page.tip() if is_open() else Vector2.ZERO
+	_shut_page()
+	if not Game.headless:
+		wall.ram(at)
+		await wall.split
 	close()
-	quit_to_title.emit()
+	then.call()
+
+## Back from the game: the wall comes down in front of it, and what has to be built again is built behind.
+func _come_down(then: Callable, words := "Building the block again") -> void:
+	_shut_page()
+	_place = &""
+	if not Game.headless:
+		wall.words = words
+		wall.come_down()
+		await wall.landed
+		await get_tree().process_frame
+	then.call()
 
 func go_on() -> void:
 	Sfx.ui(&"pick")

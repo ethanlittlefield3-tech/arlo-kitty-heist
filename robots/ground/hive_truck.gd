@@ -87,6 +87,10 @@ func _init() -> void:
 	turns = 0.6
 	base = 6.6
 	girth = Vector3(7.4, 7.6, 1.7)
+	grinds = 1000.0
+	grinds_round = 1.3
+	belly = AABB(Vector3(-2.0, -1.35, -5.2), Vector3(4.0, 1.0, 9.4))
+	on_street = [&"door", &"jack_l", &"jack_r"]
 
 
 func _build() -> void:
@@ -180,7 +184,7 @@ func _tune_react() -> void:
 	react.smash = 230.0
 	react.arms = 0.0
 	react.carries = 0.5
-	react.tips_at = 5.5
+	react.tips_at = 10.0
 	react.gets_up = 1.3
 	react.heave_speed = 4.0
 	react.limps_at = 0.25
@@ -577,6 +581,17 @@ func _jam(dt: float) -> void:
 		_burst()
 
 
+## Somebody slammed the door and nailed it shut from outside: what is in there wants out at once. It
+## swells for so many seconds and bursts, also when the truck is stunned.
+func shut_in(_by: Node = null, seconds := 0.8) -> void:
+	if dead:
+		return
+	door = 0.0
+	_door_to = 0.0
+	_begin(JAM)
+	t = maxf(JAM_TIME - seconds, 0.0)
+
+
 ## The box bursts from inside, and that is the end of the truck.
 func _burst() -> void:
 	var xf := core.global_transform.orthonormalized()
@@ -640,7 +655,8 @@ func _run_over(dt: float) -> void:
 		done.append(who)
 		var aside := core.global_basis.x * signf((core.global_transform.affine_inverse() * b.global_position).x + 0.01)
 		if b.is_in_group(&"player"):
-			if _hit_wait <= 0.0:
+			# Who flies in over its nose is not under it.
+			if _hit_wait <= 0.0 and b.global_position.y < q.transform.origin.y - 0.2:
 				_hit_wait = 1.0
 				Hit.deal(b, Hit.make(Hit.SLAM, 6.0 + pace_now * 1.5, b.global_position, (way + Vector3.UP * 0.6 + aside * 0.4).normalized(), self, part(&"plow") if has(&"plow") else core, 450.0 * (6.0 + pace_now * 0.7)))
 				Fx.play(&"robot_step", b.global_position, 1.6, -way)
@@ -660,13 +676,14 @@ func _sweep() -> void:
 	var l := core.global_transform.affine_inverse() * target.global_position
 	if absf(l.x) > 2.6 or absf(l.x) < 1.2 or l.z < 0.0 or l.z > 5.4 or l.y > 2.8 or l.y < -2.5:
 		return
-	var goes := core.global_basis.x * -signf(core.angular_velocity.y)
 	# The side that comes, not the one that leaves. A turn to its left throws the tail to its right.
-	if signf(l.x) != -signf(core.angular_velocity.y) * -1.0:
+	var side := signf(core.angular_velocity.y)
+	if signf(l.x) != side:
 		return
+	var goes := core.global_basis.x * side
 	_hit_wait = 1.0
 	var v := absf(core.angular_velocity.y) * l.z
-	Hit.deal(target, Hit.make(Hit.SLAM, 8.0 + v * 2.0, target.global_position + Vector3.UP, (goes * -1.0 + Vector3.UP * 0.45).normalized(), self, core, 450.0 * (4.0 + v)))
+	Hit.deal(target, Hit.make(Hit.SLAM, 8.0 + v * 2.0, target.global_position + Vector3.UP, (goes + Vector3.UP * 0.45).normalized(), self, core, 450.0 * (4.0 + v)))
 	Fx.play(&"robot_step", target.global_position + Vector3.UP, 1.4, goes)
 
 
@@ -681,18 +698,19 @@ func _move(dt: float) -> void:
 		if _breed > 5.0:
 			_breed = 0.0
 			brood += 1
-	if stun_left <= 0.0 and not dead:
+	if doing == JAM and not dead:
+		# What is in there does not care how the truck feels.
+		if not can_act():
+			t += dt
+		_jam(dt)
+		if dead:
+			return
+	elif stun_left <= 0.0 and not dead:
 		# Whatever holds the door, they want out soon.
 		if _held_by_hand() != &"" and doing in [ROAM, RAM] and _step_t > 2.5 and brood > 0:
 			_begin(UNLOAD)
 		match doing:
 			UNLOAD: _unload(dt)
-			JAM:
-				if not can_act():
-					t += dt
-				_jam(dt)
-				if dead:
-					return
 			ROAM, RAM: _step_t = _step_t + dt if _held_by_hand() != &"" else 0.0
 	if stalled or not can_act():
 		stop()

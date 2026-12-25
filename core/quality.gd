@@ -248,7 +248,7 @@ func _process(dt: float) -> void:
 	if _look <= 0.0:
 		_look = 0.25
 		_look_again()
-	var real := dt / maxf(Engine.time_scale, 0.001)
+	var real := Game.real
 	var now := _card()
 	gpu_ms = lerpf(gpu_ms, now, clampf(real * 8.0, 0.0, 1.0)) if gpu_ms > 0.0 else now
 	if is_instance_valid(Game.exo) and not get_tree().paused:
