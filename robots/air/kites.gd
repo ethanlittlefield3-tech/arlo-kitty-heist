@@ -31,6 +31,7 @@ const TOUCH := 14.0  ## points for touching a hot cable
 const TOUCH_WAIT := 0.6
 const JOLT := 25.0  ## points for every kite when the plate sends it back
 const SPARK := 12.0  ## points for the neighbours of one that dies
+const FASTEST := 34.0  ## faster than this the air holds it back hard
 const DART_SPEED := 28.0
 const DART_HURT := 18.0
 const STUCK := 2.6
@@ -66,7 +67,10 @@ class Kite extends RobotPart:
 	var phase := 0.0
 	var floor_y := 0.0
 	var sink := 0.0  ## metres its nose still goes into what it hit
+	var sink_way := Vector3.DOWN
 	var brake := 0.0  ## seconds it still stops as hard as it can
+	var wary := Vector3.ZERO  ## what keeps it off the wall it flies at, m/s2
+	var left_eye := false
 
 	## Its own weight, not the swarm's: the rest comes along on the cable.
 	func push_mass() -> float:
@@ -106,6 +110,8 @@ var _live: Array[Kite] = []
 ## The one that finds the way: the first that still flies. `core` is the same, but for the time
 ## the grapple holds another one: what swings a robot moves its core.
 var _first: Kite
+var _ball := SphereShape3D.new()
+var _query := PhysicsShapeQueryParameters3D.new()
 var _puck: GravityPuck
 ## Just let go by the grapple: for a moment it still drags the rest behind it.
 var _flung: Kite
@@ -157,6 +163,8 @@ func _init() -> void:
 	climb = 9.0
 	reach = 2.0
 	lowest = 5.0
+	_query.shape = _ball
+	_query.collision_mask = Layers.WORLD | Layers.FIELD
 
 
 # --- making them -----------------------------------------------------------------------------
@@ -332,21 +340,41 @@ func _soar(dt: float) -> void:
 func _pick_way() -> void:
 	_way_time = 4.0
 	var mid := aim_point() if target else _mid
-	var from := core.global_position
+	var from := _first.global_position
 	var flat := from - mid
 	flat.y = 0.0
 	var a := atan2(flat.z, flat.x)
 	var up := maxf(mid.y, ground_at(mid) + 1.0)
-	for i in 5:
-		var b := a + _round * randf_range(0.7, 1.2) * (1.0 - i * 0.12)
-		var r := randf_range(15.0, 25.0)
-		var p := mid + Vector3(cos(b) * r, 0.0, sin(b) * r)
-		p.y = up + randf_range(9.0, 15.0) + i * 4.0
-		_way = p
-		if clear(from, p):
+	for i in 9:
+		var on := randf_range(0.6, 1.3) * _round * (1.0 if i < 5 else -1.0)
+		var r := randf_range(12.0, 25.0)
+		var p := mid + Vector3(cos(a + on) * r, 0.0, sin(a + on) * r)
+		p.y = up + randf_range(8.0, 14.0) + (i % 3) * 3.0
+		if _room(p, 3.4) and _way_free(from, p, 1.9):
+			_way = p
+			if i >= 5:
+				_round = -_round
 			return
-		if i == 2:
-			_round = -_round
+	# Shut in: up and out.
+	_way = from + Vector3.UP * 12.0
+	_way_time = 1.5
+
+
+## True when no building is within `free` metres of a place.
+func _room(at: Vector3, free: float) -> bool:
+	_ball.radius = free
+	_query.transform.origin = at
+	_query.motion = Vector3.ZERO
+	return get_world_3d().direct_space_state.intersect_shape(_query, 1).is_empty()
+
+
+## True when a ball that thick can go straight from one place to the other.
+func _way_free(from: Vector3, to: Vector3, thick: float) -> bool:
+	_ball.radius = thick
+	_query.transform.origin = from
+	_query.motion = to - from
+	var far := get_world_3d().direct_space_state.cast_motion(_query)
+	return far.is_empty() or far[1] >= 1.0
 
 
 ## Looks at the room there is and picks what fits.
@@ -692,7 +720,7 @@ func _dive(dt: float) -> void:
 				_dart_at = lead(_dart.global_position, DART_SPEED * 0.8)
 				_dart_at.y = ground_at(_dart_at)
 				DangerRing.show_at(_dart_at, 2.2, 0.7 + _dart.global_position.distance_to(_dart_at) / DART_SPEED)
-			elif step_time > 5.0:
+			elif step_time > 8.0:
 				_go(Mode.SOAR)
 			return
 		1:
@@ -702,7 +730,8 @@ func _dive(dt: float) -> void:
 			_dart.to_v = Vector3.ZERO
 			_dart.looks = -back
 			_dart.hurry = 4.0
-			_behind_dart(-back, 3.0)
+			# The others draw together behind it, like a snake before it strikes.
+			_behind_dart(-back, 3.7, 0.0, 1.5)
 			if step_time > 0.7:
 				_dart_dir = (_dart_at + Vector3.UP * 0.6 - _dart.global_position).normalized()
 				_next()
@@ -713,7 +742,8 @@ func _dive(dt: float) -> void:
 			_dart.looks = _dart_dir
 			_dart.hurry = 10.0
 			_dart.push01 = 4.0
-			_behind_dart(_dart_dir, DART_SPEED * 0.92)
+			var gone := DART_SPEED * step_time
+			_behind_dart(_dart_dir, minf(3.7 + gone * 0.12, 6.0), DART_SPEED * 0.12, 1.5 * maxf(1.0 - step_time * 2.5, 0.0))
 			_dart_flies(dt)
 			if step == 2 and step_time > 1.7:
 				_next()
@@ -741,15 +771,17 @@ func _dive(dt: float) -> void:
 				_go(Mode.SOAR)
 
 
-## The others fall in behind the one that dives.
-func _behind_dart(dir: Vector3, speed: float) -> void:
+## The others fall in behind the one that dives, `gap` metres from one to the next; each goes
+## `slower` m/s slower than the one before it, so the chain is drawn out like a whip.
+func _behind_dart(dir: Vector3, gap: float, slower: float, wave: float) -> void:
+	var side := dir.cross(Vector3.UP).normalized()
 	var i := 1
 	for j in range(_live.size() - 1, -1, -1):
 		var k := _live[j]
 		if k == _dart:
 			continue
-		k.to = _dart.global_position - dir * STEP * 0.92 * i + Vector3.UP * 0.9 * i
-		k.to_v = dir * speed
+		k.to = _dart.global_position - dir * gap * i + side * (wave if i % 2 else -wave) + Vector3.UP * 0.9 * i
+		k.to_v = dir * maxf(DART_SPEED - slower * i, 0.0) if slower > 0.0 else Vector3.ZERO
 		k.hurry = 7.0
 		k.push01 = 2.6
 		k.looks = dir
@@ -775,13 +807,14 @@ func _dart_flies(dt: float) -> void:
 			return
 	if v.length() < 9.0 and step_time < 0.35:
 		return
-	var way := _dart_dir * (v.length() * dt + NOSE_OUT * _dart.grown)
-	var hit := Phys.ray(self, from - _dart_dir * 0.4, from + way, Layers.WORLD | Layers.LOOSE, _own())
+	var go := v.normalized()
+	var way := go * (v.length() * dt + NOSE_OUT * _dart.grown)
+	var hit := Phys.ray(self, from - go * 0.4, from + way, Layers.WORLD | Layers.LOOSE, _own())
 	if hit:
 		var body := hit.collider as Node3D
 		if body is RigidBody3D and Phys.mass(body) < 1500.0:
 			return
-		_stick(_dart, hit.position, _dart_dir, hit.normal, body)
+		_stick(_dart, hit.position, go, hit.normal, body)
 		_next()
 
 
@@ -800,9 +833,9 @@ func _stick(k: Kite, at: Vector3, dir: Vector3, normal: Vector3, into: Node3D) -
 	k.angular_velocity = Vector3.ZERO
 	k.freeze_mode = RigidBody3D.FREEZE_MODE_STATIC
 	k.freeze = true
-	var up := Vector3.UP if absf(dir.y) < 0.95 else core.global_basis.y
 	# It stops where it would have been anyway, so the cable feels no jump, and digs in from there.
-	k.global_transform = Transform3D(Basis.looking_at(dir, up), at - dir * NOSE_OUT * k.grown)
+	k.global_position = at - dir * NOSE_OUT * k.grown
+	k.sink_way = dir
 	k.sink = 0.26 * k.grown
 	for o in _live:
 		# The rest pull out of the dive.
@@ -1076,14 +1109,43 @@ func _move(dt: float) -> void:
 		super(dt)
 	else:
 		_push_to_goal(lead_kite, dt)
+	for k: Variant in kites:
+		# Air: a whirled chain would crack its tail like a whip.
+		if is_instance_valid(k) and not k.freeze:
+			var v: Vector3 = k.linear_velocity
+			var fast := v.length()
+			if fast > FASTEST:
+				k.apply_central_impulse(v * (FASTEST / fast - 1.0) * k.mass * 0.3)
+	var now := Engine.get_physics_frames()
 	for k in _live:
+		if (now + k.place) % 7 == 0:
+			_look_out(k)
 		if k != lead_kite:
 			_push_to_goal(k, dt)
 
 
+## Every few ticks each kite looks where it is going, once left and once right of its nose, and
+## brakes for a wall just as hard as it takes.
+func _look_out(k: Kite) -> void:
+	k.wary = Vector3.ZERO
+	var v := k.linear_velocity
+	var fast := v.length()
+	if fast < 3.0 or k.freeze or k.on_hook or (k == _dart and (mode == Mode.DART or mode == Mode.LOOSE) and step == 2):
+		return
+	var way := v / fast
+	k.left_eye = not k.left_eye
+	var at := k.global_position + way.cross(Vector3.UP) * (-1.1 if k.left_eye else 1.1)
+	var hit := Phys.ray(self, at, at + way * (1.6 + fast * 0.45), Layers.WORLD | Layers.FIELD)
+	if hit:
+		var n: Vector3 = hit.normal
+		var into := -v.dot(n)
+		if into > 0.5:
+			k.wary = n * minf(into * into * 0.5 / maxf((at - hit.position).dot(n) - 1.4, 0.4), 45.0)
+
+
 ## What the base wants the leader to do.
 func _thrust(accel: Vector3, dt: float) -> void:
-	_drive(_leader(), accel, dt)
+	_drive(_leader(), accel + _leader().wary, dt)
 
 
 func _turn(_dt: float) -> void:
@@ -1094,7 +1156,7 @@ func _push_to_goal(k: Kite, dt: float) -> void:
 	if k.sink > 0.0:
 		var in_ := minf(k.sink, 0.05)
 		k.sink -= in_
-		k.global_position -= k.global_basis.z * in_
+		k.global_position += k.sink_way * in_
 	if k.brake > 0.0:
 		k.brake -= dt
 		var pull_up := k.push01
@@ -1104,7 +1166,7 @@ func _push_to_goal(k: Kite, dt: float) -> void:
 		return
 	var off := k.to - k.global_position
 	var want := k.to_v + (off * 2.6).limit_length(14.0)
-	_drive(k, (want - k.linear_velocity) * k.hurry, dt)
+	_drive(k, (want - k.linear_velocity) * k.hurry + k.wary, dt)
 
 
 ## Thrust, as much as it has, and the lean that goes with it.

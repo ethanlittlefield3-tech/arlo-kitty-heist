@@ -53,7 +53,7 @@ func _measure() -> void:
 
 
 func fly(at := Vector3(0, 14, -18), warm := 100, walls := false) -> void:
-	seed(7)
+	seed(int(str(Game.args.get("seed", "7"))))
 	await set_up()
 	exo.hull = 1.0e6
 	if walls:
