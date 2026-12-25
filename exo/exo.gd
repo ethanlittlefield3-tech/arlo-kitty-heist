@@ -43,7 +43,8 @@ const SOLID := Layers.WORLD | Layers.LOOSE | Layers.ROBOTS
 
 @export var tune: ExoTune
 
-var inp := ExoInput.new()
+var raw := ExoInput.new()        ## what the pilot presses
+var inp := ExoInput.new()        ## what the suit does with it: `hands` gives each press to one job
 var brain := Callable()          ## a test or a demo drives the exo: brain.call(inp, dt) every tick
 var input_on := true
 var no_harm := false             ## free play: nothing hurts the hull
@@ -54,6 +55,7 @@ var arms: ExoArms
 var grapple: ExoGrapple
 var pile: PileDriver
 var plate: ReboundPlate
+var hands: Hands                 ## which job each hand has: guard, tear, throw, finish, hit
 var belt: Node3D                 ## the gadgets: tether, puck, resonator, palm, and the wrecking ball
 var hand_l: Marker3D
 var hand_r: Marker3D
@@ -151,6 +153,10 @@ func _ready() -> void:
 		belt = (load(BELT) as PackedScene).instantiate() as Node3D
 		add_child(belt)
 		grapple.haul = belt.get(&"haul")
+	hands = Hands.new()
+	hands.name = "Hands"
+	hands.exo = self
+	add_child(hands)
 	arms = ExoArms.new()
 	arms.name = "Arms"
 	arms.exo = self
@@ -258,6 +264,7 @@ func respawn(to: Transform3D) -> void:
 	grapple.let_go(&"respawn")
 	pile.reset()
 	plate.reset()
+	hands.reset()
 	eye.reset()
 	respawned.emit()
 
@@ -329,14 +336,15 @@ func _physics_process(dt: float) -> void:
 
 func _read(dt: float) -> void:
 	if brain.is_valid():
-		inp.turn = Vector2.ZERO
-		brain.call(inp, dt)
-		eye.yaw -= inp.turn.x
-		eye.pitch = clampf(eye.pitch + inp.turn.y, -1.5, 1.5)
+		raw.turn = Vector2.ZERO
+		brain.call(raw, dt)
+		eye.yaw -= raw.turn.x
+		eye.pitch = clampf(eye.pitch + raw.turn.y, -1.5, 1.5)
 	elif input_on and alive:
-		inp.read()
+		raw.read()
 	else:
-		inp.clear()
+		raw.clear()
+	hands.tick(raw, inp, dt)
 
 func _pressed(what: StringName) -> bool:
 	return inp.get(what) and not _was.get(what)
