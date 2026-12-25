@@ -11,6 +11,7 @@ const FLAT := {
 	&"rubble": Color(0.30, 0.28, 0.24), &"dirt": Color(0.12, 0.08, 0.04), &"roof": Color(0.08, 0.07, 0.07), &"leaves": Color(0.36, 0.32, 0.14), &"tread": Color(0.14, 0.15, 0.15),
 }
 const WHITE := 0.60                   ## the plain box is painted plaster: its own average
+const SHINES := 0.6                   ## Light times area from which a lamp lights more than itself.
 
 var stand: Array[Transform3D] = []
 var stand_tint := PackedColorArray()
@@ -42,10 +43,21 @@ func legs(w: float, d: float, h: float, t := 0.05) -> InsideMaker:
 	for x in [-1.0, 1.0]: for z in [-1.0, 1.0]: box(Vector3(x * (w - t) / 2, h / 2, z * (d - t) / 2), Vector3(t, h, t), 0.0)
 	return self
 
+## Everything that glows on it, as one lamp for the light volume. Empty when it is too weak to see by.
+func _shine() -> Array:
+	if lamps.is_empty(): return []
+	var all := AABB(); var sum := Color(0, 0, 0)
+	for l in lamps:
+		var s: Vector3 = l[1]; var c: Color = (l[2] as Color) * LightVolume.SURFACE[l[3]] * (l[4] as float * 2.2 * (s.x * s.y + s.y * s.z + s.z * s.x))
+		all = AABB(l[0] - s / 2, s) if sum.a == 0.0 else all.merge(AABB(l[0] - s / 2, s)); sum += Color(c.r, c.g, c.b, 1.0)
+	if maxf(sum.r, maxf(sum.g, sum.b)) < SHINES: return []
+	var a := all.size; var light := sum / maxf(a.x * a.y + a.y * a.z + a.z * a.x, 0.0001)
+	return [all.get_center(), a, Color(light.r, light.g, light.b)]
+
 func done(id: StringName, stuff: StringName, mass: float, hp: float, snap: float, more := {}) -> InsideKind:
 	var k := InsideKind.new()
 	k.id = id; k.mesh = mesh(); k.stuff = stuff; k.mass = mass; k.hp = hp; k.snap = snap
-	k.stand = stand; k.stand_tint = stand_tint
+	k.stand = stand; k.stand_tint = stand_tint; k.lamp = _shine()
 	var all := AABB(); var first := true
 	for i in box_size.size():
 		var s := BoxShape3D.new(); s.size = box_size[i]; s.margin = 0.01

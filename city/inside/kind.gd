@@ -27,4 +27,5 @@ var half := Vector3.ONE * 0.3         ## half its size, and
 var radius := 0.4                     ## the ball round it: the gadgets ask for both
 var girth := 0.4                      ## half as wide as it is, the way it goes through a wall
 var casts := true                     ## big enough for a shadow
+var lamp: Array = []                  ## what glows on it as one lamp: [middle, size, light], for the light volume
 var room := 0                         ## how many can be drawn at once

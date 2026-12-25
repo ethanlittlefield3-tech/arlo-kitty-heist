@@ -142,6 +142,9 @@ func put(id: StringName, xf: Transform3D, h: int, color := Color.WHITE, on := -1
 		var list: PackedInt32Array = tops[on]; list.append(i); tops[on] = list
 	hung[i] = 1 if k.hold == InsideKind.WALL or k.hold == InsideKind.CEILING else 0
 	home[i] = h
+	if not k.lamp.is_empty():
+		var s: Vector3 = k.lamp[1]; var b := xf.basis; var c: Color = k.lamp[2]
+		LightVolume.add_lamp(xf * (k.lamp[0] as Vector3), (b.x * s.x).abs() + (b.y * s.y).abs() + (b.z * s.z).abs(), Color(c.r * color.r, c.g * color.g, c.b * color.b))
 	_into_cell(i, h)
 	return i
 
