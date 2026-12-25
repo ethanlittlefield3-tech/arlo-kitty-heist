@@ -140,3 +140,15 @@ func run() -> void:
 	await tap(&"thrust", 2)
 	await ticks(30)
 	check(car.global_position.z < -5.6, "running into a car with thrust shoves it (%.2f)" % car.global_position.z)
+
+	await start(Vector3.ZERO)
+	exo.global_transform = Transform3D(Basis(Vector3.UP, PI * 0.5), Vector3(10, 0, 5))
+	await ticks(2)
+	near(exo.eye.yaw, PI * 0.5, 0.01, "put down turned, it looks that way")
+	check(exo.global_basis.is_equal_approx(Basis.IDENTITY), "and its own root stays straight")
+	exo.hull = 3.0
+	exo.take_hit(Hit.make(Hit.SHOT, 10.0, Vector3.ZERO, Vector3.UP))
+	check(not exo.alive, "it dies when the hull is gone")
+	exo.respawn(Transform3D(Basis.IDENTITY, Vector3(0, 0.1, 0)))
+	await ticks(20)
+	check(exo.alive and exo.hull == 100.0 and exo.on_foot, "and stands again whole")

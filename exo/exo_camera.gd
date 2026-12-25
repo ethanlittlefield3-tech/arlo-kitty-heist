@@ -50,9 +50,7 @@ func _read_settings() -> void:
 	_flip = bool(Settings.get_value(&"invert_y"))
 	_feel = clampf(float(Settings.get_value(&"shake")), 0.0, 1.0)
 
-func reset(to_yaw := INF) -> void:
-	if to_yaw != INF:
-		yaw = to_yaw
+func reset() -> void:
 	pitch = 0.0
 	for s: ExoSpring in [place, tilt, lean, zoom, over]:
 		s.rest()

@@ -44,6 +44,7 @@ const SOLID := Layers.WORLD | Layers.LOOSE | Layers.ROBOTS
 var inp := ExoInput.new()
 var brain := Callable()          ## a test or a demo drives the exo: brain.call(inp, dt) every tick
 var input_on := true
+var no_harm := false             ## free play: nothing hurts the hull
 
 var cam: Camera3D
 var eye: ExoCamera
@@ -147,6 +148,7 @@ func _ready() -> void:
 	arms.name = "Arms"
 	arms.exo = self
 	cam.add_child(arms)
+	_take_turn()
 	feet_was = global_position
 	feet_now = global_position
 	_safe = global_position
@@ -213,7 +215,8 @@ func take_hit(h: Hit) -> float:
 		dir = (chest() - h.at).normalized() if h.at.distance_to(chest()) > 0.1 else Vector3.DOWN
 	if plate.eat(h, dir):
 		return 0.0
-	hull -= h.amount
+	if not no_harm:
+		hull -= h.amount
 	_since_hurt = 0.0
 	if h.push > 0.0:
 		add_impulse(dir * h.push)
@@ -230,8 +233,11 @@ func take_hit(h: Hit) -> float:
 		Fx.play(&"death", chest())
 	return h.amount
 
-func respawn(at: Vector3, yaw := INF) -> void:
-	global_position = at
+func respawn(to: Transform3D) -> void:
+	var at := to.origin
+	global_transform = to
+	_take_turn()
+	eye.pitch = 0.0
 	velocity = Vector3.ZERO
 	hull = tune.hull
 	alive = true
@@ -245,8 +251,16 @@ func respawn(at: Vector3, yaw := INF) -> void:
 	grapple.let_go(&"respawn")
 	pile.reset()
 	plate.reset()
-	eye.reset(yaw)
+	eye.reset()
 	respawned.emit()
+
+## Whoever puts the suit somewhere may turn its root: the eye takes that turn over, and the root
+## itself always stays straight.
+func _take_turn() -> void:
+	if global_basis.is_equal_approx(Basis.IDENTITY):
+		return
+	eye.yaw = wrapf(eye.yaw + global_basis.get_euler().y, -PI, PI)
+	global_basis = Basis.IDENTITY
 
 ## What the display draws. Keys are the effects thread's.
 func hud_state() -> Dictionary:
@@ -258,6 +272,9 @@ func hud_state() -> Dictionary:
 # --- one tick ---------------------------------------------------------------
 
 func _physics_process(dt: float) -> void:
+	_take_turn()
+	if global_position.distance_to(feet_now) > 6.0:
+		feet_now = global_position               # put somewhere else: the eye must not glide there
 	_read(dt)
 	_since_hurt += dt
 	if alive and hull < tune.hull and _since_hurt > tune.repair_wait:
