@@ -9,7 +9,7 @@ Looks, speed, things that react, motion, and the core: moving, hitting, breaking
 | Folder | What | Thread | Calls |
 | --- | --- | --- | --- |
 | `core/`, `flow/*.gd`, `scripts/`, `project.godot` | shared rules, the story, tools, merging | lead | this page |
-| `core/controls.gd`, the scheme below | few buttons, each does the right thing | make controls simple | this page |
+| `core/controls.gd`, `core/hands.gd`, `controls/`, the scheme below | few buttons, each does the right thing; the mark in the middle, the buttons as drawings | make controls simple | `docs/calls/controls.md` |
 | `core/bench.gd`, `core/quality.gd`, `flow/pace.gd`, `tests/speed/` | speed, quality levels, warming up | make it run fast | |
 | `flow/training/`, `flow/challenges/` | the warm-up, free play, challenges | build training and challenges | `flow/mode.gd` |
 | `flow/scenes/` | title, opening, the Landlord's entry and fall, ending | make opening and ending scenes | below |
@@ -93,7 +93,7 @@ The city writes plans (`CityPlan`, data only), destruction makes them live (`Bre
 | `sandbox`, `menu` | Tab, Esc | View, Menu | |
 
 - What you look at decides, never a second button and never a mode. Nothing else needs to be taught. The names on screen are verbs: hit, hook, guard, tie, pull in, shake.
-- In code the actions `plate` and `palm` both listen to the guard button until they are one; `reel_in`, `reel_out` and `cut` still work but nothing may need them.
+- In code the left hand is one action, `guard`, and `exo.hands` gives every press of it and of `pile` to one job: read `exo.hands`, not the buttons. `reel_in`, `reel_out` and `cut` still work but nothing may need them.
 - Words on screen: one prompt at a time, 6 words at most; a robot's tip is one line of 8 words at most.
 
 ## Ways to play and scenes
