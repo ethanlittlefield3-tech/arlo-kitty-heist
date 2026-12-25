@@ -54,7 +54,7 @@ def intake():
 def eye(z, up):
     """The core seen from above or below: a glowing lens behind an iris in a bolted ring."""
     s = 1 if up else -1
-    ring = lathe([(0.285, 0.0), (0.285, 0.045), (0.255, 0.07), (0.205, 0.07), (0.185, 0.03), (0.185, 0.0)], 24, closed=True,
+    ring = lathe([(0.285, 0.0), (0.285, 0.045), (0.255, 0.07), (0.205, 0.07), (0.185, 0.03), (0.185, 0.0)], 20, closed=True,
                  bevel=0.006, seg=1, paint=PLATE)
     lens = lathe([(0.192, 0.012), (0.15, 0.040), (0.085, 0.056), (0.0, 0.060)], 20, paint=GLOW, glow=1.0, smooth=60)
     blades = []
@@ -126,9 +126,9 @@ def reel():
     obs = [cyl(0.075, 0.17, sides=16, bevel=0.0, paint=RUBBER),
            cyl(0.108, 0.022, (0, 0, 0.082), sides=16, bevel=0.006, seg=1, paint=STEEL),
            cyl(0.108, 0.022, (0, 0, -0.082), sides=16, bevel=0.006, seg=1, paint=STEEL)]
-    for i in range(5):
-        obs.append(lathe([(0.075 + 0.012 * math.cos(math.radians(a)), 0.012 * math.sin(math.radians(a))) for a in range(0, 360, 120)],
-                         12, (0, 0, -0.054 + i * 0.027), closed=True, paint=STEEL, smooth=60))
+    for i in range(3):
+        obs.append(lathe([(0.077 + 0.02 * math.cos(math.radians(a)), 0.022 * math.sin(math.radians(a))) for a in range(0, 360, 120)],
+                         12, (0, 0, -0.046 + i * 0.046), closed=True, paint=STEEL, smooth=60))
     return move(join(obs, "reel"), rot=(0, 90, 0))
 
 

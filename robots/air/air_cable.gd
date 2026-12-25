@@ -57,6 +57,8 @@ var _drawn_heat := -1.0
 var _drawn_ring := 0.0
 var _cut := false
 var _clear := {}  # the last place each stretch had nothing in its way
+var _floor := -1.0e6  # what lies under its middle: it does not hang through the street
+var _drawn_floor := -1.0e6
 
 static var _tube: ArrayMesh
 static var _paint: ShaderMaterial
@@ -125,7 +127,7 @@ func closest(c: Vector3, d: Vector3) -> Dictionary:
 		var len := p[i].distance_to(p[i + 1])
 		if len > 0.01 and sag > 0.05:
 			var s := p[i].distance_to(q[0]) / len
-			q[0].y -= sag * 4.0 * s * (1.0 - s)
+			q[0].y = maxf(q[0].y - sag * 4.0 * s * (1.0 - s), minf(_floor, q[0].y))
 			q[1] = Geometry3D.get_closest_point_to_segment(q[0], c, d)
 		var away := q[0].distance_to(q[1])
 		if away < best.distance:
@@ -198,6 +200,9 @@ func _process(dt: float) -> void:
 	if absf(ring - _drawn_ring) > 0.01 or (ring == 0.0 and _drawn_ring > 0.0):
 		_drawn_ring = ring
 		set_instance_shader_parameter(&"ring", ring)
+	if absf(_floor - _drawn_floor) > 0.02:
+		_drawn_floor = _floor
+		set_instance_shader_parameter(&"low", _floor + thick)
 
 
 static func _get_paint() -> ShaderMaterial:
@@ -233,6 +238,22 @@ static func _get_tube() -> ArrayMesh:
 	_tube = ArrayMesh.new()
 	_tube.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
 	return _tube
+
+
+## The ground under its middle, if it hangs low enough to touch it.
+func _look_down(space: PhysicsDirectSpaceState3D) -> void:
+	_floor = -1.0e6
+	var sag := _sag()
+	if sag < 0.1 or not bends.is_empty():
+		return
+	var pa := end_a()
+	var pb := end_b()
+	var top := (pa + pb) * 0.5
+	top.y = maxf(pa.y, pb.y) + 0.2
+	var q := PhysicsRayQueryParameters3D.create(top, top + Vector3.DOWN * (0.4 + absf(pa.y - pb.y) * 0.5 + sag + 0.4), Layers.WORLD)
+	var hit := space.intersect_ray(q)
+	if hit:
+		_floor = hit.position.y
 
 
 ## Looks for a corner in the way, and for corners it no longer lies on. One or two rays.
@@ -420,6 +441,8 @@ class Solver extends Node:
 			k += 1
 			if c.wraps and (_tick + k) % 3 == 0:
 				c._look_for_corners(space, (_tick + k) / 3)
+			if (_tick + k * 2) % 12 == 0:
+				c._look_down(space)
 			_prepare(c, dt)
 			if c._live:
 				live.append(c)

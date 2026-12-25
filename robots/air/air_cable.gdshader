@@ -11,10 +11,11 @@ instance uniform vec4 bend = vec4(1.0, 1.0, 1.0, 0.0); // where p1 and p2 sit al
 instance uniform float heat = 0.0;
 instance uniform float thick = 0.03;
 instance uniform float ring = 0.0; // 0..1: it hums like a string
+instance uniform float low = -1000000.0; // the street: it lies on it
 
 uniform vec3 steel : source_color = vec3(0.16, 0.165, 0.175);
-uniform vec3 hot : source_color = vec3(1.0, 0.16, 0.03);
-uniform vec3 white_hot : source_color = vec3(1.0, 0.55, 0.22);
+uniform vec3 hot : source_color = vec3(1.0, 0.15, 0.035);
+uniform vec3 white_hot : source_color = vec3(1.0, 0.56, 0.24);
 
 varying float v_t;
 
@@ -36,6 +37,7 @@ vec3 along(float t) {
 		p = mix(p2, p3, s);
 		p.y -= bend.w * 4.0 * s * (1.0 - s) * (1.0 - b);
 	}
+	p.y = max(p.y, min(low, min(p0.y, p3.y)));
 	return p;
 }
 
@@ -50,7 +52,8 @@ void vertex() {
 	c += (side * sin(TIME * 61.0) + up * cos(TIME * 47.0)) * sin(t * 9.42478) * ring * 0.16;
 	// Never thinner than about a pixel, so it does not break into dots far away.
 	float away = length(CAMERA_POSITION_WORLD - c);
-	float r = max(thick * (1.0 + heat * 0.35), away * 0.00085);
+	// Hot, it is wrapped in glowing air: thicker, and never thinner than two or three pixels.
+	float r = max(thick * (1.0 + heat * 0.9), away * (0.00085 + 0.0011 * heat));
 	vec3 n = side * VERTEX.x + up * VERTEX.y;
 	VERTEX = (inverse(MODEL_MATRIX) * vec4(c + n * r, 1.0)).xyz;
 	NORMAL = normalize((inverse(MODEL_MATRIX) * vec4(n, 0.0)).xyz);
@@ -65,5 +68,9 @@ void fragment() {
 	ALBEDO = mix(steel * strand, vec3(0.02), heat);
 	METALLIC = 0.6 * (1.0 - heat);
 	ROUGHNESS = 0.45;
-	EMISSION = mix(hot, white_hot, clamp(pulse * 0.7 + heat * 0.15, 0.0, 1.0)) * heat * heat * (5.0 + 9.0 * pulse) * flick;
+	// Red all the way round, white only where a pulse runs: in the sun anything brighter turns pink.
+	float core = pow(clamp(dot(normalize(NORMAL), normalize(VIEW)), 0.0, 1.0), 3.0);
+	vec3 fire = hot * (1.7 + 0.8 * core) + white_hot * pulse * core * 4.5;
+	EMISSION = fire * heat * heat * flick;
+	SPECULAR = 0.5 * (1.0 - heat);
 }

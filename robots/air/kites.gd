@@ -1353,7 +1353,9 @@ func _jolt_back() -> void:
 	_heat = 0.0
 	Fx.play(&"kite_snag", core.global_position, 1.5)
 	for k in _live.duplicate():
+		# Out goes the light, and they drop where they are: time to go and get them.
 		k.stun(1.5)
+		k.push(k.linear_velocity * k.mass * -0.7)
 		Fx.play(&"kite_zap", k.global_position, 0.8)
 		_zap(k, JOLT, target, Hit.REBOUND)
 	if not _live.is_empty() and mode != Doing.LOOSE:
