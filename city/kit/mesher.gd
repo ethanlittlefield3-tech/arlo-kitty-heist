@@ -388,7 +388,8 @@ func bar(p0: Vector3, p1: Vector3, w: float, d := -1.0, bevel := 0.0) -> CityMes
 # ---- the result
 
 func mesh() -> ArrayMesh:
-	var m := ArrayMesh.new(); var all := []; var afar := []
+	var m := ArrayMesh.new(); var all := []
+	var afar := []
 	for key in [&"solid", &"foliage", &"screen", &"cloth", &"net", &"glass"]:
 		var q: Buf = bufs.get(key)
 		if q == null or q.i.is_empty(): continue
