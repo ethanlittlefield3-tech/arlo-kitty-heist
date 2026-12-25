@@ -16,6 +16,7 @@ const SHINES := 0.6                   ## Light times area from which a lamp ligh
 var stand: Array[Transform3D] = []
 var stand_tint := PackedColorArray()
 var round_: Array = []                ## [Shape3D, Transform3D]: what is not a box
+var _lit: Array = []                  # its lamp, given by hand
 
 func far(c: Vector3, s: Vector3, turn := Basis.IDENTITY) -> InsideMaker:
 	stand.append(xf * Transform3D(turn.scaled_local(s), c))
@@ -43,8 +44,16 @@ func legs(w: float, d: float, h: float, t := 0.05) -> InsideMaker:
 	for x in [-1.0, 1.0]: for z in [-1.0, 1.0]: box(Vector3(x * (w - t) / 2, h / 2, z * (d - t) / 2), Vector3(t, h, t), 0.0)
 	return self
 
+## How much light it throws (light times area), and from where: for lamps whose bulb is too small to
+## say so by itself. A paper lantern is about 3, a chandelier 8.
+func shine(much: float, color: Color, c: Vector3, s: Vector3) -> InsideMaker:
+	var k := much / maxf(s.x * s.y + s.y * s.z + s.z * s.x, 0.0001)
+	_lit = [c, s, Color(color.r * k, color.g * k, color.b * k)]
+	return self
+
 ## Everything that glows on it, as one lamp for the light volume. Empty when it is too weak to see by.
 func _shine() -> Array:
+	if not _lit.is_empty(): return _lit
 	if lamps.is_empty(): return []
 	var all := AABB(); var sum := Color(0, 0, 0)
 	for l in lamps:

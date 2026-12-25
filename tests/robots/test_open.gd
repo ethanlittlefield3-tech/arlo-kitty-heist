@@ -55,7 +55,7 @@ func run() -> void:
 	Hit.deal(r.core, Hit.make(Hit.CRUSH, 90.0, r.core.global_position, Vector3.FORWARD, Game.exo, null, 0.0, 0.9))
 	check(r.is_open(), "So does a car that staggers it")
 	r.open_left = 0.0
-	await ticks(2)
+	await ticks(100)
 	r.flung = true
 	await ticks(2)
 	check(r.is_open() and said.back() == &"down", "While it lies there it is open")
@@ -63,10 +63,24 @@ func run() -> void:
 	await ticks(2)
 	check(not r.is_open(), "also for one heavy blow only")
 	r.flung = false
-	await ticks(2)
+	await ticks(100)
 	r.flung = true
 	await ticks(2)
 	check(r.is_open(), "Thrown down again it is open again")
+	r.flung = false
+	r.open_left = 0.0
+	await ticks(100)
+
+	r.open_up(1.0, &"jam")
+	_punch(140.0)
+	r.flung = true
+	await ticks(4)
+	check(not r.is_open(), "The big blow that throws it over is no new opening")
+	r.flung = false
+	await ticks(100)
+	r.flung = true
+	await ticks(2)
+	check(r.is_open(), "What throws it over later is one")
 	r.flung = false
 	r.open_left = 0.0
 	await ticks(2)
@@ -75,6 +89,12 @@ func run() -> void:
 	var spike := _hit(260.0)
 	spike.kind = Hit.SPIKE
 	check(Hit.deal(r.core, spike) > 600.0, "A spike driven into an opening counts like a ram")
+	r.open_left = 0.0
+	spike = _hit(260.0)
+	spike.kind = Hit.SPIKE
+	spike.stun = 1.6
+	Hit.deal(r.core, spike)
+	check(not r.is_open(), "A spike driven home does not open it for the next ram")
 	r.open_up(1.0, &"jam")
 	var car := Hit.make(Hit.CRUSH, 90.0, r.core.global_position, Vector3.FORWARD, Game.exo, r)
 	near(Hit.deal(r.core, car), 27.0, 0.1, "Things thrown at it do what they always do")

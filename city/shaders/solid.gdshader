@@ -10,6 +10,8 @@ uniform sampler2DArray t_alb : source_color, filter_linear_mipmap_anisotropic, r
 uniform sampler2DArray t_nrm : filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2DArray t_orm : filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D t_grime : filter_linear_mipmap, repeat_enable;
+uniform sampler2D t_cracks : filter_linear_mipmap_anisotropic, repeat_enable;
+#include "res://city/shaders/wet.gdshaderinc"
 uniform float bump = 1.0;
 uniform float dirt = 1.0;
 // For things that move by themselves (cars, train, crates): textures stick to the mesh.
@@ -26,7 +28,17 @@ const float DIRT[28] = float[28](1.0, 1.0, 0.25, 0.8, 0.9, 0.35, 0.4, 0.3, 0.6, 
 	0.3, 0.8, 0.8, 0.6, 0.5, 0.0, 0.7, 0.3);
 const float WORN[28] = float[28](0.30, 0.26, 0.10, 0.10, 0.24, 0.20, 0.25, 0.15, 0.15, 0.1, 0.2, 0.0, 0.1, 0.2, 0.0, 0.1, 0.0, 0.1, 0.0, 0.3,
 	0.1, 0.3, 0.25, 0.1, 0.1, 0.0, 0.2, 0.1);
+// What shows where a crack's lips chip off: the layer inside each surface, or -1 where nothing chips.
+const float INSIDE[28] = float[28](15.0, 15.0, 15.0, 20.0, 15.0, -1.0, -1.0, -1.0, -1.0, 11.0, 11.0, -1.0, 15.0, -1.0, -1.0, -1.0, -1.0, 15.0, -1.0, -1.0,
+	-1.0, 15.0, 15.0, 11.0, 15.0, -1.0, 11.0, 15.0);
+// How much of its color is taken out: under this sun wood and brick outshone the exo's orange.
+const float PALE[28] = float[28](0.0, 0.0, 0.0, 0.14, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.42, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
+	0.14, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
+// What rain runs off, or into: no puddles on it.
+const float DRY[28] = float[28](0.0, 0.0, 1.0, 0.0, 0.0, 0.4, 0.4, 0.4, 0.4, 0.0, 0.0, 0.1, 0.0, 1.0, 1.0, 0.3, 0.0, 0.0, 1.0, 0.4,
+	0.3, 0.0, 0.0, 0.0, 1.0, 1.0, 0.0, 1.0);
 const int SLAB = 21;
+const int LACQUER = 28;                     // smooth paint: a tint and a shine, no picture
 
 varying flat float v_code;
 varying flat float v_glow;
@@ -49,6 +61,8 @@ void fragment() {
 	bool turn = code > 31.5;
 	if (turn) code -= 32.0;
 	int l = int(code);
+	bool smooth_ = l == LACQUER;
+	if (smooth_) l = 2;
 
 	vec3 n = normalize(rest_normal);
 	if (l < 2 && n.y > 0.7) l = SLAB;       // formwork leaves its marks on walls; a floor is troweled
@@ -63,8 +77,14 @@ void fragment() {
 
 	vec4 layer = vec4(uv, float(l), 0.0);
 	vec3 alb = texture(t_alb, layer.xyz).rgb;
+	alb = mix(alb, vec3(dot(alb, vec3(0.30, 0.59, 0.11))), PALE[l]);
 	vec3 orm = texture(t_orm, layer.xyz).rgb;
 	vec2 nxy = texture(t_nrm, layer.xyz).rg * 2.0 - 1.0;
+	if (smooth_) {
+		alb = vec3(0.80);
+		orm = vec3(1.0, 0.36, 0.0);
+		nxy = vec2(0.0);
+	}
 
 	// large, slow changes of tone, and rain streaks down the walls
 	float wall = 1.0 - smoothstep(0.5, 0.8, a.y);
@@ -80,17 +100,52 @@ void fragment() {
 	float wear = COLOR.a * WORN[l] * (0.55 + 0.9 * texture(t_grime, rest_pos.xz * 0.23 + rest_pos.y * 0.31).b);
 	alb = mix(alb, alb * 1.35 + 0.03, clamp(wear * 2.0, 0.0, 1.0));
 
-	// cracks run through a part that is about to go
+	// Cracks run through a part that is about to go: one first, that grows, forks and gapes; then
+	// its lips chip off and show what the wall is made of; hairlines everywhere at the end.
+	// t_cracks (city/make/cracks.py): r how far to the nearest crack (1 = 6 cm), g when it opens, b hairlines.
 	float crack = 0.0;
+	vec2 lip = vec2(0.0);
 	if (piece_crack > 0.01) {
-		vec2 cu = uv * TILE[l] * 0.55 + piece_rand * 7.0;
-		float c1 = texture(t_grime, cu * 0.5).r - 0.5 + 0.35 * (texture(t_grime, cu * 1.7).b - 0.5);
-		float c2 = texture(t_grime, cu.yx * 0.33 + 0.4).r - 0.5 + 0.3 * (texture(t_grime, cu * 2.3).b - 0.5);
-		float w = 0.012 + 0.05 * piece_crack;
-		crack = max(1.0 - smoothstep(w * 0.4, w, abs(c1)), 1.0 - smoothstep(w * 0.3, w * 0.8, abs(c2) + 0.10 * (1.0 - piece_crack)));
-		alb *= 1.0 - 0.82 * crack * smoothstep(0.0, 0.15, piece_crack);
+		vec2 cu = uv * TILE[l] * 0.5 + piece_rand * vec2(7.0, 13.0);          // 2 m a tile, every piece its own place
+		vec3 ck = texture(t_cracks, cu).rgb;
+		vec3 weak = texture(t_grime, cu * 2.5).rgb;                          // where the wall is weak the crack gapes and the lips chip
+		float dist = ck.r + 0.05 * (weak.b - 0.5);                           // ragged, not ruled
+		float age = piece_crack - ck.g;
+		float opened = smoothstep(0.0, 0.05, age);
+		float aged = clamp(age * 1.1, 0.0, 1.0);
+		float wide = (0.05 + 0.25 * aged) * (0.45 + 1.1 * weak.r) * opened;   // half the width: the root gapes, the tip is a hair
+		float gap = (1.0 - smoothstep(wide * 0.7, wide + 0.012, dist)) * opened;
+		float late = smoothstep(0.55, 0.95, piece_crack - 0.25 * ck.g);
+		float hair = (1.0 - smoothstep(0.004 + 0.011 * late, 0.016 + 0.022 * late, ck.b)) * late;
+		crack = max(gap, hair * 0.75);
+		float reach = aged * clamp(1.5 * (weak.r - 0.30), 0.0, 0.8) * step(0.0, INSIDE[l]);
+		float chip = (1.0 - smoothstep(reach * 0.8, reach + 0.012, dist)) * opened * step(0.02, reach);
+		alb *= 1.0 - 0.42 * smoothstep(0.0, 0.5, age) * (1.0 - ck.r);          // dust beside it: what is left of a crack from far away
+		float in_l = max(INSIDE[l], 0.0);                                     // (no `if` round these: a texture read in a branch that
+		vec3 in_uv = vec3(uv * TILE[l] / TILE[int(in_l)], in_l);              //  changes from pixel to pixel picks a wrong size)
+		vec3 fresh = in_l > 19.5 ? vec3(0.95, 0.84, 0.80) : vec3(1.08, 1.06, 1.02);
+		alb = mix(alb, texture(t_alb, in_uv).rgb * fresh, chip);
+		nxy = mix(nxy, texture(t_nrm, in_uv).rg * 2.0 - 1.0, chip);
+		orm = mix(orm, vec3(0.8, 0.95, 0.0), chip);
+		alb *= 1.0 - 0.92 * crack;
+		vec2 e = vec2(1.5 / 1024.0, 0.0);                                    // the lips lean into the crack and catch the sun
+		vec2 away = vec2(texture(t_cracks, cu + e.xy).r, texture(t_cracks, cu + e.yx).r) - ck.r;
+		float rim = max(1.0 - smoothstep(wide * 0.8, wide * 1.8 + 0.02, dist), 2.4 * chip * (1.0 - chip));
+		lip = vec2(-away.x, away.y) * 9.0 * opened * rim;
 	}
 	alb = mix(alb, vec3(0.018, 0.016, 0.015) + alb * 0.12, scorch * smoothstep(0.15, 0.75, scorch * 0.9 + blot * 0.5));
+
+	// what lies flat under the open sky, where it was built: rain, damp, mud
+	vec3 where = (INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	vec3 w = vec3(0.0);
+	vec2 run_x = dFdx(rest_pos.xz), run_y = dFdy(rest_pos.xz);
+	if (n.y > 0.97 && DRY[l] < 0.9 && !smooth_ && dot(where - rest_pos, where - rest_pos) < 0.02) {
+		w = wet_here(rest_pos, run_x, run_y, (blot - 0.42) * 0.06 - (orm.r - 0.85) * 0.16 - DRY[l] * 0.2);
+		alb = wet_color(alb, w, blot);
+		orm.g = mix(mix(mix(orm.g, 0.92, w.z), 0.42, w.y * 0.8), 0.035, w.x);
+		orm.r = mix(orm.r, 1.0, w.x);
+		nxy *= 1.0 - w.x;
+	}
 
 	float metal = METAL[l] * orm.b * (1.0 - scorch);
 	if (l == 6 || l == 19) metal = METAL[l] * (1.0 - scorch);
@@ -98,9 +153,9 @@ void fragment() {
 	ALBEDO = alb;
 	AO = orm.r;
 	AO_LIGHT_AFFECT = 0.35;
-	ROUGHNESS = clamp(orm.g + k * 0.12 * (blot - 0.4), 0.05, 1.0);
+	ROUGHNESS = clamp(orm.g + k * 0.12 * (blot - 0.4) * (1.0 - w.x), 0.035, 1.0);
 	METALLIC = metal;
-	SPECULAR = 0.45;
+	SPECULAR = mix(0.45, 0.65, w.x);
 	EMISSION = alb * v_glow * 2.2;
 
 	// bumps, without tangents in the mesh
@@ -111,7 +166,14 @@ void fragment() {
 	vec3 t = qx * ux.x + qy * uy.x;
 	vec3 b = qx * ux.y + qy * uy.y;
 	float s = sign(dot(cross(px, py), NORMAL)) * inversesqrt(max(max(dot(t, t), dot(b, b)), 1e-20));
+	nxy = clamp(nxy + lip, vec2(-0.85), vec2(0.85));
 	float nz = sqrt(max(0.0, 1.0 - dot(nxy, nxy)));
 	NORMAL = normalize(t * (s * nxy.x * bump) - b * (s * nxy.y * bump) + NORMAL * nz);
-	LOOK_LIGHT_N(flat_n);
+	if (w.x > 0.02) {
+		vec2 waves = wet_waves(where.xz, length(VERTEX)) * w.x;
+		NORMAL = normalize(NORMAL + mat3(VIEW_MATRIX) * vec3(waves.x, 0.0, waves.y));
+		LOOK_WATER_N(flat_n);
+	} else {
+		LOOK_LIGHT_N(flat_n);
+	}
 }

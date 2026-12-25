@@ -12,7 +12,7 @@ static func make() -> void:
 
 ## A tyre lying flat, its middle at `c`.
 static func _tyre(m: InsideMaker, c: Vector3, r := 0.35, w := 0.22) -> void:
-	m.lathe(PackedVector2Array([Vector2(c.x * 0 + r * 0.58, c.y + w * 0.40), Vector2(r * 0.90, c.y + w * 0.5), Vector2(r, c.y + w * 0.32), Vector2(r, c.y - w * 0.32), Vector2(r * 0.90, c.y - w * 0.5), Vector2(r * 0.58, c.y - w * 0.40), Vector2(r * 0.58, c.y + w * 0.40)]), 14, 0.0, TAU, 50.0)
+	m.lathe(PackedVector2Array([Vector2(r * 0.58, c.y + w * 0.40), Vector2(r * 0.58, c.y - w * 0.40), Vector2(r * 0.90, c.y - w * 0.5), Vector2(r, c.y - w * 0.32), Vector2(r, c.y + w * 0.32), Vector2(r * 0.90, c.y + w * 0.5), Vector2(r * 0.58, c.y + w * 0.40)]), 14, 0.0, TAU, 50.0)
 
 # ---- the workshop
 

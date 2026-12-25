@@ -18,7 +18,7 @@ static var opened := false
 var cam: Camera3D                    ## the scenes' own camera
 var main: Node                       ## flow/main.gd sets it
 var glass := SceneGlass.new()
-var cradle: SuitCradle               ## the exo's place on the roof; stays there after the opening
+var cradle: SuitCradle               ## the exo's place on the building site; stays there after the opening
 var now: SceneShot                   ## the scene that runs, or null
 var skipped := false                 ## the last scene was ended by a key
 var wreck := Vector3.INF             ## where the Landlord lies
@@ -65,6 +65,9 @@ func play(shot: SceneShot) -> void:
 		await get_tree().process_frame
 		if get_tree().paused:
 			continue
+		if shot.waits():
+			shot.frame(_t, 0.0)
+			continue
 		# Real seconds: slow motion slows the world, not the camera. A hitch does not jump.
 		var dt := minf(get_process_delta_time() / maxf(Engine.time_scale, 0.001), 0.1)
 		_t += dt
@@ -110,6 +113,11 @@ static func is_skip(e: InputEvent, in_play: bool) -> bool:
 
 # ---------------------------------------------------------------- the view
 
+## The menu's concrete wall still stands before the picture: a scene begins when it breaks.
+static func walled() -> bool:
+	var w: Variant = Menu.get(&"wall")
+	return w is Node and w.get(&"up") == true and (w.call(&"standing") if w.has_method(&"standing") else float(w.get(&"_burst")) < 0.0)
+
 ## My camera takes over; `give_back` hands the view to the exo.
 func take_view(from := Transform3D.IDENTITY, fov := 60.0) -> void:
 	cam.global_transform = from
@@ -117,6 +125,7 @@ func take_view(from := Transform3D.IDENTITY, fov := 60.0) -> void:
 	cam.make_current()
 
 func give_back() -> void:
+	cam.attributes = null
 	var e := exo()
 	if e and e.get(&"cam") is Camera3D:
 		(e.get(&"cam") as Camera3D).make_current()
@@ -135,6 +144,12 @@ func display(yes: bool) -> void:
 	Hud.set(&"visible", yes)
 	if yes and was == false and Hud.has_method(&"wake"):
 		Hud.call(&"wake")
+
+## How bright my camera sees the block: 1 is as the pilot sees it.
+func light(share: float) -> void:
+	if cam.attributes == null:
+		cam.attributes = CameraAttributesPractical.new()
+	cam.attributes.exposure_multiplier = share
 
 ## Where the exo starts, and how high the ground is there.
 func start_spot() -> Transform3D:
@@ -162,6 +177,7 @@ func _cradle() -> SuitCradle:
 # ---------------------------------------------------------------- the scenes
 
 var _title: TitlePicture
+var life: TitleLife                  ## what flies past the title; the one in the air may outlast it
 
 ## The camera and the picture behind the title menu.
 func title(yes: bool) -> void:
@@ -171,19 +187,30 @@ func title(yes: bool) -> void:
 		_title = TitlePicture.new()
 		_title.scenes = self
 		add_child(_title)
+		flyers()
 	elif not yes and _title:
 		_title.queue_free()
 		_title = null
+		flyers().leave()
 		cradle.body.visible = false            # the player stands in it now, whatever is played
 		_let_out.call_deferred()
+
+func flyers() -> TitleLife:
+	if not is_instance_valid(life):
+		life = TitleLife.new()
+		life.scenes = self
+		add_child(life)
+	return life
 
 ## Whatever begins without the opening begins with the clamps open.
 func _let_out() -> void:
 	var e := exo()
+	if now == null and is_instance_valid(life):
+		life.queue_free()                      # in play it would be a robot nobody can hit
 	if now == null and is_instance_valid(cradle) and e:
 		cradle.done(e, e.global_position.distance_to(cradle.global_position) < SuitCradle.FREE_AT)
 
-## Into the suit, and the suit wakes. At the end the player stands on the roof.
+## Into the suit, and the suit wakes. At the end the player stands beside its frame.
 func opening() -> void:
 	if not on() or exo() == null:
 		return

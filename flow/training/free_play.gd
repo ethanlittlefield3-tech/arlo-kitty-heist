@@ -15,8 +15,10 @@ const RULES := {&"no_harm": "Nothing hurts", &"thrust": "Endless dashes", &"asle
 
 const NEAR := 11.0             ## Nothing comes down closer than this.
 const FAR := 55.0
-const DROP := 9.0              ## Metres things fall.
+const DROP := 9.0              ## Metres heavy things fall.
 const MOST_TOYS := 90          ## The first ones go when there are more.
+const MOST_ROBOTS := 10        ## Each costs about half a millisecond a step.
+const BIG := Vector3(15, 23, 15)   ## The room a Landlord needs, from 2.6 m over the street up.
 
 ## The rules that are bent. They stay as they are when the block is built again.
 static var bent := {}
@@ -97,14 +99,21 @@ func _on_pick(id: StringName, on: bool) -> void:
 
 # ---------------------------------------------------------------- robots
 
-## Puts a robot where the player looks. `anywhere`: at the block's own spots instead.
+## Puts a robot where the player looks. `anywhere`: at the block's own spots instead. Null when there
+## is no room, or when there are enough of them.
 func call_in(kind: StringName, anywhere := false) -> Node3D:
 	var at := Vector3.INF
+	if kind == &"landlord" and is_instance_valid(_boss) and not _boss.get(&"dead"):
+		Hud.say("One at a time", 2.0)
+		return _boss
+	if Game.robots().size() >= MOST_ROBOTS:
+		Hud.say("Clear some robots first", 2.5)
+		return null
 	if kind == &"landlord":
-		if is_instance_valid(_boss) and not _boss.get(&"dead"):
-			Hud.say("One at a time", 2.0)      # there is one place in the block that holds it
-			return _boss
-		at = Story.spot("boss")
+		at = Story.spot("boss") if anywhere else _big_spot()
+		if not at.is_finite():
+			Hud.say("No room for it here", 2.5)
+			return null
 	elif not anywhere:
 		at = _air_spot(HIGH[kind]) if kind in AIR else _spot(3.2)
 	if not at.is_finite():
@@ -142,13 +151,15 @@ func drop(what: StringName) -> void:
 		&"cars":
 			for i in 3:
 				var kind: StringName = [&"sedan", &"hatch", &"pickup", &"van"][randi() % 4]
-				var c := BigCar.park(kind, Transform3D(Basis(Vector3.UP, randf() * TAU), at + side * (i - 1) * 4.8 + Vector3.UP * (DROP + i * 2.4)), CarLook.COLORS[randi() % CarLook.COLORS.size()])
-				_let_fall(c)
+				# From higher up they arrive as wrecks, and one in eight on fire.
+				var c := BigCar.park(kind, Transform3D(Basis(Vector3.UP, randf() * TAU), at + side * (i - 1) * 4.8 + Vector3.UP * 0.4), CarLook.COLORS[randi() % CarLook.COLORS.size()])
+				_let_fall(c, 0.0)
 		&"barrels":
 			for row in 4:
 				for i in 4 - row:
 					var fuel := (row == 0 and i == 1) or (row == 1 and i == 1) or row == 3
-					_thing(&"fuel_barrel" if fuel else &"barrel", at + side * (i - (3 - row) * 0.5) * 0.74 + Vector3.UP * (0.1 + row * 0.94), 0.0)
+					# Set down, not dropped: the fuel between them does not take a fall.
+					_thing(&"fuel_barrel" if fuel else &"barrel", at + side * (i - (3 - row) * 0.5) * 0.74 + Vector3.UP * (0.02 + row * 0.92), 0.0, 0.0)
 		&"ball":
 			_thing(&"iron_ball", at + Vector3.UP * DROP, 0.0)
 		&"container":
@@ -171,15 +182,15 @@ func drop(what: StringName) -> void:
 		if is_instance_valid(old):
 			(old as Node).queue_free()
 
-func _thing(kind: StringName, at: Vector3, turn: float) -> void:
-	_let_fall(CityThings.put(kind, Transform3D(Basis(Vector3.UP, turn), at), Game.home()))
+func _thing(kind: StringName, at: Vector3, turn: float, fast := 3.0) -> void:
+	_let_fall(CityThings.put(kind, Transform3D(Basis(Vector3.UP, turn), at), Game.home()), fast)
 
-func _let_fall(b: RigidBody3D) -> void:
+func _let_fall(b: RigidBody3D, fast := 3.0) -> void:
 	if b.get_parent() == null:
 		Game.home().add_child(b)
 	b.reset_physics_interpolation()
 	b.sleeping = false
-	b.linear_velocity = Vector3.DOWN * 3.0
+	b.linear_velocity = Vector3.DOWN * fast
 	toys.append(b)
 
 # ---------------------------------------------------------------- where
@@ -198,14 +209,46 @@ func _spot(room: float) -> Vector3:
 	if not hit.is_empty():
 		far = Vector2(hit.position.x - eye.x, hit.position.z - eye.z).length() - (room if absf(hit.normal.y) < 0.5 else 0.0)
 	far = clampf(far, NEAR, FAR)
-	# There, or a little nearer, or to the side of it.
+	# There, or a little nearer, or to the side of it. Best where no car lies: what comes in on top of
+	# one is thrown about.
+	var second := Vector3.INF
 	for q: Vector2 in [Vector2(0, 0), Vector2(-4, 0), Vector2(0, 5), Vector2(0, -5), Vector2(-8, 4), Vector2(-8, -4), Vector2(6, 0), Vector2(0, 10), Vector2(0, -10)]:
 		var p := eye + flat * maxf(far + q.x, NEAR) + flat.cross(Vector3.UP) * q.y
 		var down := Phys.ray(exo, Vector3(p.x, eye.y + 1.0, p.z), Vector3(p.x, -2.0, p.z), Layers.WORLD)
 		if down.is_empty() or (down.normal as Vector3).y < 0.8:
 			continue
-		if Phys.around(exo, (down.position as Vector3) + Vector3.UP * (room + 0.25), room, Layers.WORLD | Layers.ROBOTS, 1).is_empty():
+		var mid := (down.position as Vector3) + Vector3.UP * (room + 0.25)
+		if not Phys.around(exo, mid, room, Layers.WORLD | Layers.ROBOTS, 1).is_empty():
+			continue
+		if not Phys.around(exo, mid, room, Layers.LOOSE, 16).any(func(b: Node3D) -> bool: return Phys.mass(b) > 60.0):
 			return down.position
+		if not second.is_finite():
+			second = down.position
+	return second
+
+## Room for a house on legs, as near as can be to where the player looks: no walls, no robots, and
+## nothing heavy lying about. The wreck of the last one would crush it.
+func _big_spot() -> Vector3:
+	var cam := exo.get(&"cam") as Camera3D
+	var flat := -cam.global_basis.z * Vector3(1, 0, 1) if cam else Vector3.FORWARD
+	flat = flat.normalized() if flat.length() > 0.05 else Vector3.FORWARD
+	var box := BoxShape3D.new()
+	box.size = BIG
+	var q := PhysicsShapeQueryParameters3D.new()
+	q.shape = box
+	q.collision_mask = Layers.WORLD | Layers.LOOSE | Layers.ROBOTS
+	var space := exo.get_world_3d().direct_space_state
+	for turn: float in [0.0, 0.3, -0.3, 0.6, -0.6, 1.0, -1.0, 1.5, -1.5, 2.1, -2.1, PI]:
+		for d: float in [44.0, 36.0, 54.0, 66.0, 78.0, 28.0]:
+			var p := exo.global_position + flat.rotated(Vector3.UP, turn) * d
+			if absf(p.x) > 98.0 or absf(p.z) > 98.0:
+				continue
+			q.transform = Transform3D(Basis.IDENTITY, Vector3(p.x, 2.6 + BIG.y * 0.5, p.z))
+			if not space.intersect_shape(q, 1).is_empty():
+				continue
+			var down := Phys.ray(exo, Vector3(p.x, 3.0, p.z), Vector3(p.x, -2.0, p.z), Layers.WORLD)
+			if not down.is_empty():
+				return down.position
 	return Vector3.INF
 
 ## In the air before the player, so high over the ground, with nothing round it.
@@ -255,6 +298,8 @@ func _process(_dt: float) -> void:
 		for r in Game.robots():
 			if r.get(&"stun_left") != null and not r.get(&"dead"):
 				r.set(&"stun_left", maxf(r.get(&"stun_left"), 0.2))      # not `stun`: nothing hit it
+				if r is Flyer:
+					(r as Flyer).dozes = 0.2           # it stays up there, where it can be tried out
 
 func numbers() -> Dictionary:
 	return {"seconds": (Time.get_ticks_msec() - began) / 1000.0, "robots": ways.beaten if ways else 0, "deaths": deaths}

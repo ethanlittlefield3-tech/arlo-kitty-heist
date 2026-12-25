@@ -87,6 +87,8 @@ func _go_out() -> void:
 	if _out.is_inside_tree():
 		return
 	scenes.add_child(_out)
+	if won:
+		_out.burn(_exo, scenes.wreck)
 	_exo.eye.pitch = 0.0
 
 func finish() -> void:

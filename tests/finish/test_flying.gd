@@ -59,3 +59,34 @@ func run() -> void:
 	want.plate = false
 	await until(func() -> bool: return not moves.busy(), 60)
 	check(exo.velocity.length() < came + 8.0, "He never leaves faster than he came and eight more (%.0f, %.0f)" % [came, exo.velocity.length()])
+	await a_standing_car()
+
+
+## He steps in from any slant: the car is not a ball for him to kick.
+func a_standing_car() -> void:
+	var fast := 0.0
+	var turned := 0.0
+	var took := 0
+	for slant: float in [-1.0, 0.0, 1.0]:
+		await start(Vector3(0, 0, 30))
+		var sedan := BigCar.park(&"sedan", Transform3D.IDENTITY, Color.RED)
+		place.add_child(sedan)
+		await ticks(20)
+		for d: Dictionary in sedan.rip_spots():
+			if d.id == &"door_r":
+				var flat := Vector3(d.out.x, 0, d.out.z).normalized()
+				exo.global_position = (d.at as Vector3) * Vector3(1, 0, 1) + flat.rotated(Vector3.UP, slant) * 3.0 + Vector3.UP * 0.05
+				exo.velocity = Vector3.ZERO
+				await ticks(3)
+				look_at_point(sedan.global_transform * d.at)
+				await ticks(3)
+		want.plate = true
+		for i in 40:
+			await ticks(1)
+			want.plate = i < 4
+			fast = maxf(fast, sedan.linear_velocity.length())
+			turned = maxf(turned, sedan.angular_velocity.length())
+		took += 1 if moves.holding() != null else 0
+		moves.reset()
+	check(took == 3, "He takes a parked car's door from any slant (%d of 3)" % took)
+	check(fast < 0.4 and turned < 0.2, "and the car stays where it stands (%.2f m/s, %.2f rad/s)" % [fast, turned])

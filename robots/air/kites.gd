@@ -29,6 +29,7 @@ const CRUISE := 14.0
 const HEAT_UP := 0.8  ## seconds a cable glows before it hurts
 const TOUCH := 14.0  ## points for touching a hot cable
 const TOUCH_WAIT := 0.6
+const RING_HURT := 24.0  ## when the ring shuts: it was red for two seconds before that
 const JOLT := 25.0  ## points for every kite when the plate sends it back
 const SPARK := 12.0  ## points for the neighbours of one that dies
 const SHORT := 15.0  ## points a second in a tangle,
@@ -39,6 +40,22 @@ const FASTEST := 29.0  ## faster than this the air holds it back hard
 const DART_SPEED := 28.0
 const DART_HURT := 12.0
 const STUCK := 2.6
+## One dive, and if you stay near where it stuck the next ones up the cable come down after it, like
+## a needle that sews the street: this many in all, all of them stuck when it is over.
+const STITCHES := 3
+const REAR := 0.7  ## seconds it stares at its mark before it dives
+const REAR_NEXT := 0.5
+const LINE_SPEED := 18.0  ## the red line comes at you this fast,
+const BRAKES := 4.5  ## and needs so many metres to stop
+## A cable that got round something and pulls in vain: after this many seconds it goes red, and then
+## it saws, so many points at a time to what it lies round, until it is free or gives up.
+const SNAGGED := 1.2
+const SAW := 34.0
+const SAW_EVERY := 12  ## ticks
+const SAW_LONG := 2.6
+## While they are out of step (`open_up`) a heavy blow at one of them runs down the cable: so many
+## points for the next ones, half as many for those after them, and so on.
+const OPEN_JOLT := 30.0
 const ALONE := 30.0  ## seconds the last two hold out once the cable is off
 const TRAIL_GAP := 0.5
 const TRAIL_KEEP := 140
@@ -88,8 +105,9 @@ class Kite extends RobotPart:
 	var brakes := 3.6  ## and with how many of its thrusts
 	var shorted := 0.0  ## points this tangle has cost it
 	var wary := Vector3.ZERO  ## what keeps it off the wall it flies at, m/s2
-	# Alone, and the player is behind something:
+	# Alone, and the player is behind something, or shut in:
 	var blind := 0.0  ## seconds it has not seen him
+	var shut := 0.0  ## seconds it has got nowhere
 	var perch := Vector3.INF  ## a place it can see him from
 	var leg := Vector3.INF  ## the next stretch of the way there
 	var tries := 0
@@ -181,12 +199,27 @@ var _line_right := 0.0
 var _line_flip := 1.0
 var _line_run := 0.0
 var _line_far := 0.0
+var _line_back := false  # it is on its way back
 # Dart
 var _dart: Kite
 var _dart_dir := Vector3.FORWARD
 var _dart_at := Vector3.ZERO
 var _dart_from := Vector3.ZERO
 var _dart_hit := false
+var _stitch := 0
+# Sawing, for each cable: seconds it has hung on something, and seconds it still goes through walls.
+var _snag := PackedFloat32Array()
+var _slip := PackedFloat32Array()
+## Seconds the first one has pulled in vain, and seconds they still see to getting free, each by
+## itself.
+var _stopped := 0.0
+var _gather := 0.0
+var _spark := 0.0  # seconds until the next one, while they are out of step
+## Looks in a row that found no way out of where they are, and the answer to that.
+var _no_way := 0
+var _burst_out := false
+## Seconds the player has stood about: somebody who does that is left less time to breathe.
+var _idle := 0.0
 var _hum: Array = []
 
 
@@ -309,6 +342,8 @@ func _ready_robot() -> void:
 		for k in kites:
 			c.ignore.append(k.get_rid())
 		cables.append(c)
+	_snag.resize(COUNT - 1)
+	_slip.resize(COUNT - 1)
 	_trail.resize(TRAIL_KEEP)
 	_refill_trail()
 	_way = core.global_position
@@ -348,10 +383,13 @@ func _brain(dt: float) -> void:
 		Doing.DOWN: _down()
 		Doing.LOOSE: _loose(dt)
 	_heat = move_toward(_heat, _heat_to, dt * (1.4 if _heat_to > _heat else 3.0))
-	for c in cables:
-		if c:
-			c.heat = _heat
-	if _heat > 0.6:
+	var hot := _heat
+	for i in cables.size():
+		if cables[i]:
+			cables[i].heat = maxf(_heat, _saw(i, dt))
+			hot = maxf(hot, cables[i].heat)
+	_idle = clampf(_idle + (dt if target_velocity().length() < 2.5 else -2.0 * dt), 0.0, 4.0)
+	if hot > 0.6:
 		_burn_what_touches()
 
 
@@ -359,12 +397,14 @@ func _go(to: Doing) -> void:
 	if _attacking and (to == Doing.SOAR or to == Doing.STRAIN or to == Doing.TANGLED):
 		_attacking = false
 		attack_over()
-		_rest = randf_range(3.0, 4.6)
+		_rest = lerpf(randf_range(2.6, 4.2), randf_range(0.7, 1.3), _idle / 4.0)
 	if to == Doing.SOAR and mode != Doing.SOAR:
 		_refill_trail()
 		_way_time = 0.0
-	if mode == Doing.DART and is_instance_valid(_dart) and _dart.stuck > 0.0 and not _dart.pinned and to != Doing.STRAIN:
-		_pull_out(_dart)
+	if mode == Doing.DART and to != Doing.STRAIN:
+		for k in _live:
+			if k.stuck > 0.0 and not k.pinned:
+				_pull_out(k)
 	mode = to
 	mode_time = 0.0
 	step = 0
@@ -388,6 +428,9 @@ func _leader() -> Kite:
 ## Round the player, high enough to be out of reach, until it is its turn.
 func _soar(dt: float) -> void:
 	var lead_kite := _leader()
+	if _gather > 0.0:
+		_sort_out(dt)
+		return
 	_way_time -= dt
 	if _way_time <= 0.0 or lead_kite.global_position.distance_to(_way) < 5.0:
 		_pick_way()
@@ -402,6 +445,58 @@ func _soar(dt: float) -> void:
 			_choose()
 		else:
 			_rest = 0.6
+
+
+## The chain lies round houses and through windows: now nobody follows anybody. Each goes up, or out
+## to where there is room, until they are over the roofs again. One behind a pane or a thin wall
+## beats against it like a wasp, and goes through.
+func _sort_out(dt: float) -> void:
+	_gather -= dt
+	var over := Vector3.ZERO
+	for k in _live:
+		over += k.global_position / _live.size()
+	over.y = maxf(over.y, _first.global_position.y) + 14.0
+	var tick := Engine.get_physics_frames()
+	for k in _live:
+		var at := k.global_position
+		if _burst_out:
+			var off := (aim_point() if target else _mid) - at
+			off.y = clampf(off.y, -2.0, 2.0)
+			k.leg = at + off.normalized() * 6.0
+		elif k.leg == Vector3.INF or at.distance_to(k.leg) < 2.0 or (tick + k.place * 5) % 40 == 0:
+			k.leg = _next_leg(at, Vector3(lerpf(at.x, over.x, 0.3), over.y, lerpf(at.z, over.z, 0.3)))
+		k.to = k.leg
+		k.to_v = Vector3.ZERO
+		k.hurry = 4.0
+		k.push01 = 1.25
+		k.looks = Vector3.ZERO
+		_beat(k, dt)
+	if _gather <= 0.0:
+		_burst_out = false
+		for k in _live:
+			k.leg = Vector3.INF
+			k.shut = 0.0
+		_refill_trail()
+		_way_time = 0.0
+
+
+## What stands right in front of one that gets nowhere gets a knock, twice a second.
+func _beat(k: Kite, dt: float) -> void:
+	var way := (k.to - k.global_position).normalized()
+	k.shut = k.shut + dt if k.linear_velocity.dot(way) < 1.2 and not k.held() else 0.0
+	if k.shut < 0.5:
+		return
+	k.shut = 0.0
+	_ball.radius = 0.7
+	_query.transform.origin = k.global_position + way * 1.2
+	_query.motion = Vector3.ZERO
+	var on := get_world_3d().direct_space_state.intersect_shape(_query, 1)
+	if on.is_empty():
+		return
+	var at := k.global_position + way * NOSE_OUT * k.grown
+	Fx.hit(at, -way, 0.8, on[0].collider)
+	Hit.deal(on[0].collider, Hit.make(Hit.CRUSH, 45.0, at, way, self, k))
+	k.push(way * -5.0 * k.mass)
 
 
 func _pick_way() -> void:
@@ -419,12 +514,18 @@ func _pick_way() -> void:
 		p.y = up + randf_range(8.0, 14.0) + (i % 3) * 3.0
 		if _room(p, 3.4) and _way_free(from, p, 1.9):
 			_way = p
+			_no_way = 0
 			if i >= 5:
 				_round = -_round
 			return
-	# Shut in: up and out.
+	# Shut in: up and out. And when that leads nowhere either, straight at him through the wall.
 	_way = from + Vector3.UP * 12.0
 	_way_time = 1.5
+	_no_way += 1
+	if _no_way >= 3:
+		_no_way = 0
+		_gather = 3.0
+		_burst_out = true
 
 
 ## True when no building is within `free` metres of a place.
@@ -494,6 +595,7 @@ func attack(what: Doing) -> void:
 	elif what == Doing.DART:
 		_dart = _live[-1]
 		_dart_hit = false
+		_stitch = 0
 
 
 ## The grapple or the puck has one, or a cable that somebody tied to it pulls hard. A cable that
@@ -510,6 +612,7 @@ func _someone_held() -> bool:
 func _held(k: Kite, on: bool) -> void:
 	if on:
 		_swung = 3.0
+		open_up(2.2, &"tied")
 		if k.ropes > 0:
 			_tied = 2.5
 		_heat_to = 0.0
@@ -551,6 +654,7 @@ func _unhooked(p: RobotPart, _by: Node, kind: StringName) -> void:
 					k.remove_meta(&"rope_mass")
 				return
 		_out_of_hand()
+		open_up(1.8, &"tied")
 		_flung = k
 		_flung_time = 1.9
 		if kind == &"palm":
@@ -621,6 +725,7 @@ func _out_of_hand() -> void:
 func _caught_on_cable(k: Kite, at: Vector3, dir: Vector3, power: float) -> void:
 	k.stun(0.5 + power)
 	_swung = 3.0
+	open_up(1.6, &"trip")
 	Fx.play(&"kite_snag", at, 1.0, dir)
 	_part_hurt(k, Hit.make(Hit.TEAR, 10.0 + 26.0 * power, at, dir, Game.exo))
 
@@ -783,45 +888,47 @@ func _ready01(slack: float) -> float:
 # --- trawl -----------------------------------------------------------------------------------
 
 
-## A long clear way toward the player with walls (or space) on both sides.
+## A clear way straight at the player, and how wide the line may be on it: a ball flies down every
+## lane of it, from its far end to past the player. The best three of eight ways are looked at.
 func _find_street(here: Vector3, floor_y: float, room: PackedFloat32Array) -> bool:
-	var best := 0.0
 	var me := core.global_position - here
 	me.y = 0.0
+	me = me.normalized()
+	var ways: Array[Vector2] = []
 	for i in 8:
 		var back := (i + 4) % 8
-		if room[i] < 24.0 or room[back] < 10.0:
-			continue
+		if room[i] >= 18.0 and room[back] >= 8.0:
+			ways.append(Vector2(minf(room[i], 26.0) + minf(room[back], 16.0) * 0.5 + 10.0 * me.dot(Vector3(cos(i * TAU / 8.0), 0.0, sin(i * TAU / 8.0))), i))
+	ways.sort_custom(func(p: Vector2, q: Vector2) -> bool: return p.x > q.x)
+	for w in ways.slice(0, 3):
+		var i := int(w.y)
 		var d := Vector3(cos(i * TAU / 8.0), 0.0, sin(i * TAU / 8.0))
-		var score := minf(room[i], 34.0) + 8.0 * me.normalized().dot(d)
-		if score <= best:
-			continue
-		var far := minf(room[i] - 3.0, 30.0)
 		var side := Vector3(-d.z, 0.0, d.x)
-		var left := 19.0
-		var right := 19.0
-		for t: float in [0.0, 0.5, 1.0]:
-			var p := here + d * far * t
-			for s: float in [-1.0, 1.0]:
-				var hit := Phys.ray(self, p, p + side * s * 19.0, Layers.WORLD | Layers.FIELD)
-				var w: float = p.distance_to(hit.position) if hit else 19.0
-				if s < 0.0:
-					left = minf(left, w)
-				else:
-					right = minf(right, w)
-		left -= 1.8
-		right -= 1.8
-		if left + right < 9.0 or minf(left, right) < 2.0:
+		var far := minf(room[i] - 3.0, 22.0)
+		var out := clampf(room[(i + 4) % 8] - 5.0, 3.0, 11.0)
+		var from := Vector3(here.x, floor_y + 2.3, here.z) + d * far
+		var run := -d * (far + out)
+		var free: Array[float] = [0.0, 0.0]
+		if not _way_free(from, from + run, 0.9):
 			continue
-		best = score
+		for s in 2:
+			var to := side * (1.0 if s else -1.0)
+			for k in range(1, 7):
+				if not _way_free(from + to * 3.0 * k, from + to * 3.0 * k + run, 1.0):
+					break
+				free[s] = 3.0 * k
+		if free[0] + free[1] < 9.0:
+			continue
 		_line_from = Vector3(here.x, floor_y, here.z) + d * far
-		_line_dir = -d
-		_line_left = left
-		_line_right = right
+		_line_dir = d * -1.0
+		# Seen the way it flies, left and right change places.
+		_line_left = free[1]
+		_line_right = free[0]
 		_line_far = far
-		# Past the player, with room left to pull up in.
-		_line_run = far + clampf(room[back] - 8.0, 2.0, 12.0)
-	return best > 0.0
+		_line_run = far + out
+		_line_back = false
+		return true
+	return false
 
 
 func _trawl(_dt: float) -> void:
@@ -854,13 +961,28 @@ func _trawl(_dt: float) -> void:
 				_next()
 				Fx.play(&"kite_dive", _line_from + Vector3.UP * 2.0, 1.0, _line_dir)
 		3:
-			gone = 18.0 * step_time
+			gone = LINE_SPEED * step_time
 			if gone > _line_run:
 				_next()
 				_heat_to = 0.0
 		4:
-			gone = _line_run
-			if step_time > 1.5:
+			gone = _line_run + BRAKES
+			if step_time > 0.35 and step_time < 1.0 and not _line_back and _ready01(3.0) > 0.7 and _still_on_line(side):
+				# And back over him.
+				_line_from += _line_dir * gone
+				_line_dir = -_line_dir
+				_line_flip = -_line_flip
+				var was := _line_left
+				_line_left = _line_right
+				_line_right = was
+				_line_far = gone - _line_far
+				_line_run = minf(gone, _line_far + 12.0)
+				_line_back = true
+				step = 2
+				step_time = 0.0
+				_heat_to = 1.0
+				return
+			if step_time > 1.8:
 				_line_far = 0.0
 				_go(Doing.SOAR)
 				return
@@ -870,13 +992,23 @@ func _trawl(_dt: float) -> void:
 		var y := at.y + k.lane
 		if step == 1:
 			y += 1.5
-		elif step == 4:
-			y += 11.0 * step_time
+		elif step == 4 and (step_time > 1.0 or _line_back):
+			y += 11.0 * (step_time - (0.0 if _line_back else 1.0))
 		k.to = _line_from + side * at.x + _line_dir * gone + Vector3.UP * y
-		k.to_v = _line_dir * (18.0 if step == 3 else 0.0)
+		k.to_v = _line_dir * (LINE_SPEED if step == 3 else 0.0)
 		k.hurry = 9.0
 		k.push01 = 1.6 if step == 3 else 1.25
 		k.looks = _line_dir
+
+
+## The player still stands where the line comes through, so it is worth turning round.
+func _still_on_line(side: Vector3) -> bool:
+	if not is_instance_valid(target):
+		return false
+	var off := aim_point() - _line_from
+	var along := off.dot(_line_dir)
+	var across := off.dot(side)
+	return off.y < 7.0 and along > 0.0 and along < _line_run and across > -_line_left - 2.5 and across < _line_right + 2.5
 
 
 ## Where the kite flies in the line: metres to the side and up. Low, high, low: the player goes
@@ -904,6 +1036,44 @@ func _lay_lanes(side: Vector3) -> void:
 	_query.collision_mask = Layers.WORLD | Layers.FIELD
 
 
+# --- the saw ---------------------------------------------------------------------------------
+
+
+## A cable that lies round a post or a corner and pulls gets them nowhere. After a moment it goes red
+## and saws: through posts, glass and walls. What is too strong for that it slips off. Says how hot
+## that makes it. Not while the player has one of them: then the wire is cold.
+func _saw(i: int, dt: float) -> float:
+	var c := cables[i]
+	if _slip[i] > 0.0:
+		_slip[i] -= dt
+		c.wraps = _slip[i] <= 0.0
+	var hangs := not c.bends.is_empty() and c.span() > c.length * 0.96 and not mode in [Doing.STRAIN, Doing.TANGLED] \
+			and not (c.a as Kite).held() and not (c.b as Kite).held()
+	_snag[i] = _snag[i] + dt if hangs else maxf(_snag[i] - dt * 3.0, 0.0)
+	var hot := clampf((_snag[i] - SNAGGED) / HEAT_UP, 0.0, 1.0)
+	if hot < 1.0:
+		return hot
+	if _snag[i] - dt < SNAGGED + HEAT_UP:
+		open_up(1.6, &"tied")
+	if (Engine.get_physics_frames() + i * 2) % SAW_EVERY != 0:
+		return hot
+	for at in c.bends:
+		_ball.radius = 0.35
+		_query.transform.origin = at
+		_query.motion = Vector3.ZERO
+		var on := get_world_3d().direct_space_state.intersect_shape(_query, 2)
+		var way := (c.end_a() + c.end_b() - at * 2.0).normalized()
+		Fx.play(&"kite_zap", at, 0.6, -way)
+		for r in on:
+			Hit.deal(r.collider, Hit.make(Hit.TEAR, SAW, at, way, self, self))
+	if _snag[i] > SNAGGED + HEAT_UP + SAW_LONG:
+		_snag[i] = 0.0
+		_slip[i] = 1.4
+		c.wraps = false
+		c.bends.clear()
+	return hot
+
+
 # --- dart ------------------------------------------------------------------------------------
 
 
@@ -920,12 +1090,17 @@ func _dive(dt: float) -> void:
 			out.y = 0.0
 			fly_to(here + out.normalized().rotated(Vector3.UP, 0.9 * _round) * 15.0 + Vector3.UP * 9.0, 16.0, 1.0)
 			_follow_trail(16.0)
-			var far := _dart.global_position.distance_to(here)
-			# From high enough to go in nose first, not to skid.
-			if far > 8.0 and far < 25.0 and _dart.global_position.y > here.y + 1.5 + far * 0.2 and clear(_dart.global_position, here):
-				_next()
-				_take_aim()
-			elif step_time > 8.0:
+			# Whichever of them hangs right for it: high enough to go in nose first, not to skid.
+			for j in range(_live.size() - 1, 0, -1):
+				var k := _live[j]
+				var far := k.global_position.distance_to(here)
+				if far > 8.0 and far < 25.0 and k.global_position.y > here.y + 1.5 + far * 0.2 and not k.held() and k.daze <= 0.0 \
+						and _way_free(k.global_position, here + Vector3.UP * 0.8, 0.7):
+					_dart = k
+					_next()
+					_take_aim()
+					return
+			if step_time > 6.0:
 				_go(Doing.SOAR)
 			return
 		1:
@@ -933,7 +1108,7 @@ func _dive(dt: float) -> void:
 			_rear_up(back)
 			# The others draw together behind it, like a snake before it strikes.
 			_behind_dart(-back, 3.7, 0.0, 1.5)
-			if step_time > 0.7:
+			if step_time > (REAR if _stitch == 0 else REAR_NEXT):
 				_dart_dir = (_dart_at + Vector3.UP * 0.6 - _dart.global_position).normalized()
 				_next()
 				Fx.play(&"kite_dive", _dart.global_position, 1.0, _dart_dir)
@@ -946,30 +1121,63 @@ func _dive(dt: float) -> void:
 			var gone := DART_SPEED * step_time
 			_behind_dart(_dart_dir, minf(3.7 + gone * 0.12, 6.0), DART_SPEED * 0.12, 1.5 * maxf(1.0 - step_time * 2.5, 0.0))
 			_dart_flies(dt)
-			if step == 2 and step_time > 2.2:
+			if step == 2 and step_time > (2.2 if _stitch == 0 else 0.7):
 				_next()
 		3:
-			# Stuck, or on its way up again.
-			if _dart.stuck > 0.0:
-				_dart.stuck -= dt if not _dart.pinned else 0.0
-				var i := 1
-				for j in range(_live.size() - 1, -1, -1):
-					var k := _live[j]
-					if k == _dart:
-						continue
-					k.to = _dart.global_position + Vector3(sin(_clock * 1.3 + k.phase) * 1.6, STEP * 0.9 * i, cos(_clock * 1.1 + k.phase) * 1.6)
-					k.to_v = Vector3.ZERO
-					k.hurry = 3.0
-					k.push01 = 1.0
-					i += 1
-				if _dart.pinned:
-					# It is held for good: the others fly on, on their leash.
-					_go(Doing.SOAR)
-				elif _dart.stuck <= 0.0:
-					_pull_out(_dart)
-					_go(Doing.SOAR)
-			else:
+			# Stuck, or on its way up again. The others hang over it on the cable.
+			for k in _live:
+				if k == _dart or k.stuck > 0.0:
+					continue
+				var i := absi(k.place - _dart.place)
+				var out := signf(k.place - _dart.place) * 1.5 if _dart != _live[-1] else 0.0
+				k.to = _dart.global_position + Vector3(sin(_clock * 1.3 + k.phase) * 1.6 + out, STEP * 0.9 * i, cos(_clock * 1.1 + k.phase) * 1.6 - out)
+				k.to_v = Vector3.ZERO
+				k.hurry = 3.0
+				k.push01 = 1.0
+			if step_time > 0.12 and step_time < 0.5 and _next_stitch():
+				return
+			var holds := false
+			for k: Kite in _live.duplicate():
+				if k.stuck <= 0.0 or k.pinned:
+					continue
+				k.stuck -= dt
+				if k.stuck <= 0.0:
+					_pull_out(k)
+				else:
+					holds = true
+			if not holds and step_time > (0.5 if _stitch < STITCHES - 1 else 0.0):
+				# Pinned it is held for good: the others fly on, on their leash.
 				_go(Doing.SOAR)
+
+
+## The next one on the cable dives too, when the player is still within its reach of where the last
+## one stuck. Never the first: that one leads them out again.
+func _next_stitch() -> bool:
+	if _stitch >= STITCHES - 1 or _dart.pinned or _dart.held():
+		return false
+	var here := aim_point()
+	if here.distance_to(_dart.global_position) > LINK - 0.4:
+		return false
+	var next: Kite
+	for i: int in [_dart.place - 1, _dart.place + 1]:
+		if i < 1 or i >= COUNT or not is_instance_valid(kites[i]):
+			continue
+		var k := kites[i]
+		if k.alive and not k.held() and k.daze <= 0.0 and k.stuck <= 0.0 and _joined(k, _dart) and clear(k.global_position, here):
+			next = k
+			break
+	if next == null:
+		return false
+	for o in _live:
+		if o.stuck > 0.0:
+			o.stuck = STUCK + REAR_NEXT + 0.3
+	_stitch += 1
+	_dart = next
+	_dart_hit = false
+	step = 1
+	step_time = 0.0
+	_take_aim()
+	return true
 
 
 ## Marks the place it is going to hit. It stops, rises a little and stares at it.
@@ -978,7 +1186,10 @@ func _take_aim() -> void:
 	_dart_at = lead(from, DART_SPEED * 0.8)
 	_dart_at.y = ground_at(_dart_at)
 	_dart_from = from + Vector3.UP * 2.2 + (from - _dart_at).normalized() * 1.2
-	DangerRing.show_at(_dart_at, 2.2, 0.7 + from.distance_to(_dart_at) / DART_SPEED)
+	if _stitch > 0:
+		# As far as the one before lets it.
+		_dart_from = from + (from - _dart_at).normalized() * 0.6
+	DangerRing.show_at(_dart_at, 2.2 if _stitch == 0 else 1.7, (REAR if _stitch == 0 else REAR_NEXT) + from.distance_to(_dart_at) / DART_SPEED)
 	Fx.play(&"kite_dive", from, 0.6)
 
 
@@ -991,21 +1202,22 @@ func _rear_up(back: Vector3) -> void:
 	_dart.push01 = 2.4
 
 
-## The others fall in behind the one that dives, `gap` metres from one to the next; each goes
-## `slower` m/s slower than the one before it, so the chain is drawn out like a whip.
+## The others fall in behind the one that dives, `gap` metres from one to the next, like geese; each
+## goes `slower` m/s slower than the one before it, so the chain is drawn out like a whip.
 func _behind_dart(dir: Vector3, gap: float, slower: float, wave: float) -> void:
 	var side := dir.cross(Vector3.UP).normalized()
-	var i := 1
-	for j in range(_live.size() - 1, -1, -1):
-		var k := _live[j]
-		if k == _dart:
+	for k in _live:
+		if k == _dart or k.stuck > 0.0:
 			continue
-		k.to = _dart.global_position - dir * gap * i + side * (wave if i % 2 else -wave) + Vector3.UP * 0.9 * i
+		var i := absi(k.place - _dart.place)
+		var out := wave if i % 2 else -wave
+		if _dart != _live[-1]:
+			out = signf(k.place - _dart.place) * (0.9 + wave) * i
+		k.to = _dart.global_position - dir * gap * i + side * out + Vector3.UP * 0.9 * i
 		k.to_v = dir * maxf(DART_SPEED - slower * i, 0.0) if slower > 0.0 else Vector3.ZERO
 		k.hurry = 7.0
 		k.push01 = 2.6
 		k.looks = dir
-		i += 1
 
 
 ## One tick of a dive: does it hit the player, or stick in the ground or a wall?
@@ -1041,6 +1253,8 @@ func _dart_flies(dt: float) -> void:
 		if body is RigidBody3D and Phys.mass(body) < 1500.0:
 			return
 		_stick(_dart, hit.position, go, hit.normal, body)
+		# It missed: there it sits, nose down.
+		open_up(1.6, &"down")
 		_next()
 
 
@@ -1130,6 +1344,7 @@ func _watch_tangles(dt: float) -> void:
 		return
 	if mode != Doing.TANGLED and mode != Doing.LOOSE:
 		_go(Doing.TANGLED)
+		open_up(2.4, &"tied")
 	_tangle_time += 0.2
 	Fx.play(&"kite_zap", knot.pick_random().global_position, 0.6)
 	for k in knot.duplicate():
@@ -1390,6 +1605,16 @@ func _move(dt: float) -> void:
 	var free_way := (mode == Doing.SOAR or mode == Doing.LOOSE or (step == 0 and (mode == Doing.RING or mode == Doing.TRAWL or mode == Doing.DART)))
 	if mode == Doing.LOOSE and lead_kite == _dart and step in [1, 2]:
 		free_way = false
+	if _gather > 0.0 and mode == Doing.SOAR:
+		free_way = false
+	elif free_way and mode != Doing.LOOSE and want_vel.length() > 5.0 and lead_kite.linear_velocity.length() < 1.6 and not is_hauled:
+		_stopped += dt
+		if _stopped > 1.5:
+			_stopped = 0.0
+			_go(Doing.SOAR)
+			_gather = 2.6
+	else:
+		_stopped = maxf(_stopped - dt, 0.0)
 	if free_way and lead_kite.stuck <= 0.0 and not lead_kite.pinned:
 		super(dt)
 	else:
@@ -1480,6 +1705,8 @@ func _drive(k: Kite, accel: Vector3, dt: float) -> void:
 	if k.daze > 0.0:
 		k.daze -= dt
 		power *= 0.25
+	elif is_open() and not is_hauled:
+		power *= 0.6  # just enough to stay up
 	var thrust := accel + Vector3.UP * G
 	if thrust.length_squared() > power * power:
 		# Too much asked: holding itself up comes first, what is left goes sideways.
@@ -1508,7 +1735,14 @@ func _drive(k: Kite, accel: Vector3, dt: float) -> void:
 	k.apply_torque_impulse(now * (k.inertia * (dw * now)))
 
 
-func _pose(_dt: float) -> void:
+func _pose(dt: float) -> void:
+	var out_of_step := is_open()
+	if out_of_step:
+		_spark -= dt
+		if _spark <= 0.0 and not _live.is_empty():
+			_spark = randf_range(0.1, 0.22)
+			var k: Kite = _live.pick_random()
+			Fx.play(&"kite_zap", k.global_position, 0.35, k.global_basis.y)
 	for k in _live:
 		var local := k.lean * k.global_basis
 		var flutter := sin(_clock * 21.0 + k.phase * 3.0) * (0.05 if k.daze <= 0.0 else 0.35)
@@ -1517,6 +1751,8 @@ func _pose(_dt: float) -> void:
 		k.flap_l.rotation.x = pitch + roll + flutter
 		k.flap_r.rotation.x = pitch - roll - flutter
 		var shine := k.shine if k.daze <= 0.0 else 0.35 + 0.5 * absf(sin(_clock * 31.0 + k.phase))
+		if out_of_step:
+			shine = 0.6 + 3.0 * absf(sin(_clock * 19.0 + k.phase))
 		k.set_glow(shine * glow)
 	if _hum:
 		for h: Variant in _hum:
@@ -1531,7 +1767,7 @@ func _burn_what_touches() -> void:
 	if target and _touch_wait <= 0.0:
 		var here := aim_point()
 		for c in cables:
-			if not c:
+			if not c or c.heat < 0.6:
 				continue
 			if c.a.global_position.distance_squared_to(here) > 100.0:
 				continue
@@ -1543,7 +1779,7 @@ func _burn_what_touches() -> void:
 				if way.length() < 0.1:
 					way = c.a.linear_velocity
 				Fx.play(&"kite_zap", near.at, 1.0, way.normalized())
-				if hurt_target(TOUCH, Hit.SHOCK, near.at, way.normalized() + Vector3.UP * 0.35, 1900.0) <= 0.0:
+				if hurt_target(RING_HURT if mode == Doing.RING and step == 3 else TOUCH, Hit.SHOCK, near.at, way.normalized() + Vector3.UP * 0.35, 1900.0) <= 0.0:
 					_jolt_back()
 				break
 	if _robot_wait <= 0.0:
@@ -1555,7 +1791,7 @@ func _burn_what_touches() -> void:
 			if at.distance_squared_to(core.global_position) > 2500.0:
 				continue
 			for c in cables:
-				if c and c.closest(at + Vector3.DOWN, at + Vector3.UP).distance < 1.6:
+				if c and c.heat > 0.6 and c.closest(at + Vector3.DOWN, at + Vector3.UP).distance < 1.6:
 					Fx.play(&"kite_zap", at, 0.8)
 					Hit.deal(r, Hit.make(Hit.SHOCK, 9.0, at, Vector3.UP, self))
 					_robot_wait = 0.6
@@ -1572,6 +1808,7 @@ func _jolt_back() -> void:
 		k.push(k.linear_velocity * k.mass * -0.7)
 		Fx.play(&"kite_zap", k.global_position, 0.8)
 		_zap(k, JOLT, target, Hit.REBOUND)
+	open_up(2.0, &"guard")
 	if not _live.is_empty() and mode != Doing.LOOSE:
 		_go(Doing.SOAR)
 		_rest = 4.5
@@ -1606,6 +1843,8 @@ func _part_hit(part_: RobotPart, other: Node3D, impulse: float, at: Vector3, spe
 		var back := Hit.make(Hit.CRUSH, Hit.crush_points(k.mass, speed) * 3.0, at, -dir, by if by else self, k, impulse)
 		back.speed = speed
 		Hit.deal(other, back)
+	if by == null and not _helpless(k):
+		return  # its own doing: the wall has the worst of it
 	var h := Hit.make(Hit.CRUSH, slam, at, dir, by, other)
 	h.speed = speed
 	_part_hurt(k, h)
@@ -1643,16 +1882,32 @@ func _part_hurt(part_: RobotPart, hit: Hit) -> float:
 		_sings = false
 		if dead or not k.alive:
 			return hit.amount
-	var lost := minf(hit.amount, k.hp)
-	k.hp -= hit.amount
+	var points := hit.amount * _in_the_opening(k, hit, 1.0)
+	var lost := minf(points, k.hp)
+	k.hp -= points
 	hull = maxf(hull - lost, 0.0)
 	k.set_scorch(clampf(1.0 - k.hp / k.max_hp, 0.0, 1.0) * 0.7)
-	Fx.play(&"robot_weak_hit", hit.at, clampf(hit.amount / 60.0, 0.3, 2.0), -hit.dir)
+	Fx.play(&"robot_weak_hit", hit.at, clampf(points / 60.0, 0.3, 2.0), -hit.dir)
 	hurt_taken.emit(hit)
-	if k.hp <= 0.0:
+	if hit.in_opening:
+		_use_opening()
+		lost += _runs_on(k, hit)
+	if k.alive and k.hp <= 0.0:
 		hit.broke = true
 		_kite_dies(k, hit)
 	return lost
+
+
+## The one heavy blow into an opening does not stop at the one it lands on.
+func _runs_on(k: Kite, hit: Hit) -> float:
+	var before := hull
+	for o: Kite in _live.duplicate():
+		if o != k and o.alive and k.alive and _joined(o, k):
+			var far := absi(o.place - k.place)
+			o.push(hit.dir * o.mass * 16.0 / far)
+			Fx.play(&"kite_zap", o.global_position, 1.4 / far)
+			_zap(o, OPEN_JOLT * pow(0.5, far - 1), hit.by, Hit.SHAKE)
+	return before - hull
 
 
 ## A Resonator sings on one of them: that one is shaken to pieces, and the cable carries the note
@@ -1837,6 +2092,8 @@ func center() -> Vector3:
 func stun(seconds: float) -> void:
 	for k in _live:
 		k.stun(seconds)
+	if seconds >= OPENS_FROM and not _from_pile:
+		open_up(seconds, &"stun")
 
 
 func hauled(on: bool) -> void:
@@ -1844,7 +2101,3 @@ func hauled(on: bool) -> void:
 	if on or not kites.any(func(k: Variant) -> bool: return is_instance_valid(k) and k.on_hook):
 		super(on)
 
-
-## The base lets a dead flyer fall and break up where it lands. These have come down one by one.
-func _wrecked(_at: Vector3, _speed: float) -> void:
-	pass

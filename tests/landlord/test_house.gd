@@ -44,6 +44,32 @@ func run() -> void:
 	check(standing() < before, "Its walls break like any other wall (%.0f%% stands)" % (standing() * 100.0))
 	check(standing() > 0.8, "and the rest stays up")
 
+	# Somebody lives there.
+	var bed := -1
+	for i in b.count:
+		if b.kind[i].mesh == CityKit.piece(&"ll_bed").mesh:
+			bed = i
+	check(bed >= 0 and b.state[bed] == Breakable.WHOLE, "There is a bed in a room of it")
+	for i in 6:
+		Wreck.hit(r.tray.global_transform * Vector3(-2.2, LandlordHouse.BASE + LandlordTenement.H - 0.15, -2.2), Vector3.DOWN, 160.0, 1.6, Hit.PILE, exo)
+		await ticks(5)
+	await ticks(60)
+	check(b.state[bed] != Breakable.WHOLE, "and it comes down when the floor under it goes")
+	# The way up through the open bays, wide enough for an exo.
+	var space := r.get_world_3d().direct_space_state
+	var free := true
+	var q := PhysicsShapeQueryParameters3D.new()
+	var body := SphereShape3D.new()
+	body.radius = 0.8
+	q.shape = body
+	q.collision_mask = Layers.WORLD
+	for at_bay: Vector3 in [Vector3(-1.9, 1.4, 2.2), Vector3(-1.9, 3.5, 2.2), Vector3(-1.9, 5.0, 2.2), Vector3(1.9, 5.0, -2.2), Vector3(1.9, 7.1, -2.2), Vector3(-1.9, 8.7, 2.2), Vector3(-1.9, 10.7, 2.2)]:
+		q.transform = Transform3D(Basis.IDENTITY, r.tray.global_transform * (at_bay + Vector3.UP * LandlordHouse.BASE))
+		if not space.intersect_shape(q, 1).is_empty():
+			free = false
+			print("  in the way at ", at_bay, " ", space.intersect_shape(q, 1)[0].collider)
+	check(free, "Nothing stands in the way up through the house")
+
 	# What a support shows while it comes out.
 	check(not r._seats[2]._steam.visible and not r._seats[2]._scar.visible, "A support that stands well shows nothing")
 	r.supports[2].slid = 0.5

@@ -1,8 +1,10 @@
 shader_type spatial;
 render_mode blend_mix, depth_draw_opaque, cull_back, diffuse_burley, specular_schlick_ggx;
+#include "res://look/light.gdshaderinc"
 // Cars, the train and other painted steel. Everything is worked out in the mesh's own space, so
 // the dirt stays where it is while the thing flies.
-// COLOR.rgb colour, COLOR.a wear; UV2.x what it is (BigShape's enum), UV2.y glow.
+// COLOR.rgb colour, COLOR.a wear; UV2.x what it is (BigShape's enum), UV2.y glow, below 0 inside a car.
+// The windows of a car are drawn by pane.gdshader; here they are only what lies behind them.
 
 // The numbers keep them apart from the city's own_space (0) and scorch (1) on one and the same mesh.
 instance uniform vec3 paint : source_color, instance_index(2) = vec3(1.0);   // the car's own colour, on PAINT that is white
@@ -16,10 +18,14 @@ instance uniform float gloss : instance_index(5) = 0.0;                        /
 instance uniform vec4 press : instance_index(6) = vec4(0.0);
 instance uniform vec4 roll : instance_index(7) = vec4(0.0);
 
+// Grey dust of a house that came down next to it: 0 none .. 1 it can hardly be told what colour it had.
+instance uniform float dusty : instance_index(8) = 0.0;
+
 varying vec3 own;
 varying vec3 own_n;
 varying flat float kind;
 varying float glow;
+varying flat float inside;
 varying float pressed;
 
 float hash(vec3 p) {
@@ -41,7 +47,8 @@ void vertex() {
 	own = VERTEX;
 	own_n = NORMAL;
 	kind = UV2.x;
-	glow = UV2.y;
+	inside = step(UV2.y, -0.5);
+	glow = inside > 0.5 ? -1.0 - UV2.y : UV2.y;
 	pressed = 0.0;
 	// Panels are pressed a little round: a flat one would mirror one single spot of the sky.
 	if (gloss > 0.5 && (kind < 0.5 || abs(kind - 3.0) < 0.5)) {
@@ -54,13 +61,15 @@ void vertex() {
 		float fold = sin(VERTEX.x * 6.1 + VERTEX.z * 3.3) * sin(VERTEX.z * 5.3 - VERTEX.x * 2.1);
 		float low = 0.32 * (1.0 - exp(-h * 1.7)) + 0.045 * fold * smoothstep(0.1, 0.6, h);
 		// What is dark inside goes under the skin, not through it.
-		low *= abs(UV2.x - 7.0) < 0.5 ? 0.5 : 1.0;
+		low *= UV2.y < -0.5 ? 0.3 : abs(UV2.x - 7.0) < 0.5 ? 0.5 : 1.0;
 		vec3 side = VERTEX - press.xyz * dot(VERTEX, press.xyz);
 		VERTEX += press.xyz * (low - h) * k + side * 0.07 * k * smoothstep(0.0, 0.8, h);
 		vec3 flat_n = normalize(press.xyz * (dot(NORMAL, press.xyz) * 3.0 + 0.6) + NORMAL + vec3(fold, 0.0, -fold) * 0.35);
 		NORMAL = normalize(mix(NORMAL, flat_n, k));
 		COLOR.a = max(COLOR.a, k * (abs(UV2.x - 3.0) < 0.5 ? 0.6 : 0.08));
 		pressed = k;
+	} else if (gloss > 0.5 && abs(kind - 3.0) < 0.5) {
+		VERTEX = vec3(0.0);      // a window: folded away
 	}
 }
 
@@ -95,9 +104,12 @@ void fragment() {
 	if (k == 0 && gloss > 0.5) {
 		col *= paint;
 		float bright = dot(col, vec3(0.3, 0.5, 0.2));
-		// Dark colours are metallic, white is not.
+		// Dark colours are metallic, white is not. Seen along the skin all of them mirror the street:
+		// a clear coat by itself mirrors too little to be seen in this light.
 		metal = 0.45 * smoothstep(0.7, 0.2, bright);
-		rough = 0.30;
+		metal = mix(metal, 0.9, pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 3.0) * 0.6);
+		rough = 0.17;
+		SPECULAR = 0.8;
 		CLEARCOAT = (1.0 - scorch) * (1.0 - hurt * 0.7);
 		CLEARCOAT_ROUGHNESS = 0.03;
 		// Scraped: primer in long scratches where something hit it.
@@ -156,9 +168,9 @@ void fragment() {
 	float dust = smoothstep(1.0, 0.15, own.y) * (k == 7 || k == 2 ? 0.10 : 0.26) + max(own_n.y, 0.0) * 0.08;
 	if (gloss > 0.5) {
 		// A soft band along the sills, and a breath of it on the roof.
-		dust = smoothstep(0.75, 0.25, own.y) * (k == 7 || k == 2 || k == 8 ? 0.05 : 0.30) + max(own_n.y, 0.0) * 0.03;
+		dust = smoothstep(0.75, 0.25, own.y) * (k == 7 || k == 2 || k == 8 ? 0.05 : 0.22) + max(own_n.y, 0.0) * 0.02;
 	}
-	dust *= 0.5 + 0.7 * broad;
+	dust *= (0.5 + 0.7 * broad) * (1.0 - inside);
 	if (k != 4) {
 		col = mix(col, vec3(0.36, 0.30, 0.24), clamp(dust, 0.0, 0.6));
 		rough = mix(rough, 0.95, clamp(dust * 1.2, 0.0, 0.8));
@@ -174,24 +186,45 @@ void fragment() {
 		rough = mix(rough, 0.7, pressed * 0.7);
 		CLEARCOAT *= 1.0 - pressed * 0.75;
 	}
+	col *= 1.0 - 0.4 * inside;
 	float burn = smoothstep(0.0, 0.7, scorch * (1.2 + 0.5 * broad) - (1.0 - scorch) * fine * 0.6);
 	if (burn > 0.0) {
-		// Soot, rust that shows through it in soft clouds, pale ash on what faces up.
-		float cloud = noise(p * 2.3) * 0.5 + noise(p * 6.1) * 0.3 + noise(p * 17.0) * 0.2;
+		// Everything is black with soot. Where the fire was hottest, low on the skin, it burnt the soot
+		// off again: bare steel, grey, then orange with rust along the edge of it. Pale ash lies on top.
 		float grain = noise(p * 55.0);
-		vec3 burnt = mix(vec3(0.020, 0.018, 0.017), vec3(0.105, 0.052, 0.030), smoothstep(0.42, 0.78, cloud) * (0.55 + 0.35 * grain));
-		float ash = smoothstep(0.25, 0.9, own_n.y) * smoothstep(0.30, 0.62, 1.0 - cloud) * (0.5 + 0.5 * grain);
-		burnt = mix(burnt, vec3(0.20, 0.19, 0.18), ash * 0.6);
-		// The windows are gone: black holes with a rest of glass in them.
-		burnt *= k == 3 ? 0.35 : 1.0;
-		SPECULAR = mix(SPECULAR, k == 3 ? 0.1 : 0.35, burn);
+		float cloud = noise(p * vec3(1.6, 0.9, 1.6)) * 0.55 + noise(p * vec3(6.0, 2.5, 6.0)) * 0.36 + noise(p * 21.0) * 0.09;
+		vec3 burnt = vec3(0.016, 0.015, 0.014) * (0.7 + 0.6 * grain);
+		if (k == 0 && inside < 0.5) {
+			float bare = smoothstep(1.25, 0.35, own.y) * 0.40 + cloud - 0.60;
+			burnt = mix(burnt, mix(vec3(0.060, 0.026, 0.013), vec3(0.105, 0.045, 0.019), grain), smoothstep(0.0, 0.16, bare) * 0.9);
+			burnt = mix(burnt, vec3(0.115, 0.108, 0.104) * (0.8 + 0.4 * grain), smoothstep(0.13, 0.30, bare) * 0.8);
+		} else if (k == 1 || k == 8) {
+			burnt = mix(burnt, vec3(0.13, 0.11, 0.10), 0.5 + 0.5 * cloud);
+		}
+		float ash = smoothstep(0.5, 0.95, own_n.y) * smoothstep(0.45, 0.7, noise(p * 3.1) * 0.6 + grain * 0.4);
+		burnt = mix(burnt, vec3(0.19, 0.18, 0.17), ash * 0.45);
+		SPECULAR = mix(SPECULAR, 0.3, burn);
 		col = mix(col, burnt, burn);
 		rough = mix(rough, 0.95, burn);
 	}
 	metal *= 1.0 - burn;
+	if (dusty > 0.01) {
+		// Thick on what faces the sky, whichever side that is now; thin and streaky on the rest.
+		float up = (INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).y;
+		float lies = mix(0.30, 1.0, smoothstep(0.0, 0.75, up)) * dusty * (1.0 - inside * 0.7);
+		lies = smoothstep(0.0, 0.55, lies * (0.75 + 0.5 * broad) - 0.22 * fine * (1.0 - dusty * 0.6));
+		lies *= k == 4 ? 0.5 : 0.93;
+		col = mix(col, vec3(0.40, 0.375, 0.345) * (0.85 + 0.3 * fine), lies);
+		rough = mix(rough, 0.97, lies);
+		metal *= 1.0 - lies;
+		SPECULAR = mix(SPECULAR, 0.2, lies);
+		CLEARCOAT *= 1.0 - lies;
+	}
 	float ember = smoothstep(0.35, 0.6, scorch) * smoothstep(1.0, 0.75, scorch) * smoothstep(0.62, 0.8, fine);
 	EMISSION += vec3(1.0, 0.28, 0.05) * ember * 2.0;
 	ALBEDO = col;
 	ROUGHNESS = rough;
+	AO = 1.0 - 0.45 * inside;
 	METALLIC = metal;
+	LOOK_LIGHT;
 }

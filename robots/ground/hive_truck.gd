@@ -295,6 +295,11 @@ func alive() -> int:
 	return _out.size()
 
 
+func _collect() -> void:
+	if doing == DAZED:
+		_calm_down()
+
+
 # ------------------------------------------------------------ what it thinks
 
 

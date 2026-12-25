@@ -13,7 +13,7 @@ static func make() -> void:
 static func bits() -> void:
 	var m := _n(); m.mat(&"plaster", K.WHITE).box(Vector3.ZERO, _v(0.42, 0.05, 0.36), 0.0).solid(Vector3.ZERO, _v(0.42, 0.06, 0.36)); m.done(&"bit_enamel", &"concrete", 9.0, 1e6, INF, {is_bit = true})
 	m = _n(); m.mat(&"carpet", Color(1, 1, 1)).box(Vector3.ZERO, _v(0.55, 0.05, 0.42), 0.02).box(_v(0.08, 0.05, 0.02), _v(0.36, 0.05, 0.36), 0.02).solid(Vector3.ZERO, _v(0.5, 0.1, 0.4)); m.done(&"bit_cloth", &"wood", 2.0, 1e6, INF, {is_bit = true, grip = 0.9})
-	m = _n(); m.mat(&"plaster", K.WHITE).lathe(PackedVector2Array([Vector2(0.0, 0.012), Vector2(0.09, 0.02), Vector2(0.15, 0.05), Vector2(0.15, 0.04), Vector2(0.08, 0.0), Vector2(0.0, 0.0)]), 10).can(_v(0, 0.02, 0), 0.14, 0.05); m.done(&"bit_plate", &"glass", 1.0, 1e6, INF, {is_bit = true, bounce = 0.2})
+	m = _n(); m.mat(&"plaster", K.WHITE).lathe(PackedVector2Array([Vector2(0.0, 0.0), Vector2(0.08, 0.0), Vector2(0.15, 0.04), Vector2(0.15, 0.05), Vector2(0.09, 0.02), Vector2(0.0, 0.012)]), 10).can(_v(0, 0.02, 0), 0.14, 0.05); m.done(&"bit_plate", &"glass", 1.0, 1e6, INF, {is_bit = true, bounce = 0.2})
 
 # ---- kitchen
 

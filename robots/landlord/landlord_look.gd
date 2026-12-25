@@ -104,7 +104,7 @@ static func _plain(lit: bool) -> Material:
 		g.albedo_color = Color(0.17, 0.18, 0.2)
 		g.metallic = 0.3
 		g.roughness = 0.6
-		_grey = g
+		_grey = LookPaint.like(g)
 		var c := StandardMaterial3D.new()
 		c.albedo_color = Color(0.05, 0.12, 0.13)
 		c.emission_enabled = true

@@ -121,35 +121,81 @@ func _tear() -> void:
 		await d.ticks(60)
 		d.say("  .. thrown into the throat: hull %.0f to %.0f, it does %s, eaten %.0f" % [hull, bot.hull, bot.act_name(), bot.eaten])
 
+## What is thrown at its throat has to land in there: that is how a person beats it. A lump and a
+## barrel, off the hook and out of the hand, from two distances. `--way=open|wave|prowl` for one.
 func _throat() -> void:
-	# A piece of rubble from the hook into the open hopper.
-	await _meet(16.0)
-	var thing := nearest(&"loose", 60.0, func(n: Node) -> bool: return n is RigidBody3D and not (n as RigidBody3D).freeze and (n as RigidBody3D).mass > 260.0 and (n as RigidBody3D).mass < 1500.0 and not n is RobotPart) as RigidBody3D
-	if thing == null:
-		d.say("nothing to throw near by")
-		return
-	d.say("%s, %.0f kg, %.0f m away" % [thing.name, thing.mass, thing.global_position.distance_to(exo.global_position)])
-	thing.global_position = exo.global_position + Vector3(4, 1.5, 4)
-	thing.linear_velocity = Vector3.ZERO
-	await d.ticks(30)
-	d.look_at_point(thing.global_position)
+	var good := 0
+	var all := 0
+	for way: String in ["open", "wave", "prowl"]:
+		if not str(Game.args.get("way", way)) == way:
+			continue
+		for far: float in [9.0, 15.0]:
+			for kg: float in [420.0, 160.0]:
+				for hand: bool in [false, true]:
+					all += 1
+					good += 1 if await _feed(way, far, kg, hand) else 0
+	d.say("  %d of %d went down its throat" % [good, all])
+
+func _feed(way: String, far: float, kg: float, hand: bool) -> bool:
+	await _meet(far, way != "prowl")
+	var lump := RigidBody3D.new()
+	var c := CollisionShape3D.new()
+	var b := BoxShape3D.new()
+	b.size = Vector3(0.9, 0.7, 0.9) if kg > 200.0 else Vector3(0.6, 0.9, 0.6)
+	c.shape = b
+	lump.add_child(c)
+	lump.mass = kg
+	Game.home().add_child(lump)
+	Wreck.adopt(lump, &"concrete" if kg > 200.0 else &"metal")
+	var ahead := bot.core.global_position - exo.global_position
+	ahead.y = 0.0
+	lump.global_position = exo.global_position + ahead.normalized() * 3.5 + Vector3.UP * 1.2
 	await d.ticks(4)
-	tell("at a loose thing")
-	Input.action_press(&"grapple")
-	await d.ticks(60)
-	bot.stun(5.0)
-	await d.ticks(20)
-	await _look_at(&"throat", 30)
-	tell("on the hook, aiming at the throat")
-	await d.snap("throat_aim")
+	if hand:
+		exo.belt.palm.take(lump)
+	else:
+		for i in 6:
+			d.look_at_point(lump.global_position)
+			await d.ticks(1)
+		Input.action_press(&"grapple")
+		for i in 16:
+			d.look_at_point(lump.global_position)
+			await d.ticks(1)
+	# A person looks at the glow between its flaps, not at a point.
+	var off := Vector3(randf_range(-0.6, 0.6), randf_range(0.2, 1.3), 0.0)
+	for i in 50:
+		d.look_at_point(_part(&"throat") + bot.core.global_basis * off)
+		await d.ticks(1)
+	match way:
+		"open": bot.stun(2.4)
+		"wave": bot.begin_wave()
+	for i in 26:
+		d.look_at_point(_part(&"throat") + bot.core.global_basis * off)
+		await d.ticks(1)
+	if not is_instance_valid(lump) or not lump.is_inside_tree() or not exo.hands.full():
+		d.say("  %s, %.0f m, %.0f kg, %s: he lost it before he could throw" % [way, far, kg, "hand" if hand else "hook"])
+		return false
+	var sign_: Dictionary = exo.hands.mark.duplicate()
+	var open_ := bot.flaps
 	var hull := bot.hull
 	await _tap(&"pile")
 	Input.action_release(&"grapple")
-	await d.ticks(45)
-	d.say("  .. thrown: hull %.0f to %.0f, it does %s, eaten %.0f" % [hull, bot.hull, bot.act_name(), bot.eaten])
-	await d.snap("throat_hit")
-	await d.ticks(200)
-	d.say("  .. later: hull %.0f, it does %s" % [bot.hull, bot.act_name()])
+	var near := INF
+	var by := Vector3.ZERO
+	var ate := false
+	for i in 80:
+		await d.ticks(1)
+		ate = ate or bot.eaten > 0.0 or bot.doing == Paver.JAM or bot.gutted
+		if is_instance_valid(lump) and lump.is_inside_tree():
+			var l := bot.part(&"throat").global_transform.affine_inverse() * lump.global_position if bot.has(&"throat") else Vector3.INF
+			if l.length() < near:
+				near = l.length()
+				by = l
+	d.say("  %s, %.0f m, %.0f kg, %s: %s. The sign said %s, flaps %.1f, nearest %s, hull %.0f to %.0f, eaten %.0f, it does %s" % [
+		way, far, kg, "hand" if hand else "hook", "IN" if ate else "missed", sign_.right, open_, by.snappedf(0.1), hull, bot.hull, bot.eaten, bot.act_name()])
+	if is_instance_valid(lump):
+		lump.queue_free()
+	return ate
 
 func _slam() -> void:
 	for how: String in ["stands there", "guard", "guard late", "dash aside", "jumps"]:

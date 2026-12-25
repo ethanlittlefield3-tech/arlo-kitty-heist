@@ -14,7 +14,7 @@ func play() -> void:
 		var ok := await _lap(lap)
 		numbers["lap%d" % (lap + 1)] = {
 			"nodes": int(Performance.get_monitor(Performance.OBJECT_NODE_COUNT)), "objects": int(Performance.get_monitor(Performance.OBJECT_COUNT)),
-			"orphans": _orphans(), "memory_mb": int(OS.get_static_memory_usage() / 1048576.0)}
+			"orphans": _orphans(), "memory_mb": int(OS.get_static_memory_usage() / 1048576.0), "left_behind": _left_behind()}
 		if not ok or lap == laps - 1:
 			break
 		_age.clear()
@@ -30,14 +30,34 @@ func play() -> void:
 		var last: Dictionary = numbers["lap%d" % laps]
 		result(last.orphans <= numbers.lap1.orphans + 20, "Starting over leaves nothing behind", {"nodes_more": last.nodes - numbers.lap1.nodes, "objects_more": last.objects - numbers.lap1.objects, "orphans": last.orphans})
 
-## Nodes outside the tree, without the rubble that waits to be used again.
+## Nodes outside the tree, without the rubble and the furniture that wait to be used again.
 func _orphans() -> int:
-	var n := 0
+	return _lost().size()
+
+func _lost() -> Array[Node]:
+	var out: Array[Node] = []
 	for id in Node.get_orphan_node_ids():
-		var o := instance_from_id(id)
-		if not (o is Debris or o is Node and o.get_parent() != null):
-			n += 1
-	return n
+		var o := instance_from_id(id) as Node
+		if o == null or o.get_parent() != null:
+			continue
+		var made := o.get_script() as Script
+		if not (o is Debris or made and made.resource_path == "res://city/inside/thing.gd"):
+			out.append(o)
+	return out
+
+## What they are: name or script -> how many, the twelve most.
+func _left_behind() -> Dictionary:
+	var by := {}
+	for o in _lost():
+		var made := o.get_script() as Script
+		var k := made.resource_path.get_file() if made else "%s %s" % [o.get_class(), str(o.name).rstrip("0123456789@")]
+		by[k] = by.get(k, 0) + 1
+	var most := by.keys()
+	most.sort_custom(func(a: String, b: String) -> bool: return by[a] > by[b])
+	var out := {}
+	for k: String in most.slice(0, 12):
+		out[k] = by[k]
+	return out
 
 func _lap(lap: int) -> bool:
 	var mercy := float(Game.args.get("mercy", "20"))

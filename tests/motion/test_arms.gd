@@ -11,6 +11,9 @@ func run() -> void:
 	await the_plate_is_folded_away_or_a_wall_in_front_of_the_pilot()
 	await every_gadget_leaves_the_hand_in_its_own_way()
 	await a_caught_blow_loads_the_hammer_by_itself()
+	await after_two_quick_punches_the_arm_counts_to_the_moment_for_the_third()
+	await the_third_in_its_moment_is_big_and_a_mashed_one_is_a_slap()
+	await in_an_opening_the_arm_stays_buried_and_then_tears_out()
 	await a_wall_in_front_of_the_chest_pushes_the_arms_back()
 	await a_suit_that_has_taken_too_much_shows_it_and_a_whole_one_does_not()
 	await nobody_who_has_nothing_to_do_stands_quite_still()
@@ -160,6 +163,96 @@ func a_caught_blow_loads_the_hammer_by_itself() -> void:
 	await ticks(60)
 	near(a.ram.position.z, rest, 0.01, "home again when the chance is gone")
 	less(a.gauges[2].emission_energy_multiplier, 0.2, "and the lamps are out")
+
+## Two quick punches at something heavy, both of them landed.
+func one_two() -> void:
+	await tap(&"pile", 3)
+	await ticks(13)
+	await tap(&"pile", 3)
+	await ticks(2)
+
+func lamps() -> int:
+	return exo.arms.right._count
+
+func after_two_quick_punches_the_arm_counts_to_the_moment_for_the_third() -> void:
+	await start()
+	box(Vector3(0, 2, -3.2), Vector3(6, 4, 1))
+	await ticks(40)
+	var home := wrist(exo.arms.r)
+	await one_two()
+	var said := PackedInt32Array()
+	var high := -INF
+	var click := -1
+	for i in 70:
+		await frames(1)
+		if said.is_empty() or said[-1] != lamps():
+			said.append(lamps())
+		if lamps() == 3 and click < 0:
+			click = i
+			check(exo.pile.now(), "the third lamp says now, and not before")
+		if exo.pile.now():
+			high = maxf(high, wrist(exo.arms.r).y)
+	check(said == PackedInt32Array([0, 1, 2, 3, 0]), "its lamps count one, two, now, and go out when the moment is over (%s)" % str(said))
+	more(high - home.y, 0.15, "the arm is drawn back high while the moment lasts, metres over where it rests")
+	await ticks(60)
+	near(wrist(exo.arms.r).distance_to(home), 0.0, 0.03, "nothing came of it, and it is back at rest")
+
+func the_third_in_its_moment_is_big_and_a_mashed_one_is_a_slap() -> void:
+	var out := {}
+	for how: String in ["timed", "mashed"]:
+		await start()
+		box(Vector3(0, 2, -3.2), Vector3(6, 4, 1))
+		await ticks(40)
+		await one_two()
+		if how == "mashed":
+			await ticks(11)
+		else:
+			for i in 60:
+				if exo.pile.now():
+					break
+				await ticks(1)
+			await ticks(4)
+		var from := exo.hand_r.position
+		var most := 0.0
+		var left_ := INF
+		want.pile = true
+		for i in 30:
+			await frames(1)
+			if i == 2:
+				want.pile = false
+			most = maxf(most, -exo.hand_r.position.z)
+			left_ = minf(left_, exo.arms.r.at.x.x)
+		out[how] = [most, left_, from.y]
+		check(exo.pile.timed == (how == "timed"), "the third was " + how)
+	more(out.timed[0], out.mashed[0] + 0.3, "the one in its moment goes a lot further out than the slap (%.2f m)" % out.mashed[0])
+	less(out.timed[1], 0.1, "and right across the picture")
+	more(out.mashed[1], 0.15, "the slap stays on its own side")
+
+func in_an_opening_the_arm_stays_buried_and_then_tears_out() -> void:
+	await start()
+	await ticks(30)
+	var a := exo.arms.right
+	var h := Hit.make(Hit.PILE, 100.0, exo.eye.eye_now() + exo.eye.forward() * 2.5, exo.eye.forward(), exo, exo)
+	var after := {}
+	for deep: bool in [false, true]:
+		h.in_opening = deep
+		exo.pile.ram = true
+		exo.pile.state = PileDriver.State.STRIKE
+		a.fire(1.0, 1.0)
+		await frames(3)
+		exo.pile.back_time = 0.6
+		exo.pile._go(PileDriver.State.BACK)
+		a._on_hit(h)
+		var n := 0
+		var back := 0.0
+		for i in 50:
+			await frames(1)
+			n += 1 if a._out > 0.7 else 0
+			back = maxf(back, exo.arms.r.turn.x.x)
+		after[deep] = [n, back]
+		await ticks(60)
+	more(after[true][0], after[false][0] + 3, "frames the pile stays in what stood open, against %d in closed armour" % after[false][0])
+	more(after[true][1], 0.3, "and then the arm comes out with a jerk, radians")
 
 func a_wall_in_front_of_the_chest_pushes_the_arms_back() -> void:
 	await start()

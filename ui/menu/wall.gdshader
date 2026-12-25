@@ -32,7 +32,10 @@ uniform float cracked = 0.0;                               // 0 to 1, the cracks
 uniform float pieces = 0.0;                                // 1: drawn as the mesh of its own pieces
 uniform float t = 0.0;
 
+uniform float gap_at = -10.0;                              // the page beside which half the wall has broken away
+
 const vec4 HOLE = vec4(1004.0, 86.0, 900.0, 900.0);        // on its page: from the left, from the top, how big
+const vec4 GAP = vec4(880.0, -80.0, 1240.0, 1240.0);       // and the big one
 const float PAGE = 1080.0;
 const float BELOW = 1000.0;                                // further down than this there is no word any more
 const float DEEP = 120.0;                                  // how thick the wall is
@@ -85,8 +88,20 @@ vec2 word_uv(vec2 w) {
 	return (w - word.xy) / word.zw;
 }
 
-// The broken hole of the page a point lies on; every second one is turned round.
+bool by_gap(vec2 w) {
+	return abs(w.y / PAGE - gap_at - 0.5) < 0.56;
+}
+
+// How big the broken hole near a point is, against the picture of it.
+float hole_big(vec2 w) {
+	return (by_gap(w) ? GAP.z : HOLE.z) / 880.0;
+}
+
+// Where a point lies in it; on every second page it is turned round.
 vec2 hole_uv(vec2 w) {
+	if (by_gap(w)) {
+		return (w - GAP.xy - vec2(0.0, gap_at * PAGE)) / GAP.zw;
+	}
 	float page = floor(w.y / PAGE);
 	vec2 uv = (vec2(w.x, w.y - page * PAGE) - HOLE.xy) / HOLE.zw;
 	return mod(page, 2.0) < 0.5 ? 1.0 - uv : uv;
@@ -96,12 +111,22 @@ vec2 hole_uv(vec2 w) {
 float edge(vec2 w) {
 	if (w.y > BELOW) {
 		vec2 b = hole_uv(w);
-		vec2 off = max(max(-b, b - 1.0), 0.0) * HOLE.zw;
-		return (textureLod(broken, clamp(b, 0.0, 1.0), 0.0).r - 0.5) * 2.0 * REACH * HOLE.z / 880.0 - length(off);
+		float big = hole_big(w);
+		vec2 off = max(max(-b, b - 1.0), 0.0) * 880.0 * big;
+		return (textureLod(broken, clamp(b, 0.0, 1.0), 0.0).r - 0.5) * 2.0 * REACH * big - length(off);
 	}
 	vec2 uv = word_uv(w);
 	vec2 far = max(max(-uv, uv - 1.0), 0.0) * word.zw;
 	return (textureLod(word_soft, clamp(uv, 0.0, 1.0), 0.0).r - 0.5) * 2.0 * REACH * word.z / TEX.x - length(far);
+}
+
+// The same further back in the wall, z from 0 to 1: a saw goes straight through, broken stone does not.
+float edge_in(vec2 w, float z) {
+	if (w.y > BELOW) {
+		w += z * 24.0 * vec2(sin(w.y * 0.027 + z * 4.1) + sin(w.x * 0.016 + w.y * 0.011 + 1.7 + z * 2.3),
+				sin(w.x * 0.031 - z * 3.7) + sin(w.y * 0.014 - w.x * 0.019 + 0.6 + z * 2.9));
+	}
+	return edge(w);
 }
 
 vec4 raw(vec2 w) {
@@ -267,26 +292,38 @@ void fragment() {
 			float was = max(d, 0.5);
 			float deep = -1.0;
 			float e = was;
-			for (int i = 1; i <= 10; i++) {
-				float z = float(i) / 10.0;
-				vec2 at = cam + (v - cam) * (1.0 + z * DEEP / EYE);
-				e = edge(at + chip * (1.0 - z) * 0.6);
-				if (e < 0.0) {
-					deep = z - 0.1 * (-e / max(was - e, 0.001));
-					break;
+			// only near the edge can the eye meet a side at all; a broken one is rough, so it takes smaller steps
+			float stride = low ? 0.05 : 0.1;
+			if (was < length(v - cam) * DEEP / EYE + (low ? 70.0 : 8.0)) {
+				for (float z = low ? stride * (0.2 + 0.8 * grain) : stride; z < 1.0 + stride * 0.5; z += stride) {
+					vec2 at = cam + (v - cam) * (1.0 + z * DEEP / EYE);
+					e = edge_in(at + chip * (1.0 - z) * 0.6, z);
+					if (e < 0.0) {
+						deep = z - stride * (-e / max(was - e, 0.001));
+						break;
+					}
+					was = e;
 				}
-				was = e;
 			}
 			float solid = deep >= 0.0 && deep < 0.9 ? 1.0 : clamp(0.5 - e * kp, 0.0, 1.0);
 			vec3 stone = vec3(0.0);
 			if (solid > 0.0) {
 				deep = deep < 0.0 ? 1.0 : deep;
 				vec2 at = cam + (v - cam) * (1.0 + deep * DEEP / EYE);
-				vec2 n = vec2(edge(at + vec2(5.0, 0.0)) - edge(at - vec2(5.0, 0.0)), edge(at + vec2(0.0, 5.0)) - edge(at - vec2(0.0, 5.0)));
+				vec2 n = vec2(edge_in(at + vec2(5.0, 0.0), deep) - edge_in(at - vec2(5.0, 0.0), deep), edge_in(at + vec2(0.0, 5.0), deep) - edge_in(at - vec2(0.0, 5.0), deep));
 				n = normalize(n + 0.0001);
-				vec3 c = textureLod(concrete, vec2(dot(at, vec2(-n.y, n.x)), deep * DEEP) / 420.0 + 0.13, max(0.0, -log2(kp)) + 0.5).rgb;
-				// the saw's marks: long arcs across the cut
-				float marks = textureLod(concrete, vec2(dot(at, vec2(-n.y, n.x)) + deep * deep * 60.0, 40.0) / vec2(260.0, 900.0), 1.0).b - 0.5;
+				vec3 c;
+				float marks;
+				if (low) {                                               // broken stone: lumps of any size, and layers
+					vec2 on = at + vec2(0.35, -0.80) * deep * DEEP;
+					c = textureLod(concrete, on / 420.0 + 0.13, max(0.0, -log2(kp)) + 0.5).rgb;
+					vec3 lumps = textureLod(concrete, on / 1300.0 + 0.47, 1.5).rgb;
+					n = normalize(n + (c.rg - 0.5) * 1.1 + (lumps.rg - 0.5) * 1.6);
+					marks = 1.5 * (lumps.b - 0.5);
+				} else {                                                 // the saw's marks: long arcs across the cut
+					c = textureLod(concrete, vec2(dot(at, vec2(-n.y, n.x)), deep * DEEP) / 420.0 + 0.13, max(0.0, -log2(kp)) + 0.5).rgb;
+					marks = textureLod(concrete, vec2(dot(at, vec2(-n.y, n.x)) + deep * deep * 60.0, 40.0) / vec2(260.0, 900.0), 1.0).b - 0.5;
+				}
 				float tone = 0.58 * (0.62 + 1.0 * (c.b - 0.35) + 0.9 * dot(c.rg - 0.5, vec2(0.7, 0.7)) + 0.55 * marks);
 				// straight sun, unless the far edge of the hole is in its way
 				vec2 out_at = at + lean * (1.0 - deep) * DEEP;
@@ -300,9 +337,10 @@ void fragment() {
 			if (low) {                                                   // the steel that held it
 				vec2 at = cam + (v - cam) * (1.0 + 0.45 * DEEP / EYE);
 				vec3 b = textureLod(broken, clamp(hole_uv(at), 0.0, 1.0), 0.0).rgb;
-				float off = (1.0 - b.g) * 40.0;                          // from the bar's middle
+				float big = hole_big(at) / 1.023;
+				float off = (1.0 - b.g) * 40.0 * big;                    // from the bar's middle
 				float bar = clamp((6.6 - off) * kp + 0.5, 0.0, 1.0) * step(0.04, b.g) * (deep >= 0.0 && deep < 0.45 ? 0.0 : 1.0);
-				float round_ = clamp((b.b - 0.5) * 80.0 / 6.6, -1.0, 1.0);
+				float round_ = clamp((b.b - 0.5) * 80.0 * big / 6.6, -1.0, 1.0);
 				float ribs = 0.70 + 0.30 * sin((at.x + at.y) * 0.55 + round_ * 1.2);
 				vec3 steel = vec3(0.23, 0.15, 0.11) * ribs * (0.42 + 1.5 * light * pow(abs(round_), 3.0)) + SUNNY * 0.30 * light * pow(abs(round_), 6.0);
 				deepc = mix(deepc, steel, bar);

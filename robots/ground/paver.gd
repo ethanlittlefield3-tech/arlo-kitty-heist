@@ -314,6 +314,11 @@ func _calm_down() -> void:
 	_begin(PROWL)
 
 
+func _collect() -> void:
+	if doing == DAZED:
+		_calm_down()
+
+
 # ------------------------------------------------------------ what it thinks
 
 
@@ -885,6 +890,18 @@ func _mind_throat() -> void:
 		choke(at, kg)
 		if doing == JAM:
 			return
+
+
+## Where a throw goes that is meant for the open hopper (controls/drop_in.gd): over the roller and
+## down its throat. Not when he looks at a thing that he rather means, or throws what does not fit in.
+func mouth(on: Node3D, thing: Node3D) -> Dictionary:
+	if dead or doing == JAM or flaps < 0.45 or not has(&"throat") or Phys.mass(thing) > 1600.0 or GadgetKit.radius(thing) > BITE:
+		return {}
+	var id := (on as RobotPart).id if on is RobotPart else &""
+	if id in [&"head", &"stack_l", &"stack_r", &"track_l", &"track_r", &"mould"]:
+		return {}
+	# From the street its roller hides the throat: then only its upper edge will do.
+	return {"at": part(&"throat").global_transform.orthonormalized() * Vector3(0, 0.7, 0), "wide": 1.3 if id == &"drum" else 1.7}
 
 
 ## The hopper bursts from inside.

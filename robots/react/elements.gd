@@ -31,7 +31,7 @@ static func shock(first: Robot, points: float, by: Node = null, from := Vector3.
 			if belt and belt.tether:
 				for l in belt.tether.links:
 					var other: Grip = l.b if l.a and l.a.robot == r else (l.a if l.b and l.b.robot == r else null)
-					if other and other.alive() and other.robot is Robot:
+					if other and other.alive() and is_instance_valid(other.robot) and other.robot is Robot:
 						wave.append({r = other.robot, from = at, points = on})
 			for n in tree.get_nodes_in_group(&"robots"):
 				var o := n as Robot
@@ -40,6 +40,11 @@ static func shock(first: Robot, points: float, by: Node = null, from := Vector3.
 						wave.append({r = o, from = at, points = on})
 		r.react.zap(s.points, by)
 	return done.size()
+
+
+## The player, or null while there is none (between two rounds he is gone for a moment).
+static func player() -> Node3D:
+	return Game.exo if is_instance_valid(Game.exo) else null
 
 
 static func burns(what: Variant) -> bool:

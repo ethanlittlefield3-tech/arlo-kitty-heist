@@ -1,6 +1,6 @@
 class_name SuitModel
 extends RefCounted
-## The suit seen from outside, and the frame that holds it on the garage roof. Two files made by
+## The suit seen from outside, and the frame that holds it on the building site. Two files made by
 ## flow/scenes/models/src with the exo's own workshop; the arms are the exo's (ExoParts).
 ## Every part is a node with its joint at its origin:
 ##   hips > torso > door_l, door_r, pauldron_l, pauldron_r, helmet > visor, helmet_back
@@ -63,7 +63,7 @@ static func _open(file: String) -> Node3D:
 			if was and was.resource_name.begins_with("light"):
 				m.surface_set_material(i, ExoParts.light())
 			elif was == null or was.resource_name.begins_with("hull"):
-				m.surface_set_material(i, paint(file))
+				m.surface_set_material(i, LookPaint.like(paint(file)))
 	return root
 
 static func paint(file: String) -> StandardMaterial3D:

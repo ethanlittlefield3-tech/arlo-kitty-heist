@@ -1,7 +1,8 @@
-# Where the Paver's and the Hive Truck's things come from
+# Where the ground robots' things come from
 
 | File | From |
 | --- | --- |
+| `models/bulwark.glb`, `models/bulwark_mask.png` | made here: `models/src/bulwark.py` builds, unwraps and bakes them in Blender |
 | `models/paver.glb`, `models/paver_mask.png` | made here: `models/src/paver.py` builds, unwraps and bakes them in Blender |
 | `models/hive_truck.glb`, `models/hive_truck_mask.png` | made here: `models/src/hive_truck.py`, the same way |
 | `vehicle_skin.gdshader`, `belt_skin.gdshader`, `vehicle_paint.gdshaderinc` | made here |

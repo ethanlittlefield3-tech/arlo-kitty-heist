@@ -13,6 +13,7 @@ const FASTER := 95.0           ## m/s²
 const OUT := 38.0              ## points it tears out of what it stood in
 const THROUGH := 60.0          ## and out of a robot it goes through
 const THROWN := 45.0           ## and where it lands when it is thrown
+const JOLT := 0.3              ## seconds a robot stops for it: too short to open it for the next blow
 const KG := 45.0
 
 
@@ -79,7 +80,7 @@ func call_back() -> bool:
 	f.body = _make(Transform3D(Basis.looking_at(-way, Vector3.UP if absf(way.y) < 0.95 else Vector3.RIGHT), at))
 	s.queue_free()
 	_home.append(f)
-	var h := Hit.make(Hit.SPIKE, OUT, at, way, exo, f.body, 2500.0, 0.35)
+	var h := Hit.make(Hit.SPIKE, OUT, at, way, exo, f.body, 2500.0, JOLT)
 	h.shape = s.shape
 	Hit.deal(on, h)
 	Fx.play(&"spike_set", at, 1.0, way)
@@ -120,11 +121,13 @@ func _make(xf: Transform3D) -> RigidBody3D:
 func _physics_process(dt: float) -> void:
 	for f in _home.duplicate():
 		_fly_home(f, dt)
-	for b: Variant in _out.duplicate():
-		if not is_instance_valid(b):
-			_out.erase(b)
+	for n in range(_out.size() - 1, -1, -1):          # what is freed can't be erased from a typed list
+		if n >= _out.size():
+			continue
+		if is_instance_valid(_out[n]):
+			_fly_out(_out[n], dt)
 		else:
-			_fly_out(b, dt)
+			_out.remove_at(n)
 
 
 func _fly_home(f: Flight, dt: float) -> void:
@@ -158,7 +161,7 @@ func _go_through(f: Flight, a: Vector3, b: Vector3, way: Vector3) -> void:
 		if f.met.has(who) or (who == f.from and f.t < 0.12):
 			continue
 		f.met.append(who)
-		var h := Hit.make(Hit.SPIKE, THROUGH if who.is_in_group(&"robots") else 45.0, hit.position, way, exo, f.body, 3000.0, 0.4)
+		var h := Hit.make(Hit.SPIKE, THROUGH if who.is_in_group(&"robots") else 45.0, hit.position, way, exo, f.body, 3000.0, JOLT)
 		h.shape = hit.shape
 		h.radius = 0.4
 		h.speed = f.v
@@ -192,7 +195,7 @@ func _on_threw(body: Node3D) -> void:
 
 ## Point first, and it stands in the first thing it meets.
 func _fly_out(b: RigidBody3D, dt: float) -> void:
-	var v := b.linear_velocity
+	var v := GadgetKit.speed(b)       # (its own `linear_velocity` is a step late: it has only just been thrown)
 	if v.length() < 14.0:
 		_out.erase(b)
 		b.gravity_scale = 1.0
@@ -206,7 +209,7 @@ func _fly_out(b: RigidBody3D, dt: float) -> void:
 	if hit.is_empty():
 		return
 	_out.erase(b)
-	var h := Hit.make(Hit.SPIKE, THROWN, hit.position, way, exo, null, 3500.0, 0.4)
+	var h := Hit.make(Hit.SPIKE, THROWN, hit.position, way, exo, null, 3500.0, JOLT)
 	h.shape = hit.shape
 	h.speed = v.length()
 	Hit.deal(hit.collider, h)

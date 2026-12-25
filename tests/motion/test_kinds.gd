@@ -163,7 +163,9 @@ func all_of_them_can_be_thrown_about() -> void:
 		for i in 300:
 			if bot.dead:
 				break
-			match randi() % 24:
+			match randi() % 30:
+				24: bot.open_up(randf_range(0.2, 1.4), [&"trip", &"stun", &"jam"][randi() % 3])
+				25: bot.call(&"_use_opening")
 				0: bot.motion.flinch(bot.center() + Vector3(randf_range(-1, 1), randf_range(-1, 1), randf_range(-1, 1)), Vector3(randf_range(-1, 1), randf_range(-1, 1), randf_range(-1, 1)), 2.0)
 				1: bot.stun(randf_range(0.1, 0.6))
 				2: bot.motion.heave(bot.center(), Vector3(1, 0, 0), 1.0)
