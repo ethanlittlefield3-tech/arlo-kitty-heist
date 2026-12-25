@@ -8,10 +8,10 @@ static func go(inside: CityInside, k: InsideKind, at: Vector3, dir: Vector3, v: 
 		&"arc": _arc(inside, at, k.reach, by)
 		&"bang": _later(inside, 0.18, func() -> void: Wreck.blast(at, k.reach, 135.0, 5600.0, by))
 		&"burst": Fx.play(&"tank_burst", at, 0.8, dir); _knock(inside, at, k.reach, 2600.0, 30.0, by)
-		&"gas": Fx.play(&"blast", at, 0.45, Vector3.UP); _knock(inside, at, k.reach, 1300.0, 38.0, by)
+		&"gas": Fx.play(&"blast", at, 0.45, Vector3.UP); _knock(inside, at, k.reach, 1300.0, 38.0, by); _robots(inside, at, k.reach, func(r: Robot) -> void: if r.react: r.react.burn(4.0, by))
 		&"steam": Fx.play(&"steam", at, 1.0, Vector3.UP); _knock(inside, at, k.reach, 500.0, 10.0, by)
-		&"flood": Fx.play(&"tank_burst", at, 0.9, dir); Fx.play(&"splash", at, 1.4, Vector3.UP); _knock(inside, at, k.reach, 2400.0, 14.0, by)
-		&"water", &"slosh": Fx.play(&"splash", at, 0.7, Vector3.UP)
+		&"flood": Fx.play(&"tank_burst", at, 0.9, dir); Fx.play(&"splash", at, 1.4, Vector3.UP); _knock(inside, at, k.reach, 2400.0, 14.0, by); _robots(inside, at, k.reach + 2.0, func(r: Robot) -> void: r.douse())
+		&"water", &"slosh": Fx.play(&"splash", at, 0.7, Vector3.UP); _robots(inside, at, 3.6, func(r: Robot) -> void: r.douse())
 		&"paint": Fx.play(&"splash", at, 0.5, Vector3.UP)
 		&"dust": Fx.play(&"dust_fall", at + Vector3.UP, 0.8)
 		&"dirt": Fx.play(&"dust_fall", at + Vector3.UP * 0.6, 0.3)
@@ -30,16 +30,27 @@ static func _spill(inside: CityInside, what: StringName, at: Vector3, v: Vector3
 		var d := Vector3(randf_range(-1, 1), randf_range(0.1, 1), randf_range(-1, 1)).normalized()
 		inside.bit(what, Transform3D(Basis.from_euler(Vector3(randf() * TAU, randf() * TAU, 0)), at + d * 0.3), v * 0.5 + d * speed * randf_range(0.5, 1.2), PAINT[i % PAINT.size()] if what == &"bit_ball" else Color.WHITE)
 
-## Lightning looks for the nearest steel: every robot in reach stops for a while.
+## Every robot within reach, once.
+static func _near(inside: CityInside, at: Vector3, reach: float) -> Array[Node3D]:
+	var out: Array[Node3D] = []
+	for n in Phys.around(inside, at, reach, Layers.ROBOTS, 24):
+		var r := Phys.robot_of(n)
+		if r and not out.has(r): out.append(r)
+	return out
+
+static func _robots(inside: CityInside, at: Vector3, reach: float, what: Callable) -> void:
+	for r in _near(inside, at, reach): if r is Robot: what.call(r)
+
+## Lightning looks for the nearest steel, and runs on along cables and through what is wet. Ten racks
+## in a row are not ten times that: a robot that has just had one is left alone.
 static func _arc(inside: CityInside, at: Vector3, reach: float, by: Node) -> void:
 	Fx.play(&"kite_zap", at, 1.3, Vector3.UP); Fx.hit(at, Vector3.UP, 2.0, &"metal")
-	for n in Phys.around(inside, at, reach, Layers.ROBOTS, 12):
-		var r := Phys.robot_of(n)
-		if r and not r.has_meta(&"inside_arc") or r and int(r.get_meta(&"inside_arc")) < Engine.get_physics_frames() - 30:
-			r.set_meta(&"inside_arc", Engine.get_physics_frames())
-			Hit.deal(r, Hit.make(Hit.SHOCK, 45.0, n.global_position, n.global_position - at, by, null, 0.0, 2.2))
-			if r.has_method(&"stun"): r.call(&"stun", 2.2)
-			Fx.play(&"kite_zap", n.global_position + Vector3.UP, 0.8, Vector3.UP)
+	var tick := Engine.get_physics_frames()
+	for r in _near(inside, at, reach):
+		if tick - int(r.get_meta(&"inside_arc", -100)) < 40: continue
+		r.set_meta(&"inside_arc", tick)
+		if r is Robot: Elements.shock(r as Robot, 34.0, by, at)
+		else: Hit.deal(r, Hit.make(Hit.SHOCK, 34.0, r.global_position + Vector3.UP, r.global_position - at, by, null, 0.0, 1.6))
 
 ## A shove for everything around, and some harm to robots.
 static func _knock(inside: CityInside, at: Vector3, reach: float, push: float, amount: float, by: Node) -> void:
@@ -57,4 +68,4 @@ static func jet(t: InsideThing, dt: float) -> void:
 	var up := t.global_basis.y
 	t.apply_central_force(up * 560.0 + Vector3.UP * 60.0)
 	t.apply_torque(Vector3(randf_range(-1, 1), randf_range(-1, 1), randf_range(-1, 1)) * 5.0)
-	if t.burn <= 0.0: t.burn = 0.0
+	if t.burn <= 0.0: t.hush()

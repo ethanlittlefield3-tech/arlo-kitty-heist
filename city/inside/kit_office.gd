@@ -202,7 +202,7 @@ static func lobby() -> void:
 		var y := -1.5 - k * 0.75; var q := rr * (1.0 - 0.38 * k)
 		m.mat(&"metal", K.INK).lathe(PackedVector2Array([Vector2(q - 0.09, y + 0.16), Vector2(q + 0.09, y + 0.16), Vector2(q + 0.09, y), Vector2(q - 0.09, y), Vector2(q - 0.09, y + 0.16)]), 24)
 		m.mat(&"plaster", Color(1.0, 0.80, 0.52), 4.0).lathe(PackedVector2Array([Vector2(q - 0.075, y - 0.004), Vector2(q + 0.075, y - 0.004)]), 24); m.lathe(PackedVector2Array([Vector2(q + 0.075, y - 0.004), Vector2(q - 0.075, y - 0.004)]), 24)
-		for i in 6: var a := TAU * i / 6; m.solid(_v(cos(a) * q, y + 0.08, sin(a) * q), _v(0.2, 0.18, q * 1.08), Basis(Vector3.UP, -a))
+		m.can(_v(0, y + 0.08, 0), q + 0.1, 0.2)        # a disc: a hook through the middle holds as well
 	m.mat(&"steel", K.GREY)
 	for i in 3: var a := TAU * i / 3; m.bar(_v(0, 0, 0), _v(cos(a) * rr, -1.36, sin(a) * rr), 0.02).bar(_v(cos(a) * rr, -1.4, sin(a) * rr), _v(cos(a) * rr * 0.62, -2.1, sin(a) * rr * 0.62), 0.02)
 	m.mat(&"plaster", Color(1.0, 0.80, 0.52), 1.0).far(_v(0, -1.45, 0), _v(3.2, 0.1, 3.2))

@@ -64,6 +64,7 @@ var tops := {}                        ## thing -> what stands on it
 var resting: Array[InsideThing] = []
 var awake: Array[InsideThing] = []
 var now := 0.0
+var spent := 0                        ## microseconds of script so far, for the tests
 
 var _rows := {}                       # kind id -> InsideRows
 var _spare := {}                      # kind id -> bodies not in use
@@ -92,12 +93,14 @@ var _next_piece := 0
 var _shaken: Array[AABB] = []
 var _doubt := {}                      # things whose support may be gone
 var _going: Array[Array] = []         # [thing, seconds left]: pieces that shrink away
+var _drying: Array[Array] = []        # [body, when it may be used again]
 
 func _enter_tree() -> void: me = self
 func _exit_tree() -> void:
 	if me == self: me = null
 	for k in _spare: for t: InsideThing in _spare[k]: if is_instance_valid(t): t.free()
-	_spare.clear()
+	for q in _drying: if is_instance_valid(q[0]): q[0].free()
+	_spare.clear(); _drying.clear()
 
 func _ready() -> void:
 	name = &"Inside"
@@ -105,6 +108,7 @@ func _ready() -> void:
 	process_physics_priority = 5                       # after Wreck and the exo
 	var city := get_parent() as City
 	still = city.still if city else false
+	if Game.args.get("rooms", "1") == "0": return      # --rooms=0: empty rooms, to see what they cost
 	var t0 := Time.get_ticks_msec()
 	InsideKit.kinds()
 	for make in [InsideTower, InsideExchange, InsideHalden, InsideGarage, InsideLot9]: make.fill(self)
@@ -304,6 +308,8 @@ static func _tris_of(k: InsideKind) -> int:
 	return _tri_count[k]
 
 func _process(dt: float) -> void:
+	if cells.is_empty(): return
+	var t0 := Time.get_ticks_usec()
 	var cam := get_viewport().get_camera_3d()
 	if cam: _eye = cam.global_position; _aim = -cam.global_basis.z
 	_look_at_cells(); _swap()
@@ -312,21 +318,25 @@ func _process(dt: float) -> void:
 		if row[i] >= 0: (_rows[t.kind.id] as InsideRows).mm.set_instance_transform(row[i], x)
 		if shade_row[i] >= 0: _shade.lay(shade_row[i], t.kind.stand, x)
 	_shrink(dt)
+	spent += Time.get_ticks_usec() - t0
 
 # ================================================================ bodies
 
 func _physics_process(dt: float) -> void:
 	if still or cells.is_empty(): return
+	var t0 := Time.get_ticks_usec()
 	now += dt; _new = 0
 	var exo := Game.exo
 	if is_instance_valid(exo):
 		var v: Vector3 = exo.velocity if exo is CharacterBody3D else Vector3.ZERO
 		_feet = exo.global_position + v * 0.3
 	for n in range(_hot.size() - 1, -1, -1): if now > _hot[n][2]: _hot.remove_at(n)
+	while not _drying.is_empty() and now > _drying[0][1]: _pool((_drying[0][0] as InsideThing).kind).append(_drying[0][0]); _drying.pop_front()
 	_robots_too()
 	_check_doubt()
 	_look_round()
 	_watch(dt)
+	spent += Time.get_ticks_usec() - t0
 
 ## Robots inside a building push things about too.
 func _robots_too() -> void:
@@ -406,12 +416,13 @@ func give_body(i: int, stir_it := false) -> InsideThing:
 func _give(i: int, stir_it: bool) -> void:
 	if state[i] == REST and not kind[i].ghost:
 		var k := kind[i]; var pool := _pool(k); var t: InsideThing = pool.pop_back() if not pool.is_empty() else _body_of(k)
-		t.item = i; t.hp = k.hp - hurt[i]; t.gone = false; t.burn = 0.0; t.slow_for = 0.0
+		t.item = i; t.hp = k.hp - hurt[i]; t.gone = false; t.slow_for = 0.0
 		t.collision_layer = Layers.SCRAPS if k.is_bit else Layers.LOOSE; t.collision_mask = Layers.WORLD if k.is_bit else Layers.LOOSE_MASK
 		t.linear_velocity = Vector3.ZERO; t.angular_velocity = Vector3.ZERO
-		t.freeze = hung[i] == 1; t.sleeping = not stir_it
+		t.freeze = hung[i] == 1
 		t.transform = at[i]
 		add_child(t); t.reset_physics_interpolation()
+		t.force_update_transform(); t.sleeping = not stir_it       # in this order: its new place wakes it, also a tick later
 		body[i] = t; state[i] = BODY; _new += 1
 		if row[i] < 0: _show(i, REAL)
 		if stir_it and not t.freeze: stir(t)
@@ -429,12 +440,16 @@ func _part_from(t: InsideThing) -> void:
 	if t.item >= 0: body[t.item] = null
 	t.item = -1
 
-func _shelve(who: Variant) -> void:
+## Back to the pool. What broke waits there for a moment before it is another thing: a hook or a palm
+## that held it has to notice that it is gone.
+func _shelve(who: Variant, broke := false) -> void:
 	if not is_instance_valid(who): return
 	var t := who as InsideThing
 	if t.get_parent(): t.get_parent().remove_child(t)
 	for m in [&"by", &"struck"]: if t.has_meta(m): t.remove_meta(m)
-	_pool(t.kind).append(t)
+	t.hush(); t.can_sleep = true
+	if broke: _drying.append([t, now + 0.5])
+	else: _pool(t.kind).append(t)
 
 ## It moves: from now on it is one of the loose things that crash, get hurt and are looked after.
 func stir(t: InsideThing) -> void:
@@ -535,7 +550,7 @@ func remove(i: int) -> void:
 	_drop_row(i); _box_out(i); _shade_out(i)
 	if t:
 		t.gone = true; t.collision_layer = 0; t.collision_mask = 0
-		_part_from(t); _shelve.call_deferred(t)        # not now: Wreck may be in the middle of its own list
+		_part_from(t); _shelve.call_deferred(t, true)  # not now: Wreck may be in the middle of its own list
 	if tops.has(i):
 		for n in tops[i]:
 			carrier[n] = -1

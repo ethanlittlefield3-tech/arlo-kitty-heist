@@ -1,0 +1,233 @@
+extends GadgetReal
+## The things in the rooms in a fight: with the real exo, its gadgets and the real buildings.
+
+const DUMMY := preload("res://core/standins/dummy_robot.gd")
+
+var ins: CityInside
+
+func run() -> void:
+	await _begin()
+	var only := str(Game.args.get("part", ""))
+	for part: String in ["_quiet", "_run_through", "_jab", "_hook_wall", "_hook_ceiling", "_palm_throw", "_blast_all", "_floor_goes", "_wall_goes", "_acts", "_settles", "_cheap"]:
+		if only == "" or part.trim_prefix("_") in only.split(","): await call(part)
+		if Game.args.has("show"): print("   kept after %s: " % part, Wreck._kept.keys().map(func(b: Variant) -> String: return "%s %s x%d" % [b.kind.id, b.is_inside_tree(), Wreck._kept[b]] if b is InsideThing else str(b)))
+	await all_done()
+
+func _begin() -> void:
+	caught = PlayCatch.new(); OS.add_logger(caught)
+	place = Node3D.new(); add_child(place); Game.arena = place
+	place.add_child((load("res://city/city.tscn") as PackedScene).instantiate())
+	await ticks(3)
+	ins = CityInside.me
+	exo = (load("res://exo/exo.tscn") as PackedScene).instantiate()
+	place.add_child(exo)
+	exo.brain = func(i: ExoInput, _dt: float) -> void:
+		for p: StringName in [&"move", &"jump", &"thrust", &"grapple", &"pile", &"plate", &"turn"]: i.set(p, want.get(p))
+	belt = exo.belt as GadgetBelt
+
+## The exo stands at a place of a building's own space and looks at another one.
+func stand(id: StringName, at: Vector3, to: Vector3, wait := 40) -> void:
+	var xf: Transform3D = CityFrame.made[id].p.xf
+	want.clear()
+	exo.respawn(Transform3D(Basis.looking_at((xf * to - xf * at) * Vector3(1, 0, 1), Vector3.UP), xf * at))
+	await ticks(4); look(xf * to); await ticks(wait)
+
+func inside_of(id: StringName) -> Vector3: return CityFrame.made[id].p.xf.affine_inverse() * exo.global_position
+
+## The nearest things of these kinds, from a place of a building's own space.
+func near_(id: StringName, at: Vector3, kinds: Array[StringName], most := 9.0) -> Array[int]:
+	var p: Vector3 = CityFrame.made[id].p.xf * at; var out: Array[int] = []
+	for i in ins._bits_from:
+		if ins.state[i] != CityInside.GONE and ins.kind[i].id in kinds and ins.at[i].origin.distance_to(p) < most: out.append(i)
+	out.sort_custom(func(a: int, b: int) -> bool: return ins.at[a].origin.distance_squared_to(p) < ins.at[b].origin.distance_squared_to(p))
+	return out
+
+func mid(i: int) -> Vector3:
+	var k := ins.kind[i]; var x: Transform3D = ins.body[i].global_transform if ins.body[i] else ins.at[i]
+	return x * Vector3(0, k.top * 0.5 if k.hold != InsideKind.CEILING else k.top - k.half.y, 0)
+
+## Somewhere to stand from where the thing is in plain sight, or INF.
+func spot_for(i: int, far: float) -> Vector3:
+	var m := mid(i)
+	for d: float in [far, far * 0.8, far * 1.25]:
+		for n in 12:
+			var a := TAU * n / 12; var p := m + Vector3(sin(a), 0, cos(a)) * d
+			var down := exo.ray(p, p + Vector3.DOWN * 9.0, Layers.WORLD)
+			if down.is_empty() or down.normal.y < 0.9 or down.position.y > m.y - 0.4: continue
+			var feet: Vector3 = down.position + Vector3.UP * 0.05
+			if not exo.fits(feet): continue
+			var eye := feet + Vector3.UP * 2.1; var see := exo.ray(eye, m, Layers.WORLD | Layers.LOOSE)
+			if see.is_empty() or see.collider == ins.body[i] or (see.position as Vector3).distance_to(m) < 0.7: return feet
+	return Vector3.INF
+
+func go_to(feet: Vector3, at: Vector3, wait := 30) -> void:
+	want.clear()
+	exo.respawn(Transform3D(Basis.looking_at((at - feet) * Vector3(1, 0, 1), Vector3.UP), feet))
+	await ticks(4); look(at); await ticks(wait); look(at)
+
+# ----------------------------------------------------------------
+
+func _quiet() -> void:
+	await stand(&"tower", Vector3(-10.5, 9.3, 7.6), Vector3(10, 10.6, 7.6), 90)
+	check(ins.resting.size() > 30, "What is in reach has a body (%d things)" % ins.resting.size())
+	check(ins.awake.is_empty() and Wreck.moving.is_empty(), "and sleeps: nothing moves before somebody touches it (%d awake)" % ins.awake.size())
+	var far := 0.0
+	for t in ins.resting: if not t.freeze: far = maxf(far, Vector2(t.global_position.x - exo.global_position.x, t.global_position.z - exo.global_position.z).length() if absf(t.global_position.y - exo.global_position.y) < 3.0 and absf((t.global_position - exo.eye.eye_now()).normalized().dot(exo.eye.forward())) < 0.9 else 0.0)
+	check(far < CityInside.BODY_OUT + 1.0, "What is farther away has none (the farthest is %.1f m away)" % far)
+
+func _run_through() -> void:
+	await stand(&"tower", Vector3(-16.6, 9.3, 10.5), Vector3(10, 10.8, 10.5))
+	want.move = Vector2(0, 1)
+	var most := 0; var slow := 99.0
+	for n in 130:
+		await ticks(1)
+		most = maxi(most, ins.awake.size())
+		if n > 30: slow = minf(slow, flat_speed())
+	want.move = Vector2.ZERO
+	var p := inside_of(&"tower")
+	check(p.x > 1.0 and slow > 5.0, "Desks and chairs do not stop the exo (%.1f m in 2 s, never slower than %.1f m/s)" % [p.x + 16.6, slow])
+	check(most > 12, "and they fly to the sides (%d at once)" % most)
+	check(most <= CityInside.MOST_AWAKE + 40, "but never too many at once")
+
+func _jab() -> void:
+	var kinds: Array[StringName] = [&"desk", &"cabinet", &"shelf", &"sofa", &"copier", &"vending", &"locker", &"counter"]
+	var most := 0; var said := PackedStringArray(); var tried := 0; var bits := 0
+	for k in kinds:
+		for i in near_(&"tower", Vector3(0, 13.8, 0), [k], 40.0).slice(0, 12):
+			var spot := spot_for(i, 2.4)
+			if spot == Vector3.INF: continue
+			await go_to(spot, mid(i))
+			if ins.body[i] == null or exo.aim(4.0).get("collider") != ins.body[i]: continue
+			tried += 1; var n := 0; var x := ins.at[i].origin
+			while ins.state[i] != CityInside.GONE and n < 6:
+				n += 1; look(mid(i)); await click(&"pile", 3); await ticks(28)
+			most = maxi(most, n); said.append("%s %d" % [k, n])
+			for j in range(ins._bits_from, ins.kind.size()): if ins.state[j] != CityInside.GONE and ins.at[j].origin.distance_to(x) < 8.0: bits += 1
+			break
+	check(tried >= 6 and most <= 3, "One to three jabs break a piece of furniture (%s)" % ", ".join(said))
+	check(bits >= tried * 3, "into pieces that lie about (%d)" % bits)
+
+func _hook_wall() -> void:
+	var done := 0; var tried := 0
+	for i in near_(&"tower", Vector3(0, 11.0, 0), [&"tv_wall", &"picture_a", &"picture_b", &"picture_c"], 60.0):
+		var spot := spot_for(i, 6.0)
+		if spot == Vector3.INF: continue
+		tried += 1
+		await go_to(spot, mid(i))
+		want.grapple = true; await ticks(35)
+		if ins.state[i] == CityInside.GONE or (ins.body[i] and not ins.body[i].freeze): done += 1
+		else: print("   still hangs: %s at %s, body %s, hook %s" % [ins.kind[i].id, str(ins.at[i].origin), ins.body[i], exo.grapple.state])
+		want.grapple = false; await ticks(6)
+		if tried == 3: break
+	check(tried > 0 and done == tried, "The hook tears a screen or a picture off the wall (%d of %d)" % [done, tried])
+
+func _hook_ceiling() -> void:
+	var done := 0; var tried := 0; var seen := {}
+	for i in ins._bits_from:
+		var k := ins.kind[i]
+		if k.hold != InsideKind.CEILING or seen.has(k.id) or ins.state[i] == CityInside.GONE: continue
+		var spot := spot_for(i, 6.0)
+		if spot == Vector3.INF: continue
+		await go_to(spot, mid(i))
+		if exo.aim(20.0).get("collider") != ins.body[i]: continue
+		seen[k.id] = true; tried += 1
+		if Game.args.has("show"): var see := exo.aim(20.0); print("   %s: %.1f m away, sees %s at %.1f m, its body %s" % [k.id, exo.chest().distance_to(mid(i)), see.get("collider"), exo.eye.eye_now().distance_to(see.get("position", Vector3.ZERO)), ins.body[i]])
+		want.grapple = true; await ticks(60)
+		var down := ins.state[i] == CityInside.GONE or (ins.body[i] and not ins.body[i].freeze)
+		if down: done += 1
+		else: print("   still hangs: %s of %d kg at %s, hook state %s, exo %.1f m/s" % [k.id, k.mass, str(ins.at[i].origin), exo.grapple.state, exo.velocity.length()])
+		want.grapple = false; await ticks(6)
+	check(tried > 3 and done == tried, "The hook brings down what hangs from a ceiling: lamps, clocks, signs (%d of %d)" % [done, tried])
+
+func _palm_throw() -> void:
+	await stand(&"tower", Vector3(-3.5, 23.1, 10.5), Vector3(-10.5, 24.0, 10.5), 30)
+	var foe: RigidBody3D = DUMMY.new(); place.add_child(foe)
+	foe.global_position = CityFrame.made[&"tower"].p.xf * Vector3(-13.0, 23.1, 7.4); foe.freeze = true
+	press(&"guard"); await ticks(70)
+	var n := belt.palm.held.size()
+	check(n >= 2, "The open palm takes chairs and tables (%d)" % n)
+	look(foe.global_position + Vector3.UP * 1.8); await ticks(6); look(foe.global_position + Vector3.UP * 1.8)
+	var was: float = foe.hull
+	press(&"guard", false)
+	for q in 50:
+		await ticks(1)
+		if Game.args.has("show") and q % 5 == 2: print("   throw tick %d: " % q, ins.awake.filter(func(t: InsideThing) -> bool: return t.linear_velocity.length() > 5.0).map(func(t: InsideThing) -> String: return "%s %.0f m/s %.1f m off" % [t.kind.id, t.linear_velocity.length(), t.global_position.distance_to(foe.global_position)]))
+	check(foe.hull < was - 18.0, "and thrown at a robot they hurt it (%.0f points)" % (was - foe.hull))
+	foe.queue_free(); await ticks(2)
+
+func _blast_all() -> void:
+	await stand(&"exchange", Vector3(11.0, 27.7, 11.0), Vector3(11, 28.6, -4), 40)
+	var at: Vector3 = CityFrame.made[&"exchange"].p.xf * Vector3(11, 28.6, 0.5)
+	var list: Array[int] = []
+	for i in ins._bits_from: if ins.state[i] != CityInside.GONE and not ins.kind[i].ghost and ins.at[i].origin.distance_to(at) < 5.0: list.append(i)
+	Wreck.blast(at, 6.0, 90.0, 6000.0, null); await ticks(30)
+	var moved := 0
+	for i in list: if ins.state[i] == CityInside.GONE or (ins.body[i] and ins.body[i].global_position.distance_to(ins.at[i].origin) > 0.3) or ins.awake.has(ins.body[i]): moved += 1
+	check(list.size() >= 4 and moved >= list.size() * 0.8, "A blast throws or breaks everything round it (%d of %d)" % [moved, list.size()])
+
+func _floor_goes() -> void:
+	await stand(&"tower", Vector3(10.5, 18.5, 10.0), Vector3(3.5, 19.5, 10.5), 40)
+	var x: Transform3D = CityFrame.made[&"tower"].p.xf; var hole := AABB(Vector3(-6.4, 17.6, 7.4), Vector3(5.8, 1.0, 6.0)); var list: Array[int] = []
+	for i in ins._bits_from:
+		var p := x.affine_inverse() * ins.at[i].origin
+		if ins.state[i] != CityInside.GONE and p.x > -5.7 and p.x < -1.3 and p.z > 8.1 and p.z < 12.7 and absf(p.y - 18.4) < 1.5 and ins.kind[i].hold != InsideKind.CEILING: list.append(i)
+	Wreck.crush(hole, x, 900.0, Vector3.DOWN * 4.0); await ticks(75)
+	var fell := 0
+	for i in list:
+		var y := ins.body[i].global_position.y if ins.body[i] else ins.at[i].origin.y
+		if ins.state[i] == CityInside.GONE or y < ins.at[i].origin.y - 0.5 or y < 17.9: fell += 1
+		else: print("   stays: %s at %s" % [ins.kind[i].id, str(x.affine_inverse() * ins.at[i].origin)])
+	check(list.size() >= 4 and fell == list.size(), "A floor that goes takes along what stood on it (%d of %d)" % [fell, list.size()])
+
+func _wall_goes() -> void:
+	var i := -1
+	for j in near_(&"halden", Vector3(3, 12, 0), [&"cupboard", &"mirror", &"picture_a", &"picture_b", &"picture_c"], 40.0): i = j; break
+	var x := ins.at[i]; var back := x.origin - x.basis.z * 0.1
+	exo.respawn(Transform3D(Basis.IDENTITY, back + Vector3(40, -back.y + 0.4, 40))); await ticks(10)
+	Wreck.blast(back - x.basis.z * 0.6, 2.4, 400.0, 100.0, null); await ticks(90)
+	check(ins.state[i] == CityInside.GONE or ins.hung[i] == 0 or (ins.body[i] and not ins.body[i].freeze), "A wall that goes lets go of what hung on it (%s)" % ins.kind[i].id)
+
+func _acts() -> void:
+	# the rack: robots near it stand still for a while
+	await stand(&"tower", Vector3(-7.0, 32.3, 7.4), Vector3(-10.5, 33.4, 8.7), 40)
+	var rack := near_(&"tower", Vector3(-10.5, 33.0, 8.7), [&"rack"])[0]
+	var foe: RigidBody3D = DUMMY.new(); place.add_child(foe); foe.global_position = ins.at[rack].origin + Vector3(1.0, 0.1, -3.0); foe.freeze = true; await ticks(2)
+	var shocks: Array[Hit] = []; foe.connect(&"hurt_taken", func(h: Hit) -> void: if h.kind == Hit.SHOCK: shocks.append(h))
+	ins.give_body(rack).take_hit(Hit.make(Hit.PILE, 900.0, mid(rack), Vector3.FORWARD, exo)); await ticks(10)
+	check(shocks.size() == 1 and shocks[0].stun > 0.8, "A broken server rack stuns the robot beside it, once (%d)" % shocks.size())
+	foe.queue_free()
+	# a gas bottle: a moment later it blows
+	var gas := -1
+	for j in ins._bits_from: if ins.kind[j].id == &"gas" and ins.state[j] != CityInside.GONE: gas = j; break
+	var spot := ins.at[gas].origin; exo.respawn(Transform3D(Basis.IDENTITY, spot + Vector3(30, 0.4, 0))); await ticks(4)
+	var blasts := [0]; var count := func(at: Vector3, _r: float, _a: float, _p: float, _b: Node) -> void: if at.distance_to(spot) < 3.0: blasts[0] += 1
+	Wreck.blasted.connect(count)
+	ins.give_body(gas).take_hit(Hit.make(Hit.PILE, 900.0, mid(gas), Vector3.FORWARD, exo)); await ticks(3); var at_once: int = blasts[0]; await ticks(20)
+	check(at_once == 0 and blasts[0] >= 1, "A gas bottle blows a moment after it was hit (%d)" % blasts[0])
+	Wreck.blasted.disconnect(count)
+	# the extinguisher: a jet, then quiet
+	var jet := -1
+	for j in ins._bits_from: if ins.kind[j].id == &"extinguisher" and ins.state[j] != CityInside.GONE: jet = j; break
+	var from := ins.at[jet].origin; exo.respawn(Transform3D(Basis.IDENTITY, from + Vector3(0, 0.3, 0) + ins.at[jet].basis.z * 4.0)); await ticks(20)
+	var t := ins.give_body(jet); t.take_hit(Hit.make(Hit.PILE, 60.0, mid(jet), Vector3.RIGHT, exo)); var far := 0.0; var kids := t.get_child_count()
+	for n in 200:
+		await ticks(1)
+		if ins.body[jet]: far = maxf(far, ins.body[jet].global_position.distance_to(from))
+	check(far > 3.0, "A fire extinguisher that is hit flies about (%.1f m)" % far)
+	check(ins.body[jet] == null or (ins.body[jet].burn == 0.0 and ins.body[jet].get_child_count() <= kids), "and falls silent when it is empty")
+
+func _settles() -> void:
+	await ticks(60 * 9)
+	if Game.args.has("show"): for t in ins.awake: print("   awake: %s at %s, %.2f m/s, %.2f rad/s, slow for %.1f s, may sleep %s, sleeps %s, exo %.1f m off, %d touching" % [t.kind.id, str(t.global_position.snapped(Vector3.ONE * 0.01)), t.linear_velocity.length(), t.angular_velocity.length(), t.slow_for, t.can_sleep, t.sleeping, t.global_position.distance_to(exo.global_position), PhysicsServer3D.body_get_direct_state(t.get_rid()).get_contact_count()])
+	check(ins.awake.size() <= 2, "Ten seconds later everything lies still (%d awake)" % ins.awake.size())
+	check(ins.resting.size() < 400, "and only what is near has a body (%d)" % ins.resting.size())
+
+func _cheap() -> void:
+	await stand(&"tower", Vector3(-10.5, 13.9, 0.0), Vector3(10, 14.9, 0.0), 120)
+	var a := ins.spent; await ticks(120)
+	print("   at rest: %.3f ms a tick" % ((ins.spent - a) / 120.0 / 1000.0))
+	check((ins.spent - a) / 120.0 < 600.0, "Standing in a full room costs next to nothing")
+	want.move = Vector2(0, 1); a = ins.spent; var worst := 0
+	for n in 120: var b := ins.spent; await ticks(1); worst = maxi(worst, ins.spent - b)
+	print("   running: %.3f ms a tick, the worst %.3f" % [(ins.spent - a) / 120.0 / 1000.0, worst / 1000.0])
+	check(worst < 6000, "and no tick of a run through it is long")
