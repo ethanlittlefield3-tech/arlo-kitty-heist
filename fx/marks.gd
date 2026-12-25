@@ -10,11 +10,14 @@ const KINDS := {
 	&"hole": [6, "spike_hole_a", "", 0.4], &"soot": [6, "scorch_a", "", 0.35],
 }
 const FULL := 60.0                    ## metres: further away a mark is not drawn
+const SUIT := 1 << 17                 ## The player's own arms are put on this layer: they take no marks.
 
 var _all := {}                        # name -> Array[Decal]
 var _turn := {}                       # name -> whose turn it is
 var _riding: Array[Decal] = []        # those on something that moves
 var _rng := RandomNumberGenerator.new()
+var _spared := 0
+var _spare_next := 0
 
 func _ready() -> void:
 	physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
@@ -26,7 +29,8 @@ func _ready() -> void:
 			m.texture_albedo = load(TEX + d[1] + ".png")
 			if d[2] != "":
 				m.texture_normal = load(TEX + d[2] + ".png")
-			m.normal_fade = 0.35
+			m.normal_fade = 0.55          # nothing on what stands square to it, or the picture smears
+			m.cull_mask = 0xFFFFF & ~SUIT
 			m.upper_fade = 0.6
 			m.lower_fade = 0.6
 			m.distance_fade_enabled = true
@@ -52,11 +56,21 @@ func put(kind: StringName, at: Vector3, normal: Vector3, size: float, on: Varian
 	m.modulate = Color(tint, 1.0)
 	m.albedo_mix = thick
 	m.visible = true
-	m.remove_meta(&"on") if m.has_meta(&"on") else null
+	_spare_the_suit()
 	if on is RigidBody3D and not (on as RigidBody3D).freeze or on is CharacterBody3D or on is AnimatableBody3D:
 		m.set_meta(&"on", weakref(on))
 		m.set_meta(&"at", (on as Node3D).global_transform.affine_inverse() * m.global_transform)
 		_riding.append(m)
+
+## The arms are nearer to what they strike than any wall, so a crater would be painted on them too.
+func _spare_the_suit() -> void:
+	if not is_instance_valid(Game.exo) or _spared == Game.exo.get_instance_id() and Time.get_ticks_msec() < _spare_next:
+		return
+	_spared = Game.exo.get_instance_id()
+	_spare_next = Time.get_ticks_msec() + 2000
+	for n: VisualInstance3D in Game.exo.find_children("*", "VisualInstance3D", true, false):
+		if n.layers & 1:
+			n.layers = n.layers & ~1 | SUIT
 
 func clear() -> void:
 	_riding.clear()

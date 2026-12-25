@@ -21,20 +21,21 @@ const STAND := 11.3            ## the deck's middle over the street
 const KNELT := 5.4
 const DECK := Vector3(11.0, 2.2, 13.0)
 const DECK_TOP := 1.1
-const BRACE := 7.0              ## seconds it holds the other supports tight after one is gone
+const BRACE := 8.0              ## seconds it holds the other supports tight after one is gone
 ## What its blows take from the 100 points of the exo. The big ones are always shown 0.7 s ahead or
 ## more, and never come twice within PAUSE.
 const STEP := 15.0
 const STOMP := 38.0
 const SLAM := 42.0
 const PAUSE := 1.5
+const SHAKES := 8.0             ## seconds between two openings from punches alone
 const SMALL := 18.0             ## what a big one does that comes too soon after another
 const LAMPS := 2.4              ## how bright the lamps under its house are
 const GAP := 3.0               ## from the deck to the house
 const HOUSE_AT := Vector3(0, 0, 0.6)
 const COLUMNS := Vector2(3.3, 3.7)
 const FEET := Vector2(5.7, 6.9)
-const HULL := 3200.0
+const HULL := 3500.0
 const PATIENCE := 5.0          ## seconds it leaves somebody on a roof before it walks through the house
 
 @export var walk_speed := 3.8
@@ -106,6 +107,10 @@ var _hums: Array[RefCounted] = []
 var _told := {}
 var _worker: Node             ## who last got a column out
 var _big_t := -99.0            ## when a big blow last landed
+var _heart_was := false        ## its heart was open a tick ago
+var _heart_used := false       ## this opening of it has had its heavy blow
+var _shaken_t := -99.0         ## when a round of punches last opened it
+var _hobbled := -99.0          ## when a line last held a foot
 var _brace := 0.0             ## seconds it still holds the other columns tight
 var _petals: Array[Node3D] = []
 ## How the deck and the house answer to all of it: motion/kinds/landlord.gd.
@@ -1021,11 +1026,19 @@ func _mind_heart(dt: float) -> void:
 	var open := dead or is_down() or _brace > 1.0 or act in [Do.VOLLEY, Do.STRAIN] or supports_left() <= 2 or stun_left > 0.6
 	heart_open = move_toward(heart_open, 1.0 if open else 0.0, dt * 2.2)
 	heart.weak = heart_open > 0.5
+	if not heart.weak:
+		_heart_used = false
+	elif not _heart_was and not is_open_already():
+		_say_open(&"heart", 2.0)
+	_heart_was = heart.weak
 	for i in _petals.size():
 		_petals[i].rotation.x = 1.25 * smoothstep(0.0, 1.0, heart_open)
 	var beat := pow(maxf(sin(_clock * TAU * (1.6 if is_wild() else 0.9)), 0.0), 6.0)
 	# In steps: every step is sent to every part of it.
 	glow = 0.75 + snappedf(0.65 * beat, 0.05)
+	if is_open():
+		# Out of step: every weak spot of it blinks, wherever he stands.
+		glow = 1.55 if fmod(_clock, 0.24) < 0.14 else 0.9
 	_shine.visible = heart_open > 0.05
 	_shine.light_energy = heart_open * (1.4 + 2.2 * beat)
 
@@ -1170,7 +1183,11 @@ func _part_hurt(part_hit: RobotPart, hit: Hit) -> float:
 	part_hit.armor = 0.0 if again else (0.55 if heavy else 0.25)
 	if part_hit is LandlordSupport:
 		part_hit.weak_scale = 0.0 if again else 0.35
-		(part_hit as LandlordSupport).knocked(hit.amount, hit.by)
+		# In step it holds them fast: a blow in an opening is worth three of the others.
+		var punch := hit.kind == Hit.PILE and hit.via == hit.by
+		var full := hit.heavy or hit.amount >= HEAVY_BLOW
+		var well := 1.0 if not punch else (0.2 if not full else (1.5 if is_open() else 0.5))
+		(part_hit as LandlordSupport).knocked(hit.amount * well, hit.by)
 	elif part_hit == heart:
 		if heart_open > 0.5:
 			part_hit.weak_scale = 0.0 if again else 1.8
@@ -1190,7 +1207,48 @@ func _part_hurt(part_hit: RobotPart, hit: Hit) -> float:
 		if _clock - _staggered > 7.0:
 			_stumble(hit.dir, clampf(hit.amount / 260.0, 0.6, 1.2))
 		stun(1.4)
+		if hit.via is LandlordShell and hit.by_player():
+			open_up(2.2, &"shell")
 	return lost
+
+
+# --- openings (docs/INTERFACES.md): one heavy blow for each ---------------------------------
+
+
+## It is out of step as long as its heart is open, on top of what opens every robot.
+func is_open() -> bool:
+	return is_open_already() or (not dead and heart != null and heart.weak and not _heart_used)
+
+
+func is_open_already() -> bool:
+	return super.is_open()
+
+
+## It is big: whoever caught its slam on the plate has a street to cross first.
+func open_up(seconds: float, why: StringName) -> void:
+	if why == &"stagger":
+		# A round of well timed punches shakes a house on legs now and then, not every time.
+		if _clock - _shaken_t < SHAKES or _clock - _staggered < 3.0:
+			return
+		_shaken_t = _clock
+	if why == &"guard" and not dead:
+		seconds = 2.5
+		_stumble(core.global_basis.z, 0.7)
+	super(seconds, why)
+
+
+func _use_opening() -> void:
+	super()
+	_heart_used = heart.weak
+
+
+## A foot came to the end of a cable: it has to look down, and stands open.
+func hobbled(l: LandlordLeg) -> void:
+	if dead or act == Do.KNEEL or _clock - _hobbled < 9.0:
+		return
+	_hobbled = _clock
+	_stumble(l.v, 0.6)
+	open_up(2.2, &"tied")
 
 
 func _hurt_knee(l: LandlordLeg, hit: Hit) -> void:
@@ -1316,6 +1374,9 @@ func _mind_hobble() -> void:
 		if a and b and a != b and link.cable.taut and maxf(a.v.length(), b.v.length()) > 2.0:
 			trip(link.a.pos(), Vector3.DOWN, 1.0)
 			return
+		var one := a if a else b
+		if one and a != b and (a == null or b == null) and link.cable.taut and one.v.length() > 2.0:
+			hobbled(one)
 
 
 func _leg_of(b: Variant) -> LandlordLeg:

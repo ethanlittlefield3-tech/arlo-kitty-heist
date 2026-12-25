@@ -41,15 +41,40 @@ func look(exo: Node3D, wreck: Vector3) -> void:
 		_to = wreck
 		yaw = atan2(feet.x - wreck.x, feet.z - wreck.z)
 	_at = Transform3D(Basis(Vector3.UP, yaw), feet)
-	for size: float in [1.0, 0.72, 0.5]:
-		for turn: float in [0.0, 0.4, -0.4, 0.8, -0.8, 1.25, -1.25]:
-			for side: float in [1.0, -1.0]:
-				_path.clear()
-				for p: Vector3 in [NEAR, OVER, HIGH]:
-					var q := Vector3(p.x * side, p.y, p.z) if p == NEAR else Vector3(p.x * side, p.y, p.z) * Vector3(size, size, size)
-					_path.append(_at * (Basis(Vector3.UP, turn if p != NEAR else turn * 0.5) * q))
-				if _free(exo):
-					return
+	for strict: bool in [true, false]:                 # rather a way from which the wreck can be seen
+		for size: float in [1.0, 0.72, 0.5]:
+			for turn: float in [0.0, 0.4, -0.4, 0.8, -0.8, 1.25, -1.25]:
+				for side: float in [1.0, -1.0]:
+					_path.clear()
+					for p: Vector3 in [NEAR, OVER, HIGH]:
+						var q := Vector3(p.x * side, p.y, p.z) * (1.0 if p == NEAR else size)
+						_path.append(_at * (Basis(Vector3.UP, turn if p != NEAR else turn * 0.5) * q))
+					if (not strict or _sees(exo)) and _free(exo):
+						return
+
+## Nothing hangs or stands between the last picture and what lies there.
+func _sees(node: Node3D) -> bool:
+	var to := _to + Vector3.UP * 5.0
+	for u: float in [0.65, 0.8, 1.0]:
+		var from := _point(u)
+		var aside := (to - from).cross(Vector3.UP).normalized() * 2.2
+		for off: Vector3 in [Vector3.ZERO, aside, -aside]:
+			var hit := Phys.ray(node, from + off, to + off, Layers.WORLD | Layers.LOOSE)
+			if hit and (hit.position as Vector3).distance_to(to) > 14.0:
+				return false
+	return true
+
+## What lies there burns and smokes on: the last picture is never quite still.
+func burn(exo: Node3D, wreck: Vector3) -> void:
+	if wreck == Vector3.INF:
+		return
+	for spot: Array in [[&"fire", Vector3(-2.8, 0, 2.2)], [&"fire", Vector3(3.6, 0, -1.6)], [&"smoke", Vector3(0.8, 0, 0.4)], [&"smoke", Vector3(-3.4, 0, -2.6)]]:
+		var top := wreck + (spot[1] as Vector3) + Vector3.UP * 9.0
+		var hit := Phys.ray(exo, top, top + Vector3.DOWN * 12.0, Layers.WORLD | Layers.LOOSE | Layers.ROBOTS)
+		var at := Node3D.new()
+		at.position = hit.position if hit else wreck + (spot[1] as Vector3)
+		add_child(at)
+		Fx.loop(spot[0], at)
 
 func _free(node: Node3D) -> bool:
 	var s := SphereShape3D.new()

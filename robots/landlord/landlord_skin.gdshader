@@ -6,6 +6,7 @@ shader_type spatial;
 // It is as big as a house, so the small marks come from the piece's own space: dirt in two sizes,
 // rain running down its sides, weld seams on the bare hull and brick courses on the red.
 render_mode diffuse_burley, specular_schlick_ggx;
+#include "res://look/light.gdshaderinc"
 
 uniform sampler2D mask : filter_linear_mipmap_anisotropic, repeat_disable, hint_default_white;
 uniform sampler2D grime : filter_linear_mipmap_anisotropic, repeat_enable, hint_default_white;
@@ -86,4 +87,5 @@ void fragment() {
 			* (glow * glow_energy);
 	vec3 lamp = lamp_color * (lamp_energy * step(0.02, glow));
 	EMISSION = v_code.g * mix(weak, lamp, v_code.b) + vec3(1.0, 0.82, 0.6) * flash * 1.2;
+	LOOK_LIGHT;
 }

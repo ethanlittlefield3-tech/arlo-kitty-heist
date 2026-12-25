@@ -1,6 +1,7 @@
 extends Node3D
 ## A look at every car, for scripts/shot.sh: new, and with --rip everything that comes off held
 ## beside it (--dent: after a blow). --burnt: the back row has blown up.
+## --dust=0.7: a house came down beside them.
 ## --flat: a roller went over the back row, and is on its way over the front one.
 func _ready() -> void:
 	var y: Node3D = (load("res://core/standins/yard.gd") as GDScript).new()
@@ -45,6 +46,9 @@ func _ready() -> void:
 			c.flatten(c.global_transform * Vector3(0, 1, -3), c.global_basis.z)
 			c.set_physics_process(false)
 			c._whole.set_instance_shader_parameter(&"roll", Vector4(c._way.x, c._way.y, c._way.z, 0.2))
+	if Game.args.has("dust"):
+		for c: BigCar in get_tree().get_nodes_in_group(&"car"):
+			c.dust(float(Game.args.dust))
 	if Game.args.has("burnt"):
 		await get_tree().physics_frame
 		for c: BigCar in get_tree().get_nodes_in_group(&"car"):

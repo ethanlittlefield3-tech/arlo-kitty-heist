@@ -216,6 +216,8 @@ func _ready_robot() -> void:
 	_joint.node_b = _joint.get_path_to(bag)
 	for i in 4:
 		_new_bomb(i, 1.0)
+	opened.connect(func(_why: StringName, _s: float) -> void: _lock_rack(false))
+	closed_up.connect(func(_used: bool) -> void: _lock_rack(true))
 	part_broken.connect(func(p: RobotPart) -> void:
 		for b: Variant in _spared:
 			if is_instance_valid(b):
@@ -224,6 +226,16 @@ func _ready_robot() -> void:
 	_loop = Fx.loop(&"balloon_loop", core)
 	for i in 2:
 		_reach(i, _hands[i])
+
+
+## Thrown out of step it can not hold its bombs: the player's palm takes them off the rack.
+func _lock_rack(on: bool) -> void:
+	for b in bombs:
+		if is_instance_valid(b):
+			if on:
+				b.set_meta(&"no_palm", true)
+			else:
+				b.remove_meta(&"no_palm")
 
 
 func bomb_count() -> int:
@@ -408,6 +420,8 @@ func _new_bomb(i: int, slide: float) -> void:
 			o.add_collision_exception_with(b)
 	_spared.append(b)
 	b.went_off.connect(_rack_blast.bind(b))
+	if not is_open():
+		b.set_meta(&"no_palm", true)         # its clamps hold: until it is thrown out of step
 	bombs[i] = b
 	mass_total += b.mass
 	_slide[i] = slide

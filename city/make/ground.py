@@ -1,5 +1,5 @@
 """The streets, drawn from above: 260 x 260 m, north up. Same numbers as city/plan/layout.gd.
-ground_marks: R white paint, G yellow paint, B tar, patches, tyre marks. ground_kind: R dirt, G puddles, B worn concrete."""
+ground_marks: R white paint, G yellow paint, B tar, patches, tyre marks. (Puddles, damp and mud: wet.py.)"""
 import os, sys, math, numpy as np
 os.environ['N'] = '1024'
 from PIL import Image, ImageDraw, ImageFont, ImageFilter
@@ -107,7 +107,4 @@ wear = big(3, 4, 500, .55); fine = np.tile(T.noise(9, 60, 510, .25), (4, 4)); so
 paint = np.clip(1.02 + .32 * wear + .42 * fine - .10 * soft, 0, 1); q[0] *= paint; q[1] *= paint
 stain = np.clip(big(21, 6, 120, 1.0) - .62, 0, 1) * .55
 Image.fromarray((np.clip(np.stack([q[0], q[1], np.clip(q[2] + stain, 0, 1)], -1), 0, 1) * 255).astype(np.uint8)).save(OUT + '/ground_marks.webp', quality=88, method=4)
-M = 1024
-pud = big(31, 3, 70, 1.25)[::4, ::4]; pud = np.clip((pud - .50) * 3.2, 0, 1)
-Image.fromarray((np.stack([np.clip(.5 + .5 * soft[::4, ::4], 0, 1), pud, np.clip(.5 + .5 * wear[::4, ::4], 0, 1)], -1) * 255).astype(np.uint8)).save(OUT + '/ground_kind.png')
 Image.open(OUT + '/ground_marks.webp').resize((1400, 1400), Image.LANCZOS).save('/tmp/marks.jpg')

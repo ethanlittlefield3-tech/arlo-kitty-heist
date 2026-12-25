@@ -327,9 +327,25 @@
 "lufs": -24.0,
 "ch": 1
 },
+"city/canvas": {
+"stamp": "f294010be370",
+"n": 4,
+"loop": false,
+"seconds": 0.899,
+"lufs": -19.0,
+"ch": 1
+},
 "city/car_alarm": {
 "stamp": "2630dcc64db3",
 "n": 3,
+"loop": true,
+"seconds": 2.4,
+"lufs": -18.0,
+"ch": 1
+},
+"city/extinguisher": {
+"stamp": "fa41ba77e628",
+"n": 1,
 "loop": true,
 "seconds": 2.4,
 "lufs": -18.0,
@@ -349,6 +365,22 @@
 "loop": false,
 "seconds": 1.23,
 "lufs": -15.4,
+"ch": 1
+},
+"city/skid": {
+"stamp": "7e693502dfdf",
+"n": 1,
+"loop": true,
+"seconds": 4.0,
+"lufs": -17.4,
+"ch": 1
+},
+"city/strings": {
+"stamp": "c337040bac47",
+"n": 3,
+"loop": false,
+"seconds": 3.373,
+"lufs": -15.0,
 "ch": 1
 },
 "city/train_brake": {
@@ -560,11 +592,11 @@
 "ch": 1
 },
 "exo/pile_hit": {
-"stamp": "31da59811ff9",
+"stamp": "e3a224219173",
 "n": 6,
 "loop": false,
-"seconds": 1.5,
-"lufs": -11.2,
+"seconds": 1.399,
+"lufs": -11.6,
 "ch": 1
 },
 "exo/pile_latch": {
@@ -576,18 +608,18 @@
 "ch": 1
 },
 "exo/pile_ram": {
-"stamp": "59973743a07e",
+"stamp": "cc4549be5b46",
 "n": 4,
 "loop": false,
-"seconds": 2.382,
-"lufs": -9.8,
+"seconds": 2.304,
+"lufs": -10.0,
 "ch": 1
 },
 "exo/pile_tail": {
 "stamp": "450a1f504e04",
 "n": 3,
 "loop": false,
-"seconds": 2.584,
+"seconds": 2.17,
 "lufs": -22.0,
 "ch": 2
 },
@@ -595,7 +627,7 @@
 "stamp": "34753a621c97",
 "n": 3,
 "loop": false,
-"seconds": 2.222,
+"seconds": 1.967,
 "lufs": -20.0,
 "ch": 2
 },
@@ -712,11 +744,11 @@
 "ch": 1
 },
 "exo/spike_set": {
-"stamp": "22f967b44057",
+"stamp": "fab32357e6ca",
 "n": 4,
 "loop": false,
 "seconds": 0.87,
-"lufs": -15.3,
+"lufs": -15.6,
 "ch": 1
 },
 "exo/strain": {
@@ -1448,11 +1480,11 @@
 "ch": 1
 },
 "robots/blocked": {
-"stamp": "2e9d9410e6b2",
+"stamp": "a483f4b8616c",
 "n": 6,
 "loop": false,
-"seconds": 0.217,
-"lufs": -21.2,
+"seconds": 0.27,
+"lufs": -20.7,
 "ch": 1
 },
 "robots/bullet_hit": {
@@ -1576,35 +1608,35 @@
 "ch": 1
 },
 "robots/die": {
-"stamp": "3f5f6afb6f57",
+"stamp": "68f5038ed386",
 "n": 4,
 "loop": false,
-"seconds": 2.421,
-"lufs": -14.6,
+"seconds": 2.029,
+"lufs": -14.3,
 "ch": 1
 },
 "robots/die_big": {
-"stamp": "6b097436d4b3",
+"stamp": "02c14680f984",
 "n": 2,
 "loop": false,
-"seconds": 4.788,
-"lufs": -13.1,
+"seconds": 4.695,
+"lufs": -13.0,
 "ch": 1
 },
 "robots/die_far": {
-"stamp": "301f3f902ad8",
+"stamp": "53939405046b",
 "n": 2,
 "loop": false,
-"seconds": 4.613,
+"seconds": 4.401,
 "lufs": -18.0,
 "ch": 1
 },
 "robots/die_small": {
-"stamp": "a78f80ffdbbf",
+"stamp": "e5c3f08a94a1",
 "n": 5,
 "loop": false,
-"seconds": 0.901,
-"lufs": -15.8,
+"seconds": 0.929,
+"lufs": -16.1,
 "ch": 1
 },
 "robots/gun_far": {
@@ -1616,19 +1648,19 @@
 "ch": 1
 },
 "robots/hit": {
-"stamp": "74e8bd5734b9",
+"stamp": "7fe937ab9671",
 "n": 6,
 "loop": false,
-"seconds": 0.622,
-"lufs": -18.4,
+"seconds": 0.811,
+"lufs": -16.6,
 "ch": 1
 },
 "robots/hit_big": {
-"stamp": "83156a184321",
+"stamp": "a6c564aa00eb",
 "n": 3,
 "loop": false,
-"seconds": 1.033,
-"lufs": -15.8,
+"seconds": 0.797,
+"lufs": -15.9,
 "ch": 1
 },
 "robots/hornet_crash": {
@@ -1879,19 +1911,43 @@
 "lufs": -22.0,
 "ch": 1
 },
+"robots/open": {
+"stamp": "253bd818d00b",
+"n": 3,
+"loop": false,
+"seconds": 1.2,
+"lufs": -13.8,
+"ch": 1
+},
+"robots/open_hit": {
+"stamp": "a50a89fe288d",
+"n": 3,
+"loop": false,
+"seconds": 2.741,
+"lufs": -11.3,
+"ch": 1
+},
+"robots/open_on": {
+"stamp": "ed8638412882",
+"n": 1,
+"loop": true,
+"seconds": 3.0,
+"lufs": -21.1,
+"ch": 1
+},
 "robots/part_off": {
-"stamp": "94ff09180db6",
+"stamp": "b56bd1b40f44",
 "n": 4,
 "loop": false,
-"seconds": 1.375,
-"lufs": -15.6,
+"seconds": 1.594,
+"lufs": -15.0,
 "ch": 1
 },
 "robots/part_off_big": {
-"stamp": "9fc70e54cb0f",
+"stamp": "21e09692a2b5",
 "n": 2,
 "loop": false,
-"seconds": 2.25,
+"seconds": 2.253,
 "lufs": -14.0,
 "ch": 1
 },
@@ -1984,7 +2040,7 @@
 "ch": 1
 },
 "robots/stagger": {
-"stamp": "91b6b3d48439",
+"stamp": "11d7a6dc49d7",
 "n": 4,
 "loop": false,
 "seconds": 1.6,
@@ -2048,11 +2104,147 @@
 "ch": 1
 },
 "robots/weak": {
-"stamp": "0a32cb28c1b4",
+"stamp": "15c50f455d44",
 "n": 6,
 "loop": false,
-"seconds": 0.701,
-"lufs": -16.5,
+"seconds": 0.48,
+"lufs": -17.7,
+"ch": 1
+},
+"scenes/arm": {
+"stamp": "410bae1887f7",
+"n": 1,
+"loop": false,
+"seconds": 0.905,
+"lufs": -18.0,
+"ch": 1
+},
+"scenes/boot": {
+"stamp": "29a7a90951a3",
+"n": 1,
+"loop": false,
+"seconds": 2.1,
+"lufs": -21.0,
+"ch": 1
+},
+"scenes/breath": {
+"stamp": "672ef9c0b7d6",
+"n": 1,
+"loop": false,
+"seconds": 2.61,
+"lufs": -25.0,
+"ch": 1
+},
+"scenes/clamp": {
+"stamp": "572f53a99858",
+"n": 1,
+"loop": false,
+"seconds": 0.7,
+"lufs": -15.6,
+"ch": 1
+},
+"scenes/crack": {
+"stamp": "0d7fa8255c3c",
+"n": 2,
+"loop": false,
+"seconds": 1.72,
+"lufs": -11.0,
+"ch": 2
+},
+"scenes/down": {
+"stamp": "e95d5fb31ec3",
+"n": 2,
+"loop": false,
+"seconds": 2.015,
+"lufs": -11.0,
+"ch": 1
+},
+"scenes/drop": {
+"stamp": "efec546eeb40",
+"n": 1,
+"loop": false,
+"seconds": 1.454,
+"lufs": -12.0,
+"ch": 1
+},
+"scenes/field_off": {
+"stamp": "8b0d513ba58b",
+"n": 1,
+"loop": false,
+"seconds": 4.0,
+"lufs": -18.0,
+"ch": 2
+},
+"scenes/letter": {
+"stamp": "18d0f35f45de",
+"n": 6,
+"loop": false,
+"seconds": 1.676,
+"lufs": -13.0,
+"ch": 1
+},
+"scenes/open": {
+"stamp": "b9cec0da5101",
+"n": 1,
+"loop": false,
+"seconds": 4.171,
+"lufs": -10.0,
+"ch": 2
+},
+"scenes/plate": {
+"stamp": "df275d6be649",
+"n": 3,
+"loop": false,
+"seconds": 0.516,
+"lufs": -17.1,
+"ch": 1
+},
+"scenes/rise": {
+"stamp": "5b9ee04194f6",
+"n": 1,
+"loop": false,
+"seconds": 4.105,
+"lufs": -11.5,
+"ch": 2
+},
+"scenes/saw": {
+"stamp": "4843cf89456a",
+"n": 1,
+"loop": true,
+"seconds": 3.0,
+"lufs": -19.0,
+"ch": 1
+},
+"scenes/suit_open": {
+"stamp": "c68b3b95e9ff",
+"n": 1,
+"loop": false,
+"seconds": 1.296,
+"lufs": -18.0,
+"ch": 1
+},
+"scenes/suit_shut": {
+"stamp": "fcecbebe25fe",
+"n": 1,
+"loop": false,
+"seconds": 1.378,
+"lufs": -14.0,
+"ch": 1
+},
+"scenes/swell": {
+"stamp": "768c98ab8cc3",
+"n": 1,
+"loop": false,
+"seconds": 3.138,
+"lufs": -14.0,
+"ch": 1
+},
+"scenes/visor": {
+"stamp": "8c0fc819641c",
+"n": 1,
+"loop": false,
+"seconds": 0.594,
+"lufs": -20.0,
 "ch": 1
 },
 "ui/back": {

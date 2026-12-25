@@ -110,6 +110,9 @@ func _through() -> void:
 		rings[next + 1].light_up(0.3)
 	Hud.task("", rings[next])
 
+func hint() -> Array:
+	return [&"grapple", "Hook and swing"] if next < 2 else []
+
 func tally() -> Array[String]:
 	return [ChallengeList.clock(clock), "%d / %d" % [next, rings.size()]]
 

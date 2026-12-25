@@ -251,6 +251,7 @@ func _limits() -> void:
 		things.append(box(Vector3(-13.5 + i * 3.0, 0.5, -18), Vector3.ONE, 200.0))
 	await ticks(20)
 	for i in 9:
+		belt.charges = GadgetBelt.CHARGES
 		await _link(things[i].global_position, things[i + 1].global_position)
 	check(belt.tether.links.size() == Tether.MOST, "At most %d cables: the oldest goes first" % Tether.MOST)
 	things[5].queue_free()
@@ -272,7 +273,7 @@ func _quick() -> void:
 	await tap(&"tether", 1)
 	look(b.global_position)
 	await tap(&"tether", 1)
-	check(belt.tether.ready01() == 1.0, "The tether is ready again at once")
+	check(belt.tether.ready_in() == 0.0 and belt.tether.pays(), "The tether is ready again at once")
 	await ticks(30)
 	check(belt.tether.links.size() == 1, "Two quick presses tie two things (%d)" % belt.tether.links.size())
 	var ways := {}

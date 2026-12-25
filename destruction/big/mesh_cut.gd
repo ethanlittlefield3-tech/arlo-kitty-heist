@@ -31,10 +31,23 @@ static func points(m: Mesh) -> int:
 	return (m as ArrayMesh).surface_get_array_len(0)
 
 
-static func mesh(a: Array, mat: Material) -> ArrayMesh:
+## How rough a simpler shape may be, in metres: the first comes in at about 40 m, the second at
+## about 90 m (at 1080p; the engine works it out for each thing by itself).
+const ROUGH: Array[float] = [0.06, 0.14]
+
+## `simpler`: other lists of triangles on the same points, for looking at it from afar.
+static func mesh(a: Array, mat: Material, simpler: Array = []) -> ArrayMesh:
 	Loading.go_on()                  # the loading picture gets its turn; nothing in play
 	var m := ArrayMesh.new()
-	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a)
+	var from_afar := {}
+	var all: int = a[Mesh.ARRAY_INDEX].size() if a[Mesh.ARRAY_INDEX] != null else 0
+	for k in simpler.size():
+		var fewer: PackedInt32Array = simpler[k]
+		if not fewer.is_empty() and fewer.size() < all:      # what is no simpler the engine refuses
+			from_afar[ROUGH[k]] = fewer
+	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a, [], from_afar)
+	if simpler:
+		m.set_meta(&"simpler", simpler)
 	m.surface_set_material(0, mat)
 	m.set_meta(&"arrays", a)
 	return m
@@ -50,6 +63,7 @@ static func _bare(a: Array) -> void:
 ## Takes what lies inside all the `planes` (their fronts point out) out of `a`. `mine` says
 ## which triangles are asked at all: (kind, a, b, c, normal) -> bool. `a` keeps the rest; the answer is
 ## what was cut out. `most`: look at no more than so many triangles, from the start of the mesh.
+## Seats and what else is inside (`BigShape.inside`) is never cut: it stays in the car.
 static func take(a: Array, planes: Array[Plane], area: AABB, mine: Callable, most := 1 << 30) -> Array:
 	Loading.go_on()
 	_bare(a)
@@ -77,7 +91,7 @@ static func take(a: Array, planes: Array[Plane], area: AABB, mine: Callable, mos
 		if (p0.x < lo.x and p1.x < lo.x and p2.x < lo.x) or (p0.x > hi.x and p1.x > hi.x and p2.x > hi.x) \
 				or (p0.z < lo.z and p1.z < lo.z and p2.z < lo.z) or (p0.z > hi.z and p1.z > hi.z and p2.z > hi.z) \
 				or (p0.y < lo.y and p1.y < lo.y and p2.y < lo.y) or (p0.y > hi.y and p1.y > hi.y and p2.y > hi.y) \
-				or not mine.call(int(u[i0].x + 0.5), p0, p1, p2, n[i0]):
+				or u[i0].y < 0.0 or not mine.call(int(u[i0].x + 0.5), p0, p1, p2, n[i0]):
 			continue
 		# A corner of the polygon is [place, weight of 1, weight of 2].
 		var poly := [[p0, 0.0, 0.0], [p1, 1.0, 0.0], [p2, 0.0, 1.0]]

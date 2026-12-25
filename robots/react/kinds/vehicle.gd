@@ -30,12 +30,6 @@ func _more(dt: float) -> void:
 	_mind_spikes(dt)
 
 
-## Calls something that only this machine can do, if it can.
-func _call(what: StringName, args: Array) -> void:
-	if robot.has_method(what):
-		robot.callv(what, args)
-
-
 ## A spike through something that turns.
 func _mind_spikes(dt: float) -> void:
 	for s in _spikes():

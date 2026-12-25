@@ -33,7 +33,9 @@ var speed := 0.0              ## How fast it was going, for sound and sparks.
 var by: Node = null           ## Who did it: the exo or a robot.
 var via: Node = null          ## What touched: a thrown car, a bomb, a falling floor.
 var shape := -1               ## Which shape of the collider, from the ray hit, when known.
+var heavy := false            ## A blow somebody took time for: a full ram, a driven spike, a timed third punch.
 var broke := false            ## Answer: something broke, came off or died of this blow.
+var in_opening := false       ## Answer: it was a heavy blow and the robot stood open (docs/INTERFACES.md, "Openings").
 
 static func make(a_kind: StringName, a_amount: float, a_at: Vector3, a_dir := Vector3.ZERO,
 		a_by: Node = null, a_via: Node = null, a_push := 0.0, a_stun := 0.0) -> Hit:

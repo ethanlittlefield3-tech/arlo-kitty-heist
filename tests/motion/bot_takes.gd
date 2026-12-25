@@ -25,6 +25,23 @@ func take_stun(f: Node) -> void:
 	f.lead = 1.0
 	f.at(0.0, func() -> void: f.bot.stun(1.4))
 
+## The timed third punch throws it out of step: it stands open for `--secs=1.4`. With `--ram=1.0`
+## a full ram goes through it that long after.
+func take_open(f: Node) -> void:
+	f.lead = 1.0
+	var secs := float(str(Game.args.get("secs", "1.4")))
+	f.bot.max_hull = 9000.0
+	f.bot.hull = 9000.0
+	f.at(0.0, func() -> void:
+		f.strike(&"core", 70.0, Vector3(0.1, 0, 1), 6000.0)
+		f.bot.open_up(secs, &"stagger")
+		f.bot.push(Vector3(0, 0, 1) * minf(f.bot.push_mass() * 1.6, 42000.0), f.bot.center()))
+	if Game.args.has("ram"):
+		f.at(float(str(Game.args.ram)), func() -> void:
+			f.strike(&"core", 150.0, Vector3(0.1, 0, 1), 11000.0)
+			f.bot.call(&"_use_opening")
+			f.bot.push(Vector3(0, 0, 1) * minf(f.bot.push_mass() * 3.4, 42000.0), f.bot.center()))
+
 func take_strain(f: Node) -> void:
 	f.lead = 1.0
 	f.at(0.0, func() -> void: _every_tick(f, 1.4, func() -> void: f.bot.motion.strain(Vector3(14, 2, -4), 1.0)))
@@ -33,9 +50,11 @@ func take_haul(f: Node) -> void:
 	f.lead = 1.0
 	f.follow = false
 	f.from_bot = Vector3(0, 3, -17)
-	f.at(0.0, func() -> void: f.pull_to = Vector3(5, 9, 0))
-	f.at(0.8, func() -> void: f.pull_to = Vector3(-7, 9, 0))
-	f.at(1.6, func() -> void: f.pull_to = Vector3(7, 8, 0))
+	# `--up=0` for a robot that is up there already.
+	var up := float(str(Game.args.get("up", "7")))
+	f.at(0.0, func() -> void: f.pull_to = f.start + Vector3(5, up, 0))
+	f.at(0.8, func() -> void: f.pull_to = f.start + Vector3(-7, up, 0))
+	f.at(1.6, func() -> void: f.pull_to = f.start + Vector3(7, up, 0))
 
 func take_die(f: Node) -> void:
 	f.lead = 1.0
@@ -51,6 +70,27 @@ func take_fly(f: Node) -> void:
 	f.lead = 1.0
 	f.at(0.0, func() -> void: f.bot.set(&"fly_to", Vector3(12, 9, 0)))
 	f.at(1.2, func() -> void: f.bot.set(&"fly_to", Vector3(0, 9, -10)))
+
+## A robot of the air does one of its own things: `--act=1` is the number of it in its list
+## (`Do` of the Hornet, `Mind` of the Magpie, `Doing` of the Kites, `Mode` of the Balloonist).
+func take_act(f: Node) -> void:
+	f.lead = float(str(Game.args.get("lead", "1.5")))
+	var what := int(str(Game.args.get("act", "1")))
+	f.at(0.0, func() -> void:
+		for how: StringName in [&"attack", &"go", &"_begin"]:
+			if f.bot.has_method(how):
+				f.bot.call(how, what)
+				return)
+
+## Parts come off: `--lose=PodFL,PodBR`, half a second apart.
+func take_lose(f: Node) -> void:
+	f.lead = 1.0
+	var t := 0.0
+	for id in str(Game.args.get("lose", "")).split(",", false):
+		f.at(t, func() -> void:
+			if f.bot.has(StringName(id)):
+				f.bot.part(StringName(id)).break_off(Vector3.UP * 60.0))
+		t += 0.5
 
 func _every_tick(f: Node, seconds: float, what: Callable) -> void:
 	var end: float = f.clock + seconds

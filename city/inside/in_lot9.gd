@@ -17,6 +17,7 @@ static func _yard(q: InsideRooms) -> void:
 	q.put(&"mixer", -10.6, 8.4, 0.6); q.put(&"mixer", -8.6, 10.6, 2.0); q.put(&"cement", -12.6, 9.6, 0.1); q.put(&"cement", -12.6, 11.0, -0.1); q.put(&"cement", -11.2, 12.4, 0.3); q.put(&"barrow", -8.8, 7.6, 1.4); q.put(&"tank", -12.6, 6.6)
 	q.line(&"blocks", 9.6, 12.4, 3, 1.5); q.put(&"blocks", 12.4, 9.4, PI / 2); q.put(&"sheets", 4.2, 12.2, 0.1); q.put(&"sheets", 4.4, 9.0, -0.2); q.put(&"rebar", -4.4, 12.4); q.put(&"rebar", -4.2, 11.6, 0.05); q.put(&"rebar", -4.6, 10.9, -0.04)
 	q.line(&"loo", -12.7, -11.6, 3, 1.25, PI / 2); q.put(&"tank", -12.5, -7.6); q.put(&"worklight", -6.2, 9.4, 2.4); q.put(&"worklight", 8.4, 6.6, 3.6); q.put(&"gas", 12.8, 6.4, -PI / 2); q.put(&"gas", 12.8, 5.6, -PI / 2); q.put(&"compressor", 10.4, 6.0, 0.4)
+	q.put(&"forklift", 1.6, 9.8, 2.6, T.MUSTARD); q.put(&"pallets", 6.8, 12.0, 0.1); q.put(&"pallets", 6.9, 9.6, 1.6); q.heap(&"crate", -1.4, 9.6, 3, 1.0); q.lamps(&"bulbs", -7.0, -10.5, 2, 7.0, 0.0, Color.WHITE, 4.1); q.put(&"crate", 6.0, -6.4, 0.2); q.put(&"crate", 6.2, -5.1, -0.1)
 	# the office on site
 	q.put(&"desk", -9.4, -12.4, 0.0); q.put(&"chair", -9.6, -11.4, PI, T.ORANGE); q.put(&"board", -6.6, -12.6, 0.2); q.put(&"cooler", -7.8, -13.0); q.line(&"locker", -3.4, -13.1, 3, 1.22, 0.0, T.ORANGE); q.cafe_table(-4.4, -9.6, 4, T.ORANGE); q.put(&"heater", -8.6, -9.4, 0.6)
 	q.put(&"scaffold", 10.4, -12.6); q.put(&"scaffold", 7.9, -12.6); q.put(&"scaffold", 12.8, -9.6, PI / 2); q.heap(&"cone", 9.0, 2.6, 4, 1.2); q.put(&"toolchest", 9.8, -4.0, PI / 2); q.put(&"paint", 9.6, -6.2, PI / 2); q.put(&"extinguisher", 8.0, 0.8)
@@ -26,6 +27,7 @@ static func _floor(q: InsideRooms, l: int) -> void:
 	for i in 4: for k in 4:
 		if open(l, i, k): continue
 		var m := q.f.mid(i, k); var x := m.x; var z := m.z
+		if not open(l + 1, i, k) and (i + k * 2 + l) % 3 == 0: q.hang(&"bulbs", x, z + 2.2, 0.0, Color.WHITE, 4.1)
 		if l < 5:
 			# props under the slab above, where there is one
 			if not open(l + 1, i, k) and (i + k + l) % 2 == 0: for a in [-2.0, 2.0]: for b in [-2.2, 0.0, 2.2]: if r.randf() < 0.85: q.put(&"prop", x + a, z + b)

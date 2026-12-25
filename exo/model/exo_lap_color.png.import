@@ -2,21 +2,22 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://bfwj7uuwf8nxy"
-path="res://.godot/imported/sparks.png-c8d4c2dc8f03988cb2928581d5d99b77.ctex"
+uid="uid://xfrvx283ir5"
+path.bptc="res://.godot/imported/exo_lap_color.png-5f69d3964e37642aea47eda72f4f4962.bptc.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc"],
+"vram_texture": true
 }
 
 [deps]
 
-source_file="res://fx/tex/sparks.png"
-dest_files=["res://.godot/imported/sparks.png-c8d4c2dc8f03988cb2928581d5d99b77.ctex"]
+source_file="res://exo/model/exo_lap_color.png"
+dest_files=["res://.godot/imported/exo_lap_color.png-5f69d3964e37642aea47eda72f4f4962.bptc.ctex"]
 
 [params]
 
-compress/mode=0
-compress/high_quality=false
+compress/mode=2
+compress/high_quality=true
 compress/high_quality_mode=0
 compress/lossy_quality=0.7
 compress/uastc_level=0

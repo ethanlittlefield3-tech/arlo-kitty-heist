@@ -19,6 +19,7 @@ const SHOT_CONE := 0.85
 const MOST := 6                ## pieces
 const LOAD := 1900.0           ## kilograms in all, so one car, or a few pieces of wall
 const ROBOT_MOST := 330.0      ## kilograms: a kite, a crawler, a drone
+const ROBOT_QUICK := 150.0     ## kilograms: a living one over this comes only while it stands open
 const TUG := 3.0               ## m/s² it drags at a robot of a ton that is too heavy to come
 const TUG_REACH := 20.0        ## metres until it slips off that one
 const HOLE := 0.5              ## metres free round the crosshair
@@ -28,6 +29,7 @@ const RIPPLE := 0.04           ## seconds between two throws
 const UP_TIME := 1.4           ## seconds after a slam in which what it threw up is easy to take
 const UP_REACH := 9.0
 const UP_CONE := 1.45          ## radians: from the sides too
+const JAMMED := 2.4            ## seconds a robot stands open after a shot that you threw back at it
 
 
 class Held extends RefCounted:
@@ -69,6 +71,7 @@ var _charge := 0.0             ## what the plate has stored, a tick ago
 var _throwing: Array[Held] = []
 var _next := 0.0
 var _sent := {}                ## what was just thrown is not caught again -> seconds
+var _shots := {}               ## rockets and bombs on their way back -> seconds to go on looking
 var _ghosts := {}              ## let go and still going through us -> seconds
 ## Who goes through whom: body -> {id at the physics server: the other}. The palm keeps this itself:
 ## the engine cannot name one that is gone, and a drum may burst in the air.
@@ -112,6 +115,7 @@ func hold(down: bool) -> void:
 
 ## Throws one of them, the heaviest, and keeps the rest. False when the hand is empty.
 func throw_one() -> bool:
+	_miss_what_is_gone()
 	if held.is_empty():
 		return false
 	var best := held[0]
@@ -216,6 +220,8 @@ func _physics_process(delta: float) -> void:
 		_sent[body] -= delta
 		if _sent[body] <= 0.0 or not is_instance_valid(body):
 			_sent.erase(body)
+	if not _shots.is_empty():
+		_mind_shots(delta)
 	_throw_next(delta)
 	_up = maxf(_up - delta, 0.0)
 	if held.is_empty() and not on:
@@ -232,9 +238,7 @@ func _physics_process(delta: float) -> void:
 			_look_for_more()
 	if tug:
 		_drag(delta)
-	for h in held.duplicate():
-		if not _still_there(h):
-			held.erase(h)
+	_miss_what_is_gone()
 	_carry(held, delta)
 	if _loop:
 		_loop.level = clampf(0.25 + weight() / LOAD, 0.0, 1.0) if not held.is_empty() else 0.0
@@ -330,7 +334,8 @@ func _in_sight() -> Array[Node3D]:
 			continue
 		var kg := Phys.mass(body)
 		var score := far * 0.5 + off * 26.0
-		if GadgetKit.robot_of(body) and kg > ROBOT_MOST:
+		var robot := GadgetKit.robot_of(body)
+		if robot and (kg > ROBOT_MOST or (kg > ROBOT_QUICK and robot.has_method(&"is_open") and not robot.call(&"is_open"))):
 			if score < heavy_score and _clear(xf.origin, mid, body):
 				heavy_score = score
 				_heavy = body
@@ -456,6 +461,12 @@ func _take(body: Node3D, shot: bool) -> Held:
 	GadgetKit.tell(body, exo, &"palm", true)
 	caught.emit(body)
 	return h
+
+
+func _miss_what_is_gone() -> void:
+	for h in held.duplicate():
+		if not _still_there(h):
+			held.erase(h)
 
 
 func _still_there(h: Held) -> bool:
@@ -611,7 +622,7 @@ func _throw(h: Held) -> void:
 	# A rocket flies straight, a stone does not.
 	var heart := GadgetKit.heart(h.body) as RigidBody3D
 	var falls := heart.gravity_scale if heart and not h.shot else 0.0
-	var v := GadgetKit.throw_at(exo, from, fast, skip, GadgetKit.gravity() * falls) + ve * 0.25
+	var v := GadgetKit.throw_at(exo, from, fast, skip, GadgetKit.gravity() * falls, h.body) + ve * 0.25
 	GadgetKit.mine(h.body, exo)
 	if h.way != &"":
 		GadgetKit.way(h.body, h.way, 3.0)
@@ -619,6 +630,7 @@ func _throw(h: Held) -> void:
 	_sent[h.body] = 1.2
 	if h.shot and h.body.has_method(&"thrown"):
 		h.body.call(&"thrown", exo, v)
+		_shots[h.body] = 4.0
 	else:
 		GadgetKit.shove(h.body, v - GadgetKit.speed(h.body))
 		var rb := h.body as RigidBody3D
@@ -629,6 +641,23 @@ func _throw(h: Held) -> void:
 	if exo.has_method(&"kick"):
 		exo.call(&"kick", -v.normalized() * clampf(h.kg / 450.0, 0.15, 2.6))
 	threw.emit(h.body)
+
+
+## A shot thrown back jams the robot it strikes: that one stands open for a moment. It has to be asked
+## a step ahead, the shot is gone the moment it touches.
+func _mind_shots(delta: float) -> void:
+	for k: Variant in _shots.keys():
+		_shots[k] -= delta
+		if not is_instance_valid(k) or not k.is_inside_tree() or k.collision_layer == 0 or _shots[k] <= 0.0:
+			_shots.erase(k)
+			continue
+		var step := GadgetKit.speed(k) * delta
+		for body in Phys.around(self, GadgetKit.middle(k) + step, step.length() * 0.6 + 0.5, Layers.ROBOTS, 4):
+			var who := GadgetKit.robot_of(body)
+			if who:
+				GadgetKit.open_up(who, JAMMED, &"jam")
+				_shots.erase(k)
+				break
 
 
 func _free(h: Held) -> void:

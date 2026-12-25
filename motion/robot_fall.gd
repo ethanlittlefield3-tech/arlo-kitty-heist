@@ -68,7 +68,11 @@ func _begin(hit: Hit) -> void:
 		_go(Phase.BUCKLE)
 	else:
 		_smoke = Fx.loop(&"robot_burn", core, core.center_of_mass)
-		_go(Phase.SPIN)
+		if robot.motion.spins:
+			_go(Phase.SPIN)
+		else:
+			_go(Phase.TUMBLE)
+			core.angular_velocity = core.angular_velocity * 0.5 + _axis * randf_range(1.6, 2.6) + core.global_basis.y * _spin * 0.8
 
 
 func _go(to: Phase) -> void:
@@ -136,6 +140,7 @@ func tick(dt: float) -> bool:
 			p.goal = p.holder.goal * p.rest
 	if phase in [Phase.BUCKLE, Phase.TIP] and robot.motion.legs.is_valid():
 		robot.motion.legs.call()
+	robot.motion.dying(dt)
 	robot.motion.apply(dt)
 	for p in robot.parts.duplicate():
 		if not p.loose:
@@ -253,7 +258,16 @@ func _come_apart(burst: float) -> void:
 		_smoke = null
 	if robot.touched.is_connected(_on_touched):
 		robot.touched.disconnect(_on_touched)
+	var core := robot.core
+	if not is_instance_valid(core):
+		robot.drop_dead(burst)
+		return
+	var v := core.linear_velocity
+	var w := core.angular_velocity
 	robot.drop_dead(burst)
+	# What hung on it flies. The heavy middle of it hits like a stone: it slides, it does not bounce.
+	core.linear_velocity = Vector3(v.x * 0.6, clampf(v.y, -3.0, 0.4 + burst * 0.12), v.z * 0.6)
+	core.angular_velocity = w * 0.6
 
 
 func _ground_under() -> Vector3:

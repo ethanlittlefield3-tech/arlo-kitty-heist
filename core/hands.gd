@@ -49,10 +49,12 @@ var wind := false              ## what hangs on the hook is wound up
 ##   hook   &"go" it pulls you there, &"bring" it comes to you
 ##   left   TEAR, or &"take" something loose comes into the hand
 ##   right  THROW, FINISH, HIT in reach, &"ram" a charged one gets there
+##   into   THROW, and it goes down the open mouth of a robot, at right_at (controls/drop_in.gd)
+##   who    the robot that a blow would meet now, or null
 ## hook_size and left_size are metres from the middle of the thing to its edge.
 var mark := {
 	hook = &"", left = &"", right = &"", hook_at = Vector3.ZERO, left_at = Vector3.ZERO, right_at = Vector3.ZERO,
-	hook_size = 0.0, left_size = 0.0,
+	hook_size = 0.0, left_size = 0.0, into = false, who = null,
 }
 
 var _l_down := false
@@ -279,13 +281,19 @@ func _look_ahead() -> void:
 				mark.left_at = GadgetKit.middle(body)
 				mark.left_size = GadgetKit.radius(body)
 	mark.right = &""
+	mark.into = false
+	mark.who = null
 	var r := _offer(&"right")
 	if not r.is_empty():
 		mark.right = r.get("what", FINISH)
 		mark.right_at = r.get("at", Vector3.ZERO)
+		mark.who = GadgetKit.robot_of(r.get("body"))
+		if mark.right == THROW:
+			_look_for_a_hole()
 		return
 	if full():
 		mark.right = THROW
+		_look_for_a_hole()
 		return
 	var pile: Object = exo.get(&"pile")
 	if pile == null or not pile.has_method(&"find"):
@@ -294,11 +302,40 @@ func _look_ahead() -> void:
 	var a: Dictionary = pile.call(&"find", near + exo.get(&"tune").lunge)
 	if not a.is_empty() and pile.call(&"_worth", a):
 		# A ram gets nearly everywhere: only say so where it matters, at a robot.
+		mark.who = GadgetKit.robot_of(a.collider)
 		if a.distance <= near:
 			mark.right = HIT
-		elif GadgetKit.robot_of(a.collider) != null:
+		elif mark.who != null:
 			mark.right = &"ram"
 		mark.right_at = a.position
+
+
+## With something to throw: is it an open mouth that he looks at, and does the thing go in there?
+func _look_for_a_hole() -> void:
+	var things: Array[Node3D] = []
+	if is_instance_valid(moves) and moves.has_method(&"holding") and is_instance_valid(moves.call(&"holding")):
+		things.append(moves.call(&"holding"))
+	elif on_hook():
+		var grip: Object = _of_belt(&"haul").get(&"grip")
+		if grip != null and is_instance_valid(grip.get(&"body")):
+			things.append(grip.get(&"body"))
+	else:
+		for h: Object in _of_belt(&"palm").get(&"held"):
+			if is_instance_valid(h.get(&"body")):
+				things.append(h.get(&"body"))
+	if things.is_empty():
+		return
+	var first := things[0]                           # the heaviest goes first
+	var out: Array[RID] = []
+	for t in things:
+		if Phys.mass(t) > Phys.mass(first):
+			first = t
+		for b in GadgetKit.bodies(t):
+			out.append(b.get_rid())
+	var m := DropIn.hole(exo, GadgetKit.pick(exo, DropIn.FARTHEST, Layers.WORLD | Layers.LOOSE | Layers.ROBOTS, 1.3, out), first)
+	if not m.is_empty():
+		mark.into = true
+		mark.right_at = m.at
 
 
 # ------------------------------------------------------------ small
