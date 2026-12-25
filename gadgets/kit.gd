@@ -19,9 +19,10 @@ static func gravity() -> float:
 ## A robot is many bodies held together by its own strength, so three things are asked here once:
 ## whose part is it, which body carries the rest, and which bodies is it made of.
 
-## The living robot that a body is a part of, or null. A part that was torn off is a loose thing.
+## The living robot that a body is a part of, or null. A part that was torn off is a loose thing,
+## and so is one that says `for_itself`: the Landlord's supports come out without the Landlord.
 static func robot_of(n: Object) -> Node3D:
-	if not is_instance_valid(n) or n.get(&"loose") == true:
+	if not is_instance_valid(n) or n.get(&"loose") == true or n.get(&"for_itself") == true:
 		return null
 	var at := n as Node
 	while at:
