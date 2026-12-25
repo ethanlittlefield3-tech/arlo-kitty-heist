@@ -8,6 +8,7 @@ extends RobotPart
 
 const TRAVEL := 1.35           ## metres it slides before it is free
 const NOTCHES := 3.0           ## it never slides back past one of these
+const FASTEST := 0.42          ## how much of its way the hardest pull works it out in a second
 
 ## The gadgets take hold of the column, not of the robot it is in.
 var for_itself := true
@@ -17,6 +18,8 @@ var slid := 0.0
 var way := Vector3.RIGHT
 ## Who last worked on it.
 var by: Node
+## How well it is held: under 1 while the robot braces the others because one is gone.
+var grip := 1.0
 var _rest_t := 0.0
 var _creak := 0.0
 
@@ -34,7 +37,7 @@ func hauled(on: bool) -> void:
 
 ## A blow moves it by its strength.
 func knocked(points: float, who: Node) -> void:
-	slid += points / 300.0
+	slid += points / 300.0 * lerpf(0.4, 1.0, grip)
 	_rest_t = 0.0
 	if who:
 		by = who
@@ -53,9 +56,12 @@ func work(dt: float, deck: Basis) -> void:
 	var f := pull.length()
 	if f > 18000.0:
 		# Straight out is best, but any hard pull works it loose.
-		var good := 0.5 + 0.5 * maxf((pull / f).dot(deck * way), 0.0)
-		slid += clampf(f / 150000.0, 0.15, 1.3) * good * 0.75 * dt
+		var good := 0.75 + 0.25 * maxf((pull / f).dot(deck * way), 0.0)
+		slid += minf(f / 150000.0 * 0.4 + 0.17, FASTEST) * good * grip * dt
 		_rest_t = 0.0
+		# Nobody else pulls at these.
+		if not is_instance_valid(by):
+			by = Game.exo
 		_creak -= dt
 		if _creak <= 0.0:
 			_creak = 0.35

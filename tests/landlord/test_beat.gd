@@ -28,9 +28,22 @@ func run() -> void:
 		await ticks(1)
 		t += 1
 	check(s.loose and s.is_in_group(&"loose"), "A support pulled hard slides out and is a loose thing")
-	check(t > 50 and t < 200, "That takes one to three seconds (%.1f s)" % (t / 60.0))
+	check(t > 120 and t < 240, "That takes two to four seconds (%.1f s)" % (t / 60.0))
+	check(s.by == exo, "and it counts as the player's work")
 	check(r.supports_left() == 3 and not r.dead, "It stands with three")
-	await ticks(200)
+	var s3 := r.supports[3]
+	for i in 200:
+		Phys.pull(s3, r.core.global_basis * s3.way * 150000.0, s3.global_transform * s3.center_of_mass, 1.0 / 60.0)
+		await ticks(1)
+		if i == 120:
+			near(r.heart_open, 1.0, 0.01, "Then its heart is open")
+	check(not s3.loose, "while it holds the others tight, and the same pull does not bring the next one (%.2f)" % s3.slid)
+	s3.slid = 0.0
+	var was := r.hull
+	Hit.deal(r.core, Hit.make(Hit.CRUSH, 300.0, r.core.global_position, Vector3.DOWN, null, s))
+	await ticks(1)
+	check(was - r.hull < 40.0, "Its own support lying about on its deck does little to it (%.0f)" % (was - r.hull))
+	await ticks(260)
 	check(r._tilt.length() > 0.05, "Its house leans to the corner that is gone (%.2f)" % r._tilt.length())
 	var s1 := r.supports[1]
 	for i in 6:
@@ -40,6 +53,7 @@ func run() -> void:
 	check(r.is_wild(), "With two gone it gets wild")
 	await ticks(60)
 	near(r.heart_open, 1.0, 0.01, "and its heart stays open")
+	await ticks(420)
 	var s2 := r.supports[2]
 	Hit.deal(s2, Hit.make(Hit.SPIKE, 260.0, s2.global_position, Vector3.FORWARD, exo))
 	Hit.deal(s2, Hit.make(Hit.PILE, 60.0, s2.global_position, Vector3.FORWARD, exo))

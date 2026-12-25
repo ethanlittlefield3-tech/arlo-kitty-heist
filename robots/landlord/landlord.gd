@@ -21,6 +21,7 @@ const STAND := 11.3            ## the deck's middle over the street
 const KNELT := 5.4
 const DECK := Vector3(11.0, 2.2, 13.0)
 const DECK_TOP := 1.1
+const BRACE := 7.0              ## seconds it holds the other supports tight after one is gone
 const LAMPS := 2.4              ## how bright the lamps under its house are
 const GAP := 3.0               ## from the deck to the house
 const HOUSE_AT := Vector3(0, 0, 0.6)
@@ -97,6 +98,7 @@ var _under := {}
 var _hums: Array[RefCounted] = []
 var _told := {}
 var _worker: Node             ## who last got a column out
+var _brace := 0.0             ## seconds it still holds the other columns tight
 var _petals: Array[Node3D] = []
 ## How the deck and the house answer to all of it: motion/kinds/landlord.gd.
 var weight: LandlordMotion
@@ -981,7 +983,8 @@ func _ring(at: Vector3, far: float, points: float, power: float) -> void:
 
 
 func _mind_heart(dt: float) -> void:
-	var open := dead or is_down() or act in [Do.VOLLEY, Do.STRAIN] or supports_left() <= 2 or stun_left > 0.6
+	_brace = maxf(_brace - dt, 0.0)
+	var open := dead or is_down() or _brace > 1.0 or act in [Do.VOLLEY, Do.STRAIN] or supports_left() <= 2 or stun_left > 0.6
 	heart_open = move_toward(heart_open, 1.0 if open else 0.0, dt * 2.2)
 	heart.weak = heart_open > 0.5
 	for i in _petals.size():
@@ -1014,6 +1017,7 @@ func _pose(dt: float) -> void:
 			lost += Vector2(-1.0 if i % 2 == 0 else 1.0, -1.0 if i < 2 else 1.0)
 			continue
 		left += 1
+		s.grip = 0.2 if _brace > 0.0 else 1.0
 		s.work(dt, core.goal.basis)
 		# A column on its way out carries less.
 		lost += Vector2(-1.0 if i % 2 == 0 else 1.0, -1.0 if i < 2 else 1.0) * 0.25 * s.slid
@@ -1048,7 +1052,8 @@ func _lose_support(s: LandlordSupport) -> void:
 	s.set_meta(&"by", who)
 	s.break_off((way + Vector3.UP * 0.25) * s.mass * (3.0 if s.pull.length() > 18000.0 else 8.0))
 	hull -= max_hull * 0.1
-	_flash = 1.0
+	# A glint, not a white robot.
+	_flash = 0.25
 	_stumble(way, 1.0)
 	var left := supports_left()
 	support_out.emit(supports.find(s), left)
@@ -1064,8 +1069,14 @@ func _lose_support(s: LandlordSupport) -> void:
 		_finish(0.0)
 		_start(Do.STRAIN)
 		Hud.say("Its house is coming down. Get off.", 4.0)
-	elif act != Do.KNEEL:
-		stun(1.6)
+	else:
+		# It clamps down on the others, and has to open its heart for that.
+		_brace = BRACE
+		if not _told.has(&"brace"):
+			_told[&"brace"] = true
+			Hud.say("It braces the others. Its heart is open.", 3.5)
+		if act != Do.KNEEL:
+			stun(1.6)
 
 
 ## Knocked off its balance: the deck lurches that way, and its feet have to catch it.
@@ -1105,10 +1116,11 @@ func _part_hurt(part_hit: RobotPart, hit: Hit) -> float:
 	if hit.kind == Hit.CRUSH and not hit.by_player():
 		# What it brings down on itself is its own rubble and does little. A house that the player
 		# drops on it is another thing.
+		# A support of its own that lies about on its deck is no more than that.
 		var rubble := hit.via as Debris
 		# So does what it steps on by itself: a car under its foot is a car under its foot.
 		var trod := (part_hit.name.begins_with("foot") or part_hit.name.begins_with("shin")) and hit.via is RigidBody3D and (hit.via as RigidBody3D).mass < 6000.0
-		if (rubble and rubble.house == house.live) or _clock - _own_mess < 4.0 or trod:
+		if (rubble and rubble.house == house.live) or (hit.via is RobotPart and hit.via in parts) or _clock - _own_mess < 4.0 or trod:
 			hit.amount *= 0.12
 	# One train takes half of it at most, however its wagons and what was on them pile up.
 	var train := _the_train()
