@@ -155,10 +155,11 @@ func _palm() -> void:
 	check(o.on_hook and not q.on_hook and not belt.palm.has(q) and k.is_hauled, "Hooked elsewhere, it slips out of the hand: one hand has the chain")
 	await ticks(60)
 	check(o.global_position.distance_to(exo.global_position) < 9.0, "And the grapple brings the other one in (%.1f m)" % o.global_position.distance_to(exo.global_position))
+	Input.action_release(&"palm")
+	await ticks(2)
 	belt.haul.drop()
 	await ticks(2)
 	check(not k.is_hauled and not k.living().any(func(p: Kites.Kite) -> bool: return p.on_hook or p.has_meta(&"no_palm")), "Let go, nobody holds them any more")
-	Input.action_release(&"palm")
 	await done()
 	# Caught once more, and thrown.
 	await fly(Vector3(0, 8, -13), 40)
