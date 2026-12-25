@@ -23,6 +23,8 @@ var _way := Vector3.ZERO       # that roller's, in the car's own space
 var _span := Vector2.ZERO
 var _alarm_on: Array = []      # the alarm's sound and the blinking of its lights
 var _look: Dictionary
+var _dust := 0.0               # what fell on it when something came down nearby
+var _settling: Tween
 var _loops: Array = []
 var _dent_at := -100
 var _alarmed := false
@@ -57,9 +59,44 @@ static func park(a_kind: StringName, at: Transform3D, a_color := Color.WHITE) ->
 	c._whole.set_instance_shader_parameter(&"seed", randf())
 	c._whole.set_instance_shader_parameter(&"gloss", 1.0)
 	c.add_to_group(&"car")
+	if not Wreck.landed.is_connected(BigCar._came_down):
+		Wreck.landed.connect(BigCar._came_down)
 	c.let_go()
 	c.sleeping = true
 	return c
+
+
+const HEAVY := 3000.0         ## kg that come down in one piece before they raise dust.
+static var _dusted_at := -1
+
+## Something heavy came down: the cars round it get their coat of dust. One landing a tick is
+## enough, a falling house has hundreds.
+static func _came_down(at: Vector3, kg: float, speed: float) -> void:
+	var now := Engine.get_physics_frames()
+	if kg < HEAVY or speed < 3.0 or now == _dusted_at:
+		return
+	_dusted_at = now
+	var reach := minf(5.0 + 1.7 * sqrt(kg / 1000.0), 45.0)
+	var much := clampf(kg / 80000.0, 0.12, 0.9)
+	for c: Node in (Engine.get_main_loop() as SceneTree).get_nodes_in_group(&"car"):
+		if c is BigCar:
+			var near := 1.0 - (c as BigCar).global_position.distance_to(at) / reach
+			if near > 0.0:
+				(c as BigCar).dust(much * minf(near * 1.6, 1.0))
+
+
+## Lets dust settle on it, up to 1 in all.
+func dust(much: float) -> void:
+	if _whole == null or _dust >= 0.95 or not is_inside_tree():
+		return
+	var was: float = _whole.get_instance_shader_parameter(&"dusty") if _dust > 0.0 else 0.0
+	_dust = minf(_dust + much, 1.0)
+	if _settling:
+		_settling.kill()
+	_settling = create_tween()
+	_settling.tween_method(func(v: float) -> void:
+		if _whole:
+			_whole.set_instance_shader_parameter(&"dusty", v), was, _dust, 2.0)
 
 
 static var _whole_meshes := {}
@@ -70,7 +107,7 @@ static func with_wheels(a_kind: StringName, look: Dictionary) -> Mesh:
 		var all := MeshCut.arrays(look.body)
 		for w: Vector3 in look.wheels:
 			MeshCut.add(all, MeshCut.arrays(look.wheel), w)
-		_whole_meshes[a_kind] = MeshCut.mesh(all, BigShape.car())
+		_whole_meshes[a_kind] = BigShape.car_mesh(all)
 	return _whole_meshes[a_kind]
 
 
@@ -207,7 +244,8 @@ func _work() -> void:
 	var out: Dictionary = _jobs[0][2]
 	_task = WorkerThreadPool.add_task(func() -> void:
 		out.car = a
-		work.call(a, out), true, "car")
+		work.call(a, out)
+		out.parts = BigShape.split(out.car), true, "car")
 	_busy.append(self)
 	_watch()
 
@@ -218,7 +256,8 @@ func _show() -> void:
 	_busy.erase(self)
 	var job: Array = _jobs.pop_front()
 	if _whole:
-		_whole.mesh = MeshCut.mesh(job[2].car, BigShape.car())
+		# (Pressed flat, its windows are dark scrap like the rest.)
+		_whole.mesh = BigShape.car_mesh(job[2].car, job[2].parts) if _flat < 0.0 else MeshCut.mesh(job[2].car, BigShape.material())
 	if job[1]:
 		(job[1] as Callable).call(job[2])
 	if not _jobs.is_empty():
@@ -265,7 +304,7 @@ func rip_off(id: StringName, by: Node = null) -> RigidBody3D:
 		body.set_meta(&"by", by)
 	Game.home().add_child(body)
 	body.reset_physics_interpolation()
-	for u: StringName in [&"paint", &"seed", &"scorch", &"gloss"]:
+	for u: StringName in [&"paint", &"seed", &"scorch", &"gloss", &"dusty"]:
 		body._whole.set_instance_shader_parameter(u, _whole.get_instance_shader_parameter(u))
 	_apart(body, 1.2)
 	body.let_go(linear_velocity, angular_velocity)
@@ -329,7 +368,8 @@ func _panel_off(id: StringName, kg: float) -> BigBody:
 			got = CarParts.cut(a, of, id, open, dents)
 		out.car = got.car
 		out.piece = got.piece
-		out.piece[Mesh.ARRAY_VERTEX] = Transform3D(Basis.IDENTITY, -mid) * (out.piece[Mesh.ARRAY_VERTEX] as PackedVector3Array), _dress.bind(weakref(body)))
+		out.piece[Mesh.ARRAY_VERTEX] = Transform3D(Basis.IDENTITY, -mid) * (out.piece[Mesh.ARRAY_VERTEX] as PackedVector3Array)
+		out.piece_parts = BigShape.split(out.piece), _dress.bind(weakref(body)))
 	return body
 
 
@@ -338,7 +378,7 @@ func _dress(out: Dictionary, who: WeakRef) -> void:
 	var body := who.get_ref() as BigBody
 	if body == null:
 		return
-	body.parts[0].mesh = MeshCut.mesh(out.piece, BigShape.car())
+	body.parts[0].mesh = BigShape.car_mesh(out.piece, out.piece_parts)
 	if body._whole:
 		body._whole.mesh = body.parts[0].mesh
 

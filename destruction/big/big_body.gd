@@ -501,8 +501,8 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 		var theirs := state.get_contact_collider_velocity_at_position(i)
 		var own := absf(mine.dot(normal))
 		var v := absf((mine - theirs).dot(normal))
-		# Any place where it touches, not always its first corner.
-		if mass > 300.0 and (_skid.is_empty() or randf() < 0.4):
+		# Of all places where it touches the one the player can see best: the others lie behind it.
+		if mass > 300.0 and (_skid.is_empty() or at.distance_squared_to(_eye) < (_skid[0] as Vector3).distance_squared_to(_eye)):
 			var along := (mine - theirs).slide(normal)
 			if along.length_squared() > SKID * SKID and _skids(normal, state.transform.basis):
 				_skid = [at, along]
@@ -521,6 +521,7 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 const SKID := 5.0             ## m/s along the ground from which steel throws sparks
 const SCRAPES := 3            ## Most things that scrape at once, however much is sliding.
 static var _scrapes := 0
+static var _eye := Vector3.ZERO
 var _skid: Array = []          # [where, how fast] this tick
 var _scrape: Object            # its sparks and its sound, as long as it goes on
 var _scraped := 0.0
@@ -613,7 +614,12 @@ func _go_scraping(dt: float) -> void:
 			_scrape = Fx.loop(&"skid", self)
 			_scraped = 0.0
 		if _scrape:
-			_scrape.set(&"offset", global_transform.affine_inverse() * (_skid[0] as Vector3))
+			var cam := get_viewport().get_camera_3d()
+			_eye = cam.global_position if cam else Vector3.ZERO
+			# A little outside of it, or the thing itself hides its sparks.
+			var out := (_skid[0] as Vector3) - global_transform * center_of_mass
+			out.y = 0.0
+			_scrape.set(&"offset", global_transform.affine_inverse() * ((_skid[0] as Vector3) + out.normalized() * 0.3 + Vector3.UP * 0.05))
 		hard = clampf((_skid[1] as Vector3).length() / 14.0, 0.3, 1.0) * clampf(mass / 1400.0, 0.5, 1.0)
 		_skid = []
 	_scraped = maxf(hard, _scraped - dt * 4.0)

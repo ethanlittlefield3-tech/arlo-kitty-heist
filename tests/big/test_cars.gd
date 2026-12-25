@@ -80,6 +80,7 @@ func run() -> void:
 	check(under.parts[0].hp < 40.0, "A van dropped on a car crushes it (%.0f left)" % under.parts[0].hp)
 	await _rolled(y)
 	await _scrapes(y)
+	await _dusted(y)
 
 
 ## Under a roller a car becomes a plate that can be picked up and thrown.
@@ -135,3 +136,23 @@ func _scrapes(y: Node3D) -> void:
 	roof.free()
 	tyres.free()
 	check(BigBody._scrapes == 0, "And when it is gone")
+
+
+## What comes down next to a car leaves its dust on it.
+func _dusted(y: Node3D) -> void:
+	var near := BigCar.park(&"hatch", Transform3D(Basis.IDENTITY, Vector3(6, 0, 90)))
+	var far := BigCar.park(&"hatch", Transform3D(Basis.IDENTITY, Vector3(80, 0, 90)))
+	y.add_child(near)
+	y.add_child(far)
+	await ticks(2)
+	Wreck.landed.emit(Vector3(0, 0, 90), 200.0, 9.0)
+	check(near._dust == 0.0, "A brick that falls raises no dust")
+	await ticks(1)
+	Wreck.landed.emit(Vector3(0, 0, 90), 90000.0, 9.0)
+	await ticks(130)
+	var lies: float = near._whole.get_instance_shader_parameter(&"dusty")
+	check(lies > 0.5 and far._dust == 0.0, "A house that comes down greys the car next to it, not the one down the street (%.2f)" % lies)
+	var door := near.rip_off(&"door_l") as BigBody
+	check(door._whole.get_instance_shader_parameter(&"dusty") == lies, "A door torn off it is as grey")
+	near.free()
+	far.free()

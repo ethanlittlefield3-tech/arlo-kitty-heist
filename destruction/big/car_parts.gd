@@ -230,6 +230,10 @@ static func _furnish(s: BigShape, c: Dictionary) -> void:
 		var xs := [-c.half * 0.5, c.half * 0.5]
 		for x: float in xs:
 			var w: float = c.half * 0.78
+			if z > 0.5:
+				# Between the wheels: wider, it would look out of their arches.
+				x *= 0.88
+				w *= 0.88
 			s.paint(BigShape.RUBBER, SEAT).box(Vector3(w, 0.18, 0.5), Vector3(x, y, z), Basis(Vector3.RIGHT, 0.1), 0.05)
 			if z > 0.5:
 				# The bench in the back stays under the window's slope.
@@ -270,7 +274,7 @@ static func see_through(kind: StringName, look: Dictionary) -> void:
 			return k == BigShape.PAINT and n.dot(out) > 0.7)
 	for id: StringName in look.seen:
 		MeshCut.add(a, cabin(kind, look) if id == &"cabin" else hold(kind, look))
-	look.body = MeshCut.mesh(a, BigShape.car())
+	look.body = BigShape.car_mesh(a)
 
 
 ## The inside of a big one: `look.hold` = {z0, z1, half, low, top}, a truck's boxes or a bus's seats.

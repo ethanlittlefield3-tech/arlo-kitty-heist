@@ -14,7 +14,7 @@ extends RefCounted
 enum { PAINT, STEEL, RUBBER, GLASS, LIGHT, CONCRETE, WOOD, TRIM, CHROME }
 
 static var _material: ShaderMaterial
-static var _car: ShaderMaterial
+static var _pane: ShaderMaterial
 
 var _v := PackedVector3Array()
 var _n := PackedVector3Array()
@@ -35,14 +35,55 @@ static func material() -> ShaderMaterial:
 	return _material
 
 
-## For cars: the same, and then their windows, drawn a second time as glass one can look through.
-## (A second pass, so that a car stays one mesh that can be cut, dented and shared.)
-static func car() -> ShaderMaterial:
-	if _car == null:
-		_car = material().duplicate()
-		_car.next_pass = ShaderMaterial.new()
-		(_car.next_pass as ShaderMaterial).shader = preload("res://destruction/big/pane.gdshader")
-	return _car
+static func pane() -> ShaderMaterial:
+	if _pane == null:
+		_pane = ShaderMaterial.new()
+		_pane.shader = preload("res://destruction/big/pane.gdshader")
+	return _pane
+
+
+## A car's mesh: its windows are a small surface of their own, glass one can look through. The
+## arrays it keeps (`MeshCut.arrays`) have everything, so it can be cut and dented like any other.
+## `parts`: what `split` made of the arrays, when another thread did that already.
+static func car_mesh(a: Array, parts: Array = []) -> ArrayMesh:
+	if parts.is_empty():
+		parts = split(a)
+	var solid := a.duplicate()
+	solid[Mesh.ARRAY_INDEX] = parts[0]
+	var m := MeshCut.mesh(solid, material())
+	m.set_meta(MeshCut.KEEP[0], a)
+	var glass: Array = parts[1]
+	if not (glass[Mesh.ARRAY_INDEX] as PackedInt32Array).is_empty():
+		m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, glass)
+		m.surface_set_material(1, pane())
+		m.set_meta(MeshCut.KEEP[1], glass)
+	return m
+
+
+## [the triangles that are no window, the windows as arrays of their own].
+static func split(a: Array) -> Array:
+	var v: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
+	var n: PackedVector3Array = a[Mesh.ARRAY_NORMAL]
+	var c: PackedColorArray = a[Mesh.ARRAY_COLOR]
+	var u: PackedVector2Array = a[Mesh.ARRAY_TEX_UV2]
+	var idx: PackedInt32Array = a[Mesh.ARRAY_INDEX]
+	var solid := PackedInt32Array()
+	var g := BigShape.new()
+	var run := 0
+	for i in range(0, idx.size(), 3):
+		if int(u[idx[i]].x + 0.5) != GLASS:
+			continue
+		solid.append_array(idx.slice(run, i))
+		run = i + 3
+		for k in 3:
+			var j := idx[i + k]
+			g._i.append(g._v.size())
+			g._v.append(v[j])
+			g._n.append(n[j])
+			g._c.append(c[j])
+			g._u.append(u[j])
+	solid.append_array(idx.slice(run))
+	return [solid, g.arrays()]
 
 
 func paint(kind: int, color := Color.WHITE, glow := 0.0) -> BigShape:
