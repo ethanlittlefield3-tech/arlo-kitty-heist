@@ -175,5 +175,15 @@ func _send_back(at: Vector3, f: Vector3, reach: float) -> void:
 		if b.is_in_group(&"catchable") and b.has_method(&"thrown") and (b.global_position - at).normalized().dot(f) > 0.4:
 			b.call(&"thrown", exo, f * 45.0)
 
+## Down without giving anything back: the left hand is needed for something else (core/hands.gd).
+## What it has stored waits for the next time.
+func fold() -> void:
+	if not up:
+		return
+	up = false
+	_quiet()
+	exo.plate_down.emit()
+	Fx.play(&"plate_down", exo.palm_l.global_position, 0.6)
+
 func hud_state() -> Dictionary:
 	return {up = up, charge = level()}

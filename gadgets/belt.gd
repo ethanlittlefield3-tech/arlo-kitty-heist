@@ -74,12 +74,17 @@ func _physics_process(_delta: float) -> void:
 		var gadget: Object = get(what)
 		if _asked(what, gadget.call(&"ready_in")) and gadget.call(&"press"):
 			_pose(&"throw")
-	# The same hand tears doors and arms off (robots/finish): then the palm stays shut.
-	palm.hold(Input.is_action_pressed(&"palm") and exo.get(&"busy_l") != &"rip")
-	# The pile button belongs to what hangs on the hook or in the hand (`hand_full`).
-	haul.wind = haul.is_active() and Input.is_action_pressed(&"pile")
-	if Input.is_action_just_pressed(&"pile") and not haul.is_active():
-		palm.throw_one()
+	# Who has which button is decided in one place, core/hands.gd: the palm is open while the left
+	# hand guards, and what is on the hook or in the hand is thrown from there.
+	var hands: Hands = exo.get(&"hands")
+	if hands:
+		palm.hold(hands.guard)
+		haul.wind = hands.wind
+	else:
+		palm.hold((Input.is_action_pressed(&"palm") or Input.is_action_pressed(&"guard")) and exo.get(&"busy_l") != &"rip")
+		haul.wind = haul.is_active() and Input.is_action_pressed(&"pile")
+		if Input.is_action_just_pressed(&"pile") and not haul.is_active():
+			palm.throw_one()
 	# Extras that nobody needs to know: the wheel lets cables in and out, the cut button drops them.
 	var wheel := int(Input.is_action_just_pressed(&"reel_in")) - int(Input.is_action_just_pressed(&"reel_out"))
 	if wheel != 0:
