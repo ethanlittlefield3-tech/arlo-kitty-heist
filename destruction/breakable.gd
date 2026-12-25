@@ -1502,7 +1502,9 @@ func _come_apart(d: Debris, at_once := false) -> void:
 		if d.torn == 0.0:
 			d.torn = Wreck.now + 0.12
 		return
+	var from := Time.get_ticks_usec()
 	var off := _apart(d)
+	Freezes.took("hangs together?", from)
 	d.lost.clear()
 	d.sure = true
 	var m := d.at_rest()
