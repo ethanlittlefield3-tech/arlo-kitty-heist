@@ -326,7 +326,7 @@ func out_of_step() -> void:
 	var blow := ram(h.core)
 	check(blow.in_opening and absf(h.hull - 260.0 * 0.6) < 5.0, "A full ram in that moment takes 40 percent of it, armour or not (hull %d of 260)" % h.hull)
 	check(not h.is_open(), "One blow for one opening")
-	await ticks(160)                 # in step again: the next opening counts anew
+	await ticks(75)
 	h.open_up(2.0, &"tied")
 	blow = ram(h.part(&"PodBL"))
 	check(blow.in_opening and alive() and h.rotors_left() == 3, "At a rotor it takes that off, and it still flies (hull %d)" % h.hull)

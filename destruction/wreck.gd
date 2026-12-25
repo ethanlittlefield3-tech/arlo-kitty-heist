@@ -1116,6 +1116,8 @@ func _deal_with(tick: int, dt: float) -> void:
 	var to := Time.get_ticks_usec() + BLOWS
 	var first := true
 	for x in l:
+		if not is_instance_valid(x[1]):
+			continue
 		var d: Debris = x[1]
 		if not d.waits or d.house == null or d.slot != x[5]:
 			continue                               # It is gone; the body may be another piece by now.

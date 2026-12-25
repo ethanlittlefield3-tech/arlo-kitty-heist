@@ -45,16 +45,19 @@ Each kite is a `Kites.Kite`, a `RobotPart` with its own body: `alive hp place st
 ## Balloonist (890 kg with four bombs, hull 240)
 Parts: `cab` (core), `bag` (cloth on a pin: most of a blow is lost in it), `fan_l fan_r` (45 hp). The bombs are bodies of their own (`AirBomb`): `bombs` (four places, null = gone), `bomb_count()`. `mode` (`DRIFT AIM AFTER`), `gas gas_cap holes runaway grounded`, signal `dropped(bomb, spot)`.
 - Hangs 16 to 20 m over the player and drops a bomb every 4.5 s, 35 points in the middle of its ring, 0.95 s of the hand and about 1.7 s of falling ahead. On somebody as high as itself or far off it throws one.
-- One hole in the bag: it sinks into reach, and after 6 s a hand has patched it. Two: it comes down for good and goes off there.
-- A blast, or a throw into a wall, takes 55 % or 30 % of its hull at most, with everything that goes off on the rack in that moment; the second blast on the rack ends it. Shaken or jerked it loses two bombs. All four cut loose by hand: it shoots up and bursts on the ceiling.
-- Opens: a bomb of its own caught or struck back (1.7 s), its rack going off (2.4 s), and what opens any robot (docs/calls/react.md). A heavy blow then takes 40 % at most.
+- One hole in the bag: it sinks into reach, and after 6 s a hand has patched it. Two holes, or a knock against the force field: it comes down hard, its bombs go off, it lies open for 2.5 s, patches itself and goes up again. With under 45 % of its hull left it stays down, and that is its end.
+- `chain_most` 0.42: it takes three openings, two good ones at the least. A blast on its rack ends it only under 60 % of its hull. Quick punches wear a hole into the cloth after 40 points, a heavy one makes it at once.
+- Knocked about, the cab keeps two bombs on the rack; pulled at, by the palm or the puck, every bomb comes off. With none left it shoots up into the force field.
+- A full rack that goes off beside the player is one big blow (about 41 points), not four.
+- Opens: a bomb of its own caught or struck back (1.7 s), its rack going off (2.4 s), down in the street (2.4 s), and what opens any robot (docs/calls/react.md). A heavy blow then takes 40 % at most, a throw into a wall 30 %.
 - He can land on the bag and stand there (a stamp under 16 m/s only dents it); it sinks under him.
 - `AirBomb.put(at)`, `let_go(v, who)`, `set_off(seconds, who)`, `caught(who)`, `thrown(who, v)`; states `RACK AIR LYING HELD`. On the rack it carries the meta `no_palm` until the robot stands open.
 
 ## Magpie (250 kg, hull 240)
 Parts: `body` (core), `wing_l wing_r`, claws. `mind` (`Magpie.Mind`), `go(mind)`, `cargo`, `call_out(seconds)`, `wings`.
 - Steals what is loose (60 to 1,500 kg, a car too), drops it flat on its ring (up to 27 points, a car 42), then two dives with its claws (18), and a rest on a perch 12 to 38 m away.
-- Opens: its load tied down (2.5 s), hit with its claws full (1.6 s), hit on its perch (1.3 s). A heavy blow then takes 50 % at most, a throw into a wall 35 % and one wing.
+- Opens: its load tied down (2.5 s), hit with its claws full (1.6 s), hit on its perch (1.3 s), the puck turned over under its beak (1.8 s). A heavy blow then takes 50 % at most, a throw into a wall 35 %. `chain_most` 0.5: two good openings, or three.
+- The first hard blow or pull on a wing only cracks it. A later one, once it has flown in step again for a second, takes it off, and never both in one go. With one wing it comes down and hops. A fork shakes it for one opening's worth, 45 % with its burst, and cracks a wing at most.
 
 ## Drawing
 `AirModel.pieces(id)` makes every piece of a model, `AirModel.one(id, piece)` a single one (rockets, bombs: use this for whatever is made in a fight), `AirModel.at(id, piece)` its place, `AirModel.material(id)` the one material of a kind. The models come out of `robots/air/models/src/*.py` (Blender).
