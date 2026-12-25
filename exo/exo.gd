@@ -573,6 +573,12 @@ func _leave_floor() -> void:
 	_no_snap = 0.12
 	floor_snap_length = 0.0
 
+## Thrown up off something it came down on (a head, a car): the way on is open again.
+func bounce(up := 7.0) -> void:
+	velocity.y = maxf(velocity.y, up)
+	air_jumps = tune.air_jumps
+	_leave_floor()
+
 func _right() -> Vector3:
 	return Vector3(cos(eye.yaw), 0.0, -sin(eye.yaw))
 
