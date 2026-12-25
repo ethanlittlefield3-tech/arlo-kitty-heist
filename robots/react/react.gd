@@ -724,7 +724,7 @@ func _on_top() -> Array[RigidBody3D]:
 	q.collision_mask = Layers.LOOSE
 	for r in robot.get_world_3d().direct_space_state.intersect_shape(q, 48):
 		var b := r.collider as RigidBody3D
-		if b == null or b.freeze or out.has(b) or Wreck.is_kept(b):
+		if b == null or b.freeze or out.has(b) or Wreck.is_held(b):
 			continue
 		if b.linear_velocity.length() < 4.0:
 			out.append(b)

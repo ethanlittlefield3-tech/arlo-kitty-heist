@@ -619,14 +619,14 @@ func _throw(h: Held) -> void:
 	var from := GadgetKit.middle(h.body)
 	var ve: Vector3 = exo.get(&"velocity")
 	var fast := lerpf(60.0, 36.0, h.heft) * (1.0 + 0.6 * _charge)
-	# A rocket flies straight, a stone does not.
+	# A rocket flies straight, a stone and a keg do not.
 	var heart := GadgetKit.heart(h.body) as RigidBody3D
-	var falls := heart.gravity_scale if heart and not h.shot else 0.0
+	var falls := heart.gravity_scale if heart else 0.0
 	var v := GadgetKit.throw_at(exo, from, fast, skip, GadgetKit.gravity() * falls, h.body) + ve * 0.25
 	GadgetKit.mine(h.body, exo)
 	if h.way != &"":
 		GadgetKit.way(h.body, h.way, 3.0)
-	_free(h)
+	_free(h, true)
 	_sent[h.body] = 1.2
 	if h.shot and h.body.has_method(&"thrown"):
 		h.body.call(&"thrown", exo, v)
@@ -660,11 +660,14 @@ func _mind_shots(delta: float) -> void:
 				break
 
 
-func _free(h: Held) -> void:
+func _free(h: Held, thrown := false) -> void:
 	if not is_instance_valid(h.body):
 		return
 	if GadgetKit.life(h.body) == h.life:
 		GadgetKit.keep(h.body, false)
+		if h.shot and not thrown and h.body.is_inside_tree() and not h.body.is_queued_for_deletion() and h.body.has_method(&"thrown"):
+			# A keg or a rocket that is only let go still goes off: its fuse runs again.
+			h.body.call(&"thrown", exo, GadgetKit.speed(h.body))
 	GadgetKit.tell(h.body, exo, &"palm", false)
 	var r := GadgetKit.robot_of(h.body)
 	if r and r.has_method(&"hauled"):

@@ -25,6 +25,7 @@ const WAYS := {
 	&"tether": "Tied it up until it tore",
 	&"shake": "Shook it to pieces",
 	&"door": "Blocked its door",
+	&"throat": "Choked it",
 	&"supports": "Pulled out its supports",
 	&"shock": "Put it on the mains",
 	&"wires": "Its own cables got it",

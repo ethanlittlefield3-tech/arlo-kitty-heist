@@ -545,7 +545,11 @@ func hooked(p: RobotPart, by: Node, kind: StringName) -> void:
 
 func unhooked(p: RobotPart, by: Node, kind: StringName) -> void:
 	if _hooks.has(p):
-		_hooks[p] = _hooks[p].filter(func(h: Array) -> bool: return h[0] != by)
+		# One hold of that kind, and only one: the hook and two cables may be on the same leg.
+		for i in _hooks[p].size():
+			if _hooks[p][i][0] == by and _hooks[p][i][1] == kind:
+				_hooks[p].remove_at(i)
+				break
 		if _hooks[p].is_empty():
 			_hooks.erase(p)
 	_unhooked(p, by, kind)

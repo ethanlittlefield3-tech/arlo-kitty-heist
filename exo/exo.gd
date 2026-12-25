@@ -227,9 +227,9 @@ func _marker(n: String, at: Vector3) -> Marker3D:
 func add_impulse(j: Vector3) -> void:
 	kick(j / tune.mass)
 
-## Metres a second, straight on top of the speed.
+## Metres a second, straight on top of the speed, up to the top one: two blasts in one tick add up.
 func kick(dv: Vector3) -> void:
-	velocity += dv
+	velocity = (velocity + dv).limit_length(tune.top)
 	if dv.y > 1.0:
 		_leave_floor()
 
@@ -905,9 +905,7 @@ func _plow() -> void:
 		q.shape = _feet
 		q.transform = Transform3D(Basis.IDENTITY, global_position + Vector3.UP * 0.6 + hv * 0.03)
 	q.collision_mask = Layers.LOOSE
-	q.exclude = [get_rid()]
-	for r in get_world_3d().direct_space_state.intersect_shape(q, 32):
-		var b: Object = r.collider
+	for b in _all_in(q, 32):
 		if not b is RigidBody3D or b.mass > (THROUGH_KG if through > 0.0 else 110.0) or b.freeze:
 			continue
 		if through > 0.0:
@@ -930,6 +928,24 @@ func _plow() -> void:
 				remove_collision_exception_with(b)
 				_plowed.erase(id)
 
+## Every body that touches a shape, once each. The engine counts shapes and not bodies: a house of
+## 140 walls fills its whole answer, and the robots beside it are never told. So whoever has
+## answered is left out, and it is asked again until the answer is not full.
+func _all_in(q: PhysicsShapeQueryParameters3D, most: int) -> Array[Node3D]:
+	var out: Array[Node3D] = []
+	var known: Array[RID] = [get_rid()]
+	for turn in 8:
+		q.exclude = known
+		var got := get_world_3d().direct_space_state.intersect_shape(q, most)
+		for r in got:
+			if not known.has(r.rid):
+				known.append(r.rid)
+				if is_instance_valid(r.collider):
+					out.append(r.collider)
+		if got.size() < most:
+			break
+	return out
+
 ## A blast from the exo: a slam, a hard landing, the plate. Loose things fly, everything that can
 ## be hurt is told once. What the hook or the palm holds is left alone. With `pop` loose things go
 ## up instead of away, to where a hand can catch them.
@@ -940,19 +956,13 @@ func blast(at: Vector3, radius: float, push: float, damage: float, kind: StringN
 	q.shape = s
 	q.transform = Transform3D(Basis.IDENTITY, at)
 	q.collision_mask = SOLID | Layers.SHOTS
-	q.exclude = [get_rid()]
-	var told := {}
 	var paid := {}
 	var count := 0
-	var found := get_world_3d().direct_space_state.intersect_shape(q, 64)
+	var found := _all_in(q, 64)
 	# The nearest first: a robot of many parts takes the wave once, where it is nearest.
-	found.sort_custom(func(a: Dictionary, c: Dictionary) -> bool: return _far_from(at, a.collider) < _far_from(at, c.collider))
-	for r in found:
-		var b: Object = r.collider
-		if b == null or told.has(b):
-			continue
-		told[b] = true
-		if has_hold_of(b):
+	found.sort_custom(func(a: Node3D, c: Node3D) -> bool: return _far_from(at, a) < _far_from(at, c))
+	for b: Variant in found:
+		if not is_instance_valid(b) or has_hold_of(b):      # a blow before this one may have ended it
 			continue
 		var mid: Vector3 = mid_of(b) if b is RigidBody3D else b.global_position
 		var to := mid - at

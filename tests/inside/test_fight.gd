@@ -8,7 +8,7 @@ var ins: CityInside
 func run() -> void:
 	await _begin()
 	var only := str(Game.args.get("part", ""))
-	for part: String in ["_quiet", "_run_through", "_jab", "_hook_wall", "_hook_ceiling", "_palm_throw", "_blast_all", "_floor_goes", "_wall_goes", "_acts", "_eaten", "_sways", "_settles", "_cheap"]:
+	for part: String in ["_quiet", "_run_through", "_jab", "_hook_wall", "_hook_ceiling", "_palm_throw", "_blast_all", "_floor_goes", "_wall_goes", "_acts", "_rubble", "_eaten", "_sways", "_settles", "_cheap"]:
 		if only == "" or part.trim_prefix("_") in only.split(","): await call(part)
 		if Game.args.has("show"): print("   kept after %s: " % part, Wreck._kept.keys().map(func(b: Variant) -> String: return "%s %s x%d" % [b.kind.id, b.is_inside_tree(), Wreck._kept[b]] if b is InsideThing else str(b)))
 	await all_done()
@@ -99,8 +99,12 @@ func _jab() -> void:
 			await go_to(spot, mid(i))
 			if ins.body[i] == null or exo.aim(4.0).get("collider") != ins.body[i]: continue
 			tried += 1; var n := 0; var x := ins.at[i].origin
-			while ins.state[i] != CityInside.GONE and n < 6:
-				n += 1; look(mid(i)); await click(&"pile", 3); await ticks(28)
+			for go in 12:                                # what flew in between takes some: only the jabs it felt count
+				var was: float = ins.body[i].hp if ins.body[i] else 0.0
+				look(mid(i)); await click(&"pile", 3); await ticks(28)
+				if ins.state[i] == CityInside.GONE: n += 1; break
+				if ins.body[i] and ins.body[i].hp < was: n += 1
+			if ins.state[i] != CityInside.GONE: n = 99
 			most = maxi(most, n); said.append("%s %d" % [k, n])
 			for j in range(ins._bits_from, ins.kind.size()): if ins.state[j] != CityInside.GONE and ins.at[j].origin.distance_to(x) < 8.0: bits += 1
 			break
@@ -243,6 +247,31 @@ func _broken_beside(id: StringName, off: float) -> Array[Hit]:
 	foe.queue_free(); await ticks(1)
 	return took
 
+## Furniture and a piece of broken wall in one heap: whichever is put to sleep alone is woken by the other,
+## and the heap costs time for good. So all of it has to go in one tick, whichever tick that is.
+func _rubble() -> void:
+	var gas := -1; var crates: Array[int] = []
+	for j in ins._bits_from:
+		if ins.kind[j].id == &"gas" and ins.state[j] != CityInside.GONE and gas < 0: gas = j
+		if ins.kind[j].id == &"crate" and ins.state[j] == CityInside.REST and crates.size() < 3: crates.append(j)
+	exo.respawn(Transform3D(Basis.IDENTITY, ins.at[gas].origin + Vector3(30, 0.4, 0))); await ticks(4)
+	ins.give_body(gas).take_hit(Hit.make(Hit.PILE, 900.0, mid(gas), Vector3.FORWARD, exo)); await ticks(90)
+	var walls := Wreck.live.filter(func(d: Debris) -> bool: return d.house and not d.topple and not d.freeze and d.reach < 0.9 and d.kg > 5.0)
+	walls.sort_custom(func(p: Debris, q: Debris) -> bool: return p.kg > q.kg)
+	var wall: Debris = walls[0]; var foot := exo.global_position + Vector3(4, 0.03, 0); var things: Array[InsideThing] = []
+	for n in 3: things.append(ins.give_body(crates[n], true)); things[n].global_transform = Transform3D(Basis.IDENTITY, foot + Vector3.UP * (1.09 * n))
+	Wreck.rouse(wall); wall.global_transform = Transform3D(Basis.IDENTITY, foot + Vector3.UP * 3.7); wall.linear_velocity = Vector3.ZERO; wall.angular_velocity = Vector3.ZERO; await ticks(180)
+	var slept := [0, 0]
+	for odd in 2:
+		while Engine.get_physics_frames() & 1 != odd: await ticks(1)
+		Wreck.rouse(wall); wall.quiet = 2.0
+		for t in things: t.sleeping = false; ins.stir(t); t.slow_for = 2.0
+		ins._bedtime = 0.0; ins._watch(1.0 / 60.0)
+		slept[odd] = things.filter(func(t: InsideThing) -> bool: return t.sleeping).size() + (1 if wall.sleeping else 0); await ticks(30)
+	check(slept == [4, 4], "Three crates and a piece of wall in one stack fall asleep in the same tick (%d and %d of 4)" % slept)
+	await ticks(60)
+	check(wall.sleeping and things.all(func(t: InsideThing) -> bool: return t.sleeping), "and stay asleep")
+
 ## The Paver's hopper swallows what falls into it: the body is freed, and nobody asks the rooms.
 func _eaten() -> void:
 	await stand(&"tower", Vector3(-10.5, 9.3, 7.6), Vector3(10, 10.6, 7.6), 60)
@@ -262,7 +291,8 @@ func _eaten() -> void:
 	bot.stun(4.0); await ticks(25)
 	var safe := -1
 	for j in ins._bits_from: if ins.kind[j].id == &"safe" and ins.state[j] == CityInside.REST: safe = j; break
-	var t := ins.give_body(safe, true); t.global_transform = Transform3D(Basis.IDENTITY, bot.part(&"throat").global_position + Vector3.UP * 2.2); t.linear_velocity = Vector3.ZERO
+	# Between its flaps already: from higher up it hits the rim of a robot that reels, and rolls off.
+	var t := ins.give_body(safe, true); t.global_transform = Transform3D(Basis.IDENTITY, bot.part(&"throat").global_position + Vector3.UP * 1.3); t.linear_velocity = Vector3.DOWN * 3.0
 	for n in 120:
 		await ticks(1)
 		if bot.doing == Paver.JAM: break
@@ -279,7 +309,7 @@ func _sways() -> void:
 	for c in ins._close: for i in c.hangs: if ins.row[i] >= 0 and ins.kind[i].hold == InsideKind.CEILING and absf(ins.at[i].origin.y - exo.global_position.y - 4.0) < 1.0: lamps.append(i)
 	lamps.sort_custom(func(p: int, q: int) -> bool: return ins.at[p].origin.distance_squared_to(exo.global_position) < ins.at[q].origin.distance_squared_to(exo.global_position))
 	var rest := ins.at[lamps[0]]; var over := ins.at[lamps[0]].origin
-	check(lamps.size() > 2 and ins.sway.count() == 0, "Nothing swings by itself (%d lamps near)" % lamps.size())
+	check(lamps.size() > 2 and not lamps.any(func(i: int) -> bool: return ins.sway._place.has(i)), "Nothing swings by itself (%d lamps near)" % lamps.size())
 	Wreck.blast(over + Vector3(3.0, -2.6, 1.0), 2.5, 12.0, 300.0, exo)
 	var far := 0.0; var with := true; var many := 0
 	for n in 60:

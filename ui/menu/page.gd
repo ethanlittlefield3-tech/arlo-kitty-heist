@@ -21,6 +21,7 @@ var _t := 0.0
 var _gone := false
 var _repeat := 0.0
 var _dir := Vector2i.ZERO
+var _from_before := true         ## the stick or an arrow is still held from before the page came
 var _words_from := 0.0           ## the lines come in this many seconds after the page
 var _jolt := 0.0
 var _held: MenuItem              ## the line the mouse was pressed on
@@ -136,7 +137,10 @@ func turn(by: int) -> void:
 func _steer(dt: float) -> void:
 	var d := Vector2i(int(Input.is_action_pressed(&"ui_right")) - int(Input.is_action_pressed(&"ui_left")),
 		int(Input.is_action_pressed(&"ui_down")) - int(Input.is_action_pressed(&"ui_up")))
-	if d != _dir:
+	if _from_before:
+		# Whoever pauses while running holds the stick forward: that picks nothing.
+		_from_before = d != Vector2i.ZERO
+	elif d != _dir:
 		_dir = d
 		_repeat = 0.38
 		_step(d)

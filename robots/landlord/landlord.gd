@@ -246,7 +246,7 @@ func _exit_tree() -> void:
 
 
 func supports_left() -> int:
-	return supports.filter(func(s: LandlordSupport) -> bool: return is_instance_valid(s) and not s.loose).size()
+	return supports.filter(func(s: Variant) -> bool: return is_instance_valid(s) and not s.loose).size()
 
 
 func legs_left() -> int:
@@ -1072,7 +1072,7 @@ func _pose(dt: float) -> void:
 		var out := s.way * LandlordSupport.TRAVEL * clampf(s.slid, 0.0, 1.0)
 		s.goal = core.goal * s.rest.translated(out).rotated_local(Vector3.RIGHT, 0.0)
 	if not dead:
-		for s: LandlordSupport in supports.duplicate():
+		for s: Variant in supports.duplicate():
 			if is_instance_valid(s) and not s.loose and s.slid >= 1.0:
 				_lose_support(s)
 				if dead:

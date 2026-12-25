@@ -173,5 +173,13 @@ func _meet(n: Node3D, out: Vector3, k: float) -> void:
 		Phys.owner_of(n).call(&"stun", STUN)
 	if by and n is RigidBody3D and n.is_in_group(&"loose"):
 		n.set_meta(&"by", by)
-	Phys.push(n, kick * minf(Phys.mass(n), HEAVIEST), n.global_position + Vector3.UP * 0.4)
+	var part := n as RobotPart
+	if part and not part.loose and is_instance_valid(part.robot) and not part.robot.dead:
+		# A part on its robot weighs what the robot weighs: one push for all of it, on its body.
+		var id := part.robot.get_instance_id()
+		if not _done.has(id):
+			_done[id] = true
+			part.robot.push(kick * minf(part.robot.mass_total, HEAVIEST), part.robot.core.global_position + Vector3.UP * 0.4)
+	else:
+		Phys.push(n, kick * minf(Phys.mass(n), HEAVIEST), n.global_position + Vector3.UP * 0.4)
 	Fx.play(&"splash", n.global_position, clampf(k, 0.4, 1.5), out)

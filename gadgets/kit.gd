@@ -257,8 +257,11 @@ static var _ways := {}
 ## many seconds. An unknown way is left out: the plain one still counts.
 static func way(body: Node3D, called: StringName, seconds := 2.0) -> void:
 	if is_instance_valid(body) and Ways.WAYS.has(called):
+		var id := body.get_instance_id()
+		# Some things have a way of their own (the crane's load, the water tower): it comes back later.
+		var own: StringName = _ways[id][1] if _ways.has(id) else body.get_meta(&"way", &"")
 		body.set_meta(&"way", called)
-		_ways[body.get_instance_id()] = Engine.get_physics_frames() + int(seconds * Engine.physics_ticks_per_second)
+		_ways[id] = [Engine.get_physics_frames() + int(seconds * Engine.physics_ticks_per_second), own]
 
 
 ## Called by the belt every step: takes the marks away again when their time is up.
@@ -267,10 +270,13 @@ static func forget_ways() -> void:
 		return
 	var now := Engine.get_physics_frames()
 	for id: int in _ways.keys():
-		if now >= int(_ways[id]):
+		if now >= int(_ways[id][0]):
+			var own: StringName = _ways[id][1]
 			_ways.erase(id)
 			var body := instance_from_id(id)
-			if body:
+			if body and own != &"":
+				body.set_meta(&"way", own)
+			elif body:
 				body.remove_meta(&"way")
 
 

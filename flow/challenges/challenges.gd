@@ -10,6 +10,7 @@ var row: Dictionary
 var waiting := false
 var medal := 0
 var new_best := false
+var _run := 0                   ## Which run it is: the card of an earlier one stays away.
 var _spot := Transform3D.IDENTITY
 var _tally: Tally
 var _began := 0
@@ -48,6 +49,7 @@ func _ready_up() -> void:
 	ch.clock = 0.0
 	ch.score = 0.0
 	ch.running = false
+	_run += 1
 	waiting = true
 	Hud.say("%s. %s" % [row.title, row.line], 5.0)
 	_tally.show_it(ch.tally())
@@ -92,8 +94,9 @@ func _on_done(won: bool) -> void:
 	Sfx.ui(&"win" if medal > 0 else &"lose")
 	Sfx.music(&"calm")
 	Game.slowmo(0.3, 0.9)
+	var run := _run
 	await get_tree().create_timer(ch.card_wait, false, false, true).timeout
-	if alive:
+	if alive and run == _run:
 		_tally.hide()
 		over.emit(won)
 

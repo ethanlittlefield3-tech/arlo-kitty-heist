@@ -118,14 +118,18 @@ func blast(at: Vector3, radius: float, amount: float, push := 0.0, by: Node = nu
 				d.linear_velocity += dir * near01 * minf(knock / maxf(d.mass, 40.0), 16.0)
 			continue
 		var r := Phys.receiver(n)
+		# A plank or a torn-off wheel flies off, it is not gone from one picture to the next.
+		var shove := minf(knock * near01, Phys.mass(n) * LIGHT_OFF)
 		if r:
 			if not done.has(r):
 				done.append(r)
-				var h := Hit.make(Hit.BLAST, amount * near01, at.lerp(n.global_position, 0.5), dir, by, null, knock * near01)
+				var h := Hit.make(Hit.BLAST, amount * near01, at.lerp(n.global_position, 0.5), dir, by, null, shove)
 				h.radius = radius
 				Hit.deal(r, h)
 		elif Phys.movable(n):
-			Phys.push(n, dir * knock * near01, n.global_position)
+			Phys.push(n, dir * shove, n.global_position)
+
+const LIGHT_OFF := 45.0        ## m/s, the most a blast gives anything
 
 ## One blow at a point, whatever is there. True when something broke.
 func hit(at: Vector3, dir: Vector3, amount: float, radius := 0.0, kind := Hit.SLAM, by: Node = null) -> bool:
@@ -202,8 +206,13 @@ func keep(body: RigidBody3D, on_ := true) -> void:
 			if is_instance_valid(body):
 				body.can_sleep = true
 
+## Somebody holds, tethers or steers it right now, or it is never cleaned up (meta `stay`: a car).
 func is_kept(body: RigidBody3D) -> bool:
 	return _kept.has(body) or body.has_meta(&"stay")
+
+## Somebody holds, tethers or steers it right now.
+func is_held(body: RigidBody3D) -> bool:
+	return _kept.has(body)
 
 ## Takes a body in as a loose thing: group, layers, surface and a place in the count. For parts
 ## that come off a robot, bombs that were cut loose, and so on. Meta `stay`: never cleaned up.
@@ -227,8 +236,14 @@ func pushed(b: RigidBody3D, dv: Vector3) -> void:
 	if b is Debris:
 		rouse(b as Debris)
 		(b as Debris).last_v += dv
+		(b as Debris).pushed = Engine.get_physics_frames()
 	elif _seen_v.has(b):
 		_seen_v[b][0] += dv
+		_seen_v[b][3] = Engine.get_physics_frames()
+
+## How fast it is, with what it was pushed in this very tick: the node shows that only after the step.
+static func speed_now(b: RigidBody3D) -> Vector3:
+	return PhysicsServer3D.body_get_state(b.get_rid(), PhysicsServer3D.BODY_STATE_LINEAR_VELOCITY)
 
 func forget_body(b: RigidBody3D) -> void:
 	others.erase(b)
@@ -1036,7 +1051,7 @@ func _blows(dt: float) -> void:
 			_put(d.slot, d.global_transform * d.rest_inv)
 			continue
 		_awake += 1
-		var v := d.linear_velocity
+		var v := d.linear_velocity if d.pushed != tick else speed_now(d)
 		var n := clampi(tick - d.looked, 1, 2)
 		var dv := v - d.last_v - fall * n
 		d.looked = tick
@@ -1085,14 +1100,15 @@ func _blows(dt: float) -> void:
 			_seen_v.erase(b)
 			continue
 		_awake += 1
-		var was: Array = _seen_v.get(b, [b.linear_velocity, b.angular_velocity, 0.0])
-		var v := b.linear_velocity
+		var was: Array = _seen_v.get(b, [b.linear_velocity, b.angular_velocity, 0.0, -1])
+		var just: bool = was[3] == tick
+		var v := speed_now(b) if just else b.linear_velocity
 		var quiet: float = was[2] + dt
 		if (v - (was[0] as Vector3) - fall).length_squared() > HARD * HARD:
 			quiet = 0.0
 			_blow(b, was[0], was[1], v)
 		if is_instance_valid(b):
-			_seen_v[b] = [b.linear_velocity, b.angular_velocity, quiet]
+			_seen_v[b] = [speed_now(b) if just else b.linear_velocity, b.angular_velocity, quiet, -1]
 			# What lies in rubble goes to sleep in the same tick as the rubble (see _calm).
 			if quiet > 1.0 and not odd and _lies(b):
 				b.sleeping = true
@@ -1265,7 +1281,11 @@ func _blow(b: RigidBody3D, v0: Vector3, w0: Vector3, v1: Vector3) -> void:
 	if d:
 		d.batter(minf(speed * 0.03, 0.3))
 	var heavy := minf(b.mass, 9000.0)
-	var points := Hit.crush_points(heavy, speed)
+	# Whoever runs into a piece that lies there is not hit by it: only the speed it brought counts.
+	var hard := speed
+	if other is CharacterBody3D:
+		hard = maxf(vc.dot(((other as Node3D).global_position + Vector3.UP - at).normalized()), 0.0)
+	var points := Hit.crush_points(heavy, hard)
 	_heard.append([b.mass * speed * speed, at, b.mass, speed, b.get_meta(&"surface", &"concrete")])
 	var broke_it := false
 	var took := 0.0
@@ -1281,7 +1301,7 @@ func _blow(b: RigidBody3D, v0: Vector3, w0: Vector3, v1: Vector3) -> void:
 			idle = points < 12.0 or not may()
 	if points > 4.0 and not idle and now >= t and is_instance_valid(other):
 		var h := Hit.make(Hit.CRUSH, points, at, vc, _who(b), b)
-		h.speed = speed
+		h.speed = hard
 		h.shape = st.get_contact_collider_shape(best)
 		h.radius = _girth(b) + 0.4                 # The hole has to let it through.
 		if not (other is Debris and (other as Debris).mass < b.mass * 0.25):

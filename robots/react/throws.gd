@@ -47,7 +47,7 @@ func begin(within: float, most_kg: float) -> bool:
 	var low := INF
 	for n in Phys.around(robot, mid, within, Layers.LOOSE, 64):
 		var b := n as RigidBody3D
-		if b == null or b.freeze or b.mass < 220.0 or b.mass > most_kg or Wreck.is_kept(b) or b is RobotPart and not (b as RobotPart).loose:
+		if b == null or b.freeze or b.mass < 220.0 or b.mass > most_kg or Wreck.is_held(b) or b is RobotPart and not (b as RobotPart).loose:
 			continue
 		var at := GadgetKit.middle(b)
 		if at.y > mid.y + 1.0 or at.y < mid.y - react.reach() - 3.5 or GadgetKit.speed(b).length() > 2.5:
@@ -94,7 +94,7 @@ func tick(dt: float) -> Vector3:
 	match state:
 		Is.GO:
 			var far := Vector2(at.x - robot.center().x, at.z - robot.center().z).length()
-			if Wreck.is_kept(body) or t > GIVE_UP:
+			if Wreck.is_held(body) or t > GIVE_UP:
 				drop()
 				return Vector3.INF
 			if far < react.reach() + maxf(_half.x, _half.z) + 1.1:

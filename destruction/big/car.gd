@@ -30,6 +30,7 @@ var _dent_at := -100
 var _alarmed := false
 var _glass := true
 var _gone := {}                # ids of what was torn off
+var _banging := false          # its own blast is on its way
 var _dents: Array[Array] = []  # [at, dir, deep, wide]: a door that comes off late has them too
 var _fresh: Array[Array] = []  # dents that wait for their picture
 var _jobs: Array[Array] = []   # [work, then, out]: changes to its mesh, one after the other
@@ -575,6 +576,10 @@ func _physics_process(dt: float) -> void:
 			_bang()
 
 
+func take_hit(hit: Hit) -> float:
+	return 0.0 if _banging else super(hit)
+
+
 func _bang() -> void:
 	state = BURNT
 	can_sleep = true
@@ -584,7 +589,9 @@ func _bang() -> void:
 	var big := clampf(sqrt(mass / 1400.0), 0.9, 1.7)
 	parts[0].hp = INF
 	Fx.play(&"car_blast", at, big)
+	_banging = true                  # It jumps by itself, below: its own blast would press it down.
 	Wreck.blast(at, BANG * big, BANG_POINTS, 8000.0, by)
+	_banging = false
 	_fresh.append([_look.fuel, Vector3.UP, 0.3, 1.6])
 	var off := _thrown_wheels()
 	_on_its_rims(off)

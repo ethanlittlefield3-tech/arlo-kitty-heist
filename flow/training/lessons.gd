@@ -201,7 +201,8 @@ func _until(test: Callable, most: float) -> bool:
 		await get_tree().process_frame
 		if not is_inside_tree():
 			return false
-		t += get_process_delta_time()
+		if not get_tree().paused:        # behind the pause menu the lesson waits
+			t += get_process_delta_time()
 	return false
 
 func _wait(seconds: float) -> void:

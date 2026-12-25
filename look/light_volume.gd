@@ -420,6 +420,7 @@ func _build(boxes: PackedByteArray, n: int, lamp_bytes: PackedByteArray, lamp_n:
 	var file := load("res://look/light/light.glsl") as RDShaderFile
 	if file == null or not file.base_error.is_empty():
 		push_error("The light volume's shader does not load: %s" % (file.base_error if file else "no file"))
+		settled = true                       # The game goes on without it: nobody waits for this light.
 		return
 	_buf[&"brick"] = _rd.storage_buffer_create(CELLS.x * CELLS.y * CELLS.z / 8 * 16, PackedByteArray())
 	_buf[&"box"] = _rd.storage_buffer_create((MOST_BOXES + 1) * 64)
@@ -470,6 +471,7 @@ func _build(boxes: PackedByteArray, n: int, lamp_bytes: PackedByteArray, lamp_n:
 		var spirv := file.get_spirv(step)
 		if spirv.compile_error_compute != "":
 			push_error("The light volume's step '%s': %s" % [step, spirv.compile_error_compute])
+			settled = true
 			return
 		var shader := _rd.shader_create_from_spirv(spirv, "light volume: " + step)
 		_pipe[step] = [shader, _rd.compute_pipeline_create(shader), _rd.uniform_set_create(all, shader, 0)]
