@@ -196,8 +196,9 @@ func _bite() -> void:
 		_go_back(&"release")                     # a tap: it bites and comes back
 		return
 	if haul != null:
-		# On its feet the suit is the stronger one: a cracked part of a wall comes to it.
-		if exo.on_foot:
+		# On its feet the suit is the stronger one: a cracked part of a wall comes to it. A sound
+		# one pulls the suit up, or nobody would get off the street.
+		if exo.on_foot and grip.call(&"comes_out"):
 			var piece: RefCounted = grip.call(&"rip", exo.chest() - at)
 			if piece != null:
 				grip = piece
@@ -316,8 +317,12 @@ func facing() -> Vector3:
 ## bent round the hook, and most of that speed is kept, so a fall turns into a swing.
 func constrain(dt: float) -> void:
 	if state == State.HAULING:
-		# After the legs had their say: a car going round leans on a suit that stands, too.
-		exo.velocity += (haul.get(&"pull_on_exo") as Vector3) / exo.tune.mass * dt
+		# After the legs had their say: a car going round leans on a suit that stands, too. Only
+		# more than its own weight lifts it: less would take the feet off the ground every other tick.
+		var lean_on := (haul.get(&"pull_on_exo") as Vector3) / exo.tune.mass
+		if exo.on_foot and lean_on.y < exo.tune.gravity:
+			lean_on.y = 0.0
+		exo.velocity += lean_on * dt
 		return
 	if state != State.HELD or hanging or grip == null or not grip.alive():
 		taut = move_toward(taut, 0.0, dt * 5.0)
