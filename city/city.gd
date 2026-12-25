@@ -37,11 +37,13 @@ func _ready() -> void:
 		buildings[plan.id] = _stand(plan)
 	if not still:
 		_cars()
+		BigThings.train(CityPlans.rail(), self)
 		CityThings.place(self)
 	print("City up in %d ms, %d pieces, %d parts" % [Time.get_ticks_msec() - t0, CityKit.all().size(), CityPlans.all().reduce(func(a: int, p: CityPlan) -> int: return a + p.parts.size(), 0)])
 
 func _stand(plan: CityPlan) -> Node3D:
 	if not still:
+		if plan.id in BigThings.MINE: return BigThings.make(plan, self)
 		for path in ["res://destruction/breakable.gd"]:
 			if ResourceLoader.exists(path): return (load(path) as GDScript).call(&"build", plan, self)
 	return CityPreview.build(plan, self)

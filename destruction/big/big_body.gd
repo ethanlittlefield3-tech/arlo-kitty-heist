@@ -64,6 +64,7 @@ func _ready() -> void:
 	if way != &"":
 		set_meta(&"way", way)
 	sleeping_state_changed.connect(_on_sleep)
+	Wreck.changed.connect(_ground_changed)
 	set_physics_process(not standing)
 
 
@@ -376,11 +377,19 @@ func _new_piece(g: Array[BigPart], v: Vector3, w: Vector3, clear := 0.5) -> BigB
 	return b
 
 
-## Small steel may be cleaned up after a while; big pieces stay as cover and as ammunition.
+## Small steel goes after a while, when it lies still, nobody holds it and nobody looks. Big
+## pieces stay as cover and as ammunition.
 func _goes_later(seconds: float) -> void:
-	await get_tree().create_timer(seconds, true, true).timeout
-	set_meta(&"stay", false)
-	Wreck.adopt(self, &"metal")
+	remove_meta(&"stay")
+	while true:
+		await get_tree().create_timer(seconds, false, true).timeout
+		seconds = 6.0
+		if Wreck.is_kept(self) or linear_velocity.length() > 1.0:
+			continue
+		var cam := get_viewport().get_camera_3d()
+		if cam == null or not cam.is_position_in_frustum(global_position) or cam.global_position.distance_to(global_position) > 70.0:
+			queue_free()
+			return
 
 
 func _drop_part(p: BigPart) -> void:
@@ -505,6 +514,12 @@ func _crashed(points: float, at: Vector3, dir: Vector3, other: Node3D, by: Node,
 			print("%d %s %s took %.0f of %.0f" % [Engine.get_physics_frames(), name, p.tag, points * tough, p.hp])
 		var h := Hit.make(Hit.CRUSH, points * tough, at, -dir, by, other)
 		_hurt(p, h.amount, h)
+
+
+## Something broke nearby: it may have been what this rests on.
+func _ground_changed(area: AABB) -> void:
+	if sleeping and not standing and area.grow(4.0).has_point(global_position):
+		sleeping = false
 
 
 func _on_sleep() -> void:
