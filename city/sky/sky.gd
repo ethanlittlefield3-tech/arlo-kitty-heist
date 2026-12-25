@@ -30,9 +30,24 @@ func _ready() -> void:
 	env.fog_depth_begin = 95.0; env.fog_depth_end = 1500.0; env.fog_depth_curve = 0.72
 	env.fog_light_color = Color(0.80, 0.60, 0.48); env.fog_light_energy = 0.9; env.fog_sun_scatter = 0.08; env.fog_aerial_perspective = 0.75; env.fog_sky_affect = 0.0
 	env.adjustment_enabled = true; env.adjustment_contrast = 1.06; env.adjustment_saturation = 1.08
-	var we := WorldEnvironment.new(); we.environment = env; add_child(we)
-	add_child(LightVolume.new())
+	var we := WorldEnvironment.new(); we.environment = env; we.camera_attributes = _eye(); add_child(we)
+	LightVolume.begin()
+	get_viewport().use_debanding = true        # dark smooth walls showed the steps of 8 bits
 	_best()
+
+func _exit_tree() -> void:
+	LightVolume.rest()
+
+## Eyes that get used to the dark. In the open and in a lit room the picture is always the same: there
+## the average is over DAY. A dark room gets up to DARK times as bright, within a second or so.
+const DAY := 0.22
+const DARK := 2.4
+
+func _eye() -> CameraAttributesPractical:
+	var eye := CameraAttributesPractical.new()
+	eye.auto_exposure_enabled = true; eye.auto_exposure_speed = 1.6
+	eye.auto_exposure_scale = DAY; eye.auto_exposure_max_sensitivity = DAY * 800.0; eye.auto_exposure_min_sensitivity = DAY / DARK * 800.0
+	return eye
 
 ## Everything at its best. What a weaker card cannot afford is taken out again by `Quality`
 ## (core/quality.gd): shadow size and filter, SSIL, reflections, light shafts.

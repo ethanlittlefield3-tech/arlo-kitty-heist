@@ -100,7 +100,7 @@ static func paint(color: Color, lit := false) -> Material:
 			m.emission_enabled = true
 			m.emission = Color(0.435, 0.953, 1.0)
 			m.emission_energy_multiplier = 2.5
-		_paint[key] = m
+		_paint[key] = LookPaint.like(m)
 	return _paint[key]
 
 

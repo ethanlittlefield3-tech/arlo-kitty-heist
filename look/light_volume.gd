@@ -11,10 +11,15 @@ extends Node
 ## Where it learns the block from: the boxes of the buildings' plans, and `Wreck.changed`. After a
 ## hit the walls there are put in again, and the air round them is asked anew over the next few
 ## frames, near the camera first. When nothing breaks it does nothing at all.
+## It outlives a restart: the block that goes up again is the same one, so only the places that broke
+## in the last play are asked again.
 ## The card does all of the work (look/light/light.glsl). Without a card, or on the lowest quality,
 ## the materials fall back to Godot's own light.
 ##
-##   LightVolume.add_lamp(at, size, light)      a lamp that belongs to no building part (before it starts)
+##   LightVolume.begin(), LightVolume.rest()    the block goes up, and goes away (city/sky/sky.gd)
+##   LightVolume.add_lamp(at, size, light)      a lamp that belongs to no building part (before it starts);
+##                                              it answers with the lamp's number
+##   LightVolume.lamp_out(number)               it was smashed, or is no longer there
 ##   await LightVolume.wait()                   until the first light has been worked out (behind a cover)
 ##   ... -- --light                             use it although no card is there (pictures in software)
 
@@ -30,9 +35,14 @@ const LAMPS_EACH := 16
 const WALLS_AT_ONCE := 6                        ## Blocks whose walls are put in again in one frame.
 const RINGS := 40                               ## Places in the queue: nearness to the camera and rounds done.
 ## How much of what a round finds counts, round after round, and how much a cell leans on the ones
-## beside it. The first round is believed at once: light comes in the moment the wall is gone.
-const TRUST: Array[float] = [1.0, 0.55, 0.45, 0.36, 0.30, 0.25, 0.20, 0.17, 0.15, 0.13, 0.11, 0.10]
-const LEAN: Array[float] = [0.0, 0.35, 0.5, 0.6, 0.7, 0.7, 0.7, 0.7, 0.7, 0.7, 0.7, 0.7]
+## beside it. The first two are believed as they are: every round carries the light one wall further,
+## and a room is lit by light that has met three or four. After a hit it begins at NEW.
+const TRUST: Array[float] = [1.0, 1.0, 0.6, 0.5, 0.4, 0.32, 0.26, 0.21, 0.17, 0.14, 0.12, 0.10]
+const NEW := 2
+const LEAN: Array[float] = [0.0, 0.2, 0.35, 0.5, 0.6, 0.7, 0.7, 0.7, 0.7, 0.7, 0.7, 0.7]
+const FIRST := 3                                ## Rounds over everything before the cover lifts,
+const FIRST_MOST := 6                           ## and so many when the card has them done within
+const FIRST_MS := 1000                          ## a second.
 ## The colors the surfaces have on average (city/textures, linear), by number.
 const SURFACE: Array[Color] = [
 	Color(0.34, 0.34, 0.33), Color(0.28, 0.29, 0.30), Color(0.63, 0.61, 0.55), Color(0.21, 0.09, 0.06), Color(0.46, 0.38, 0.27),
@@ -40,10 +50,11 @@ const SURFACE: Array[Color] = [
 	Color(0.23, 0.23, 0.22), Color(0.18, 0.17, 0.16), Color(0.40, 0.36, 0.30), Color(0.26, 0.13, 0.06), Color(0.28, 0.27, 0.28),
 	Color(0.29, 0.28, 0.25), Color(0.15, 0.10, 0.05), Color(0.07, 0.07, 0.07), Color(0.38, 0.34, 0.15), Color(0.15, 0.15, 0.16),
 	Color(0.22, 0.10, 0.07), Color(0.22, 0.22, 0.21), Color(0.31, 0.30, 0.27), Color(0.05, 0.05, 0.05), Color(0.33, 0.28, 0.23),
-	Color(0.09, 0.10, 0.03), Color(0.19, 0.18, 0.17), Color(0.25, 0.23, 0.20), Color(0.3, 0.3, 0.3), Color(0.3, 0.3, 0.3),
+	Color(0.09, 0.10, 0.03), Color(0.19, 0.18, 0.17), Color(0.25, 0.23, 0.20), Color(0.80, 0.80, 0.80), Color(0.3, 0.3, 0.3),
 	Color(0.3, 0.3, 0.3), Color(0.3, 0.3, 0.3)]
 
 static var now: LightVolume
+static var _lasting: LightVolume        # the one that outlives restarts
 static var _more_lamps: Array[Array] = []
 
 var settled := false
@@ -65,6 +76,7 @@ var _buf := {}
 var _tex := {}
 var _seen := Texture3DRD.new()
 var _live := false                      # the card's side stands
+var _resting := false                   # no block stands
 var _rows := PackedFloat32Array()       # boxes on their way to the card, 16 numbers each
 var _count := 0                         # boxes the card has
 var _lamp_rows := PackedFloat32Array()  # lamps, 12 numbers each
@@ -76,8 +88,15 @@ var _cuts: Array[Dictionary] = []           # per house: part -> first box of it
 var _lamps_in: Array[Dictionary] = []       # per house: part -> its lamps
 var _in: Array[PackedInt32Array] = []       # per block: the parts in it, house * 65536 + part
 var _walls := PackedByteArray()             # per block: 1 = there are walls in it or beside it
+var _whole := 0                             # boxes of the whole block, before anything was cut up
+var _is := 0                                # which block this is: a sum over all of its parts
 
 var _torn := {}                         # blocks whose walls have to be put in again
+var _broken := {}                       # blocks whose walls are no longer those of the whole block
+var _moved := {}                        # blocks whose light is no longer that of the whole block
+var _dark := {}                         # lamps that went out: lamp -> [house, part], or [] when it hung on none
+var _out := PackedInt32Array()          # lamps that hung on no part, on their way out
+var _more_from := 0                     # the number of the first of those
 var _queue: Array[PackedInt32Array] = []    # blocks that wait for light, by place in the queue
 var _waits := PackedByteArray()         # per block: its place in the queue + 1, 0 = its light is right
 var _rounds := PackedByteArray()        # per block: rounds done
@@ -88,9 +107,37 @@ var _batch := 120                       # blocks a frame while nobody plays yet
 var _per_frame := 10                    # blocks a frame during play
 var _pace := 0.0                        # blocks the card does in a millisecond, as measured
 var _measure := true
+var _began := 0                         # when the first round began
 
-static func add_lamp(at: Vector3, size: Vector3, light: Color) -> void:
+static func add_lamp(at: Vector3, size: Vector3, light: Color) -> int:
 	_more_lamps.append([at, size, light])
+	return _more_lamps.size() - 1
+
+static func lamp_out(number: int) -> void:
+	if is_instance_valid(now) and now._live and not now._resting and number >= 0 and number < _more_lamps.size():
+		now._out.append(number)
+		for b in _blocks_in(AABB(_more_lamps[number][0], Vector3.ZERO)):
+			now._torn[b] = true
+
+## The block goes up in this frame. The first time everything is worked out, after that only what
+## was broken when the last one went away.
+static func begin() -> void:
+	if is_instance_valid(_lasting):
+		now = _lasting
+		now.settled = false
+		now._again.call_deferred()      # the buildings go up in this same frame
+	else:
+		_lasting = LightVolume.new()
+		now = _lasting
+		(Engine.get_main_loop() as SceneTree).root.add_child.call_deferred(now)
+
+## The block goes away: the title, another scene, or the same one again.
+static func rest() -> void:
+	if is_instance_valid(_lasting):
+		_lasting._resting = true
+		_lasting._show(0.0)
+		_lasting._houses.clear()
+	_more_lamps.clear()
 
 ## Waits until the first light is worked out. Comes back at once where there is none to wait for.
 static func wait() -> void:
@@ -115,7 +162,9 @@ func _enter_tree() -> void:
 func _exit_tree() -> void:
 	if now == self:
 		now = null
-	_more_lamps.clear()
+	_let_go()
+
+func _let_go() -> void:
 	RenderingServer.global_shader_parameter_set(&"light_on", 0.0)
 	RenderingServer.global_shader_parameter_set(&"light_box", null)
 	_seen = null                        # lets go of the texture before the texture itself goes
@@ -144,10 +193,11 @@ func _start() -> void:
 		set_process(false)
 		return
 	var t0 := Time.get_ticks_usec()
+	_is = _sum()
 	_gather()
 	var boxes := _rows.to_byte_array()
 	_rows.clear()
-	RenderingServer.call_on_render_thread(_build.bind(boxes, _count, _lamp_rows.to_byte_array(), _lamp_count))
+	RenderingServer.call_on_render_thread(_build.bind(boxes, _count, _lamp_rows.to_byte_array(), _lamp_count, _world()))
 	print("Light: %d boxes, %d lamps, %.1f ms" % [_count, _lamp_count, (Time.get_ticks_usec() - t0) / 1000.0])
 
 ## Everything that keeps light out or gives some off.
@@ -156,12 +206,75 @@ func _gather() -> void:
 		for plan: CityPlan in CityPlans.all():
 			_take_plan(plan)
 	else:
-		for h in Wreck.houses:
+		for h in _standing():
 			_take_house(h)
+	_more_from = _lamp_rows.size() / 12
 	for l in _more_lamps:
 		_add_lamp(l[0], l[1], l[2])
 	_lamp_count = _lamp_rows.size() / 12
+	_whole = _count
 	_look_round()
+
+## The houses, without what moves (a train, a crane's arm).
+static func _standing() -> Array[Breakable]:
+	return Wreck.houses.filter(func(h: Breakable) -> bool: return h.frame == null)
+
+static func _sum() -> int:
+	var all := [_more_lamps]
+	for h in _standing():
+		all.append_array([h.count, h.rest, h.tint])
+	return hash(all)
+
+## The block stands again. If it is the same one, what broke in the last play is put right again and
+## the rest of the light still holds.
+func _again() -> void:
+	_resting = false
+	_began = 0
+	if not _live:
+		if _rd == null:
+			settled = true
+		return
+	if _sum() != _is or Wreck.houses.is_empty():
+		_let_go()
+		_forget()
+		_start()
+		return
+	_houses = _standing()
+	_count = _whole
+	_rows.clear()
+	for c in _cuts:
+		c.clear()
+	for id: int in _dark:
+		var where: Array = _dark[id]
+		if where.is_empty():
+			continue
+		if not _lamps_in[where[0]].has(where[1]):
+			_lamps_in[where[0]][where[1]] = PackedInt32Array()
+		_lamps_in[where[0]][where[1]].append(id)
+	RenderingServer.call_on_render_thread(_lamps_on.bind(_dark.keys()))
+	_dark = {}
+	_out.clear()
+	_torn.merge(_broken)
+	_broken = {}
+	for i in RINGS:
+		_queue[i] = PackedInt32Array()
+	_waits.fill(0)
+	var moved := _moved
+	_moved = {}
+	for b: int in moved:
+		_rounds[b] = 0 if _walls[b] == 1 else TRUST.size() - 3
+		_line_up(b, 0)
+
+func _forget() -> void:
+	_rows.clear(); _lamp_rows.clear()
+	_count = 0; _lamp_count = 0
+	_bunches.clear(); _houses.clear(); _first.clear(); _cuts.clear(); _lamps_in.clear()
+	_in.clear(); _in.resize(ALL_BLOCKS)
+	_walls.fill(0); _waits.fill(0); _rounds.fill(0)
+	_torn.clear(); _broken.clear(); _moved.clear(); _dark.clear(); _out.clear()
+	_queue.clear(); _queue.resize(RINGS)
+	_sweep = 0; _sweep_round = 0
+	_seen = Texture3DRD.new()
 
 ## Glass lets light through, and thin rods, rails and wires do not keep any out.
 static func _blocks(stuff: StringName, size: Vector3) -> bool:
@@ -236,8 +349,6 @@ func _take_plan(plan: CityPlan) -> void:
 			_take_lamps(p, t, part.tint)
 
 func _take_house(h: Breakable) -> void:
-	if h.frame != null:                 # a train, a crane's arm: it moves
-		return
 	var me := _houses.size()
 	var first := PackedInt32Array()
 	first.resize(h.count + 1)
@@ -282,7 +393,7 @@ func _look_round() -> void:
 
 # ================================================================ the card's side (render thread)
 
-func _build(boxes: PackedByteArray, n: int, lamp_bytes: PackedByteArray, lamp_n: int) -> void:
+func _build(boxes: PackedByteArray, n: int, lamp_bytes: PackedByteArray, lamp_n: int, world: PackedByteArray) -> void:
 	var file := load("res://look/light/light.glsl") as RDShaderFile
 	if file == null or not file.base_error.is_empty():
 		push_error("The light volume's shader does not load: %s" % (file.base_error if file else "no file"))
@@ -295,7 +406,7 @@ func _build(boxes: PackedByteArray, n: int, lamp_bytes: PackedByteArray, lamp_n:
 	_buf[&"lamp"] = _rd.storage_buffer_create(maxi(lamp_bytes.size(), 48), lamp_bytes if lamp_bytes.size() > 0 else PackedByteArray())
 	_buf[&"of"] = _rd.storage_buffer_create(ALL_BLOCKS * LAMPS_EACH * 4)
 	_buf[&"work"] = _rd.storage_buffer_create(BLOCKS.x * BLOCKS.y * BLOCKS.z * 16)
-	_buf[&"world"] = _rd.uniform_buffer_create(80, _world())
+	_buf[&"world"] = _rd.uniform_buffer_create(80, world)
 	var f := RDTextureFormat.new()
 	f.texture_type = RenderingDevice.TEXTURE_TYPE_3D
 	f.width = CELLS.x; f.height = CELLS.y; f.depth = CELLS.z * 7
@@ -405,15 +516,21 @@ func _free_all() -> void:
 		_rd.free_rid(r)
 	_pipe.clear(); _tex.clear(); _buf.clear()
 
+func _lamps_on(which: Array) -> void:
+	if _rd == null:
+		return
+	for id: int in which:
+		_rd.buffer_update(_buf[&"lamp"], id * 48 + 12, 4, PackedFloat32Array([1.0]).to_byte_array())
+
 # ================================================================ what is asked anew, and when
 
 func _on_changed(area: AABB) -> void:
-	if _live:
+	if _live and not _resting:
 		for b in _blocks_in(area.grow(0.6)):
 			_torn[b] = true
 
 func _process(dt: float) -> void:
-	if not _live:
+	if not _live or _resting:
 		return
 	_show(move_toward(shown, 1.0 if settled and wanted() else 0.0, minf(dt, 0.05) / 0.6))
 	if wanted():
@@ -427,8 +544,15 @@ func _process(dt: float) -> void:
 func next_job() -> Array:
 	var walls: Array = [] if _torn.is_empty() else _put_in_again()
 	var work := PackedInt32Array()
-	if not _pick(work):
-		_go_on(work)
+	if _began == 0:
+		_began = Time.get_ticks_msec()
+	if settled or _torn.is_empty():             # behind the cover the walls go first
+		if not _pick(work):
+			_go_on(work)
+		if not settled and _sweep_round >= FIRST:
+			settled = _sweep_round >= FIRST_MOST or Time.get_ticks_msec() - _began > FIRST_MS
+			for r in FIRST:
+				settled = settled and _queue[r].is_empty()
 	quiet = work.is_empty() and walls.is_empty()
 	return [walls, work]
 
@@ -438,12 +562,17 @@ func _put_in_again() -> Array:
 	var now_ := PackedInt32Array()
 	for b: int in _torn:
 		now_.append(b)
-		if now_.size() >= WALLS_AT_ONCE:
+		if now_.size() >= (WALLS_AT_ONCE if settled else 64):
 			break
 	var blocks := PackedInt32Array()
 	var list := PackedInt32Array()
 	var from := _count
 	var out := PackedInt32Array()
+	for id in _out:
+		if not _dark.has(_more_from + id):
+			_dark[_more_from + id] = []
+			out.append(_more_from + id)
+	_out.clear()
 	for b in now_:
 		_torn.erase(b)
 		blocks.append_array([b % BLOCKS.x, b / BLOCKS.x % BLOCKS.y, b / (BLOCKS.x * BLOCKS.y), 0])
@@ -473,8 +602,12 @@ func _put_in_again() -> Array:
 								list.append(b)
 			if lost and _lamps_in[at].has(p):
 				out.append_array(_lamps_in[at][p])
+				for id: int in _lamps_in[at][p]:
+					_dark[id] = [at, p]
 				_lamps_in[at].erase(p)
-		_light_again(b)
+		if settled:
+			_broken[b] = true
+			_light_again(b)
 	if list.size() / 2 > MOST_BOXES:
 		list.resize(MOST_BOXES * 2)
 	var fresh := _rows
@@ -500,13 +633,13 @@ func _light_again(b: int) -> void:
 		for y in range(maxi(at.y - 2, 0), mini(at.y + 3, BLOCKS.y)):
 			for x in range(maxi(at.x - 2, 0), mini(at.x + 3, BLOCKS.x)):
 				var far := maxi(absi(x - at.x), maxi(absi(y - at.y), absi(z - at.z)))
-				_ask(x + BLOCKS.x * (y + BLOCKS.y * z), 1 if far < 2 else 4)
+				_ask(x + BLOCKS.x * (y + BLOCKS.y * z), NEW if far < 2 else NEW + 3)
 	var down := -CityLayout.SUN_FROM.normalized() * BLOCK
 	var box := AABB(Vector3(at) * BLOCK + CORNER + Vector3.ONE, Vector3.ONE * (BLOCK - 2.0))
 	while box.end.y > 0.0:
 		box.position += down
 		for q in _blocks_in(box):
-			_ask(q, 2)
+			_ask(q, NEW + 1)
 
 ## Puts a block in the queue: near the camera first, and those with fewer rounds behind them.
 func _ask(b: int, round_: int) -> void:
@@ -514,6 +647,7 @@ func _ask(b: int, round_: int) -> void:
 		return
 	if _walls[b] == 0:
 		round_ = maxi(round_, TRUST.size() - 3)
+	_moved[b] = true
 	_rounds[b] = round_
 	_line_up(b, _nearness(b) + round_)
 
@@ -533,9 +667,10 @@ func _nearness(b: int) -> int:
 func _pick(work: PackedInt32Array) -> bool:
 	var again := PackedInt32Array()
 	var many := 0
+	var most := _per_frame if settled else _batch
 	for place in RINGS:
 		var q := _queue[place]
-		while many < _per_frame and not q.is_empty():
+		while many < most and not q.is_empty():
 			var b := q[-1]
 			q.resize(q.size() - 1)
 			if _waits[b] != place + 1:          # it was asked for again and waits elsewhere
@@ -549,7 +684,7 @@ func _pick(work: PackedInt32Array) -> bool:
 				again.append(place + 1)
 			many += 1
 		_queue[place] = q
-		if many >= _per_frame:
+		if many >= most:
 			break
 	for i in range(0, again.size(), 2):
 		_line_up(again[i], again[i + 1])
@@ -571,7 +706,6 @@ func _go_on(work: PackedInt32Array) -> void:
 	if _sweep >= ALL_BLOCKS:
 		_sweep = 0
 		_sweep_round += 1
-		settled = settled or _sweep_round >= 3
 
 static func _halves(a: float, b: float) -> int:
 	var p := PackedByteArray()

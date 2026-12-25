@@ -1,5 +1,6 @@
 shader_type spatial;
 render_mode blend_mix, depth_draw_opaque, cull_back, diffuse_burley, specular_schlick_ggx;
+#include "res://look/light.gdshaderinc"
 // Cars, the train and other painted steel. Everything is worked out in the mesh's own space, so
 // the dirt stays where it is while the thing flies.
 // COLOR.rgb colour, COLOR.a wear; UV2.x what it is (BigShape's enum), UV2.y glow.
@@ -194,4 +195,5 @@ void fragment() {
 	ALBEDO = col;
 	ROUGHNESS = rough;
 	METALLIC = metal;
+	LOOK_LIGHT;
 }

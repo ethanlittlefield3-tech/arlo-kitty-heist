@@ -11,9 +11,10 @@ func run() -> void:
 	var most := 0
 	for n: StringName in CityMesher.LAYER:
 		most = maxi(most, CityMesher.LAYER[n])
-	check(most < a.get_layers(), "every surface a mesh can ask for has its picture")
 	var code := (load("res://city/shaders/solid.gdshader") as Shader).code
-	for n: String in ["TILE", "METAL", "DIRT", "WORN"]:
+	check(most == a.get_layers() and most == CityMesher.LAYER[&"lacquer"] and code.contains("LACQUER = %d;" % most),
+			"every surface a mesh can ask for has its picture, but smooth paint, which needs none")
+	for n: String in ["TILE", "METAL", "DIRT", "WORN", "INSIDE"]:
 		check(code.contains("%s[%d]" % [n, a.get_layers()]), "the surface shader knows how to lay all of them (%s)" % n)
 
 	var sky := (load("res://city/sky/evening.exr") as Texture2D).get_image()

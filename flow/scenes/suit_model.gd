@@ -63,7 +63,7 @@ static func _open(file: String) -> Node3D:
 			if was and was.resource_name.begins_with("light"):
 				m.surface_set_material(i, ExoParts.light())
 			elif was == null or was.resource_name.begins_with("hull"):
-				m.surface_set_material(i, paint(file))
+				m.surface_set_material(i, LookPaint.like(paint(file)))
 	return root
 
 static func paint(file: String) -> StandardMaterial3D:

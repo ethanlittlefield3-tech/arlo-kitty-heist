@@ -25,12 +25,13 @@ vec4 light_face(vec3 at, float face) {
 	return textureLod(light_box, vec3(at.xy / LIGHT_CELLS.xy, (clamp(at.z, 0.5, LIGHT_CELLS.z - 0.5) + face * LIGHT_CELLS.z) / (LIGHT_CELLS.z * 7.0)), 0.0);
 }
 
-// The light a surface that looks along n gets there.
+// The light a surface that looks along n gets there. Deep inside a wall nothing is known: dim.
 vec3 light_from(vec3 at, vec3 n) {
 	vec3 q = n * n;
 	vec4 x = light_face(at, n.x > 0.0 ? 0.0 : 1.0), y = light_face(at, n.y > 0.0 ? 2.0 : 3.0), z = light_face(at, n.z > 0.0 ? 4.0 : 5.0);
-	float k = 11.0 / max(x.a, 0.01);
-	return exp2(x.rgb * k - 8.5) * q.x + exp2(y.rgb * k - 8.5) * q.y + exp2(z.rgb * k - 8.5) * q.z;
+	float k = 11.0 / max(x.a, 0.02);
+	vec3 light = exp2(x.rgb * k - 8.5) * q.x + exp2(y.rgb * k - 8.5) * q.y + exp2(z.rgb * k - 8.5) * q.z;
+	return mix(vec3(0.05), light, smoothstep(0.02, 0.12, x.a));
 }
 
 // 1 inside the volume, 0 outside, with a soft edge of three metres.
@@ -39,18 +40,32 @@ float light_here(vec3 at) {
 	return light_on * clamp(-max(max(side.x, side.y), at.y - LIGHT_CELLS.y) / 3.0, 0.0, 1.0);
 }
 
+// Where to ask for the light of a surface at p: a little off it, and towards the eye. What the eye
+// sees has no wall between, so that way never leads into the room next door. Under a ceiling and over
+// a floor the cells are wall: then from the middle of the room, and in a corner from further on.
+void light_place(vec3 p, vec3 flat_n, vec3 eye, float off, out vec3 at, out vec4 air) {
+	at = p - LIGHT_CORNER + flat_n * 0.6 - eye * min(0.7, off * 0.6);
+	air = light_face(at, 6.0);
+	if (air.a < 0.6) {
+		float up = light_face(at + vec3(0.0, 0.8, 0.0), 6.0).a, down = light_face(at - vec3(0.0, 0.8, 0.0), 6.0).a;
+		at.y += 0.85 * smoothstep(0.6, 0.35, air.a) * clamp((up - down) * 1.5 - sign(eye.y) * 0.6, -1.0, 1.0);
+		air = light_face(at, 6.0);
+		if (air.a < 0.35) {
+			at += (flat_n * 0.3 - eye * min(1.8, off * 0.5)) * smoothstep(0.35, 0.12, air.a);
+			air = light_face(at, 6.0);
+		}
+	}
+}
+
 // p, n, flat_n in the world. irr: what to write to IRRADIANCE, rad: to RADIANCE.
-void look_light(vec3 p, vec3 n, vec3 flat_n, vec3 eye, float rough, out vec4 irr, out vec4 rad) {
+void look_light(vec3 p, vec3 n, vec3 flat_n, vec3 eye, float off, float rough, out vec4 irr, out vec4 rad) {
 	irr = vec4(0.0);
 	rad = vec4(0.0);
-	vec3 at = p - LIGHT_CORNER + flat_n * 0.75;
-	float here = light_here(at);
+	float here = light_here(p - LIGHT_CORNER);
 	if (here <= 0.0) return;
-	vec4 air = light_face(at, 6.0);
-	if (air.a < 0.08) {                         // inside something thick: look further out
-		at += flat_n * 0.8;
-		air = light_face(at, 6.0);
-	}
+	vec3 at;
+	vec4 air;
+	light_place(p, flat_n, eye, off, at, air);
 	irr = vec4(light_from(at, n), here);
 	// what a surface mirrors: the sky only as far as some of it can be seen from here
 	vec3 r = reflect(eye, n);
@@ -75,12 +90,14 @@ float light_open(vec3 at, vec3 r) {
 }
 
 // As look_light, for a clear mirror.
-void look_mirror(vec3 p, vec3 n, vec3 flat_n, vec3 eye, out vec4 irr, out vec4 rad) {
+void look_mirror(vec3 p, vec3 n, vec3 flat_n, vec3 eye, float off, out vec4 irr, out vec4 rad) {
 	irr = vec4(0.0);
 	rad = vec4(0.0);
-	vec3 at = p - LIGHT_CORNER + flat_n * 0.75;
-	float here = light_here(at);
+	float here = light_here(p - LIGHT_CORNER);
 	if (here <= 0.0) return;
+	vec3 at;
+	vec4 air;
+	light_place(p, flat_n, eye, off, at, air);
 	irr = vec4(light_from(at, n), here);
 	vec3 r = reflect(eye, n);
 	rad = vec4(light_from(at + r * 1.5, r), (1.0 - light_open(at, r)) * here);
@@ -99,8 +116,8 @@ vec3 look_air(vec3 p) {
 
 #define LOOK_LIGHT_N(FLAT) { \
 	mat3 light_view = mat3(INV_VIEW_MATRIX); \
-	look_light((INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz, light_view * NORMAL, light_view * (FLAT), light_view * normalize(VERTEX), ROUGHNESS, IRRADIANCE, RADIANCE); }
+	look_light((INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz, light_view * NORMAL, light_view * (FLAT), light_view * normalize(VERTEX), length(VERTEX), ROUGHNESS, IRRADIANCE, RADIANCE); }
 #define LOOK_LIGHT LOOK_LIGHT_N(NORMAL)
 #define LOOK_MIRROR_N(FLAT) { \
 	mat3 light_view = mat3(INV_VIEW_MATRIX); \
-	look_mirror((INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz, light_view * NORMAL, light_view * (FLAT), light_view * normalize(VERTEX), IRRADIANCE, RADIANCE); }
+	look_mirror((INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz, light_view * NORMAL, light_view * (FLAT), light_view * normalize(VERTEX), length(VERTEX), IRRADIANCE, RADIANCE); }
