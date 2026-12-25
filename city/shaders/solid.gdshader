@@ -51,7 +51,7 @@ void vertex() {
 		rest_normal = mat3(back) * rest_normal;
 	}
 	v_code = UV2.x;
-	v_glow = UV2.y;
+	v_glow = UV2.y * piece_lit;
 }
 
 void fragment() {

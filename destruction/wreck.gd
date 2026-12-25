@@ -63,9 +63,9 @@ var _awake := 0
 var _work: Array[int] = []
 
 func _enter_tree() -> void:
-	_table.resize(256 * 3 * (SLOTS >> 8) * 4)
+	_table.resize(256 * 4 * (SLOTS >> 8) * 4)
 	_put(0, Transform3D.IDENTITY)
-	_table_img = Image.create_from_data(256 * 3, SLOTS >> 8, false, Image.FORMAT_RGBAF, _table.to_byte_array())
+	_table_img = Image.create_from_data(256 * 4, SLOTS >> 8, false, Image.FORMAT_RGBAF, _table.to_byte_array())
 	_table_tex = ImageTexture.create_from_image(_table_img)
 	_chunks.resize(256 * CHUNK_ROWS * 4)
 	_chunks_img = Image.create_from_data(256, CHUNK_ROWS, false, Image.FORMAT_RGBAF, _chunks.to_byte_array())
@@ -306,6 +306,7 @@ func piece(id: Variant, plan: Object = null) -> WreckPiece:
 		push_error("No piece '%s' in the kit" % id)
 		return null
 	var w := WreckPiece.from_kit(src)
+	w.no = _pieces.size()
 	_pieces[id] = w
 	WreckLook.layer(&"rubble")          # Read the list of layers here, not on the worker.
 	WreckShelf.open()
@@ -366,21 +367,29 @@ func _finish(k: WreckPiece) -> void:
 	k.finish()
 
 func _put(s: int, t: Transform3D) -> void:
-	var o := ((s >> 8) * 768 + (s & 255) * 3) * 4
+	var o := s * 16
 	var b := t.basis
 	_table[o] = b.x.x; _table[o + 1] = b.y.x; _table[o + 2] = b.z.x; _table[o + 3] = t.origin.x
 	_table[o + 4] = b.x.y; _table[o + 5] = b.y.y; _table[o + 6] = b.z.y; _table[o + 7] = t.origin.y
 	_table[o + 8] = b.x.z; _table[o + 9] = b.y.z; _table[o + 10] = b.z.z; _table[o + 11] = t.origin.z
 
+## What everything in one body went through (moving.gdshaderinc): cracks run over its pieces, more
+## over some than over others, and its lamps burn (0), flicker (0.5) or are out (1).
+func look(s: int, broken: float, dark: float) -> void:
+	_table[s * 16 + 12] = broken
+	_table[s * 16 + 14] = dark
+
 func take_slot() -> int:
+	var s := -1
 	if not _free_slots.is_empty():
-		var s := _free_slots[-1]
+		s = _free_slots[-1]
 		_free_slots.remove_at(_free_slots.size() - 1)
-		return s
-	if _next_slot < SLOTS:
+	elif _next_slot < SLOTS:
 		_next_slot += 1
-		return _next_slot - 1
-	return -1
+		s = _next_slot - 1
+	if s >= 0:
+		look(s, 0.0, 0.0)
+	return s
 
 func set_slot(s: int, t: Transform3D) -> void:
 	_put(s, t)
@@ -464,11 +473,14 @@ func _set_of(k: WreckPiece) -> CutSet:
 	return s
 
 func add_cut(k: WreckPiece, t: Transform3D, c: Color, base: int, roams := false) -> int:
+	_shade.put(k, t, base)
+	return _new_row(k, t, c, roams, base, 1.0, 0.0)
+
+func _new_row(k: WreckPiece, t: Transform3D, c: Color, roams: bool, first: int, mode: float, body: float) -> int:
 	var s := _set_of(k)
 	s.stands = t * k.bounds if s.used == s.spare.size() else s.stands.merge(t * k.bounds)
 	s.roams = s.roams or roams
 	s.take_in(s.stands)
-	_shade.put(k, t, base)
 	var row := s.used
 	if not s.spare.is_empty():
 		row = s.spare[-1]
@@ -488,10 +500,17 @@ func add_cut(k: WreckPiece, t: Transform3D, c: Color, base: int, roams := false)
 	b[o + 4] = t.basis.x.y; b[o + 5] = t.basis.y.y; b[o + 6] = t.basis.z.y; b[o + 7] = t.origin.y
 	b[o + 8] = t.basis.x.z; b[o + 9] = t.basis.y.z; b[o + 10] = t.basis.z.z; b[o + 11] = t.origin.z
 	b[o + 12] = c.r; b[o + 13] = c.g; b[o + 14] = c.b; b[o + 15] = c.a
-	b[o + 16] = base; b[o + 17] = 1.0; b[o + 18] = 0.0; b[o + 19] = 0.0
+	b[o + 16] = first; b[o + 17] = mode; b[o + 18] = body; b[o + 19] = 0.0
 	s.buf = b
 	s.dirty = true
 	return row
+
+func _free_row(k: WreckPiece, row: int) -> void:
+	var s: CutSet = _cut_sets.get(k)
+	if s:
+		s.buf[row * 20 + 17] = 2.0
+		s.spare.append(row)
+		s.dirty = true
 
 ## A cut-up piece is gone for good: its row and its chunks are free again once it has shrunk away.
 func give_back(k: WreckPiece, row: int, base: int) -> void:
@@ -500,14 +519,118 @@ func give_back(k: WreckPiece, row: int, base: int) -> void:
 var _leaving: Array[Array] = []
 
 func _drop_cut(k: WreckPiece, row: int, base: int) -> void:
-	var s: CutSet = _cut_sets.get(k)
-	if s:
-		s.buf[row * 20 + 17] = 2.0
-		s.spare.append(row)
-		s.dirty = true
+	_free_row(k, row)
 	if not _chunk_free.has(k.n):
 		_chunk_free[k.n] = []
 	(_chunk_free[k.n] as Array).append(base)
+
+# ================================================================ torn pieces
+
+## A part that comes down, or stays, while what it hung together with goes the other way is torn off
+## there. It is still one part, and one shape in the physics; but it is drawn as its cut-up mesh, with
+## some chunks missing at that side: rough edges with steel in them. All parts of a kind that miss
+## the same chunks share one pattern of rows in the table of chunks, so a torn part costs a row of a
+## drawing, and nothing else. Its cut-up mesh has far more triangles than the whole one, hence the limit.
+const TORN := [130000, 330000, 600000]       ## Triangles of torn parts, by quality.
+
+var torn_tris := 0
+var _torn: Array[Array] = []                 # [house, part], the oldest first
+var _patterns := {}                          # WreckPiece -> {missing chunks: [first row, missing chunks]}
+
+## The rows that say which chunks of a kind are missing (`gone`: a bit for each) and what they say in
+## the end: what would hang in the air goes too. Empty when too little would be left, or no room is.
+func pattern(k: WreckPiece, gone: int) -> Array:
+	if not _patterns.has(k):
+		_patterns[k] = {}
+	var known: Dictionary = _patterns[k]
+	if known.has(gone):
+		return known[gone]
+	var got := []
+	var all := k.in_one_piece(gone)
+	if all >= 0:
+		if known.has(all):
+			got = known[all]
+		else:
+			var base := take_chunks(k.n)
+			if base < 0:
+				return []
+			for c in k.n:
+				set_chunk(base + c, 0, -1.0 if (all >> c) & 1 else 0.0, 0.0, 0.0)
+			got = [base, all]
+			known[all] = got
+	known[gone] = got
+	return got
+
+## Draws a part as torn. Answers its row, -1 when there are too many of them already.
+func add_torn(h: Breakable, p: int, first: int, body: int) -> int:
+	var k := h.kind[p]
+	_set_of(k)
+	if torn_tris + k.tris > TORN[quality]:
+		_mend(k.tris)
+		if torn_tris + k.tris > TORN[quality]:
+			return -1
+	torn_tris += k.tris
+	_torn.append([h, p])
+	return _new_row(k, h.rest[p], h.tint[p], h.home_slot > 0, first, 1.25, body)
+
+func show_torn(k: WreckPiece, row: int, first: int, body: int, shaking: float) -> void:
+	var s: CutSet = _cut_sets[k]
+	var o := row * 20
+	s.buf[o + 16] = first
+	s.buf[o + 18] = body
+	s.buf[o + 19] = shaking
+	s.dirty = true
+
+func drop_torn(k: WreckPiece, row: int) -> void:
+	torn_tris -= k.tris
+	_free_row(k, row)
+
+const TEARS := 300              ## Microseconds of a tick that go into it.
+var _tears: Array[Array] = []   # [house, parts that go together, a 1 for each of them, how far it has come]
+
+## These go together. Where they hung together with anything else, both sides are torn off. That is
+## only for the eye, so it is done a little at a time.
+func tear(h: Breakable, whole: PackedInt32Array, bits: PackedInt32Array) -> void:
+	var goes := PackedByteArray()
+	goes.resize(h.count)
+	for p in whole:
+		goes[p] = 1
+	for e in bits:
+		goes[e >> 6] = 1
+	_tears.append([h, whole.duplicate(), goes, 0])
+
+func _tear_on() -> void:
+	if not may() and Engine.get_physics_frames() & 3 != 0:
+		return
+	var stop := Time.get_ticks_usec() + TEARS
+	while not _tears.is_empty():
+		var e: Array = _tears[0]
+		if is_instance_valid(e[0]):
+			var h: Breakable = e[0]
+			var parts: PackedInt32Array = e[1]
+			var goes: PackedByteArray = e[2]
+			for i in range(e[3], parts.size()):
+				h.tear_off(parts[i], goes)
+				if Time.get_ticks_usec() > stop:
+					e[3] = i + 1
+					return
+		_tears.pop_front()
+
+## Makes room for a new one: the oldest that nobody sees, or that lie far away, are drawn whole again.
+func _mend(room_for: int) -> void:
+	var cam := get_viewport().get_camera_3d()
+	for i in mini(_torn.size(), 6):
+		if torn_tris + room_for <= TORN[quality]:
+			return
+		var e: Array = _torn.pop_front()
+		if not is_instance_valid(e[0]) or not (e[0] as Breakable).torn.has(e[1]):
+			continue
+		var h: Breakable = e[0]
+		var at: Vector3 = h._where_is_slot(h.slot[e[1]]) * h.middle[e[1]]
+		if cam and cam.global_position.distance_to(at) < 90.0 and cam.is_position_in_frustum(at):
+			_torn.append(e)
+		else:
+			h.mend(e[1])
 
 # ================================================================ loose bodies
 
@@ -549,6 +672,8 @@ func new_body() -> Debris:
 	d.hang = null
 	d.topple = null
 	d.settled = false
+	d.broken = 0.0
+	look(s, 0.0, 0.5)                       # Its lamps flicker while it is made ready.
 	PhysicsServer3D.body_clear_shapes(d.get_rid())
 	return d
 
@@ -640,6 +765,8 @@ func loosen(h: Breakable, whole: PackedInt32Array, bits: PackedInt32Array, m: Tr
 			h._vanish(p, true)
 		put_back(d)
 		return null
+	if not whole.is_empty():
+		tear(h, whole, bits)
 	launch(d, h, m, mid, kg, box, v, w)
 	return d
 
@@ -678,6 +805,7 @@ func launch(d: Debris, h: Breakable, m: Transform3D, mid: Vector3, kg: float, bo
 	d.last_w = w
 	d.looked = Engine.get_physics_frames()
 	d.sleeping = false
+	d.batter(0.18)
 	_by_slot[d.slot] = d
 	live.append(d)
 	moving.append(d)
@@ -699,6 +827,10 @@ func forget(h: Breakable) -> void:
 		var b: Breakable.Bits = h.bits[p]
 		_drop_cut(h.kind[p], b.row, b.base)
 	h.bits.clear()
+	_tears = _tears.filter(func(e: Array) -> bool: return is_instance_valid(e[0]) and e[0] != h)
+	for p: int in h.torn:
+		drop_torn(h.kind[p], h.torn[p][1])
+	h.torn.clear()
 	for i in range(_leaving.size() - 1, -1, -1):
 		if houses.is_empty():
 			_drop_cut(_leaving[i][1], _leaving[i][2], _leaving[i][3])
@@ -821,6 +953,10 @@ func _physics_process(dt: float) -> void:
 	from = Time.get_ticks_usec()
 	_tidy()
 	took("tidy", from)
+	if not _tears.is_empty():
+		from = Time.get_ticks_usec()
+		_tear_on()
+		took("torn edges", from)
 	from = Time.get_ticks_usec()
 	_done()
 	took("back into the physics", from)
@@ -1119,6 +1255,8 @@ func _blow(b: RigidBody3D, v0: Vector3, w0: Vector3, v1: Vector3) -> void:
 	if speed < HARD:
 		return
 	var d := b as Debris
+	if d:
+		d.batter(minf(speed * 0.03, 0.3))
 	var heavy := minf(b.mass, 9000.0)
 	var points := Hit.crush_points(heavy, speed)
 	_heard.append([b.mass * speed * speed, at, b.mass, speed, b.get_meta(&"surface", &"concrete")])
@@ -1328,6 +1466,7 @@ func _plough(d: Debris, v0: Vector3, w0: Vector3, v1: Vector3, dt: float) -> voi
 		if d.house == null:
 			return
 	if speed > 2.0:
+		d.batter(minf(speed * 0.02, 0.2))
 		_heard.append([d.mass * speed * speed, worst, d.mass, speed, d.get_meta(&"surface", &"concrete")])
 	if d.kg > 60000.0 and speed > 4.0:
 		landed.emit(worst, d.kg, speed)
@@ -1437,8 +1576,8 @@ func _process(_dt: float) -> void:
 			_put(h.home_slot, h.frame.get_global_transform_interpolated() * h.frame_inv)
 	for b in making:
 		_put(b.d.slot, b.seen_at())
-	_table[12] = now + dt_since_tick()
-	_table_img.set_data(768, SLOTS >> 8, false, Image.FORMAT_RGBAF, _table.to_byte_array())
+	_table[16] = now + dt_since_tick()
+	_table_img.set_data(1024, SLOTS >> 8, false, Image.FORMAT_RGBAF, _table.to_byte_array())
 	_table_tex.update(_table_img)
 	if _chunks_dirty:
 		_chunks_dirty = false
