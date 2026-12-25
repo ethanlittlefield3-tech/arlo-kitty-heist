@@ -120,7 +120,7 @@ func _init() -> void:
 	reach = 4.2
 	lowest = 9.0
 	turn_rate = 0.8
-	bank = 0.0
+	middle = Vector3.UP * 2.5
 
 
 func _ready() -> void:
@@ -535,6 +535,7 @@ func _move(dt: float) -> void:
 
 
 func _thrust(accel: Vector3, dt: float) -> void:
+	accel *= control
 	var kg := mass_total
 	var up := Vector3.UP
 	# Sideways: two small fans.

@@ -43,7 +43,7 @@ func _start(at := Vector3(0, 15, -20)) -> void:
 	if is_instance_valid(ground):
 		ground.queue_free()
 		await ticks(3)
-	ground = field()
+	ground = field(ROOFS)
 	exo = Game.exo
 	await ticks(2)
 	m = put(&"magpie", at) as Magpie

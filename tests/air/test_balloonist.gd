@@ -9,7 +9,7 @@ func run() -> void:
 	for m in get_method_list():
 		var n: String = m.name
 		if n.begins_with("rule_") and (only == "" or n.contains(only)):
-			field()
+			field(BLOCKS)
 			_who = Game.exo
 			await ticks(3)
 			await call(n)

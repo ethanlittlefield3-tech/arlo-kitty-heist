@@ -200,6 +200,8 @@ func _init() -> void:
 	climb = 9.0
 	reach = 2.0
 	lowest = 5.0
+	gain = 2.5
+	steers_itself = true
 	# Seven small ones: no finishing move ends them all at once, and none makes them reel.
 	set_meta(&"no_finish", true)
 	_query.shape = _ball

@@ -849,10 +849,6 @@ func _process(dt: float) -> void:
 			_blurs[i].set_instance_shader_parameter(&"level", smear)
 
 
-func _gravity() -> float:
-	return 12.0
-
-
 # --- being hurt ----------------------------------------------------------------------------
 
 

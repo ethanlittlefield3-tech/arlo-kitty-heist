@@ -127,6 +127,8 @@ func _init() -> void:
 	reach = 3.4
 	lowest = 5.0
 	turn_rate = 4.0
+	gain = 3.5
+	steers_itself = true
 	_x.resize(SPRINGS)
 	_v.resize(SPRINGS)
 	_want.resize(SPRINGS)
