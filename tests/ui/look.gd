@@ -3,6 +3,7 @@ extends Node3D
 ## stand-in robots, or a still picture behind a menu page.
 ##   bash tests/ui/look.sh /tmp/out hud title pause settings end panel challenges
 ## --what=hud,title  --out=folder  --back=picture.png  --pad (controller buttons)
+## --set=hud_size:1.4,helmet:false  (settings for these pictures only)
 
 class Suit extends "res://core/standins/dummy_exo.gd":
 	var s := {hull = 0.74, speed = 12.0, thrust = 2.4, thrust_max = 3, jumps = 1,
@@ -21,6 +22,10 @@ func _ready() -> void:
 	DirAccess.make_dir_recursive_absolute(out)
 	if a.has("pad"):
 		Controls.pad = true
+	if a.has("set"):
+		Settings.file = "user://settings_look.cfg"
+		for pair: String in str(a["set"]).split(","):
+			Settings.set_value(StringName(pair.get_slice(":", 0)), str_to_var(pair.get_slice(":", 1)))
 	var yard: Node3D = (load("res://core/standins/yard.gd") as GDScript).new()
 	yard.set(&"with_exo", false)
 	add_child(yard)
@@ -45,6 +50,7 @@ func _ready() -> void:
 		await RenderingServer.frame_post_draw
 		get_viewport().get_texture().get_image().save_png("%s/%s.png" % [out, w])
 		print("LOOK ", w)
+		get_viewport().scaling_3d_scale = 0.25
 		Menu.close()
 		Hud.finish()
 		for r in Game.robots():
@@ -73,6 +79,44 @@ func _hud() -> void:
 	Hud.say("Its front can't be hurt. Get behind it.", 9.0)
 	Hud.prompt(&"grapple", "Hook a car")
 	await _frames(40)
+
+## The real exo in the yard, seen out of its helmet: --yaw=40 --pitch=-5 --hull=0.4 --hit=0.7 --turn=3 (radians a second)
+## --speed=0,0,0 (thrown sideways, up, back). Many cheap pictures until everything hangs still, then one that is sharp.
+func _cockpit() -> void:
+	var a: Dictionary = Game.args
+	suit.queue_free()
+	var exo: Node3D = (load("res://exo/exo.tscn") as PackedScene).instantiate()
+	Game.arena.add_child(exo)
+	exo.set(&"input_on", false)
+	await _frames(3)
+	var eye: Object = exo.get(&"eye")
+	eye.set(&"yaw", deg_to_rad(float(a.get("yaw", 0.0))))
+	eye.set(&"pitch", deg_to_rad(float(a.get("pitch", 0.0))))
+	Hud.begin(exo, exo.get(&"cam"))
+	if a.has("robots"):
+		_robots()
+	if a.has("wake"):
+		Hud.wake(1.2)
+		await _frames(int(a.wake))
+	else:
+		await _frames(50)
+		if a.has("task"):
+			Hud.task("Clear the street", Vector3(22, 0, -60))
+			Hud.say("Its front can't be hurt. Get behind it.", 9.0)
+			Hud.prompt(&"grapple", "Hook a car")
+		exo.set(&"hull", 100.0 * float(a.get("hull", 1.0)))
+		if a.has("hit"):
+			Hud.hurt(exo.global_position + exo.global_basis * Vector3(7, 0, -4), float(a.hit))
+			Hud.hurt(exo.global_position + exo.global_basis * Vector3(-7, 0, -1), float(a.hit) * 0.7)
+		if a.has("dust"):
+			Hud.dust(float(a.dust))
+		if a.has("speed"):
+			exo.call(&"kick", str_to_var("Vector3(%s)" % a.speed))
+		for i in 10:
+			eye.set(&"yaw", float(eye.get(&"yaw")) + float(a.get("turn", 0.0)) / 60.0)
+			await _frames(1)
+	get_viewport().scaling_3d_scale = 1.0
+	await _frames(2)
 
 func _shout() -> void:
 	Hud.begin(suit, suit.cam)

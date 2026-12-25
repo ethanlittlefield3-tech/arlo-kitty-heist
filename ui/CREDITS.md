@@ -9,5 +9,7 @@ Everything here is made for BREACH, by the scripts named below, and is free for 
 | `menu/wall_hole.png` | `type/make_wall.py`: the broken hole beside the menu's other pages. |
 | `menu/concrete.webp` | `type/make_concrete.py`. |
 | `menu/wall.gdshader`, `menu/dust.gdshader`, `menu/wall_pieces.gd` | The wall, its dust and its pieces, written for the game. |
+| `hud/smear.png`, `hud/crack.png` | `hud/make_glass.py`: dust and wiped smears, and four broken places. |
+| `hud/helmet_frame.gd`, `hud/*.gdshader` | The helmet, its glass and its console, built and painted in code for the game. |
 
 Run a script again only when its numbers change; the game needs none of them.
