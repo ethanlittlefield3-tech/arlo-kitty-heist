@@ -1168,9 +1168,9 @@ func _jam_rotor(i: int, seconds: float, at: Vector3) -> void:
 		open_up(clampf(seconds, 1.2, 2.2), &"jam")
 
 
-## Only what pulls at it (a cable, a hook) tears a part off, not somebody's boots and no wall.
+## Only what pulls at it (a cable, a swing) tears a part off, not somebody's boots and no wall.
 func _part_torn(part: RobotPart) -> void:
-	if part == _battery or not tied() or (_braced > 0.0 and POD_IDS.has(part.id)):
+	if part == _battery or not (_tied > 0 or is_hauled) or (_braced > 0.0 and POD_IDS.has(part.id)):
 		return
 	super(part)
 
