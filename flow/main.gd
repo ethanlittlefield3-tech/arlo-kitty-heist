@@ -53,8 +53,6 @@ func _ready() -> void:
 	await Warm.up(self)                  # draws one of everything that comes later
 	if Fx.has_method(&"warm_up"):
 		await Fx.call(&"warm_up")
-	Menu.call(&"progress", 0.8)
-	await LightVolume.wait()             # the light in the streets and rooms is worked out
 	await Wreck.settle()                 # the pieces of the buildings are ready to break
 	Menu.call(&"progress", 0.9)
 	await LightVolume.wait()             # the light in the streets and rooms is worked out
