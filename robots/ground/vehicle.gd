@@ -20,6 +20,8 @@ const ONE_RUN := 4.0           ## Seconds after it ran him over at full speed: o
 const BEARS := 2.4             ## Seconds it puts up with somebody on its back.
 const WIDE := 2.0              ## Metres: a blow that reaches further is a wave.
 const OWN_FAULT := 0.45        ## What it feels of a blast that it set off itself, and its parts of what it knocked over.
+const LOOKS := 14.0            ## Metres ahead that it steers by.
+const SWINGS := 1.1            ## Seconds it backs up at a time where it has no room to turn round.
 const SEEKS := 3.0             ## Seconds it looks for water when it burns.
 const JOLTED := 4.0            ## Seconds without current until the next jolt can daze it again.
 const SHRUGS := 0.7            ## Seconds: a shorter stun (a street lamp it tore down) does not end what it is doing.
@@ -433,8 +435,33 @@ func drive_to(to: Vector3, speed: float, dt: float) -> float:
 	if bend > 0.5:
 		speed = minf(speed, sqrt(30.0 + 2.0 * brakes * 0.5 * maxf(far(aim) - 4.0, 0.0)))
 	steer_at(aim, speed)
+	if not skids and gas > 0.0 and absf(turn) >= 1.0 and _turns_into_a_wall(aim):
+		_backs = SWINGS
+		_back_turn = -turn
 	_mind_being_stuck(dt)
 	return far(to)
+
+
+## With its wheels hard over it would drive its nose into a wall before it looks at that place, and
+## behind it there is room: it turns round in several goes, as any driver would.
+func _turns_into_a_wall(aim: Vector3) -> bool:
+	var map := DriveMap.of(self)
+	var xf := core.global_transform
+	var nose := 2.0 - belly.position.z
+	if map.is_shut(xf * Vector3(0, 0, nose + 1.5)):
+		return false
+	var l := xf.affine_inverse() * aim
+	var r := base / tan(turns)
+	var side := signf(turn)
+	for i in range(1, 12):
+		var a := i * 0.25
+		var way := Vector3(-side * sin(a), 0, -cos(a))
+		var at := Vector3(-side * r * (1.0 - cos(a)), 0, -r * sin(a))
+		if map.is_shut(xf * (at + way * nose)):
+			return true
+		if way.dot(Vector3(l.x - at.x, 0, l.z - at.z).normalized()) > 0.93:
+			return false
+	return false
 
 
 ## Turns towards a place and goes there straight, as fast as the bend allows.
@@ -446,7 +473,8 @@ func steer_at(aim: Vector3, speed: float) -> void:
 		gas = speed * clampf(1.35 - absf(b), 0.0, 1.0)
 		return
 	var d := maxf(far(aim), 3.0)
-	var bend := 2.0 * sin(b) / d
+	# A place far off asks for no wider bend than one at `LOOKS`: it turns round first, then it goes.
+	var bend := 2.0 * sin(b) / minf(d, LOOKS)
 	if absf(b) > 1.9 and d < 16.0:
 		# It lies behind: back up with the wheels the other way.
 		gas = -5.0

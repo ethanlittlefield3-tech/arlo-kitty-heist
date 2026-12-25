@@ -147,6 +147,8 @@ func the_truck() -> void:
 
 func all_of_them_can_be_thrown_about() -> void:
 	for kind: StringName in Game.ROBOTS:
+		# Each robot gets the same throws, whatever dice the one before it rolled.
+		seed(5)
 		if not await put(kind, Vector3(0, 0.3 if kind in [&"bulwark", &"paver", &"hive_truck", &"crawler", &"landlord"] else 15.0, -34)):
 			continue
 		var bad := false

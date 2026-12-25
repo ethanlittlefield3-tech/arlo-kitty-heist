@@ -13,6 +13,7 @@ func run() -> void:
 	await _the_field()
 	await _in_the_current()
 	await _on_fire()
+	await _beside_a_wall()
 	await _under_a_roof()
 	await _the_ramp()
 	await _hits_in_a_row()
@@ -134,6 +135,38 @@ func _on_fire() -> void:
 		j.queue_free()
 
 
+## The place it wants lies behind it, on the side of the wall: its turning circle leads through the wall.
+func _beside_a_wall() -> void:
+	var wall := StaticBody3D.new()
+	wall.collision_layer = Layers.WORLD
+	wall.collision_mask = 0
+	var c := CollisionShape3D.new()
+	var s := BoxShape3D.new()
+	s.size = Vector3(2, 6, 90)
+	c.shape = s
+	wall.add_child(c)
+	wall.position = Vector3(-10, 3, 0)
+	add_child(wall)
+	var there := AABB(Vector3(-14, 0, -48), Vector3(8, 6, 96))
+	await _put(&"hive_truck", Vector3.ZERO, Vector3(0, 0, -100))
+	await ticks(5)
+	Wreck.changed.emit(there)
+	await ticks(60)
+	v.sent_to = Vector3(-2, 0, 34)
+	var nearest := INF
+	var n := 0
+	while n < 1200 and v.far(v.sent_to) > 6.0:
+		await ticks(1)
+		n += 1
+		for x: float in [-1.75, 1.75]:
+			nearest = minf(nearest, (v.core.global_transform * Vector3(x, 0, -5.2)).x + 9.0)
+	check(nearest > 0.0, "A truck that turns round beside a wall does not drive its nose into it (%.1f m between them)" % nearest)
+	check(n < 1200, "It gets where it wants to go (%.1f s)" % (n / 60.0))
+	wall.queue_free()
+	await ticks(2)
+	Wreck.changed.emit(there)
+
+
 func _under_a_roof() -> void:
 	var roof := StaticBody3D.new()
 	roof.collision_layer = Layers.WORLD
@@ -187,9 +220,12 @@ func _the_ramp() -> void:
 func _on_its_back() -> void:
 	v.queue_free()
 	await ticks(2)
-	Game.exo.queue_free()
-	await ticks(2)
-	Game.home().add_child((load("res://exo/exo.tscn") as PackedScene).instantiate())
+	# The new one is there before the old one goes: what still burns on the street asks for the player.
+	var stand_in := Game.exo
+	var exo := (load("res://exo/exo.tscn") as PackedScene).instantiate() as Node3D
+	Game.home().add_child(exo)
+	Game.exo = exo
+	stand_in.queue_free()
 	await ticks(5)
 	for kind: StringName in [&"hive_truck", &"paver"]:
 		await _put(kind, Vector3(0, 0, -26), Vector3(0, 0, 60))
