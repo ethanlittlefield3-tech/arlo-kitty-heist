@@ -1,23 +1,31 @@
 extends Node
-## Stand-in for the Fx autoload: same calls, does nothing. The real one comes from the effects thread.
+## Stand-in for the Fx autoload: no pictures yet, but every call is heard. The real one comes from the effects thread.
 
 class Loop extends RefCounted:
-	var level := 1.0
+	var level := 1.0:
+		set(v):
+			level = v
+			if sound:
+				sound.set(&"level", v)
 	var aim := Vector3.FORWARD
+	var sound: RefCounted
 	func stop() -> void:
-		pass
+		if sound:
+			sound.call(&"stop")
 
-func play(_cue: StringName, _at: Vector3, _power := 1.0, _dir := Vector3.UP) -> void:
-	pass
+func play(cue: StringName, at: Vector3, power := 1.0, _dir := Vector3.UP) -> void:
+	Sfx.cue(cue, at, power)
 
-func hit(_at: Vector3, _normal: Vector3, _power := 1.0, _surface: Variant = &"concrete") -> void:
-	pass
+func hit(at: Vector3, _normal: Vector3, power := 1.0, surface: Variant = &"concrete") -> void:
+	Sfx.strike(at, power, surface)
 
-func thud(_at: Vector3, _kg: float, _speed: float, _surface: Variant = &"concrete") -> void:
-	pass
+func thud(at: Vector3, kg: float, speed: float, surface: Variant = &"concrete") -> void:
+	Sfx.thud(at, kg, speed, surface)
 
-func loop(_cue: StringName, _on: Node3D, _offset := Vector3.ZERO) -> Loop:
-	return Loop.new()
+func loop(cue: StringName, on: Node3D, offset := Vector3.ZERO) -> Loop:
+	var l := Loop.new()
+	l.sound = Sfx.loop(cue, on, offset)
+	return l
 
 func shake(_amount: float, _at := Vector3.INF) -> void:
 	pass
