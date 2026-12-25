@@ -312,6 +312,7 @@ func _cut(p: BigPart, hit: Hit) -> BigBody:
 	var one: Array[BigPart] = [p]
 	var v := Vector3.ZERO if standing else linear_velocity
 	var w := Vector3.ZERO if standing else angular_velocity
+	var com := global_transform * center_of_mass
 	var out: Array = [one]
 	for g in groups:
 		if not g.all(func(q: BigPart) -> bool: return stays.has(q)):
@@ -331,6 +332,9 @@ func _cut(p: BigPart, hit: Hit) -> BigBody:
 		queue_free()
 	else:
 		_weigh()
+		if not standing:
+			# The same turn about another middle.
+			linear_velocity = v + w.cross(global_transform * center_of_mass - com)
 	part_cut.emit(p, hit)
 	pieces_made.emit(made)
 	return made[0] if made else null
@@ -358,6 +362,7 @@ func _new_piece(g: Array[BigPart], v: Vector3, w: Vector3, clear := 0.5) -> BigB
 	var b := BigBody.new()
 	b.way = way
 	b.crash_radius = crash_radius if kg > 4000.0 else 0.0
+	b.crash_scale = crash_scale if kg > 4000.0 else 1.0
 	b.max_contacts_reported = 16 if kg > 8000.0 else 8
 	b.tough = tough
 	b.take_parts(g)

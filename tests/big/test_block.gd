@@ -39,7 +39,7 @@ func run() -> void:
 		var t := Time.get_ticks_usec()
 		worst = maxf(worst, (t - t0) / 1000.0)
 		t0 = t
-	check(hits[0] > 10, "A falling crane breaks what it falls on (%d parts)" % hits[0])
+	check(hits[0] > 14, "A falling crane breaks what it falls on (%d parts)" % hits[0])
 	print("worst tick while the crane fell: %.0f ms" % worst)
 	Wreck.broke.disconnect(on_broke)
 
