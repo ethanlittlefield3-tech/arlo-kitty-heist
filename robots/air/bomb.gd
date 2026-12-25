@@ -7,7 +7,7 @@ extends RigidBody3D
 ##   b.let_go(velocity, robot)         # falls, and goes off where it hits something hard
 ##   b.set_off()                       # goes off now, or after some seconds
 ##
-## A hit of 40 points or any blast sets it off. The piledriver and the Rebound Plate do not: they
+## A hit of 40 points sets it off, and any blast that is close (`NEAR` points or more of it). The piledriver and the Rebound Plate do not: they
 ## send it flying, for the player from then on. On the rack a spike or the pile only cuts it
 ## loose, and it drops straight down; something heavy that flies into it there sets it off.
 ## The Magnet Palm may take it out of the air or off the rack: it is quiet as long as it is held.
@@ -20,6 +20,7 @@ const KG := 90.0
 const REACH := 6.5          ## Metres the blast reaches.
 const HARM := 35.0          ## What the exo feels in the middle of it.
 const HEAVY := 170.0        ## What robots and walls feel there on top of that.
+const NEAR := 12.0
 const HARD := 7.0           ## m/s that set an armed one off,
 const HARD_RACK := 10.0     ## and one that still hangs, when something flies into it.
 const ARM := 0.25           ## Seconds after it was let go.
@@ -178,7 +179,7 @@ func take_hit(hit: Hit) -> float:
 			else:
 				_batted(hit)
 			return hit.amount
-		Hit.BLAST:
+		Hit.BLAST when hit.amount >= NEAR:
 			set_off(randf_range(0.04, 0.11), hit.by)
 			hit.broke = true
 			return hit.amount

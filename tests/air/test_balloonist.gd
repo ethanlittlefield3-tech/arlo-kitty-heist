@@ -259,6 +259,44 @@ func rule_the_exo_on_its_bag() -> void:
 	check(rate > 1.6 and rate < 3.4, "with the exo's 450 kg on it, it sinks at 2 to 3 m/s (%.2f)" % rate)
 
 
+## The real exo in the place of the yard's stand-in. `do` gets its input every tick.
+func _real_exo(at: Vector3, do := Callable()) -> Exo:
+	_who.free()
+	var exo: Exo = (load("res://exo/exo.tscn") as PackedScene).instantiate()
+	exo.position = at
+	exo.brain = func(i: ExoInput, _dt: float) -> void:
+		i.clear()
+		if do.is_valid():
+			do.call(i)
+	get_child(0).add_child(exo)
+	_who = exo
+	return exo
+
+
+func rule_ride_it_down() -> void:
+	var press := {"pile": false}
+	var exo := _real_exo(Vector3(0, 30.5, 0.5), func(i: ExoInput) -> void: i.pile = press.pile)
+	exo.eye.pitch = -1.2
+	var r := _one(Vector3(0, 20, 0))
+	var from := 0.0
+	var on := 0
+	for i in 60 * 5:
+		await ticks(1)
+		if i == 60:
+			from = r.core.global_position.y
+		on += 1 if exo.on_foot else 0
+	var rate := (from - r.core.global_position.y) / 4.0
+	check(on > 200, "the exo can land on the bag and stand there (%d of 300 ticks)" % on)
+	check(rate > 1.2 and rate < 4.0, "and it sinks under the weight (%.1f m/s)" % rate)
+	press.pile = true
+	await ticks(50)
+	press.pile = false
+	await ticks(40)
+	check(r.holes.size() == 1 and not r.dead, "the pile goes through the cloth under its feet (hull %.0f of 240)" % r.hull)
+	await until(func() -> bool: return not is_instance_valid(r) or r.dead or r.core.global_position.y < 3.0, 12.0)
+	check(exo.alive and exo.hull > 60.0, "and it lands with the exo on top, who is fine (hull %.0f)" % exo.hull)
+
+
 func rule_soft_bombs_have_a_fuse() -> void:
 	var b := AirBomb.put(Transform3D(Basis.IDENTITY, Vector3(30, 1.0, 0)))
 	b.let_go(Vector3.ZERO)

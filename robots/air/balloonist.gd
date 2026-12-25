@@ -45,7 +45,8 @@ const CEILING := 62.0
 const EVERY := 4.5                   ## Seconds between bombs,
 const BUILD := 5.0                   ## and to make a new one.
 const WINDUP := 0.95
-const CLAMP := 3000.0                ## N on a bomb that open its clamp.
+const CLAMP := 3000.0                ## N on a bomb that open its clamp,
+const GRIP := 7000.0                 ## and the hand that has taken it.
 const TOSS := 6.0                    ## m/s it can throw a bomb sideways when it drops one.
 
 var bag: RobotPart
@@ -266,8 +267,11 @@ func _attack(dt: float, at: Vector3, away: float) -> void:
 			if _t_attack > 0.0 or bomb_count() < 2 or is_hauled:
 				return
 			# Level with it or higher: it throws. It also throws when it can not get over someone.
+			# Whoever stands on its bag gets nothing: it drops one to be lighter.
 			var high := at.y > core.global_position.y - 5.0
-			_lob = high or away > 13.0
+			_lob = away > 13.0 or (high and away > 8.0)
+			if not _lob and core.global_position.y - _below + minf(core.linear_velocity.y, 0.0) * 1.5 < 9.0:
+				return  # so low that it would blow itself up
 			if away > 35.0 or (_lob and not sight) or (_lob and not high and _t_attack > -2.0) or not may_attack():
 				return
 			_pick = _best_bomb()
@@ -444,7 +448,7 @@ func _hang(dt: float) -> void:
 		f = f.limit_length(16000.0)
 		b.apply_force(f, lug - b.global_position)
 		core.apply_force(-f, at - core.global_position)
-		var most := CLAMP
+		var most := GRIP if i == _pick and _in_hand else CLAMP
 		if control < 1.0:
 			# Swung about on the exo's cable: what is still on the rack is held for dear life.
 			most = lerpf(14000.0, CLAMP, control)
@@ -859,7 +863,7 @@ func _pose(dt: float) -> void:
 		f.goal = f.goal * Transform3D(Basis(Vector3.UP, -_swivel * 0.9), Vector3.ZERO)
 		_props[i].rotate_object_local(Vector3.FORWARD, dt * (14.0 if i == 0 else -14.0))
 	# Hands: busy with a bomb, waving in panic, or drumming at the chin.
-	var panic := runaway or holes.size() > 0 or is_hauled or is_hooked() or stun_left > 0.0
+	var panic := runaway or holes.size() > 0 or is_hauled or is_hooked() or _hang_kg > 0.0 or stun_left > 0.0
 	for i in 2:
 		var s := -1.0 if i == 0 else 1.0
 		var want := Vector3(s * (1.12 + 0.10 * sin(_t * 1.7 + i)), -0.72 + 0.12 * sin(_t * 2.3 + i * 1.4), -1.62)
