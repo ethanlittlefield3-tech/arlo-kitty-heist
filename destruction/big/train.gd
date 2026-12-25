@@ -291,7 +291,12 @@ func _let_go(w: BigBody, side: float) -> void:
 	w.let_go(v, Vector3(0, side * 0.35, 0))
 	w.apply_central_impulse(w.global_basis.x * -side * w.mass * 1.6)
 	w.angular_damp = 0.4
-	w.linear_damp = 0.12
+	w.linear_damp = 0.0
+	w.crash_scale = 2.0
+	# It ploughs on instead of stopping where it lands.
+	var slick := PhysicsMaterial.new()
+	slick.friction = 0.28
+	w.physics_material_override = slick
 
 
 ## Every wagon leaves the line where the first one did, or where it stops.
