@@ -25,6 +25,7 @@ func run() -> void:
 	await _into_a_wall()
 	await _real_rubble()
 	await _wing()
+	await _one_fork()
 	await _pulled_down()
 	await _weight()
 	await _dies_with_cargo()
@@ -343,6 +344,18 @@ func _wing() -> void:
 			Hit.deal(other, Hit.make(Hit.PILE, 100.0, other.global_position, Vector3.DOWN, exo))
 			await ticks(3)
 	check(not is_instance_valid(bird) or bird.dead, "With both wings gone it is dead")
+
+
+## Five seconds of a resonator on its body, and on a wing: one press of a button.
+func _one_fork() -> void:
+	for id: StringName in [&"body", &"wing_l"]:
+		await _start(Vector3(0, 20, -10))
+		await ticks(90)
+		for i in 300:
+			if is_instance_valid(m) and not m.dead:
+				m.shake(m.part(id).global_position, 1.0, DT)
+			await ticks(1)
+		check(is_instance_valid(m) and not m.dead and m.hull01() > 0.6 and m.wings == 2, "One fork on its %s is not the end of it, and takes no wing off (%.2f of its hull left, %d wings)" % [id, m.hull01() if is_instance_valid(m) else 0.0, m.wings if is_instance_valid(m) else 0])
 
 
 func _pulled_down() -> void:

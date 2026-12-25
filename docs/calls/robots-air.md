@@ -57,7 +57,7 @@ Parts: `cab` (core), `bag` (cloth on a pin: most of a blow is lost in it), `fan_
 Parts: `body` (core), `wing_l wing_r`, claws. `mind` (`Magpie.Mind`), `go(mind)`, `cargo`, `call_out(seconds)`, `wings`.
 - Steals what is loose (60 to 1,500 kg, a car too), drops it flat on its ring (up to 27 points, a car 42), then two dives with its claws (18), and a rest on a perch 12 to 38 m away.
 - Opens: its load tied down (2.5 s), hit with its claws full (1.6 s), hit on its perch (1.3 s), the puck turned over under its beak (1.8 s). A heavy blow then takes 50 % at most, a throw into a wall 35 %. `chain_most` 0.5: two good openings, or three.
-- The first hard blow or pull on a wing only cracks it. A later one, once it has flown in step again for a second, takes it off, and never both in one go. With one wing it comes down and hops.
+- The first hard blow or pull on a wing only cracks it. A later one, once it has flown in step again for a second, takes it off, and never both in one go. With one wing it comes down and hops. A fork shakes it for one opening's worth, 45 % with its burst, and cracks a wing at most.
 
 ## Drawing
 `AirModel.pieces(id)` makes every piece of a model, `AirModel.one(id, piece)` a single one (rockets, bombs: use this for whatever is made in a fight), `AirModel.at(id, piece)` its place, `AirModel.material(id)` the one material of a kind. The models come out of `robots/air/models/src/*.py` (Blender).

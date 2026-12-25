@@ -1501,14 +1501,16 @@ func _hooked(_part: RobotPart, _by: Node, _kind: StringName) -> void:
 	call_out(1.2)
 
 
-## A Resonator on the body shakes the claws open and the bird to bits.
+## A Resonator shakes its claws open, wears it down and cracks a wing. One fork is one opening: as
+## long as it is shaken it is not in step.
 func _shaken(p: RobotPart, at: Vector3, power: float, dt: float) -> void:
+	_stood = 0.0
 	if p.hp <= power * 45.0 * dt and _holds(p):
 		p.hp = power * 45.0 * dt + 1.0
 	super(p, at, power, dt)
 	if p != core or dead:
 		return
-	hull -= power * 26.0 * dt
+	hull = maxf(hull - power * 10.0 * dt, minf(hull, hull_floor))
 	if power > 0.6:
 		_drop(Vector3.ZERO)
 	if hull <= 0.0:

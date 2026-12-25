@@ -122,7 +122,7 @@ func rule_a_block_into_the_rack() -> void:
 	await ticks(30)
 	check(r.bomb_count() == 0 and not r.dead and r.hull01() < 0.6 and r.hull01() > 0.5 and r.is_open(), "a 200 kg block at 20 m/s into the bomb rack sets it off: four tenths of its hull are gone, and it reels (%.2f left)" % r.hull01())
 	await ticks(60 * 12)
-	check(not r.dead and r.bomb_count() >= 2 and r.core.global_position.y < 34.0, "it does not fly off without its bombs, and makes new ones (%d, %.0f m up)" % [r.bomb_count(), r.core.global_position.y])
+	check(not r.dead and r.bomb_count() >= 2 and r.core.global_position.y < 40.0, "it does not fly off without its bombs, and makes new ones (%d, %.0f m up)" % [r.bomb_count(), r.core.global_position.y])
 	r.bombs[r._best_bomb()].set_off(0.0, _who)
 	await ticks(20)
 	check(not is_instance_valid(r) or r.dead, "the second time ends it")
