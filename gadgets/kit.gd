@@ -8,6 +8,11 @@ const SWING_MAX := 6500.0
 static var _gravity := -1.0
 
 
+## For the loading cover (core/warm.gd): all there is to draw, before the first press needs it.
+static func warm_list() -> Array:
+	return [GadgetWarm.new()]
+
+
 static func gravity() -> float:
 	if _gravity < 0.0:
 		_gravity = ProjectSettings.get_setting("physics/3d/default_gravity", 12.0)
