@@ -190,6 +190,14 @@ func adopt(b: RigidBody3D, surface: StringName) -> void:
 		others.append(b)
 		b.tree_exiting.connect(_forget.bind(b), CONNECT_ONE_SHOT)
 
+## Phys.push changed its speed by this much: that is no crash. Without it any sharp push on a thing
+## that touches something would count as a blow.
+func pushed(b: RigidBody3D, dv: Vector3) -> void:
+	if b is Debris:
+		(b as Debris).last_v += dv
+	elif _seen_v.has(b):
+		_seen_v[b][0] += dv
+
 func _forget(b: RigidBody3D) -> void:
 	others.erase(b)
 	_seen_v.erase(b)

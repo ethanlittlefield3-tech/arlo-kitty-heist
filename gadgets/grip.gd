@@ -14,6 +14,7 @@ var local_normal := Vector3.UP
 var last := Vector3.ZERO     ## where it was when somebody last asked
 
 var _in_parts := false
+var _life := 0.0
 var _rider: Node3D           ## set when this rides on the exo
 var _torn := 0.0
 
@@ -34,6 +35,7 @@ static func on(node: Node3D, point: Vector3, normal := Vector3.UP, shape_index :
 	g.shape = shape_index
 	g.last = point
 	g._in_parts = node.has_method(&"has_part")
+	g._life = GadgetKit.life(node)
 	var inv := node.global_transform.affine_inverse()
 	g.local = inv * point
 	g.local_normal = (inv.basis * normal).normalized()
@@ -52,8 +54,15 @@ static func on_exo(node: Node3D, exo: Node3D) -> Grip:
 func alive() -> bool:
 	if not is_instance_valid(body) or not body.is_inside_tree() or body.is_queued_for_deletion():
 		return false
+	if GadgetKit.life(body) != _life:
+		return false
 	# One body can hold many parts of a building: is ours still standing?
 	return not _in_parts or body.has_part(shape)
+
+
+## The body is still the one that was gripped, whatever happened to the place on it.
+func same() -> bool:
+	return is_instance_valid(body) and GadgetKit.life(body) == _life
 
 
 ## Where it is now, by the physics. For drawing use seen().
