@@ -32,13 +32,13 @@ const CUES := {
 	&"resonator_stick": {"gap": 0.08, "most": 2, "layers": [
 		{"s": "gadgets/reso_stick", "db": -2.0, "reach": 14.0}]},
 	&"resonator_pulse": {"gap": 0.05, "most": 3, "stir": 0.05, "layers": [
-		{"s": "gadgets/reso_pulse_s", "to": 0.75, "db": -2.0, "grow": 3.0, "reach": 16.0, "vary": 0.02},
-		{"s": "gadgets/reso_pulse_m", "from": 0.75, "to": 1.1, "db": -4.0, "grow": 3.0, "reach": 18.0, "vary": 0.02},
-		{"s": "gadgets/reso_pulse_l", "from": 1.1, "db": -5.0, "grow": 3.0, "reach": 20.0, "vary": 0.02}]},
+		{"s": "gadgets/reso_pulse_s", "to": 0.75, "db": 1.0, "grow": 3.0, "reach": 16.0, "vary": 0.02},
+		{"s": "gadgets/reso_pulse_m", "from": 0.75, "to": 1.1, "db": -1.0, "grow": 3.0, "reach": 18.0, "vary": 0.02},
+		{"s": "gadgets/reso_pulse_l", "from": 1.1, "db": -2.0, "grow": 3.0, "reach": 20.0, "vary": 0.02}]},
 	&"resonator_hum": {"rise": 0.05, "fall": 0.12, "layers": [
-		{"s": "gadgets/reso_hum", "db": -4.0, "q": -16.0, "p0": 0.70, "p1": 1.80, "reach": 14.0}]},
+		{"s": "gadgets/reso_hum", "db": -2.0, "q": -16.0, "p0": 0.92, "p1": 1.12, "reach": 14.0}]},
 	&"resonator_break": {"gap": 0.1, "most": 2, "stir": 1.2, "duck": -8.0, "daze": 8.0, "mass": 0.6, "layers": [
-		{"s": "gadgets/reso_break", "db": -2.0, "grow": 3.0, "reach": 28.0},
+		{"s": "gadgets/reso_break", "db": 1.0, "grow": 3.0, "reach": 28.0},
 		{"s": "breaking/blast_far", "near": 60.0, "db": -5.0, "reach": 80.0}]},
 
 	&"magnet_on": {"gap": 0.1, "most": 1, "layers": [
@@ -52,7 +52,10 @@ const CUES := {
 	&"magnet_drop": {"gap": 0.1, "most": 1, "layers": [
 		{"s": "gadgets/magnet_drop", "db": -3.0, "ear": true, "bus": E}]},
 	&"haul": {"rise": 0.10, "fall": 0.25, "layers": [
-		{"s": "gadgets/haul", "db": -3.0, "q": -30.0, "p0": 0.70, "p1": 1.35, "reach": 18.0}]},
+		{"s": "gadgets/haul", "db": 2.0, "q": -30.0, "p0": 0.70, "p1": 1.35, "reach": 18.0}]},
+
+	&"haul_throw": {"gap": 0.1, "most": 2, "stir": 0.3, "duck": -3.0, "layers": [
+		{"s": "gadgets/haul_throw", "db": -2.0, "grow": 3.0, "deep": 0.10, "ear": true, "bus": E}]},
 
 	&"gadget_switch": {"gap": 0.04, "most": 2, "layers": [
 		{"s": "gadgets/switch", "db": -3.0, "ear": true, "bus": E}]},

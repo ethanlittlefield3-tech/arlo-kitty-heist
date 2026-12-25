@@ -9,7 +9,6 @@ Landlord  a house that walks: stone, pipes, loose windows, and an organ with a s
 Balloon   gas, rope and cloth
 Magpie    relays, a magnet, and laughter
 """
-import inspect
 import numpy as np
 from scipy import signal as sg
 from dsp import *
@@ -121,22 +120,6 @@ def engine(t, f, cyl=6, uneven=0.35, pipes=((88, 3.0, 0), (176, 2.6, -2), (390, 
     return n1(drive(n1(y), dirt, "tube"))
 
 
-def rotor(t, f, chord=0.0016, hollow=0.35):
-    """One rotor: every blade that comes round slaps the air. f: blades a second."""
-    n = secs(t)
-    f = np.full(n, turns(f, t)) if np.ndim(f) == 0 else closed(f)
-    ph = np.cumsum(f) / SR + dsp.R().random()
-    k = np.floor(ph).astype(int)
-    at = np.nonzero(np.diff(k, prepend=k[0]))[0]
-    train = np.zeros(n)
-    train[at] = 1.0
-    x = (np.arange(secs(chord * 12)) / SR - chord * 4) / chord
-    hit = -x * np.exp(-0.5 * x * x) + hollow * np.exp(-0.5 * (x / 3.0) ** 2) * np.sin(x * 0.9)
-    y = ringing(train, hit, True)
-    wash = air(t) * (0.35 + 0.65 * (0.5 + 0.5 * np.cos(2 * np.pi * ph)) ** 2)
-    return n1(y), wash
-
-
 def throat(t, f, bands, voices=((1.0, 1.0), (1.006, 0.8), (0.503, 0.5)), growl=0.0, growl_f=31.0, dirt=10.0):
     """A horn or a voice: tones pushed through a shape that rings at `bands`."""
     y = sum(a * saw(f * r) for r, a in voices)
@@ -159,14 +142,6 @@ def servo_move(t, f0, f1, f2, whine=5.6, grit=0.4):
     y = saw(f) * 0.35 + square(f * 2.01, width=0.3) * 0.2 + fm(f * whine, 1.007, 1.4) * 0.2
     y = y + grit * bp(white(t), 1500, 6500) * 0.12
     return n1(bp(y, 130, 8000, 1)) * env(t, (0, 0), (0.05, 1), (t * 0.75, 0.85), (t, 0))
-
-
-def windows(x, level=0.25, lo=1900, hi=6800):
-    """Loose panes and frames that rattle along with whatever shakes them: x is what shakes."""
-    d = n1(lp(x, 160))
-    e = np.maximum(d - 0.12, 0) ** 1.5
-    r = ringing(e * (0.4 + 0.6 * np.abs(dsp.R().standard_normal(len(x)))), struck(0.06, "glass", 2300, "glass", 9000, 8, 0.05))[: len(x)]
-    return level * n1(bp(r + 0.4 * e * dsp.R().standard_normal(len(x)), lo, hi, 1))
 
 
 def weight(t, f0, f1, drop, t60):
@@ -259,9 +234,6 @@ def metal(name, rate, t60, push=7):
     return gone(dense(rec(name, rate), push), t60, 0.012)
 
 
-SHARED = "".join(inspect.getsource(f) for f in (n1, around, closed, restless, air, ringing, slips, groan, arc, engine, rotor, throat, down, servo_move, windows, weight, small, boom, even, blend, still, clang, clatter, debris, far_of, metal))
-
-
 # ---------------------------------------------------------------- hits on any robot
 
 @sound("robots/hit", n=6, lufs=-16, push=5)
@@ -322,10 +294,8 @@ def blocked(i):
 
 @sound("robots/open", n=3, lufs=-13.5, push=6)
 def opened(i):
-    """Its armour springs open: two hard clacks, steam, and a whine that climbs and stays up. It says: now."""
+    """Its armour springs open: two hard clacks, a rush of steam, and what is inside spits. It says: now."""
     t = 1.2
-    whine = glide(t, (0, 620), (0.05, 700), (0.34, 2300), (0.42, 2350), (t, 2350))
-    sing = (sine(whine) + 0.5 * sine(whine * 1.5, start=0.3) + 0.35 * fm(whine * 2.0, 0.503, 1.1)) * (0.75 + 0.25 * sine(11, t))
     steam = bp(white(t), 2300, 9500, 1) * env(t, (0, 0), (0.07, 0), (0.09, 1), (0.30, 0.55), (0.9, 0.05), (t, 0))
     return drive(blend(
         (gone(dense(rec(pick(["key_open_02", "tools_01", "switch_02"], i), 0.55), 7), 0.14), -2),
@@ -334,23 +304,21 @@ def opened(i):
         (metal(pick(SHEET, i), 0.80, 0.30, 5), -2, 0.078),
         (weight(0.5, 260, 104, 0.014, 0.16), -2, 0.075),
         (slap(0.3, 1500, 13000, 0.03), -3, 0.075),
-        (steam, -3),
-        (sing * env(t, (0, 0), (0.06, 0.1), (0.34, 1), (0.6, 0.6), (t, 0)), -4),
-        (arc(0.3, 130) * decay(0.3, 0.25), -8, 0.10)), 5)
+        (steam, -1),
+        (arc(0.7, 120) * decay(0.7, 0.6), -3, 0.10)), 5)
 
 
 @sound("robots/open_on", loop=True, lufs=-21, cut=90)
 def open_on():
-    """As long as it stands open: the same high tone, trembling, over crackle and steam."""
+    """As long as it stands open: sparks, steam, and the bare current under them."""
     t = 3.0
-    f = np.full(secs(t), 2350.0)
-    sing = (sine(f) + 0.5 * sine(f * 1.5) + 0.35 * sine(f * 2.0)) * (0.55 + 0.45 * sine(8, t))
+    bare = drive(sine(100, t) + 0.6 * sine(200, t) + 0.5 * sine(300, t), 8)
     spit = zeros(t)
     for k in range(13):
         a = arc(uni(0.05, 0.16), uni(90, 150))
         spit = add(spit, gone(a, uni(0.06, 0.16)), (k + uni(0.1, 0.8)) / 13 * (t - 0.2), uni(0.35, 1.0))
     leak = around(lambda v: bp(v, 2600, 8800, 1), air(t, white)) * (0.7 + 0.3 * restless(t, 1.0, 0.9))
-    return blend((fit(spit, t), 0), (leak, -7), (sing, -7))
+    return blend((fit(spit, t), 0), (leak, -5), (bare, -12))
 
 
 @sound("robots/open_hit", n=3, lufs=-10.5, push=9)
@@ -515,21 +483,6 @@ def step(i):
         (hiss(0.4, uni(2400, 3200), 0.7) * decay(0.4, 0.32, 0.02), -15, 0.10)), 5)
 
 
-@sound("robots/servo_big", n=4, lufs=-21, push=3)
-def servo_big(i):
-    """The Landlord's hips start to turn: oil under pressure, a gear as tall as a door."""
-    t = 1.5
-    f = glide(t, (0, uni(52, 60)), (0.4, uni(84, 96)), (1.0, uni(74, 84)), (t, 50))
-    y = bp(saw(f) * 0.6 + square(f * 2.0, width=0.3) * 0.35 + fm(f * 7.1, 1.0, 1.2) * 0.3, 90, 5200, 1)
-    teeth = 0.55 + 0.45 * (np.sin(2 * np.pi * turn(f * 0.22)) > 0)
-    e = env(t, (0, 0), (0.12, 1), (1.0, 0.8), (t, 0))
-    return drive(blend(
-        (y * teeth * e, 0),
-        (groan(t, glide(t, (0, 14), (0.6, 34), (t, 12)), clang(0.9, uni(110, 150), 1900, 0.9), 0.3) * e, -4),
-        (hiss(t, 1900, 0.6) * env(t, (0, 0), (0.2, 0.6), (1.0, 0.4), (1.08, 1), (t, 0)), -13),
-        (clang(0.6, 140, 2200, 0.6), -7, 1.0)), 4)
-
-
 # ---------------------------------------------------------------- shots
 
 @sound("robots/shot", n=6, lufs=-17, push=6)
@@ -647,8 +600,8 @@ def bulwark_charge(i):
     """The horn before it runs. The engine is already pulling."""
     t = 1.7
     k = (1.0, 0.97, 1.03)[i]
-    f = glide(t, (0, 88 * k), (0.10, 116 * k), (0.62, 118 * k), (0.72, 156 * k), (1.35, 160 * k), (t, 140 * k))
-    e = env(t, (0, 0), (0.05, 1), (0.58, 0.85), (0.66, 0.35), (0.76, 1), (1.35, 0.9), (t, 0))
+    f = glide(t, (0, 92 * k), (0.10, 104 * k), (1.30, 103 * k), (t, 90 * k))          # One long blast: two notes would be an alarm.
+    e = env(t, (0, 0), (0.05, 1), (0.40, 0.85), (1.30, 1), (t, 0))
     call = throat(t, f, ((430, 4, 0), (860, 5, 3), (1700, 5, 3), (2900, 6, -1)), ((1, 1), (1.008, 0.9), (1.5, 0.5), (0.5, 0.6)), 0.4, 27, 11) * e
     rev = engine(t, glide(t, (0, 16), (0.9, 40), (t, 52)), 6, 0.4, ((110, 2.6, 0), (230, 2.4, 0), (470, 2.2, -2), (980, 2, -6)), clatter=0.35) * env(t, (0, 0.4), (0.9, 1), (t, 0.3))
     return in_room(blend((call, 0), (rev, -7), (hiss(0.3, 3000, 0.6) * decay(0.3, 0.25, 0.01), -12), (clang(0.7, 125, 1900, 0.7), -7)), "street", -17)
@@ -693,72 +646,6 @@ def bulwark_guard(i):
 
 
 # ---------------------------------------------------------------- the Paver
-
-@sound("robots/paver_loop", loop=True, lufs=-19, cut=45)
-def paver_loop():
-    """Two drums on gravel, an engine that never hurries, and a beeper on its last battery."""
-    t = 4.8
-    mot = engine(t, 21.0, 4, 0.35, ((118, 3, 0), (240, 2.6, 0), (520, 2.2, -4), (1100, 2, -9)), 0.28, 0.007, True, 9)
-    n = secs(t)
-    roll = 0.55 + 0.45 * np.sin(2 * np.pi * np.arange(n) / n * 5) ** 2
-    grit = rubble(t, "concrete", 240 * roll, (0.02, 0.26), 2.0, loop=True)
-    gr = around(lambda v: bp(v, 260, 3600, 1), air(t)) * roll
-    drum = ringing(slips(t, 9.0, 0.06, 0.5), struck(0.5, "pipe", 128, "iron", 900, 12, 0.5), True)
-    y = blend((mot, -2), (grit, -2), (gr, -11), (drum, -6))[:n]
-    # The beeper: it goes flat, stutters, and misses one in four.
-    for k in (0, 1, 3):
-        long = 0.42 if k != 3 else 0.26
-        f = np.full(secs(long), 1046.0 * (0.985 if k == 1 else 1.0)) * (1 - 0.035 * (t_axis(secs(long)) / long) ** 2)
-        b = square(f, width=0.5) * (0.75 + 0.25 * (sine(47 if k == 3 else 90, long) > 0)) * env(long, (0, 0), (0.004, 1), (long - 0.02, 0.8), (long, 0))
-        y = add(y, even(bp(b, 700, 4200, 1)), 0.1 + k * 1.2, db(-4))[:n]
-    return still(y)
-
-
-@sound("robots/paver_lay", n=4, lufs=-18, push=5)
-def paver_lay(i):
-    """Hot stone pressed into the street."""
-    t = 1.0
-    return drive(blend((weight(t, 170, uni(68, 76), 0.03, 0.34), 0), (chip("concrete", 1.0), -1), (chip("stone", 0.8), -4, 0.05), (slap(t, 200, 2400, 0.09), -4),
-                       (hiss(t, uni(1700, 2300), 0.5) * env(t, (0, 0), (0.06, 1), (0.4, 0.4), (t, 0)), -9, 0.04), (debris(t, "concrete", 0.5, 0.2), -11)), 5)
-
-
-@sound("robots/paver_wall_up", n=3, lufs=-15, push=6)
-def paver_wall_up(i):
-    """A wall is pushed up out of the street: stone on stone, faster and faster, and it locks."""
-    t = 2.2
-    up = 1.05
-    e = env(up, (0, 0.25), (0.2, 0.7), (up, 1))
-    grind = groan(up, glide(up, (0, 34), (up, 120)), struck(0.3, "block", uni(165, 205), "stone", 1500, 18, 1.8), 0.3, bite=0.45) * e
-    pour = rubble(up + 0.1, "concrete", env(up + 0.1, (0, 160), (up, 420), (up + 0.1, 60)), (0.02, 0.35))
-    return drive(blend((shelf(grind, 2400, -4), 0), (pour, -5), (servo_move(up, 90, 160, 210, 6.4), -14), (bp(brown(up), 90, 500, 1) * e, -5),
-                       (weight(1.0, 190, 62, 0.04, 0.5), 3, up), (chip("concrete", 1.0), 0, up), (slap(0.5, 400, 7000, 0.06), 0, up), (clang(0.9, 115, 2200, 0.6), -4, up), (debris(1.1, "concrete", 0.7, 0.4), -9, up)), 5)
-
-
-@sound("robots/paver_jam", n=3, lufs=-16, push=5)
-def paver_jam(i):
-    """Something is in the rollers. The drive slips over its teeth."""
-    t = 1.9
-    teeth = groan(t, glide(t, (0, 24), (0.5, 9), (1.1, 13), (t, 6)), clang(0.4, uni(210, 270), 4200, 0.4), 0.12, bite=0.9)
-    f = glide(t, (0, 210), (0.3, 120), (0.7, 160), (1.0, 100), (t, 70))
-    y = blend((teeth * env(t, (0, 1), (1.1, 1), (t, 0)), 0), (bp(saw(f) + square(f * 1.98) * 0.5, 120, 5000, 1) * env(t, (0, 0), (0.05, 1), (1.4, 0.8), (t, 0)), -6),
-              (scrape(1.4, env(1.4, (0, 1), (0.5, 0.3), (0.9, 0.8), (1.4, 0)), 170, "iron", 1.5), -7), (weight(0.6, 180, 70, 0.03, 0.26), -1))
-    for k in range(3):
-        f2 = np.full(secs(0.12), 1046 * (0.94 - 0.05 * k))
-        y = add(y, even(bp(square(f2), 700, 4200, 1) * env(0.12, (0, 0), (0.004, 1), (0.11, 0.8), (0.12, 0))), 0.5 + 0.23 * k, db(-5))
-    return drive(y, 4)
-
-
-@sound("robots/paver_burst", n=2, lufs=-13, push=7)
-def paver_burst(i):
-    """The tar tank goes: a wet, heavy bang, then hot rain."""
-    wet = svf(pink(1.4), glide(1.4, (0, 2600), (0.2, 700), (1.4, 180)), 1.6, "lp") * decay(1.4, 0.9, 0.004)
-    drops = zeros(2.6)
-    for _ in range(70):
-        f = uni(260, 900)
-        drops = add(drops, (sine(glide(0.07, (0, f), (0.07, f * uni(0.5, 0.75)))) + 0.4 * slap(0.07, 400, 3000, 0.01)) * decay(0.07, 0.06), 0.2 + uni(0, 1) ** 1.6 * 2.1, uni(0.1, 0.6))
-    return drive(blend((boom(2.4, 1.3, 0.9, 0.9), 0), (weight(1.6, 180, 50, 0.05, 0.8), -1), (wet, -2, 0.01), (slap(0.6, 500, 9000, 0.07), -3), (drops, -11, 0.05),
-                       (hiss(2.6, 1900, 0.5) * decay(2.6, 2.0, 0.05), -12, 0.08), (clatter(2.8, 12, "robot", (0.1, 0.9), (0.2, 1.4)), -7, 0.1)), 5)
-
 
 # ---------------------------------------------------------------- the Hive Truck and what lives in it
 
@@ -905,209 +792,10 @@ def organ(t, notes, line, bright=(500, 2100), sick=0.010, breath=-13.0, late=0.0
 CHORD = ((73.4, 1.0), (110.0, 0.75), (36.7, 0.6), (146.8, 0.7), (174.6, 0.30))
 
 
-@sound("robots/landlord_step", n=6, lufs=-13, push=7)
-def landlord_step(i):
-    """A foot as big as a van. The street gives before the sound is over."""
-    t = 2.2
-    cracks = zeros(0.3)
-    for k in range(5):
-        cracks = add(cracks, slap(0.12, uni(500, 900), uni(4000, 8000), uni(0.02, 0.05)), 0.004 + uni(0, 0.11) * (k > 0), uni(0.4, 1.0))
-    y = blend((weight(t, uni(160, 178), uni(52, 58), 0.05, 0.75), 1), (knock(t, 92, 38, 0.10, 1.0), -7), (slap(t, 180, 2400, 0.13), -3), (cracks, -2),
-              (crunch(0.8, 3400, 180, 5600, 0.45), -5, 0.006), (clang(t, uni(70, 86), 1900, 1.1), -5), (debris(t, "concrete", 1.3, 0.7), -8, 0.03))
-    y = blend((y, 0), (windows(y, 1.0), -17, 0.05))
-    return drive(small(in_room(y, "street", -18), -3, 1, 1), 5)
-
-
 @sound("robots/landlord_step_far", n=4, lufs=-17, push=4)
 def landlord_step_far(i):
     x = blend((weight(1.6, uni(150, 165), 52, 0.06, 0.8), 0), (slap(1.6, 120, 1200, 0.16), -4), (crunch(0.6, 2000, 150, 1800, 0.4), -8))
     return far_of(x, 1.0, 700)
-
-
-@sound("robots/landlord_loop", loop=True, lufs=-20, cut=45)
-def landlord_loop():
-    """The house on its back: pipes that hum, stone that works, panes in dry putty. Under it, a slow heart."""
-    t = 7.0
-    n = secs(t)
-    x = np.arange(n) / n
-    hum = sum(a * np.sin(2 * np.pi * (round(f * t) * x + dsp.R().random())) * (0.6 + 0.4 * np.sin(2 * np.pi * (k * x + dsp.R().random())))
-              for f, a, k in ((73.4, 0.7, 3), (110.3, 1.0, 1), (146.8, 0.8, 5), (147.7, 0.5, 2), (220.5, 0.45, 4), (293.7, 0.25, 3), (440.4, 0.10, 6)))
-    hum = around(lambda v: drive(n1(v), 9), hum)
-    beat = zeros(t)
-    for k in range(6):
-        for d, g in ((0.0, 1.0), (0.26, 0.6)):
-            b = weight(0.6, 170, 66, 0.03, 0.36) * g
-            np.add.at(beat, (secs(k * t / 6 + d) + np.arange(len(b))) % n, b)
-    work = zeros(t)
-    for k in range(7):
-        long = uni(0.5, 1.2)
-        g = groan(long, glide(long, (0, uni(9, 16)), (long * 0.6, uni(24, 40)), (long, uni(8, 14))), stone(uni(95, 150)), 0.3)[: secs(long)] * env(long, (0, 0), (long * 0.4, 1), (long, 0))
-        np.add.at(work, (int(uni(0, n)) + np.arange(len(g))) % n, even(g) * uni(0.4, 1.0))
-    for k in range(3):
-        long = uni(0.4, 0.8)
-        g = groan(long, glide(long, (0, 20), (long * 0.5, uni(50, 80)), (long, 18)), struck(0.3, "bar", uni(260, 360), "wood", 2600, 12, 3.0), 0.25, bite=0.3) * env(long, (0, 0), (long * 0.4, 1), (long, 0))
-        np.add.at(work, (int(uni(0, n)) + np.arange(len(g))) % n, even(g) * uni(0.3, 0.6))
-    pane = around(lambda v: windows(v, 1.0), beat)
-    return still(blend((hum, -3), (beat, -1), (work, -2), (pane, -15), (around(lambda v: bp(v, 250, 1400, 1), air(t)), -16)))
-
-
-@sound("robots/landlord_call", n=3, lufs=-13, push=6)
-def landlord_call(i):
-    """The big one: it rears up. An organ with a sore throat, climbing until the feet come down."""
-    t = 2.9
-    k = (1.0, 0.944, 1.06)[i]
-    line = k * glide(t, (0, 0.75), (0.16, 0.98), (0.5, 1.0), (1.25, 1.50), (1.65, 1.46), (t, 0.85))
-    e = env(t, (0, 0), (0.08, 0.7), (1.2, 1), (1.65, 0.75), (t, 0), bend=0.15)
-    pipes = organ(t, ((73.4, 1.0), (110.0, 0.6), (146.8, 0.5)), line, (520, 2600), 0.006, -20) * e
-    brass = throat(t, 146.8 * line, ((330, 4, 0), (700, 5, 3), (1350, 5, 5), (2500, 5, 3)), ((1, 1), (1.007, 0.8), (0.5, 0.5)), 0.35, 19, 8) * e
-    st = groan(2.0, glide(2.0, (0, 12), (1.0, 48), (2.0, 14)), stone(uni(80, 105)), 0.3) * env(2.0, (0, 0.2), (1.1, 1), (2.0, 0))
-    y = blend((brass, 0), (pipes, -1), (st, -10), (rubble(2.0, "concrete", env(2.0, (0, 40), (1.2, 260), (2.0, 0)), (0.02, 0.25)), -17))
-    return in_room(blend((y, 0), (windows(y, 1.0), -20)), "square", -15)
-
-
-@sound("robots/landlord_lift", n=3, lufs=-15, push=5)
-def landlord_lift(i):
-    """One leg goes up, over you. Oil, a hip that complains, and the note climbs with the foot."""
-    t = 1.5
-    line = glide(t, (0, 0.8), (1.0, 1.5), (t, 1.45))
-    e = env(t, (0, 0), (0.08, 0.7), (1.0, 1), (t, 0))
-    return drive(blend((servo_move(t, 72, 140, 190, 7.0, 0.5), 0), (organ(t, ((146.8, 1), (220, 0.5)), line, (500, 2200)) * e, -4),
-                       (groan(1.2, glide(1.2, (0, 16), (1.2, 70)), clang(0.8, uni(140, 170), 2600, 0.8), 0.25) * env(1.2, (0, 0.2), (1.0, 1), (1.2, 0)), -1),
-                       (hiss(t, 2300, 0.6) * env(t, (0, 0), (0.1, 0.8), (1.0, 0.5), (t, 0)), -13), (debris(1.4, "concrete", 0.5, 0.3), -13)), 4)
-
-
-@sound("robots/landlord_cough", n=2, lufs=-15, push=5)
-def landlord_cough(i):
-    """The chimneys clear themselves: three hollow knocks that climb, and a long breath in."""
-    t = 1.4
-    y = zeros(t)
-    for k, f in enumerate((110, 139, 174.6)):
-        body = struck(0.7, "pipe", f, "stone", 900, 9, 5.0) + 0.8 * sine(f, 0.7) * decay(0.7, 0.4, 0.004) + 0.4 * sine(f * 2.01, 0.7) * decay(0.7, 0.3, 0.004)
-        y = add(y, blend((body, 0), (slap(0.2, 300, 3000, 0.05), -6), (weight(0.4, 200, 82, 0.02, 0.2), -4)), 0.02 + 0.24 * k, 0.65 + 0.17 * k)
-    draw = svf(pink(0.62), glide(0.62, (0, 260), (0.62, 1700)), 3.5, "bp") * env(0.62, (0, 0), (0.55, 1), (0.62, 0), bend=0.8)
-    return drive(blend((y, 0), (draw, -3, 0.55), (organ(1.2, ((146.8, 1), (220, 0.6)), glide(1.2, (0, 0.8), (1.0, 1.3), (1.2, 1.3)), (420, 1600)) * env(1.2, (0, 0), (0.9, 1), (1.2, 0)), -8), (debris(t, "stone", 0.4, 0.3), -12)), 4)
-
-
-@sound("robots/landlord_summon", n=2, lufs=-14, push=5)
-def landlord_summon(i):
-    """The house bell. Its tenants come out."""
-    t = 2.4
-    bell = zeros(t)
-    for k in range(8):
-        bell = add(bell, struck(0.9, "bell", 440 * (1 + 0.014 * (k % 2)), "iron", 5200, 12, 0.8), 0.04 + 0.085 * k, 0.7 + 0.3 * (k % 2))[: secs(t)]
-    line = glide(t, (0, 0.9), (0.3, 1.12), (0.9, 1.06), (t, 0.78))
-    return drive(blend((bell, 0), (organ(t, CHORD[:4], line, (420, 1800)) * env(t, (0, 0), (0.1, 1), (1.1, 0.9), (t, 0)), -3),
-                       (legs(1.3, env(1.3, (0, 60), (0.6, 260), (1.3, 60)), (1700, 3800)) * env(1.3, (0, 0), (0.5, 1), (1.3, 0)), -9, 0.6), (struck(1.0, "plate", 170, "wood", 1800, 16, 1.6), -3, 0.75), (weight(0.6, 180, 78, 0.02, 0.24), -3, 0.75)), 4)
-
-
-@sound("robots/landlord_roar", n=2, lufs=-12, push=6)
-def landlord_roar(i):
-    """Somebody is on its back."""
-    t = 2.7
-    k = (1.0, 1.05)[i]
-    x = t_axis(secs(t))
-    shake = 1 + 0.06 * np.sin(2 * np.pi * 4.8 * x) * np.clip(x / 0.4, 0, 1)
-    line = k * glide(t, (0, 0.95), (0.12, 1.26), (1.3, 1.50), (1.9, 1.2), (t, 0.7)) * shake
-    e = env(t, (0, 0), (0.05, 1), (1.6, 0.95), (t, 0))
-    y = blend((throat(t, 110.0 * line, ((340, 4, 0), (740, 4, 3), (1500, 4, 5), (2800, 5, 4)), ((1, 1), (1.012, 0.9), (0.5, 0.6)), 0.6, 23, 11) * e, 0),
-              (organ(t, ((73.4, 1.0), (110.0, 0.7), (155.6, 0.5)), line, (700, 3000), 0.010, -18) * e, -3), (groan(1.8, glide(1.8, (0, 30), (0.8, 60), (1.8, 16)), stone(88), 0.35) * env(1.8, (0, 1), (1.8, 0)), -9),
-              (rubble(2.2, "concrete", env(2.2, (0, 160), (1.2, 360), (2.2, 0)), (0.02, 0.35)), -13), (rubble(2.2, "glass", env(2.2, (0, 40), (0.8, 160), (2.2, 0)), (0.02, 0.2)), -18))
-    return in_room(blend((y, 0), (windows(y, 1.0), -16)), "square", -13)
-
-
-@sound("robots/landlord_slam", n=3, lufs=-13, push=7)
-def landlord_slam(i):
-    """Both front feet. After the blow the wave runs away through the street."""
-    t = 4.2
-    wave = bp(svf(brown(t), glide(t, (0, 900), (0.5, 520), (2.2, 200), (t, 120)), 0.9, "lp"), 55, 2000, 1) * env(t, (0, 0), (0.08, 1), (0.7, 0.8), (2.4, 0.25), (t, 0))
-    y = blend((weight(2.2, 175, 50, 0.08, 1.2), 1), (knock(t, 84, 34, 0.14, 1.6), -6), (slap(0.8, 260, 9000, 0.14), -1), (boom(2.6, 2.4, 0.8, 1.0), 0), (crunch(1.4, 4200, 160, 6200, 0.8), -3, 0.008),
-              (clang(2.2, 64, 2000, 1.3), -6), (wave, -4, 0.02), (debris(3.6, "concrete", 1.8, 1.0), -6, 0.03), (debris(2.6, "glass", 0.4, 0.3), -17, 0.15))
-    return drive(small(in_room(y, "street", -16), -4, 1, 1), 6)
-
-
-@sound("robots/landlord_slam_far", n=2, lufs=-16, push=4)
-def landlord_slam_far(i):
-    return far_of(landlord_slam(i)[: secs(3.0)], 1.0, 700)
-
-
-@sound("robots/landlord_support", n=5, lufs=-15, push=6)
-def landlord_support(i):
-    """A column slides a notch out of its seat."""
-    t = 1.5
-    run = 0.5
-    s = groan(run, glide(run, (0, 40), (0.3, 150), (run, 70)), clang(0.8, uni(170, 205), 4600, 0.8), 0.25, bite=0.7) * env(run, (0, 0.3), (0.3, 1), (run, 0.6))
-    return drive(blend((s, 0), (scrape(run, env(run, (0, 0.5), (0.3, 1), (run, 0.4)), 210, "iron", 1.6), -4), (weight(0.8, 185, 66, 0.03, 0.36), 1, run - 0.04), (clang(1.0, uni(118, 140), 3600, 0.9), 0, run - 0.04),
-                       (slap(0.2, 700, 9000, 0.04), -2, run - 0.04), (debris(1.0, "concrete", 0.8, 0.4), -9, run - 0.02), (arc(0.25, 95) * decay(0.25, 0.22), -10, run)), 5)
-
-
-@sound("robots/landlord_support_off", n=2, lufs=-12, push=7)
-def landlord_support_off(i):
-    """Out. It rings, and the house comes down on what is left."""
-    run = 0.42
-    s = groan(run, glide(run, (0, 70), (run, 330)), clang(0.8, 180, 6000, 0.9), 0.25, bite=0.8) * env(run, (0, 0.25), (run, 1))
-    y = blend((s, -3), (slap(0.6, 700, 14000, 0.07), 0, run), (struck(2.6, "bar", (146.8, 138.6)[i], "steel", 8000, 18, 0.9, 0.05), -4, run), (struck(2.6, "bell", 293.7, "iron", 5200, 12, 0.9), -8, run),
-              (weight(1.6, 185, 52, 0.05, 0.9), 0, run + 0.02), (boom(2.0, 1.4, 0.9, 0.8), -2, run + 0.02), (arc(0.9, 88) * decay(0.9, 0.8), -10, run + 0.02),
-              (weight(1.6, 135, 46, 0.07, 1.0), 0, run + 0.62), (groan(1.6, glide(1.6, (0, 40), (1.6, 12)), stone(90), 0.3) * env(1.6, (0, 1), (1.6, 0)), -4, run + 0.45),
-              (debris(3.0, "concrete", 1.4, 0.9, 0.5), -5, run + 0.1), (debris(2.6, "glass", 0.4, 0.4, 0.5), -14, run + 0.1))
-    return drive(small(in_room(y, "street", -18), -4, 1, 1), 5)
-
-
-@sound("robots/landlord_stagger", n=3, lufs=-14, push=6)
-def landlord_stagger(i):
-    """The whole house rocks: chairs, plates and people's things go from one wall to the other."""
-    y = blend((groan(2.6, glide(2.6, (0, 50), (0.7, 18), (1.5, 34), (2.6, 9)), stone(uni(78, 98)), 0.3) * env(2.6, (0, 1), (1.0, 0.8), (2.6, 0)), 0),
-              (organ(2.6, CHORD[:4], glide(2.6, (0, 1.25), (0.5, 0.95), (2.6, 0.6)), (420, 1900), 0.018, late=0.0) * env(2.6, (0, 0), (0.05, 1), (1.0, 0.7), (2.6, 0)), -2),
-              (weight(1.0, 170, 58, 0.04, 0.5), 1), (weight(1.0, 160, 56, 0.04, 0.5), -1, 0.85), (struck(1.6, "plate", 96, "wood", 1400, 20, 2.0), -5, 0.4), (struck(1.6, "plate", 118, "wood", 1400, 20, 2.0), -6, 1.15),
-              (debris(2.8, "concrete", 0.9, 0.7), -7), (clatter(2.6, 10, "glass", (0.05, 0.4), (0.3, 1.3)), -14), (clatter(3.0, 14, "wood", (0.1, 1.0), (0.3, 1.5)), -8))
-    return drive(blend((y, 0), (windows(y, 1.0), -17)), 4)
-
-
-@sound("robots/landlord_tilt", n=4, lufs=-16, push=5)
-def landlord_tilt(i):
-    """It throws its weight to one side: timber and stone complain, everything slides."""
-    t = 1.7
-    e = env(t, (0, 0.15), (0.35, 1), (0.8, 0.5), (t, 0))
-    return drive(blend((groan(t, glide(t, (0, 18), (0.35, 46), (0.9, 26), (t, 9)), stone(uni(92, 130)), 0.3) * e, 0),
-                       (groan(t, glide(t, (0, 30), (0.3, 74), (t, 16)), struck(0.4, "bar", uni(240, 330), "wood", 2600, 12, 3.0), 0.3, bite=0.35) * e, -4),
-                       (whoosh(0.9, 200, 760, 240, 0.8, 0.45), -7), (weight(0.8, 150, 60, 0.04, 0.4), -1, 0.36), (clatter(t, 8, "wood", (0.08, 0.7), (0.2, 0.8)), -9), (clatter(t, 6, "glass", (0.04, 0.25), (0.25, 0.9)), -15)), 4)
-
-
-@sound("robots/landlord_mortar", n=4, lufs=-14, push=7)
-def landlord_mortar(i):
-    """A chimney coughs up a keg of bricks."""
-    t = 2.0
-    f = uni(74, 86)
-    tube = sine(glide(t, (0, f * 1.9), (0.05, f * 1.15), (t, f))) * decay(t, 0.6, 0.003) + 0.6 * sine(f * 2.02, t) * decay(t, 0.4, 0.003) + 0.5 * struck(t, "pipe", f * 2.0, "stone", 1100, 9, 5.0)
-    return drive(blend((tube, 0), (boom(1.2, 0.7, 0.9, 0.6), -1), (slap(0.4, 500, 8000, 0.05), -4), (weight(1.0, 200, 68, 0.03, 0.36), -2), (rubble(0.9, "brick", env(0.9, (0, 700), (0.2, 260), (0.9, 0)), (0.03, 0.5)), -8, 0.02),
-                       (whoosh(1.2, 1500, 900, 380, 2.0, 0.08, 1.0), -11, 0.05)), 5)
-
-
-@sound("robots/landlord_die", n=2, lufs=-12, push=7)
-def landlord_die(i):
-    """The columns are gone: floor falls on floor, and the pipes run out of air."""
-    t = 5.0
-    line = (1.0, 0.95)[i] * glide(t, (0, 1.45), (0.8, 1.15), (2.4, 0.55), (t, 0.34))
-    y = zeros(t)
-    for k, at in enumerate((0.0, 0.32, 0.58, 0.80)):
-        y = add(y, blend((weight(1.2, 178 - 8 * k, 56 - 2 * k, 0.05, 0.6), 0), (crunch(0.6, 3600, 200, 6000, 0.35), -3), (slap(0.3, 400, 8000, 0.09), -3), (debris(1.8, "concrete", 1.2, 0.8), -7)), at, 0.62 + 0.13 * k)
-    y = blend((y, 1), (organ(t, CHORD, line, (520, 2600), 0.02, -9, 0.0) * env(t, (0, 0), (0.05, 1), (1.6, 0.6), (t, 0)), 0),
-              (groan(1.6, glide(1.6, (0, 90), (0.5, 40), (1.6, 14)), stone(84), 0.3) * env(1.6, (0, 1), (1.6, 0.2)), -4),
-              (clatter(4.0, 18, "wood", (0.1, 1.0), (0.2, 2.4)), -10), (debris(3.0, "glass", 0.6, 0.4), -15))
-    y = blend((y, 0), (windows(y, 1.0), -18))
-    return drive(small(in_room(y, "square", -13), -4, 1, 1), 4)
-
-
-@sound("robots/landlord_down", n=2, lufs=-13, push=7)
-def landlord_down(i):
-    """All of it meets the ground."""
-    t = 7.0
-    roll = bp(svf(brown(5.4), glide(5.4, (0, 900), (1.5, 420), (5.4, 130)), 0.9, "lp"), 55, 2000, 1) * env(5.4, (0, 0), (0.1, 1), (2.0, 0.45), (5.4, 0))
-    y = blend((weight(3.0, 160, 46, 0.12, 1.9), 2), (knock(4.0, 78, 32, 0.2, 2.2), -6), (boom(3.4, 3.4, 0.8, 1.2), 1), (slap(1.0, 220, 8000, 0.2), -1), (crunch(2.4, 4600, 140, 5600, 1.4), -3, 0.01),
-              (weight(2.0, 140, 48, 0.09, 1.2), 0, 0.7), (boom(2.4, 1.8, 0.8, 0.9), -3, 0.72), (crunch(1.2, 3600, 180, 5200, 0.7), -5, 0.72),
-              (rubble(5.0, "concrete", env(5.0, (0, 300), (0.15, 1100), (1.4, 700), (3.2, 160), (5.0, 0)), (0.02, 0.4)), -5), (clatter(5.0, 26, "concrete", (0.3, 1.0), (0.3, 3.0)), -5), (debris(4.4, "glass", 0.9, 0.5), -15),
-              (clatter(5.0, 20, "wood", (0.15, 1.0), (0.3, 3.0)), -10), (roll, -3),
-              (organ(3.5, CHORD[:4], glide(3.5, (0, 0.6), (3.5, 0.3)), (300, 900), 0.03, -8, 0.0) * env(3.5, (0, 0), (0.3, 0.6), (3.5, 0)), -10, 0.4))
-    return drive(small(in_room(fit(y, t), "street", -16), -4, 1, 1), 5)
 
 
 # ---------------------------------------------------------------- the Kites
@@ -1127,19 +815,21 @@ def kite_loop():
     y = thin(t, 587, 0.045) + 0.85 * thin(t, 606, 0.055) + 0.55 * thin(t, 880, 0.05)
     cloth = around(lambda v: bp(v, 1200, 6500, 1), air(t, white)) * (0.3 + 0.7 * np.maximum(np.sin(2 * np.pi * turn(closed(np.full(secs(t), 27.0)))), 0) ** 2)
     line = ringing(slips(t, 5.0, 0.5, 0.9), struck(0.35, "string", 1320, "steel", 9000, 8, 0.12), True)
-    return still(blend((around(lambda v: drive(n1(v), 5), y), 0), (cloth, -5), (line, -12)))
+    return still(blend((around(lambda v: drive(n1(v), 5), y), -7), (n1(cloth), 0), (line, -10)))
 
 
 @sound("robots/kite_dive", n=4, lufs=-16, push=5)
 def kite_dive(i):
-    """It folds its wings and comes: the note climbs until it is on you."""
+    """It folds its wings and comes: the cloth snaps shut, then beats faster and harder until it is on you. Air and cloth, no note."""
     t = 1.15
-    k = uni(0.94, 1.07)
-    f = k * glide(t, (0, 620), (0.18, 780), (0.95, 2250), (t, 2400))
-    e = env(t, (0, 0), (0.06, 0.5), (0.95, 1), (t, 0))
-    trem = 0.55 + 0.45 * np.sin(2 * np.pi * turn(glide(t, (0, 24), (t, 62))))
-    y = (np.sin(2 * np.pi * turn(f) + 1.6 * np.sin(2 * np.pi * turn(f * 1.5))) + 0.6 * saw(f * 1.013) + 0.5 * saw(f * 0.5)) * trem * e
-    return drive(blend((bp(y, 400, 8000, 1), 0), (svf(white(t), glide(t, (0, 1200), (t, 5200)), 1.4, "bp") * e, -3), (slap(0.1, 900, 8000, 0.03), -8)), 4)
+    k = uni(0.92, 1.08)
+    beat = pulses(k * glide(t, (0, 13), (0.35, 22), (0.95, 58), (t, 62)), 0.05)[0]
+    e = env(t, (0, 0), (0.06, 0.45), (0.95, 1), (t, 0))
+    cloth = conv(beat * (0.7 + 0.3 * np.abs(white(t))), slap(0.06, 260, 4200, 0.014))[: secs(t)]
+    rush = svf(white(t), k * glide(t, (0, 700), (0.95, 3300), (t, 3600)), 0.8, "bp")
+    under = bp(brown(t), 120, 520, 1)
+    snap = blend((slap(0.12, 500, 7000, 0.02), 0), (weight(0.2, 260, 120, 0.012, 0.08), -4))
+    return drive(blend((n1(cloth) * e, 0), (n1(rush) * e, -3), (n1(under) * e, -6), (snap, -3)), 5)
 
 
 @sound("robots/kite_zap", n=5, lufs=-17, push=6)
@@ -1153,52 +843,36 @@ def kite_zap(i):
 
 @sound("robots/kite_snag", n=4, lufs=-17, push=5)
 def kite_snag(i):
-    """Caught by the line: the wire sings, the motor stalls and screams."""
+    """Caught by the line: the wire twangs, the cloth tears at it, and the motor chokes."""
     t = 1.0
-    f0 = uni(820, 980)
-    f = glide(t, (0, f0), (0.08, f0 * 0.45), (0.25, f0 * 1.5), (0.4, f0 * 0.6), (0.6, f0 * 1.2), (t, f0 * 0.5))
-    y = (saw(f) + 0.6 * np.sin(2 * np.pi * turn(f * 2.51) + 1.5 * sine(90, t))) * env(t, (0, 0), (0.02, 1), (0.6, 0.6), (t, 0))
-    return drive(blend((struck(t, "string", uni(300, 360), "steel", 8000, 22, 0.4, 0.06), 0), (slap(t, 1300, 11000, 0.02), -2), (weight(0.3, 260, 105, 0.016, 0.13), -3), (bp(y, 400, 6000, 1), -4, 0.02),
-                       (clatter(0.8, 5, "robot", (0.02, 0.15), (0.05, 0.3)), -12)), 4)
+    f = glide(t, (0, uni(300, 340)), (0.12, 150), (0.35, 120), (t, 60))
+    choke = saw(f) * np.maximum(np.sin(2 * np.pi * turn(glide(t, (0, 34), (0.6, 17), (t, 9)))), 0) ** 0.5 * env(t, (0, 0), (0.02, 1), (0.6, 0.6), (t, 0))
+    tear = conv(pulses(glide(t, (0, 46), (0.7, 18), (t, 12)), 0.1)[0] * np.abs(white(t)), slap(0.05, 300, 5000, 0.012))[: secs(t)] * env(t, (0, 0), (0.02, 1), (0.5, 0.5), (t, 0))
+    return drive(blend((struck(t, "string", uni(300, 360), "steel", 8000, 22, 0.4, 0.06), 0), (slap(t, 1300, 11000, 0.02), -2), (weight(0.3, 260, 105, 0.016, 0.13), -3), (bp(choke, 120, 2600, 1), -5, 0.02),
+                       (n1(tear), -3, 0.02), (clatter(0.8, 5, "robot", (0.02, 0.15), (0.05, 0.3)), -12)), 4)
 
 
 # ---------------------------------------------------------------- the Hornet
 
-@sound("robots/hornet_loop", loop=True, lufs=-19, cut=60)
-def hornet_loop():
-    """Four rotors as long as a man, a little out of step. You hear it through walls."""
-    t = 4.0
-    slaps, wash = np.zeros(secs(t)), np.zeros(secs(t))
-    for f, g in ((66.0, 1.0), (68.75, 0.9), (71.5, 0.95), (75.25, 0.8)):
-        a, b = rotor(t, f, uni(0.0007, 0.0010))
-        slaps += a * g
-        wash += b * g
-    body = around(lambda v: formant(v, [(142, 3.5, 4), (278, 3, 2), (560, 3, 1), (1180, 3, -1)]), n1(slaps))
-    w = around(lambda v: bp(v, 420, 6500, 1), wash)
-    esc = 0.5 * np.sin(2 * np.pi * turn(restless(t, 962, 0.012)) + 0.9 * np.sin(2 * np.pi * turn(restless(t, 481, 0.010)))) + 0.35 * np.sin(2 * np.pi * turn(restless(t, 1014, 0.014)))
-    y = blend((slaps, -3), (body, 0), (w, -8), (esc, -18))
-    return still(around(lambda v: drive(n1(peak(v, 150, 0.8, 3)), 5), y))
-
-
-@sound("robots/hornet_spin", n=3, lufs=-17, push=5)
+@sound("robots/hornet_spin", n=3, lufs=-16, push=6)
 def hornet_spin(i):
-    """The turret winds up: when the note stands still, it fires."""
-    t = 1.25
-    k = (1, 1.04, 0.97)[i]
-    f = k * glide(t, (0, 95), (0.12, 170), (0.8, 610), (t, 640))
-    e = env(t, (0, 0), (0.05, 0.6), (0.8, 1), (1.05, 0.9), (t, 0))
-    y = saw(f) * 0.5 + square(f * 2.0, width=0.3) * 0.35 + fm(f * 3.0, 1.0, 1.2) * 0.5
-    ratchet = ringing(np.diff(np.floor(np.cumsum(f * 0.12) / SR), prepend=0), struck(0.03, "bar", 1900, "iron", 9000, 6, 0.08))[: secs(t)]
-    return drive(blend((bp(y, 300, 7500, 1) * e, 0), (ratchet * e, -5), (slap(0.1, 1100, 9000, 0.02), -4), (clang(0.5, 260, 4200, 0.4), -5), (svf(white(t), f * 5, 2.0, "bp") * e, -10)), 4)
-
-
-@sound("robots/hornet_shot", n=6, lufs=-16, push=7)
-def hornet_shot(i):
-    """One round of a gun that is bolted on because nobody could hold it."""
-    t = 0.6
-    return punch(drive(blend((slap(t, 900, 13000, 0.035), 1), (boom(t, 0.26, 1.3, 0.35), 0), (weight(t, uni(225, 250), uni(80, 92), 0.022, 0.2), -1), (struck(t, "pipe", uni(280, 330), "iron", 4600, 14, 0.35), -7),
-                             (struck(0.3, "bar", uni(760, 900), "iron", 8000, 8, 0.25), -11, uni(0.050, 0.060)), (slap(0.05, 1800, 9000, 0.012), -11, uni(0.050, 0.060)),
-                             (svf(pink(t), glide(t, (0, 3200), (t, 350)), 0.7, "lp") * decay(t, 0.34, 0.005), -9)), 6), 4)
+    """The gun gets its barrels going: a ratchet, faster and faster, air through steel, and it locks. No note in it: the owner wants no sirens."""
+    t = 1.15
+    ready = 0.86
+    y = zeros(t)
+    at, gap = 0.0, uni(0.085, 0.095)
+    k = 0
+    while at < ready:
+        tooth = metal(pick(["switch_02", "key_open_02", "tools_01", "tools_04", "key_open_01"], i + k), uni(0.92, 1.12), 0.05, 5)
+        y = add(y, tooth, at, 0.45 + 0.55 * at / ready)
+        at += gap
+        gap = max(gap * 0.90, 0.021)
+        k += 1
+    turn_ = np.interp(t_axis(secs(t)), (0, ready, t), (0.15, 1.0, 1.0))
+    wind = svf(white(t), 500 + 1500 * turn_, 0.7, "bp") * turn_ * (0.7 + 0.3 * sine(glide(t, (0, 10), (ready, 46), (t, 46))))
+    belt = bp(brown(t), 90, 420, 1) * turn_
+    return drive(blend((n1(y), 0), (wind * env(t, (0, 0), (0.05, 1), (ready + 0.12, 1), (t, 0)), -6), (belt * env(t, (0, 0), (0.05, 1), (ready + 0.1, 1), (t, 0)), -7),
+                       (metal(pick(IRON, i), 0.9, 0.14, 6), 2, ready), (weight(0.25, 230, 96, 0.014, 0.11), -1, ready), (slap(0.1, 1300, 11000, 0.02), -4, ready)), 5)
 
 
 @sound("robots/gun_far", n=5, lufs=-20, push=4)
@@ -1208,7 +882,7 @@ def gun_far(i):
 
 
 def bite(t, f, chord=0.0009, hollow=0.35):
-    """Blades that change their speed: the slaps of `rotor`, once through instead of round and round."""
+    """Blades that slap the air, at a speed that changes: a sharp edge for each, and the hollow behind it."""
     ph = turn(f, dsp.R().random())
     k = np.floor(ph)
     train = np.zeros(secs(t))
@@ -1250,20 +924,6 @@ def hornet_jam(i):
     return drive(blend((n1(fit(y, t)), 0), (choke, -9), (chew, -7), (weight(0.5, 240, 82, 0.03, 0.26), -2), (slap(0.1, 900, 12000, 0.02), -3), (arc(0.35, 90) * decay(0.35, 0.3), -13, 0.05), (clatter(0.7, 5, "robot", (0.03, 0.2), (0.0, 0.4)), -11, 0.62)), 5)
 
 
-@sound("robots/hornet_crash", n=2, lufs=-13, push=7)
-def hornet_crash(i):
-    """The blades eat the street, one after the other."""
-    y = zeros(3.8)
-    at = 0.0
-    for k in range(9):
-        y = add(y, blend((struck(0.4, "bar", uni(260, 520), "iron", 7000, 12, 0.35, 0.05), 0), (slap(0.12, 900, 12000, 0.025), -1), (weight(0.3, 240, 88, 0.02, 0.13), -1), (chip("concrete", 0.6), -5)), at, 1.0 - 0.06 * k)
-        at += uni(0.045, 0.075) * (1 + 0.12 * k)
-    f = glide(1.6, (0, 1000), (0.3, 1350), (1.6, 90))
-    scream = bp(saw(f) + 0.6 * saw(f * 1.02) + fm(f * 1.5, 1, 1.4), 300, 6000, 1) * env(1.6, (0, 0), (0.05, 1), (0.8, 0.6), (1.6, 0))
-    return drive(blend((y, 0), (scream, -8), (boom(2.4, 1.2, 1.1, 0.9), 1, 0.55), (weight(1.4, 185, 54, 0.05, 0.7), 0, 0.55), (clang(1.9, 94, 3200, 1.0), -2, 0.55),
-                       (clatter(2.8, 16, "sheet", (0.08, 0.9), (0.1, 1.4)), -7, 0.55), (arc(0.8, 100) * decay(0.8, 0.7), -10, 0.8)), 5)
-
-
 # ---------------------------------------------------------------- the Balloonist
 
 @sound("robots/balloon_loop", loop=True, lufs=-21, cut=60)
@@ -1283,7 +943,7 @@ def balloon_loop():
     skin = around(lambda v: bp(v, 90, 420, 1), air(t, brown)) * (0.6 + 0.4 * np.sin(2 * np.pi * x * 3 + 1))
     f = restless(t, 220, 0.012, (1, 2, 3))
     song = (np.sin(2 * np.pi * turn(f)) + 0.45 * np.sin(2 * np.pi * turn(closed(f * 2.005))) + 0.16 * np.sin(2 * np.pi * turn(closed(f * 3.01)))) * np.roll(breath, secs(0.18)) ** 2
-    return still(blend((fire, 0), (song, -1), (leak, -15), (rope, -3), (skin, -10)))
+    return still(blend((fire, 0), (song, -11), (leak, -15), (rope, -2), (skin, -6)))
 
 
 @sound("robots/balloon_leak", loop=True, lufs=-20, cut=70)
@@ -1387,15 +1047,10 @@ def magpie_drop(i):
 
 @sound("robots/magpie_call", n=4, lufs=-17, push=5)
 def magpie_call(i):
-    """It has picked you: it laughs, and then says your two notes."""
+    """It has picked you: it laughs, twice."""
     a = laugh((6, 5, 7, 6)[i], (760, 800, 730, 780)[i], (12.5, 11.5, 13.5, 12)[i])
-    lo, hi = ((880, 1174.7), (932, 1245), (880, 1318.5), (831, 1108.7))[i]
-    two = zeros(0.42)
-    for k, f in enumerate((hi, lo)):
-        n = np.full(secs(0.18), f) * (1 + 0.02 * sine(31, 0.18))
-        two = add(two, (square(n, width=0.35) + 0.5 * saw(n * 1.01)) * env(0.18, (0, 0), (0.006, 1), (0.14, 0.75), (0.18, 0)), k * 0.2)
-    return blend((a, 0), (formant(two, [(1300, 4, 0), (2600, 4, 1), (4200, 5, -4)]), -2, len(a) / SR - 0.02))
+    b = laugh((3, 4, 2, 3)[i], (880, 930, 850, 900)[i], (14, 13, 15, 14)[i])
+    return blend((a, 0), (b, -2, len(a) / SR + 0.03))
 
 
 # Recipes and tools that other recipes lean on: a change in them is a change in those.
-SHARED += "".join(inspect.getsource(f) for f in (legs, stone, organ, thin, laugh, die, rocket_blast, crash, bulwark_slam, landlord_slam)) + repr(CHORD)

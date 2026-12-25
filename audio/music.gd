@@ -1,361 +1,456 @@
+class_name SfxMusic
 extends Node
-## The music. All pieces share one tempo (104.17 beats a minute) and one bar line, so any of them can take over from any other
-## on the bar: the new one starts silently in its own last bar, which is a drum fill, and lands on its first bar when the old
-## one's bar ends. The fight, the Landlord and the calm are several layers that come in with `heat`.
+## The music: the owner's pick. A piece is made of parts that run side by side (audio/make_music/music.py writes them): the fiercer
+## the fight, the more parts are let in, always on a bar line; when it calms down they leave one by one.
 ##
-## Use: add this node once (the Sfx autoload does), then
-##   set_mood(&"title" | &"calm" | &"fight" | &"boss" | &"win" | &"lose" | &"off")
-##   heat = 0..1                 how fierce it is; if nobody sets it, the layers come and go by themselves
-##   sting(&"task_new" | &"task_done" | &"wave_start" | &"boss_start")
-##   dip(8.0, 1.2)               make room for a big blast: down 8 dB at once, back over 1.2 s
+## Calm and the fight have the same tempo and key: one gives way to the other on a bar line, and the new one
+## starts with one of its own sections, another each time. Whether it sounds like a fight is decided here.
+## The game only names the mood; how fierce it is comes from the parent's `fierce` (0..1).
 
-signal ended(mood: StringName)      ## win or lose has played to its end
+const FOLDER := "res://audio/music/"
+const LEAD := 0.07                ## A part is faded in this long before its bar line, so its first note is whole.
+const IN: Array[float] = [0.20, 0.42, 0.66]    ## How fierce it must be for drums, strings, brass to come in ...
+const OUT: Array[float] = [0.10, 0.28, 0.48]   ## ... and how calm for them to go again.
+const BOSS_IN: Array[float] = [0.10, 0.34, 0.58]
+const BOSS_OUT: Array[float] = [0.04, 0.20, 0.40]
+const STAY: Array[float] = [4.0, 4.0, 2.0]   ## Bars a part takes to fade away.
+const QUIET := 20.0               ## Seconds without danger until a fight sounds like calm.
+const TROUBLE := 0.30             ## So fierce, and calm turns into a fight although nobody said so.
+const BOSS_COMES := 6.0           ## The figure for the Landlord is two bars long; then its piece begins.
+const BEFORE := 2.0               ## A piece that is faded in starts so long before its first note at most.
+const WIN_COMES := 2.4            ## Let it fall first.
 
-const DIR := "res://audio/music/"
-const BUS := &"Music"
-const BPM := 48000.0 * 60.0 / (6912.0 * 4.0)
-const BEAT := 6912.0 * 4.0 / 48000.0
-const BAR := BEAT * 4.0
-const SILENT := -60.0
-## Endings and signals begin with this much silence, so they can be started early and land exactly on the beat.
-const LEAD := 13824.0 / 48000.0
-
-## Layers of each mood: file, heat where it starts to come in, heat where it is full, loudness before it starts (dB).
-const MOODS := {
-	&"title": [["title", 0.0, 0.0, 0.0]],
-	&"calm": [["calm_pad", 0.0, 0.0, 0.0], ["calm_walk", 0.12, 0.45, SILENT]],
-	&"fight": [["fight_bass", 0.0, 0.0, 0.0], ["fight_drums", 0.0, 0.25, -14.0], ["fight_metal", 0.28, 0.5, SILENT], ["fight_brass", 0.55, 0.78, SILENT]],
-	&"boss": [["boss_steps", 0.0, 0.0, 0.0], ["boss_low", 0.0, 0.15, -8.0], ["boss_metal", 0.25, 0.5, SILENT], ["boss_brass", 0.5, 0.72, SILENT]],
+## starts: the bars (from 0) a piece may begin with, taken in turn.
+const PIECES := {
+	&"title": {"parts": ["title"], "bar": 4.0},
+	&"calm": {"parts": ["calm"], "bar": 2.25, "starts": [0, 16, 8]},
+	&"battle": {"parts": ["fight_1", "fight_2", "fight_3", "fight_4"], "bar": 2.25, "starts": [0, 8, 24]},
+	&"boss": {"parts": ["boss_1", "boss_2", "boss_3", "boss_4"], "bar": 3.0},
+	&"win": {"parts": ["win"], "bar": 3.0, "once": true},
 }
-const ONCE := [&"win", &"lose"]
-const STINGS := [&"task_new", &"task_done", &"wave_start", &"boss_start"]
-## What the layers do while nobody sets `heat`: one value for every eight bars, round and round.
-const OWN_HEAT := {&"calm": [0.0, 0.3, 0.5, 0.2], &"fight": [0.5, 0.85, 0.65, 1.0], &"boss": [0.45, 0.8, 0.6, 1.0]}
-## The calm stops now and then and leaves the city to itself, so a long free play does not wear it out.
-const CALM_BARS := 64.0
-const CALM_REST := 45.0
+## file, dB, how far the music steps back (dB) and for how long; hit: where its first blow is, so it falls on the beat.
+const STINGS := {
+	&"wave": {"file": "sting_wave", "db": 0.0, "duck": -9.0, "hold": 2.3, "hit": 1.155},
+	&"task": {"file": "sting_task", "db": 0.0, "duck": -5.0, "hold": 1.2, "hit": 0.03},
+	&"boss": {"file": "sting_boss", "db": 0.0, "duck": -30.0, "hold": 5.5, "hit": -1.0},
+	&"lose": {"file": "lose", "db": 0.0, "duck": -16.0, "hold": 4.5, "hit": -1.0},
+}
 
-var heat := 0.0:
-	set(v):
-		heat = clampf(v, 0.0, 1.0)
-		_told = true
-var mood: StringName = &"off"
-## How far the World bus pushes the music down by itself when something big is going off (dB, 0 = never).
-var room_for_blasts := 5.0
-## 0..1: heard through a wall. Goes to 1 by itself while the game is paused.
-var muffled := 0.0
+## What the game asked for last.
+var asked := &"off"
+## 0..1; read from the parent when it has it.
+var fierce := 0.0
+## True while it sounds, or is about to sound, like a fight.
+var fighting := false
+## Tests move the clock themselves and hear nothing.
+var by_hand := false
 
-class Voice:
-	var mood: StringName
+var _pieces := {}
+var _stings := {}
+var _next := &""
+var _wait := 0.0
+var _next_in := 0.05
+var _quiet := 0.0
+var _low := 0.0                   # the least danger since it became calm
+var _duck := 0.0                  # dB now
+var _duck_to := 0.0
+var _duck_t := 0.0
+var _late := {}                   # sting -> seconds until it starts
+var _since := {}                  # sting -> seconds since it started
+var _dull := 0.0
+var _after := 0.0
+var _filter: AudioEffectLowPassFilter
+var _bus := -1
+
+
+class Part:
+	var name := ""
 	var player: AudioStreamPlayer
-	var sync: AudioStreamSynchronized      # null for a single file
-	var layers: Array
-	var level := 0.0                       # linear, faded towards `want`
-	var want := 1.0
-	var speed := 1.0                       # how much of the level a second
-	var length := 0.0
-	var bars := 0.0                        # played so far
-	var leaving := false
-	var lands_in := 0.0                    # seconds until its first bar
-	var out_fade := 1.0
-	var warmth := []                       # the layers' own loudness now, linear
+	var now := 0.0
+	var aim := 0.0
+	var pace := 1.0
+	var since := 99.0
 
-var _voices: Array[Voice] = []
-var _streams := {}
-var _stings: Array[AudioStreamPlayer] = []
-var _wall := AudioEffectLowPassFilter.new()
-var _wall_now := 0.0
-var _rest := 0.0
-var _told := false
-var _warm := 0.0
-var _dip := 0.0
-var _dip_back := 1.0
-var _world := -1
-var _ticks := 0
-var _stung := {}
+
+class Piece:
+	var id: StringName
+	var parts: Array[Part] = []
+	var bar := 2.0
+	var long := 0.0
+	var once := false
+	var on := false
+	var now := 0.0
+	var aim := 0.0
+	var pace := 1.0
+	var t := 0.0
+	var count := 0                ## Bar lines since it began.
+	var line := false             ## A bar line comes within LEAD seconds: the moment to change something.
+	var starts: Array = [0]
+	var turn := 0
+	var _k := 0
+
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
-	if AudioServer.get_bus_index(BUS) < 0:
-		AudioServer.add_bus()
-		AudioServer.set_bus_name(AudioServer.bus_count - 1, BUS)
-		AudioServer.set_bus_send(AudioServer.bus_count - 1, &"Master")
-	var bus := AudioServer.get_bus_index(BUS)
-	for i in AudioServer.get_bus_effect_count(bus):
-		var e := AudioServer.get_bus_effect(bus, i)
-		if e is AudioEffectCompressor and (e as AudioEffectCompressor).sidechain != &"":
-			room_for_blasts = 0.0           # Sfx already makes the music bow to the world
-	_wall.cutoff_hz = 20000.0
-	_wall.resonance = 0.4
-	AudioServer.add_bus_effect(bus, _wall)
-	AudioServer.set_bus_effect_enabled(bus, AudioServer.get_bus_effect_count(bus) - 1, false)
-	for m in MOODS:
-		for l in MOODS[m]:
-			_stream(l[0], true)
-	for s in ONCE + STINGS:
-		_stream(s, false)
-	for i in 3:
-		var p := AudioStreamPlayer.new()
-		p.bus = BUS
-		add_child(p)
-		_stings.append(p)
-	# The settings screen and Sfx move the Music bus themselves; without them this node reads `volume_music`.
-	var settings := get_node_or_null("/root/Settings")
-	if settings and not settings.has_method("bus_db") and not get_parent().has_method("_read_volumes"):
-		_volume(settings.get_value(&"volume_music"))
-		settings.changed.connect(func(n: StringName, v: Variant) -> void:
-			if n == &"volume_music":
-				_volume(v))
+	for id: StringName in PIECES:
+		var row: Dictionary = PIECES[id]
+		var p := Piece.new()
+		p.id = id
+		p.bar = row.bar
+		p.once = row.get("once", false)
+		p.starts = row.get("starts", [0])
+		for file: String in row.parts:
+			var part := Part.new()
+			part.name = file
+			part.player = _player(file, not p.once)
+			if part.player.stream:
+				p.long = maxf(p.long, part.player.stream.get_length())
+			p.parts.append(part)
+		if p.long == 0.0:
+			p.long = p.bar * 8.0
+		_pieces[id] = p
+	for id: StringName in STINGS:
+		_stings[id] = _player(STINGS[id].file, false)
+	_bus = AudioServer.get_bus_index(&"Music")
+	if _bus >= 0:
+		_filter = AudioEffectLowPassFilter.new()
+		_filter.cutoff_hz = 20000.0
+		_filter.resonance = 0.3
+		AudioServer.add_bus_effect(_bus, _filter, 0)
+		AudioServer.set_bus_effect_enabled(_bus, 0, false)
+	if asked != &"off":
+		var early := asked
+		asked = &"off"
+		mood(early)
 
-func _volume(v: Variant) -> void:
-	if v == null:
+
+func _player(file: String, round_and_round: bool) -> AudioStreamPlayer:
+	var n := AudioStreamPlayer.new()
+	n.name = file
+	n.bus = &"Music"
+	n.volume_db = -80.0
+	var path := FOLDER + file + ".ogg"
+	if ResourceLoader.exists(path):
+		var s := load(path) as AudioStreamOggVorbis
+		if s:
+			s.loop = round_and_round
+			n.stream = s
+	add_child(n)
+	return n
+
+
+# ---------------------------------------------------------------- what to call
+
+## &"title", &"calm", &"fight", &"boss", &"win", &"lose", &"off".
+func mood(m: StringName) -> void:
+	if m == asked and m != &"lose" and (m != &"fight" or fighting):
+		return                        # The next wave wakes a fight that had fallen quiet.
+	asked = m
+	if _pieces.is_empty():
+		return                        # Asked before it is ready: _ready begins it.
+	_after = 0.0
+	match m:
+		&"title":
+			_change(&"title", 0.3, 2.0, 2.0)
+		&"calm", &"fight":
+			_quiet = 0.0
+			_low = fierce
+			fighting = m == &"fight"
+			var here := _running()
+			if here and (here.id == &"calm" or here.id == &"battle"):
+				_next = &""              # The next bar line decides (_fight_or_not).
+				_wait = -9.0
+			else:
+				_change(&"battle" if fighting else &"calm", 0.0 if fighting else 0.5, 1.6, 0.05 if fighting else 2.0)
+		&"boss":
+			sting(&"boss")
+			_change(&"boss", BOSS_COMES, 0.35, 0.02)
+		&"win":
+			_change(&"win", WIN_COMES, 0.9, 0.02)
+		&"lose":
+			_change(&"", 0.0, 1.2, 1.0)
+			sting(&"lose")
+		_:
+			_change(&"", 0.0, 1.2, 1.0)
+
+
+## A short figure over the music: &"wave", &"task", &"boss", &"win", &"lose".
+func sting(s: StringName) -> void:
+	if s == &"win":
+		mood(&"win")
 		return
-	var i := AudioServer.get_bus_index(BUS)
-	AudioServer.set_bus_volume_db(i, linear_to_db(maxf(pow(float(v), 1.6), 0.0001)))
-	AudioServer.set_bus_mute(i, float(v) <= 0.001)
-
-func _stream(file: StringName, looped: bool) -> AudioStream:
-	if _streams.has(file):
-		return _streams[file]
-	var path := DIR + file + ".ogg"
-	var s: AudioStream = load(path) if ResourceLoader.exists(path) else null
-	if s == null:
-		push_warning("music: %s is missing" % path)
-	elif s is AudioStreamOggVorbis:
-		s.loop = looped
-		s.loop_offset = 0.0
-	_streams[file] = s
-	return s
-
-# ---------------------------------------------------------------- moods
-
-func set_mood(new_mood: StringName) -> void:
-	if new_mood == mood:
+	if not STINGS.has(s) or _late.has(s) or _since.get(s, 99.0) < 3.0:
 		return
-	var known := MOODS.has(new_mood) or new_mood in ONCE or new_mood == &"off"
-	if not known:
-		push_warning("music: no mood called %s" % new_mood)
-		return
-	mood = new_mood
-	_rest = 0.0
-	var now := _current()
-	if new_mood == &"off":
-		_leave_all(1.6)
-		return
-	if new_mood in ONCE:                    # an ending lands on the next half beat and cuts the music there
-		var e := _make(new_mood)
-		e.level = 1.0
-		e.player.volume_db = 0.0
-		var wait := _land(e.player, BEAT * 0.5)
-		for o in _voices:
-			if o != e:
-				_leave(o, wait + 0.1)
-		return
-	var hard: bool = new_mood in [&"fight", &"boss"]
-	if now == null:
-		_leave_all(0.4 if hard else 2.5)
-		var first := _make(new_mood)
-		first.speed = 1.0 / (0.05 if hard else 1.5)
-		first.player.play()
-		return
-	# The bar line is shared: read where the old piece is and start the new one at the same place in its last bar.
-	var v := _make(new_mood)
-	AudioServer.lock()
-	var left := BAR - fmod(now.player.get_playback_position(), BAR)
-	if left < BAR * (0.45 if hard else 0.25):
-		left += BAR
-	v.player.play(v.length - left)
-	AudioServer.unlock()
-	v.lands_in = left
-	v.speed = 1.0 / maxf(left * (0.5 if hard else 1.0), 0.05)
-	now.leaving = true
-	now.lands_in = left
-	now.want = minf(now.level, 0.55)
-	now.speed = 0.45 / left
-	now.out_fade = 0.25 if hard else BAR * 1.5
-	while _voices.size() > 4:               # somebody cannot make up their mind
-		_drop(_voices[0])
+	var hit: float = STINGS[s].hit
+	var wait := 0.0
+	var p := _running()
+	if hit >= 0.0 and p:
+		var beat := p.bar / 4.0
+		wait = fposmod(-(p.t + hit), beat)
+	_late[s] = wait
 
-## Starts a short piece so that its first hit falls on the next line of the grid, or at once when nothing plays.
-## Gives back how long that is.
-func _land(p: AudioStreamPlayer, grid: float) -> float:
-	var now := _current()
-	AudioServer.lock()
-	var wait := grid - fmod(now.player.get_playback_position(), grid) if now else 0.0
-	p.play(LEAD - wait)
-	AudioServer.unlock()
-	return wait
 
-func _current() -> Voice:
-	for i in range(_voices.size() - 1, -1, -1):
-		var v := _voices[i]
-		if not v.leaving and v.player.playing and MOODS.has(v.mood):
-			return v
-	return null
+## The parts that can be heard now, by name: for tests and for the F3 page.
+func heard() -> Array[String]:
+	var out: Array[String] = []
+	for p: Piece in _pieces.values():
+		for part in p.parts:
+			if p.on and p.now * part.now > 0.02:
+				out.append(part.name)
+	return out
 
-func _length(m: StringName) -> float:
-	var s := _stream(MOODS[m][0][0], true)
-	return s.get_length() if s else BAR * 32.0
 
-func _make(m: StringName) -> Voice:
-	var v := Voice.new()
-	v.mood = m
-	v.player = AudioStreamPlayer.new()
-	v.player.bus = BUS
-	add_child(v.player)
-	if MOODS.has(m):
-		v.layers = MOODS[m]
-		v.length = _length(m)
-		var sync := AudioStreamSynchronized.new()
-		sync.stream_count = v.layers.size()
-		for i in v.layers.size():
-			sync.set_sync_stream(i, _stream(v.layers[i][0], true))
-			var w := _layer_level(v.layers[i], _goal(m, 0.0))
-			v.warmth.append(w)
-			sync.set_sync_stream_volume(i, linear_to_db(maxf(w, 0.0001)))
-		v.sync = sync
-		v.player.stream = sync
-	else:
-		v.player.stream = _stream(m, false)
-		v.player.finished.connect(_over.bind(v))
-	v.player.volume_db = SILENT
-	_voices.append(v)
-	return v
-
-func _over(v: Voice) -> void:
-	_drop(v)
-	ended.emit(v.mood)
-	if mood == v.mood:                      # nobody chose what comes next: let the evening come back in softly
-		mood = &"calm"
-		_come_back()
-
-func _come_back() -> void:
-	var c := _make(mood)
-	c.speed = 0.2
-	c.player.play()
-
-func _leave_all(seconds: float) -> void:
-	for v in _voices:
-		_leave(v, seconds)
-
-func _leave(v: Voice, seconds: float) -> void:
-	v.leaving = true
-	v.lands_in = 0.0
-	v.want = 0.0
-	v.speed = 1.0 / seconds
-
-func _drop(v: Voice) -> void:
-	_voices.erase(v)
-	v.player.stop()
-	v.player.queue_free()
-
-# ---------------------------------------------------------------- layers
-
-func _goal(m: StringName, bars: float) -> float:
-	if not OWN_HEAT.has(m):
-		return heat
-	var plan: Array = OWN_HEAT[m]
-	var own: float = plan[int(bars / 8.0) % plan.size()]
-	if m == &"calm":                        # exploring: the walk comes and goes by itself, heat only pushes it up
-		return maxf(own, heat)
-	return heat if _told else own
-
-func _layer_level(layer: Array, h: float) -> float:
-	if layer[1] == layer[2] and layer[3] == 0.0:
-		return 1.0
-	var low := db_to_linear(layer[3]) if layer[3] > SILENT else 0.0
-	return lerpf(low, 1.0, smoothstep(layer[1], layer[2], h))
+# ---------------------------------------------------------------- every frame
 
 func _process(dt: float) -> void:
-	var ticks := Time.get_ticks_usec()
-	# Slow motion slows the game but not the music, so count real time.
-	dt = dt / Engine.time_scale if Engine.time_scale > 0.001 else (ticks - _ticks) * 1e-6
-	_ticks = ticks
-	_room(dt)
-	_through_the_wall(dt)
-	_breathe(dt)
-	var i := 0
-	while i < _voices.size():
-		var v := _voices[i]
-		if v.lands_in > 0.0:
-			v.lands_in -= dt
-			if v.lands_in <= 0.0 and v.leaving:
-				v.want = 0.0
-				v.speed = 1.0 / v.out_fade
-		v.level = move_toward(v.level, v.want, v.speed * dt)
-		if v.leaving and v.level <= 0.0 and v.want <= 0.0:
-			_drop(v)
+	if not by_hand:
+		run(dt / maxf(Engine.time_scale, 0.02))
+
+
+## One step of `dt` real seconds.
+func run(dt: float) -> void:
+	var up := get_parent()
+	if up and &"fierce" in up:
+		fierce = clampf(float(up.get(&"fierce")), 0.0, 1.0)
+	_clocks(dt)
+	if _wait > -1.0:
+		_wait -= dt
+		if _wait <= 0.0:
+			_wait = -9.0
+			if _next != &"":
+				_begin(_pieces[_next], _next_in)
+				_next = &""
+	_fight_or_not(_pieces[&"calm"], _pieces[&"battle"], dt)
+	var l: Piece = _pieces[&"boss"]
+	if l.on and l.aim > 0.0:
+		_boss(l)
+	_run_stings(dt)
+	_run_levels(dt)
+	_run_pause(dt)
+	if asked == &"win" and _next == &"" and not (_pieces[&"win"] as Piece).on and _wait < -1.0:
+		_after += dt                  # The block is quiet, then it is evening again.
+		if _after > 1.0 and not (_pieces[&"title"] as Piece).on:
+			_begin(_pieces[&"title"], 3.0)
+
+
+## Where every piece is, and whether a bar line is about to come.
+func _clocks(dt: float) -> void:
+	for p: Piece in _pieces.values():
+		p.line = false
+		if not p.on:
 			continue
-		v.player.volume_db = maxf(linear_to_db(maxf(v.level, 0.0001) ** 1.4) - _dip, SILENT * 1.5)
-		v.bars += dt / BAR
-		if v.sync:
-			var g := _goal(v.mood, v.bars)
-			for k in v.layers.size():
-				var w := _layer_level(v.layers[k], g)
-				# up within a bar, down over two: a layer never flickers
-				v.warmth[k] = move_toward(v.warmth[k], w, dt / (BAR * (0.9 if w > v.warmth[k] else 2.0)))
-				v.sync.set_sync_stream_volume(k, linear_to_db(maxf(v.warmth[k], 0.0001)))
-		i += 1
+		if by_hand or p.parts[0].player.stream == null:
+			p.t += dt
+			if p.once and p.t >= p.long:
+				_end(p)
+				continue
+			p.t = fmod(p.t, p.long)
+		else:
+			if not p.parts[0].player.playing:
+				_end(p)
+				continue
+			p.t = fmod(p.parts[0].player.get_playback_position() + AudioServer.get_time_since_last_mix(), p.long)
+		var k := _bar_of(p)
+		if k != p._k:
+			p._k = k
+			p.count += 1
+			p.line = true
 
-func _breathe(dt: float) -> void:
-	if mood != &"calm":
-		return
-	if _rest > 0.0:
-		_rest -= dt
-		if _rest <= 0.0 or (_told and heat > 0.4):
-			_rest = 0.0
-			_come_back()
-		return
-	var now := _current()
-	if now and now.bars > CALM_BARS and not (_told and heat > 0.4):
-		_leave_all(BAR * 4.0)
-		_rest = CALM_REST
 
-func _through_the_wall(dt: float) -> void:
-	var want := maxf(clampf(muffled, 0.0, 1.0), 1.0 if get_tree().paused else 0.0)
-	if is_equal_approx(want, _wall_now):
-		return
-	_wall_now = move_toward(_wall_now, want, dt * 3.0)
-	_wall.cutoff_hz = 20000.0 * pow(650.0 / 20000.0, _wall_now)
-	var bus := AudioServer.get_bus_index(BUS)
-	for i in AudioServer.get_bus_effect_count(bus):
-		if AudioServer.get_bus_effect(bus, i) == _wall:
-			AudioServer.set_bus_effect_enabled(bus, i, _wall_now > 0.001)
+## The bar it is in, or will be in LEAD seconds from now.
+func _bar_of(p: Piece) -> int:
+	return int((p.t + LEAD) / p.bar) % maxi(1, roundi(p.long / p.bar))
 
-# ---------------------------------------------------------------- short signals, and making room
 
-func sting(which: StringName) -> void:
-	if not which in STINGS or _ticks - _stung.get(which, -1000000) < 300000:      # twice at once is once
+## Calm or a fight, and which parts of the fight.
+func _fight_or_not(calm: Piece, battle: Piece, dt: float) -> void:
+	var p := battle if battle.on and battle.aim > 0.0 else calm
+	if not p.on or p.aim <= 0.0:
 		return
-	_stung[which] = _ticks
-	var s := _stream(which, false)
-	if s == null:
+	if fighting:
+		_quiet = _quiet + dt if fierce < 0.09 else 0.0
+		if _quiet > (QUIET if asked == &"fight" else QUIET * 0.45):
+			fighting = false
+			_low = fierce
+	else:
+		_low = minf(_low, fierce)         # What is left of the last fight is no new one.
+		if fierce > (IN[0] if asked == &"fight" else TROUBLE) and fierce > _low + 0.12:
+			fighting = true
+			_quiet = 0.0
+	if not p.line:
 		return
-	var p := _stings[0]
-	for q in _stings:
-		if not q.playing:
-			p = q
+	if p == calm:
+		if fighting:
+			_hand_over(calm, battle, calm.bar, LEAD)
+		return
+	if not fighting:
+		_hand_over(battle, calm, battle.bar * 2.0, battle.bar)
+		return
+	for i in 3:
+		var part := battle.parts[1 + i]
+		var lets_in := fierce > (OUT[i] if part.aim > 0.0 else IN[i])
+		if part.aim > 0.0 and part.since < battle.bar * 3.5:
+			lets_in = true            # Nothing comes for less than four bars.
+		_let(part, lets_in, LEAD, battle.bar * STAY[i])
+
+
+func _boss(p: Piece) -> void:
+	if not p.line or p.count < 2:
+		return                        # Its first two bars belong to its step, its voice and the drums.
+	for i in 3:
+		var part := p.parts[1 + i]
+		var lets_in := fierce > (BOSS_OUT[i] if part.aim > 0.0 else BOSS_IN[i])
+		if part.aim > 0.0 and part.since < p.bar * 3.5:
+			lets_in = true
+		_let(part, lets_in, LEAD, p.bar * STAY[i])
+
+
+func _let(part: Part, on: bool, up: float, down: float) -> void:
+	var aim := 1.0 if on else 0.0
+	if part.aim != aim:
+		part.aim = aim
+		part.pace = 1.0 / maxf(up if on else down, 0.01)
+		part.since = 0.0
+
+
+# ---------------------------------------------------------------- one piece gives way to another
+
+func _change(to: StringName, wait: float, out: float, fade_in: float) -> void:
+	for p: Piece in _pieces.values():
+		if p.on and p.id != to:
+			p.aim = 0.0
+			p.pace = 1.0 / maxf(out, 0.01)
+	_next = to
+	_next_in = fade_in
+	_wait = maxf(wait, 0.0) if to != &"" else -9.0
+
+
+## On the bar line of `from`, which is about to come, `to` begins with the first bar of one of its sections.
+func _hand_over(from: Piece, to: Piece, out: float, fade_in: float) -> void:
+	from.aim = 0.0
+	from.pace = 1.0 / maxf(out, 0.01)
+	_begin(to, fade_in, from)
+
+
+func _begin(p: Piece, fade_in: float, with: Piece = null) -> void:
+	p.aim = 1.0
+	p.pace = 1.0 / maxf(fade_in, 0.01)
+	if p.on and p.now > 0.05 and not p.once:
+		return
+	p.on = true
+	p.now = 0.0
+	p.count = 0
+	for i in p.parts.size():
+		var first := i == 0
+		if p.id == &"battle":
+			first = first or fierce > IN[i - 1]
+		elif p.id == &"boss":
+			first = first or i == 3 or (i == 1 and fierce > BOSS_IN[0])
+		p.parts[i].now = 1.0 if first else 0.0
+		p.parts[i].aim = p.parts[i].now
+		p.parts[i].since = 0.0
+	var at: float = p.starts[p.turn % p.starts.size()] * p.bar
+	p.turn += 1
+	# Locked, so that no part starts one breath of the sound card after another: they must run as one.
+	if not by_hand:
+		AudioServer.lock()
+	if with:
+		var other := with.t
+		if not by_hand and with.parts[0].player.playing:
+			other = with.parts[0].player.get_playback_position()
+		var past := fposmod(other + with.bar * 0.5, with.bar) - with.bar * 0.5
+		at = fposmod(at + past, p.long)      # A little before the line, or after it when a frame came late.
+	elif not p.once:
+		at = fposmod(at - minf(fade_in, BEFORE), p.long)     # So that its first note is whole.
+	p.t = at
+	p._k = _bar_of(p)
+	if by_hand:
+		return
+	for part in p.parts:
+		if part.player.stream:
+			part.player.volume_db = -80.0
+			part.player.play(at)
+	AudioServer.unlock()
+
+
+func _end(p: Piece) -> void:
+	p.on = false
+	p.now = 0.0
+	p.aim = 0.0
+	for part in p.parts:
+		part.now = 0.0
+		part.aim = 0.0
+		if part.player.playing:
+			part.player.stop()
+
+
+func _running() -> Piece:
+	for p: Piece in _pieces.values():
+		if p.on and p.aim > 0.0:
+			return p
+	return null
+
+
+# ---------------------------------------------------------------- levels
+
+func _run_levels(dt: float) -> void:
+	for p: Piece in _pieces.values():
+		if not p.on:
+			continue
+		p.now = move_toward(p.now, p.aim, p.pace * dt)
+		if p.now <= 0.0 and p.aim <= 0.0:
+			_end(p)
+			continue
+		var whole := _db(p.now) + _duck - 5.0 * _dull
+		for part in p.parts:
+			part.since += dt
+			part.now = move_toward(part.now, part.aim, part.pace * dt)
+			var v := maxf(whole + _db(part.now), -80.0)
+			if absf(part.player.volume_db - v) > 0.02:
+				part.player.volume_db = v
+
+
+static func _db(x: float) -> float:
+	return linear_to_db(maxf(sin(clampf(x, 0.0, 1.0) * PI * 0.5), 0.0001))
+
+
+func _run_stings(dt: float) -> void:
+	for s: StringName in _since:
+		_since[s] += dt
+	for s: StringName in _late.keys():
+		_late[s] -= dt
+		if _late[s] <= 0.0:
+			_late.erase(s)
+			_since[s] = 0.0
+			var row: Dictionary = STINGS[s]
+			_duck_to = minf(row.duck, _duck_to)
+			_duck_t = maxf(_duck_t, row.hold)
+			var n: AudioStreamPlayer = _stings[s]
+			n.volume_db = row.db
+			if n.stream and not by_hand:
+				n.play()
+	_duck_t -= dt
+	if _duck_t <= 0.0:
+		_duck_to = 0.0
+	_duck = move_toward(_duck, _duck_to, dt * (90.0 if _duck_to < _duck else 14.0))
+
+
+## In the pause menu the music goes on behind a door.
+func _run_pause(dt: float) -> void:
+	var to := 1.0 if get_tree().paused else 0.0
+	if _dull == to:
+		return
+	_dull = move_toward(_dull, to, dt * 3.0)
+	for i in (AudioServer.get_bus_effect_count(_bus) if _bus >= 0 else 0):
+		if AudioServer.get_bus_effect(_bus, i) == _filter:
+			AudioServer.set_bus_effect_enabled(_bus, i, _dull > 0.01)
+	if _filter:
+		_filter.cutoff_hz = 20000.0 * pow(0.035, _dull)
+
+
+func _exit_tree() -> void:
+	for i in (AudioServer.get_bus_effect_count(_bus) if _bus >= 0 else 0):
+		if AudioServer.get_bus_effect(_bus, i) == _filter:
+			AudioServer.remove_bus_effect(_bus, i)
 			break
-	p.stream = s
-	p.volume_db = 0.0
-	_land(p, BEAT * 0.25)                   # on the next sixteenth: at most 0.14 s
-	dip(12.0 if which == &"boss_start" else 6.0, (s.get_length() - LEAD) * 0.75)
-
-func dip(amount_db: float, seconds: float) -> void:
-	if amount_db >= _dip:
-		_dip = amount_db
-		_dip_back = amount_db / maxf(seconds, 0.05)
-
-func _room(dt: float) -> void:
-	_dip = move_toward(_dip, 0.0, _dip_back * dt)
-	if room_for_blasts <= 0.0:
-		return
-	if _world < 0 or _world >= AudioServer.bus_count or AudioServer.get_bus_name(_world) != "World":
-		_world = AudioServer.get_bus_index(&"World")
-		if _world < 0:
-			return
-	var loud := maxf(AudioServer.get_bus_peak_volume_left_db(_world, 0), AudioServer.get_bus_peak_volume_right_db(_world, 0))
-	var push := clampf((loud + 14.0) / 12.0, 0.0, 1.0) * room_for_blasts
-	if push > _dip:
-		_dip = push
-		_dip_back = maxf(push / 0.9, 1.0)
+	_filter = null

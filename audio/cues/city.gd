@@ -34,6 +34,5 @@ const CUES := {
 	&"skid": {"rise": 0.03, "fall": 0.18, "layers": [
 		{"s": "city/skid", "db": -3.0, "q": -20.0, "p0": 0.62, "p1": 1.12, "reach": 15.0}]},
 
-	&"car_alarm": {"rise": 0.02, "fall": 0.03, "layers": [
-		{"s": "city/car_alarm", "db": -5.0, "vary": 0.0, "reach": 13.0}]},
+	&"car_alarm": {"layers": []},     # A hit car only blinks: the owner wants no sirens.
 }

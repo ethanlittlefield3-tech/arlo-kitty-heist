@@ -5,7 +5,7 @@ slowly and pushed until they are solid), a low knock that is felt, and what come
 """
 import numpy as np
 import dsp
-from dsp import (add, bang, bp, brown, conv, db, decay, drive, env, fade, fit, glide, hp, in_room, knock, limit, lp, mix, pan, peak, pink, punch,
+from dsp import (SR, add, bang, bp, brown, conv, db, decay, drive, env, fade, fit, glide, hp, in_room, knock, limit, lp, mix, pan, peak, pink, punch,
                  room, secs, shelf, slap, squeeze, struck, svf, t_axis, uni, white, whoosh, wide, wobble, zeros)
 from maker import sound
 from real import (BLAST, BREAKS, CREAK, DEEP, GLASS, IRON, JUNK, PANE, POUR, RING, SHARDS, SHEET, SHOT, SPLASH, STONE, TWANG, WATER, big, cutout,
@@ -530,3 +530,31 @@ def fire():
 def smoke():
     t = 6.0
     return dsp.loop_of(np.stack([svf(pink(t + 1), 420 + 160 * wobble(t + 1, 2), 0.7, "lp") for _ in range(2)], 1), 1.0)
+
+
+# ---------------------------------------------------------------- what flies past your head
+
+def fly(t, low, high, tumble, body):
+    """Air that a tumbling thing pushes aside. It is loudest 0.22 s after it begins (PEAK in ../passing.gd)."""
+    at = 0.22 / t
+    turn_ = 0.62 + 0.38 * np.sin(2 * np.pi * np.cumsum(glide(t, (0, tumble * 1.1), (0.22, tumble), (t, tumble * 0.8))) / SR + uni(0, 6))
+    y = norm(whoosh(t, low * 1.5, high, low, 0.9, at, 1.3)) + 0.35 * norm(whoosh(t, low * 5, high * 3.2, low * 3, 1.2, at, 1.8))
+    y = norm(y) * turn_
+    if body:
+        y = y + body * norm(bp(brown(t), 48, 170, 1)) * env(t, (0, 0), (0.22, 1), (t, 0)) ** 1.5 * turn_
+    return norm(y) * env(t, (0, 0), (0.05, 0.25), (0.20, 1), (0.26, 1), (t * 0.75, 0.22), (t, 0))
+
+
+@sound("breaking/fly_s", n=6, lufs=-20, push=4)
+def fly_s(i):
+    return drive(fly(uni(0.40, 0.48), uni(330, 480), uni(1500, 2300), uni(19, 28), 0.0), 4)
+
+
+@sound("breaking/fly_m", n=5, lufs=-17, push=5)
+def fly_m(i):
+    return drive(fly(uni(0.60, 0.75), uni(150, 210), uni(700, 1050), uni(9, 13), 0.3), 5)
+
+
+@sound("breaking/fly_l", n=4, lufs=-14, push=5)
+def fly_l(i):
+    return drive(fly(uni(0.95, 1.15), uni(85, 110), uni(380, 540), uni(5, 7), 0.7), 6)

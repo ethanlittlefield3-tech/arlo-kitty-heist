@@ -22,6 +22,8 @@ const SOUND_SPEED := 340.0
 const ARM := 8.0                  ## Metres: the suit's own sounds nearer than this are heard inside it.
 const RING := 0.55                ## From this much daze on the ears ring.
 const FRONT := 0.22               ## Seconds a sound may not be cut off for the next one of its kind.
+## Signals that the music plays itself, on its beat (music.gd: STINGS).
+const FIGURES := {&"task_done": &"task", &"wave_start": &"wave", &"boss_start": &"boss"}
 
 ## How deep inside a building the ear is, 0..1. Felt out by itself; a scene may ask for more by setting it.
 var inside := 0.0
@@ -160,6 +162,7 @@ func _ready() -> void:
 	music_box.name = "Music"
 	add_child(music_box)
 	add_child(SfxSuit.new())
+	add_child(SfxPassing.new())
 	Settings.changed.connect(func(n: StringName, _v: Variant) -> void:
 		if String(n).begins_with("volume_"):
 			_read_volumes())
@@ -295,8 +298,8 @@ func ui(id: StringName) -> void:
 			_unknown(id)
 		return
 	if music_box and not AudioServer.is_bus_mute(AudioServer.get_bus_index(&"Music")):
-		if id in [&"task_new", &"task_done", &"wave_start", &"boss_start"]:
-			music_box.call(&"sting", id)
+		if FIGURES.has(id):
+			music_box.call(&"sting", FIGURES[id])
 		elif id in [&"win", &"lose"]:
 			music(id)
 			return
@@ -306,7 +309,7 @@ func ui(id: StringName) -> void:
 ## &"title", &"calm", &"fight", &"boss", &"win", &"lose", &"off".
 func music(mood: StringName) -> void:
 	if music_box:
-		music_box.call(&"set_mood", mood)
+		music_box.call(&"mood", mood)
 
 
 ## Dull ears after something far too loud: 0..1, coming back over some seconds.
@@ -798,8 +801,6 @@ func _feel_heat(dt: float) -> void:
 	var want := clampf(minf(foes, 0.6) + _stir * 0.06 + (0.22 * (1.0 - hull) if foes > 0.0 else 0.0), 0.0, 1.0)
 	want = maxf(want, heat)
 	fierce = lerpf(fierce, want, 1.0 - exp(-dt / (1.6 if want > fierce else 7.0)))
-	if music_box and &"heat" in music_box:
-		music_box.set(&"heat", fierce)
 
 
 ## In slow motion every sound of the world sinks; a hitstop is too short to hear. The music keeps its beat.
