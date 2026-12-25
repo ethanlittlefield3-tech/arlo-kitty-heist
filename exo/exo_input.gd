@@ -21,7 +21,7 @@ func clear() -> void:
 	plate = false
 
 func read() -> void:
-	move = Vector2(Input.get_axis(&"move_left", &"move_right"), Input.get_axis(&"move_back", &"move_forward")).limit_length()
+	move = PadFeel.move()
 	turn = Vector2.ZERO
 	jump = _down(&"jump")
 	thrust = _down(&"thrust")

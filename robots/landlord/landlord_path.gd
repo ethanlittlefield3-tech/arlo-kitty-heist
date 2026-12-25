@@ -7,6 +7,7 @@ extends RefCounted
 const CELL := 4.0
 const HALF := 27               ## cells from the middle: 108 m
 const A_TICK := 140            ## places looked at in one tick
+const ROWS := 3                ## rows weighed in one tick
 const LOW := 2.0
 const HIGH := 12.5
 
@@ -17,6 +18,8 @@ var _next := 0
 var _shape := BoxShape3D.new()
 var _n := HALF * 2 + 1
 var _redo: Array[Vector2i] = []
+var _rows: Array[Vector3i] = []  ## what still has to be weighed: y, first x, last x, as places in `blocked`
+var _row_of := {}                 ## the same, by row
 
 
 func _init() -> void:
@@ -32,6 +35,9 @@ func _init() -> void:
 
 ## Looks at a few places more. Call every tick; cheap once the map is done.
 func look(world: World3D) -> void:
+	if not _rows.is_empty():
+		_weigh_some()
+		return
 	if ready and _redo.is_empty():
 		return
 	var space := world.direct_space_state
@@ -44,7 +50,6 @@ func look(world: World3D) -> void:
 		var c: Vector2i
 		if not ready:
 			if _next >= _n * _n:
-				ready = true
 				_weigh(_grid.region)
 				return
 			c = Vector2i(_next % _n - HALF, _next / _n - HALF)
@@ -95,18 +100,51 @@ func _i(c: Vector2i) -> int:
 	return (c.y + HALF) * _n + c.x + HALF
 
 
+## Notes that an area has to be weighed again. The old weights hold until then.
 func _weigh(area: Rect2i) -> void:
 	area = area.intersection(_grid.region)
-	for y in range(area.position.y, area.end.y):
-		for x in range(area.position.x, area.end.x):
-			var w := 1.0
-			if blocked[_i(Vector2i(x, y))]:
-				w = 14.0
-			else:
-				# Its feet stand 7 m from its middle.
-				for dy in range(-2, 3):
-					for dx in range(-2, 3):
-						var c := Vector2i(x + dx, y + dy)
-						if not _grid.region.has_point(c) or blocked[_i(c)]:
-							w = maxf(w, 5.0 if maxi(absi(dx), absi(dy)) < 2 else 2.2)
-			_grid.set_point_weight_scale(Vector2i(x, y), w)
+	var x0 := area.position.x + HALF
+	var x1 := area.end.x + HALF - 1
+	for y in range(area.position.y + HALF, area.end.y + HALF):
+		if _row_of.has(y):
+			var at: int = _row_of[y]
+			_rows[at] = Vector3i(y, mini(_rows[at].y, x0), maxi(_rows[at].z, x1))
+		else:
+			_row_of[y] = _rows.size()
+			_rows.append(Vector3i(y, x0, x1))
+
+
+## A few rows of it. All of it in one tick was a hitch of 30 ms.
+func _weigh_some() -> void:
+	for k in mini(ROWS, _rows.size()):
+		var row: Vector3i = _rows.pop_back()
+		_row_of.erase(row.x)
+		_weigh_row(row.x, row.y, row.z)
+	if _rows.is_empty():
+		ready = true
+
+
+func _weigh_row(y: int, x0: int, x1: int) -> void:
+	var b := blocked
+	var n := _n
+	for x in range(x0, x1 + 1):
+		var w := 1.0
+		if b[y * n + x]:
+			w = 14.0
+		else:
+			# Its feet stand 7 m from its middle.
+			for yy in range(y - 2, y + 3):
+				if yy < 0 or yy >= n:
+					w = maxf(w, 5.0 if absi(yy - y) < 2 else 2.2)
+					continue
+				var o := yy * n
+				var close := absi(yy - y) < 2
+				for xx in range(x - 2, x + 3):
+					if xx < 0 or xx >= n or b[o + xx]:
+						if close and absi(xx - x) < 2:
+							w = 5.0
+							break
+						w = maxf(w, 2.2)
+				if w == 5.0:
+					break
+		_grid.set_point_weight_scale(Vector2i(x - HALF, y - HALF), w)

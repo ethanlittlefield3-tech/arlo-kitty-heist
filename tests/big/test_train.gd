@@ -100,3 +100,17 @@ func run() -> void:
 	for w in t2.wrecks:
 		lowest = minf(lowest, (w.global_transform * w.center_of_mass).y)
 	check(lowest > -1.0, "No wagon falls through the street")
+
+	# The tank wagon, shot at while it runs.
+	var last := BigThings.train(CityPlans.rail(), y)
+	last.auto = false
+	last.call_now()
+	await ticks(60)
+	var tank: BigBody = last.wagons[last.MAKE_UP.find(&"cistern")]
+	var big := tank.part_tagged(&"cistern")
+	var h := Hit.make(Hit.SPIKE, 2000.0, tank.global_transform * (big.xf * big.middle()), Vector3.LEFT)
+	Hit.deal(tank, h)
+	check(tank.cutter.is_null() and big.hp > 1000.0, "A holed tank wagon burns before it goes up")
+	check(not last.broken, "The train runs on while it burns")
+	await ticks(75)
+	check(last.broken, "The bang throws the train off the line")
