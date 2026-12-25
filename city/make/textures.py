@@ -167,7 +167,7 @@ def paving(seed=101):
     lum = (h2(i, j, seed) - .5) * .13 + .04 * lo + .03 * g - sp * .10 - gum * .16
     tilt = (h2(i, j, seed + 3) - .5) * (u - s / 2) * .010 + (h2(i, j, seed + 4) - .5) * (v - s / 2) * .010
     hgt = (1 - m) * .010 + tilt - rnd * .003 + .0005 * g
-    return finish(mix(full((.565, .545, .515)) * (1 + 1.1 * lum[..., None]), full((.27, .25, .22)), m), hgt, .82 + .05 * g, T, ao_k=.8)
+    return finish(mix(full((.520, .518, .510)) * (1 + 1.35 * lum[..., None]), full((.25, .245, .235)), m), hgt, .80 + .05 * g + .06 * lo, T, ao_k=.8)
 def gravel(seed=111):
     T = 2.0; d1, d2, idn = cells(T, 34, seed, 1.0); e = d2 - d1; dome = smooth(0, .55, e); g = noise(seed, 60, 500, .4)
     tone = .27 + .33 * idn; alb = np.stack([tone * 1.02, tone * .97, tone * .90], -1) * (.45 + .55 * dome[..., None]) * (1 + .10 * g[..., None])
