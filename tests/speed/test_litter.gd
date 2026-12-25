@@ -111,18 +111,31 @@ func what_somebody_holds() -> void:
 		Wreck.keep(held[i], false)
 	await clear(held + rest)
 
+## Two of each kind, one after the other falls, and there is no room for any of it.
 func the_robot_goes_too() -> void:
-	var r := Game.spawn(&"hornet", Vector3(0, 3, 14)) as Robot
-	await ticks(20)
-	var parts := r.parts.duplicate()
-	r.die()
-	await ticks(400)
-	var n: int = Wreck.litter.most / 4
-	var rest := behind(n + 2, 24.0)
-	await ticks(1200)
-	check(there(parts) == 0, "A whole wreck goes, piece by piece (%d of %d are left)" % [there(parts), parts.size()])
-	check(there([r]) == 0, "and with its last piece the robot itself")
-	await clear(rest)
+	var had: int = Wreck.litter.most
+	Wreck.litter.most = 0
+	for kind: StringName in Game.ROBOTS:
+		if kind == &"landlord":            # its fall is a scene, and its wreck stays
+			continue
+		var two: Array[Robot] = []
+		var parts := []
+		for i in 2:
+			var r := Game.spawn(kind, Vector3(i * 16.0 - 8.0, 6, 20)) as Robot
+			if r:
+				two.append(r)
+		await ticks(20)
+		for r in two:
+			parts.append_array(r.parts)
+			r.die()
+			await ticks(150)
+		for i in 1500:
+			if there(two) == 0:
+				break
+			await ticks(1)
+		check(there(parts) == 0, "%s: a whole wreck goes, piece by piece (%d of %d are left)" % [kind, there(parts), parts.size()])
+		check(there(two) == 0, "%s: and with its last piece the robot itself" % kind)
+	Wreck.litter.most = had
 
 func by_quality() -> void:
 	var was: int = Wreck.litter.most

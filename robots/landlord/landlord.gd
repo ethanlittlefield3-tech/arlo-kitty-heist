@@ -1341,6 +1341,8 @@ func _lost(p: RobotPart) -> void:
 
 
 func _die(hit: Hit) -> void:
+	for p in parts:
+		p.set_meta(&"stay", true)         # it goes on moving them as it falls, and there is only one
 	_drop_marks()
 	_falling = 0.0
 	_want = Vector3.ZERO

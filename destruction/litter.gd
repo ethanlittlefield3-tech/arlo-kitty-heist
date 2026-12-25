@@ -8,7 +8,9 @@ const MOST := [70, 120, 180]     ## Drawings that may lie about, by quality.
 const CROWD := 1.5               ## So many times that, and they go in view too, the furthest first,
 const LEAST := 25.0              ## but none nearer than this many metres.
 const EVERY := 12                ## Ticks from one to the next.
-const STILL := 3.0               ## Seconds that it has not moved.
+const STILL := 3.0               ## Seconds that it has not moved,
+const SLOW := 0.7                ## or no faster than this (a drum rolls for ever).
+const DEEP := -30.0              ## Metres. Down there it has fallen out of the world.
 const NEAR := 8.0                ## Metres. Nearer, a piece behind you may still show at the edge.
 const FAR := 80.0                ## From here on nobody sees it go.
 const FADE := 0.5
@@ -52,7 +54,7 @@ func look(now: float) -> void:
 	var far_d := LEAST if _many > most * CROWD else INF
 	for i in _pieces.size():
 		var b := _pieces[i]
-		if not b.sleeping and b.linear_velocity.length_squared() > 0.1:
+		if not b.sleeping and b.linear_velocity.length_squared() > SLOW * SLOW and b.position.y > DEEP:
 			_since[i] = now
 		if now - _since[i] < STILL or not b.is_inside_tree() or Wreck.is_kept(b) or _lives(b):
 			continue
@@ -67,10 +69,14 @@ func look(now: float) -> void:
 	if far:
 		_go(far, true)
 
-## A robot that is still going may want its piece back.
+## A robot that is still going may want its piece back, and one that is still falling moves what is
+## left of it: not before it is all in pieces.
 func _lives(b: RigidBody3D) -> bool:
 	var r: Variant = b.get(&"robot")
-	return is_instance_valid(r) and (r as Node).get(&"dead") == false
+	return is_instance_valid(r) and ((r as Node).get(&"dead") == false or ((r as Node).get(&"parts") as Array).any(_holds))
+
+func _holds(part: Variant) -> bool:
+	return is_instance_valid(part) and not part.loose
 
 func _go(b: RigidBody3D, seen: bool) -> void:
 	Wreck.forget_body(b)
