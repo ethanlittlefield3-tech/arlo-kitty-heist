@@ -29,6 +29,7 @@ var _was_eye := Vector3.ZERO
 var _ghosts: Array[RobotPart] = []
 var _apart := 0.0
 var _lit := []                     ## the parts that flash with a blow
+var _flash := 0.0                  ## and how brightly they still do
 var _nods := -1.0                  ## how much of a lean it takes, 0 to 1
 var _turning := Vector2.ZERO       ## radians a second his eye is drawn, yaw and pitch
 
@@ -96,10 +97,15 @@ func drive(goal: Callable, from: float, when: float) -> void:
 
 ## The tip of the pile between his shoulder (0) and what it strikes (1).
 func tip(goal: Callable, k: float) -> Transform3D:
-	var see := Transform3D(exo.eye.basis_now(), exo.eye.eye_now())
+	var see := Transform3D(exo.eye.basis_now(), sees_from())
 	var from := see * COCKED
 	var to: Vector3 = goal.call()
 	return Seen.hand(from.lerp(to, k), (to - from).normalized(), see.basis.y)
+
+
+## Where he sees it from. On his knees that is lower than where the suit has its eye.
+func sees_from() -> Vector3:
+	return exo.eye.eye_now() + exo.eye.legs.x * exo.eye.feel()
 
 
 ## The pile strikes: the picture, the sound, the jolt. What it does to the robot says the move.
@@ -110,10 +116,28 @@ func stroke(at: Vector3, dir: Vector3, power: float) -> void:
 	Fx.play(&"robot_weak_hit", at, 0.8 + power, -dir)
 	Game.hitstop(0.045 + 0.04 * power)
 	exo.eye.push(Vector3(-0.08, 0.05, -0.9 * power), Vector3(-0.2, 0.3, -0.35) * (0.6 + power))
-	robot.set(&"_flash", 1.0)
+	flash(0.8)
+
+
+## A blow lights the robot up for a blink.
+func flash(much: float) -> void:
 	_lit = robot.parts.duplicate()
-	for p: RobotPart in _lit:
-		p.set_flash(1.0)
+	_flash = much
+	_fade(0.0)
+
+
+## On his strings it does not fade that by itself, and it is right in front of his eyes.
+func _fade(dt: float) -> void:
+	if _lit.is_empty():
+		return
+	_flash = maxf(_flash - dt * 12.0, 0.0)
+	if is_instance_valid(robot):
+		robot.set(&"_flash", 0.0)
+	for p: Variant in _lit:
+		if is_instance_valid(p):
+			(p as RobotPart).set_flash(_flash)
+	if _flash <= 0.0:
+		_lit.clear()
 
 
 func glow(level: float) -> void:
@@ -133,12 +157,9 @@ func kill(at: Vector3, dir: Vector3, push := 6000.0) -> void:
 	for p: Variant in parts:
 		if is_instance_valid(p) and (p as RobotPart).loose:
 			(p as RobotPart).apply_central_impulse(dir * p.mass * push / 1500.0)
-	# Nobody fades the flash of the last blow on something that is dead, or that was torn out of it.
-	robot.set(&"_flash", 0.0)
-	for p: Variant in _lit:
-		if is_instance_valid(p):
-			(p as RobotPart).set_flash(0.0)
-	_lit.clear()
+	# Nobody else fades the flash of the last blow on something that is dead, or was torn out of it.
+	_flash = 0.0
+	_fade(0.0)
 
 
 ## From here on nothing saves it: it is his, however it dies.
@@ -181,6 +202,7 @@ func step(dt: float) -> bool:
 		stop()
 		return false
 	_due()
+	_fade(dt)
 	if over:
 		return false
 	_bend(dt)
@@ -204,6 +226,7 @@ func _due() -> void:
 func trail(dt: float, watch: bool) -> bool:
 	t += dt
 	_due()
+	_fade(dt)
 	_trail(dt)
 	var look: Variant = now(&"look")
 	if watch and look != null:
@@ -263,6 +286,9 @@ func stop() -> void:
 	if over:
 		return
 	over = true
+	if not sealed:
+		_flash = 0.0
+		_fade(0.0)
 	puppet.give_back()
 	if _apart > 0.0:
 		exo.get_tree().create_timer(_apart, false, true).timeout.connect(_solid)
@@ -285,7 +311,7 @@ func keep_apart(seconds: float) -> void:
 ## Turns the eye to what his hands do. The mouse still moves it, but on a leash: the farther off, the
 ## harder it is drawn back.
 func _draw_eye(at: Vector3, dt: float) -> void:
-	var d := (at - exo.eye.eye_now()).normalized()
+	var d := (at - sees_from()).normalized()
 	var off := Vector2(wrapf(atan2(-d.x, -d.z) - exo.eye.yaw, -PI, PI), clampf(asin(clampf(d.y, -1.0, 1.0)), -1.3, 1.3) - exo.eye.pitch)
 	_turning = _turning.move_toward((off * 9.0).limit_length(LEASH), LEASH * 11.0 * dt)
 	exo.eye.yaw = wrapf(exo.eye.yaw + _turning.x * dt, -PI, PI)

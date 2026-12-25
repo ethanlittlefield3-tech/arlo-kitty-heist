@@ -262,7 +262,7 @@ func _torn() -> void:
 	Fx.play(&"robot_part_off", at, 1.6, way)
 	Game.hitstop(0.05)
 	exo.eye.push(Vector3(0, 0.1, 0.9), Vector3(0.5, -0.3, 0.4))
-	robot.set(&"_flash", 1.0)
+	flash(0.6)
 
 
 func _slam() -> void:

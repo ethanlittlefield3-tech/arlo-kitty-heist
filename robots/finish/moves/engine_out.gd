@@ -172,7 +172,7 @@ func _torn() -> void:
 	Game.hitstop(0.07)
 	Game.slowmo(0.4, 0.14)
 	exo.eye.push(Vector3(0, 0.1, 1.5), Vector3(0.7, -0.35, 0.45))
-	robot.set(&"_flash", 1.0)
+	flash(0.6)
 
 
 func _leave() -> void:

@@ -33,7 +33,8 @@ func _at_its_end(what: StringName) -> void:
 
 ## How far its door stands open, in degrees.
 func _angle() -> float:
-	return rad_to_deg((r.part(&"hive").global_basis.inverse() * r.part(&"door").global_basis).get_euler().x)
+	var up := (r.part(&"hive").global_basis.inverse() * r.part(&"door").global_basis).y
+	return rad_to_deg(atan2(up.z, up.y))
 
 ## The nearest his eye comes to the truck's body, besides what moves out of his way.
 func _room(but: Array[StringName]) -> float:
@@ -50,6 +51,7 @@ func the_open_door() -> void:
 	check(r.hull01() > 0.5 and moves.offer(&"right").is_empty(), "A sound Hive Truck cannot be finished, also with its door open")
 	await _at_its_end(&"nest")
 	var door := r.part(&"door")
+	var lay := _angle()
 	var o := moves.offer(&"right")
 	check(o.get("what") == Hands.FINISH, "At its end it can, from behind")
 	await click()
@@ -57,11 +59,17 @@ func the_open_door() -> void:
 	var shut_at: float = moves.move.get(&"slam_at")
 	var off := INF
 	var near := INF
+	var fell := 0.0
+	var low := INF
 	while moves.busy() and moves.move.t < shut_at - 0.12:
 		await ticks(1)
+		if off > 0.12:
+			fell = maxf(fell, absf(_angle() - lay))
+			low = minf(low, exo.palm_l.global_position.y)
 		off = minf(off, TestGrips.gap(door, exo.palm_l.global_position))
 		near = minf(near, _room([&"door"]))
-	check(off < 0.12, "His left hand takes the door off the street (%.2f m)" % off)
+	check(off < 0.12 and low < 0.5, "His left hand takes the door off the street (%.2f m, %.1f m up)" % [off, low])
+	check(fell < 12.0, "and it lies still until then (%.0f degrees)" % fell)
 	await until(func() -> bool: return moves.move.t > shut_at + 0.02, 30)
 	check(absf(_angle()) < 9.0, "and slams it shut (%.0f degrees)" % _angle())
 	check(TestGrips.gap(door, exo.palm_l.global_position) < 0.2, "It stays shut under his flat hand (%.2f m)" % TestGrips.gap(door, exo.palm_l.global_position))

@@ -30,7 +30,8 @@ static func at_hand(r: Robot, who: Exo) -> Vector3:
 func _write() -> void:
 	title = &"shut"
 	_door = robot.part(&"door")
-	_was = (_door.holder.global_basis.inverse() * _door.global_basis).get_euler().x
+	var up := (_door.holder.global_basis.inverse() * _door.global_basis).y
+	_was = atan2(up.z, up.y)
 	if _was > 0.3:
 		_heave_keys()
 	else:
@@ -111,8 +112,7 @@ func _palm(place: Vector3) -> Transform3D:
 
 func _take_hold() -> void:
 	Fx.hit(Seen.at(_door) * Vector3(-0.25, TALL, 0), Vector3.UP, 0.8, &"metal")
-	Fx.play(&"truck_door", space(robot) * Vector3(0, 1.0, 5.4), 0.7, Vector3.UP)
-	Fx.play(&"thrust_burst", exo.chest(), 0.7, Vector3.DOWN)
+	Fx.play(&"metal_groan", space(robot) * Vector3(0, 1.75, 4.5), 1.0, Vector3.UP)
 	exo.eye.push(Vector3(0, -0.1, -0.2), Vector3(-0.15, 0.0, 0.1))
 
 
