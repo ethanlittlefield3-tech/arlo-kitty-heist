@@ -482,6 +482,8 @@ func loosen(h: Breakable, whole: PackedInt32Array, bits: PackedInt32Array, m: Tr
 	d.quiet = 0.0
 	d.struck = 0.0
 	d.torn = 0.0
+	d.sure = false
+	d.lost.clear()
 	d.topple = null
 	d.settled = false
 	var mid: Vector3 = h._middle(whole, bits)
