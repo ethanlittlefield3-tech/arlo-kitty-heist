@@ -81,3 +81,13 @@ func current() -> void:
 	knock(Vector3(57, 0, 20))
 	walker(Vector3(60.5, 0.1, 19))
 	await get_tree().physics_frame
+
+
+## Burning fuel: what a car leaves, and a trail.
+func fuel() -> void:
+	see(Vector3(47, 2.4, 14), Vector3(54, 0.6, 6))
+	FirePatch.start(Vector3(52.0, 0.5, 7.0), 2.2, 60.0)
+	for i in 5:
+		FirePatch.start(Vector3(55.0 + i * 0.4, 0.5, 9.0 - i * 2.4), 1.3, 60.0)
+	walker(Vector3(56, 0.1, 9.4), 300.0)
+	await get_tree().physics_frame

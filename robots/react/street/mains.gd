@@ -2,7 +2,8 @@ class_name Mains
 extends Node
 ## What runs under the street: water to the hydrants, current to the power boxes, the lamps and
 ## the traffic lights. Tear one off and it comes out: water that lifts, wets and puts out; current
-## that jumps to whatever comes near the stump, stands in the water or hangs on the cable.
+## that jumps to whatever comes near the stump, stands in the water or hangs on the cable. And the
+## fuel of whatever goes up: it burns on where that stood.
 ##
 ## One of these watches them all. It does not matter who broke the thing, the piledriver, the
 ## hook, a robot's shoulder or a falling wall: it only looks whether the thing still stands.
@@ -15,6 +16,7 @@ const BOX_POINTS := 48.0       ## what a power box gives the first robot it is t
 const LAMP_POINTS := 22.0
 const KEEPS := 14.0            ## seconds a thing that was torn off keeps its current
 const ALONG := 1.5             ## seconds between two shocks along a cable tied to it
+const FUEL := 120.0            ## a blast of this many points had fuel in it
 
 
 ## One hydrant, box or lamp that still stands.
@@ -48,6 +50,7 @@ func _ready() -> void:
 	_live.clear()
 	look_through()
 	_warm()
+	Wreck.blasted.connect(_on_blast)
 
 
 ## Finds every hydrant, box and lamp in whatever stands now.
@@ -75,7 +78,7 @@ func _warm() -> void:
 	var under := Node3D.new()
 	under.position = Vector3(0, -30, 0)
 	add_child(under)
-	for m: Array in [[WaterJet.column(), WaterJet.look()], [WaterJet.column(), Arc.look()], [WaterJet.column(), Arc.halo()]]:
+	for m: Array in [[WaterJet.column(), WaterJet.look()], [WaterJet.column(), Arc.look()], [WaterJet.column(), Arc.halo()], [FirePatch.flames(), FirePatch.look()]]:
 		var mi := MeshInstance3D.new()
 		mi.mesh = m[0]
 		mi.material_override = m[1]
@@ -132,6 +135,16 @@ func _open(p: Point) -> void:
 		var r := n as Robot
 		if r and r.react and not done.has(r) and Elements.beside(r.center(), p.foot + Vector3.UP * 1.5, r.react.reach() + 1.3):
 			Elements.shock(r, give, Game.exo, from)
+
+
+## A car, a gas bottle, the tank wagon: what was in it lies about and burns.
+func _on_blast(at: Vector3, radius: float, amount: float, _push: float, by: Node) -> void:
+	if amount < FUEL:
+		return
+	FirePatch.start(at, clampf(radius * 0.32, 1.3, 2.4), FirePatch.LASTS, by)
+	for i in (3 if radius > 10.0 else 0):
+		var a := TAU * i / 3.0 + 0.6
+		FirePatch.start(at + Vector3(cos(a), 0.3, sin(a)) * 4.2, 1.9, FirePatch.LASTS, by)
 
 
 func _look_for_cables(p: Point) -> void:
