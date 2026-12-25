@@ -85,7 +85,8 @@ var _belts: Array[MultiMeshInstance3D] = []
 var _sprockets: Array[MultiMeshInstance3D] = []
 var _rollers: Array[MultiMeshInstance3D] = []
 var _mixers: MultiMeshInstance3D
-var _ember: OmniLight3D                # light out of its throat on the open flaps: you see it from below
+var _ember: SpotLight3D                # light out of its throat on the open flaps: you see it from below
+var _smokes: Array[Object] = []
 var _ran := Vector4.ZERO               # left belt, right belt, roller, shafts
 var _ran_was := Vector4.ZERO
 var _drum_pace := 0.0
@@ -205,10 +206,13 @@ func _hang_in() -> void:
 	_mixers = _look.many(&"mixer", two)
 	VehicleLook.dirt(_mixers, 1.2, true)
 	part(&"throat").add_child(_mixers)
-	_ember = OmniLight3D.new()
-	_ember.position = Vector3(0, 0.45, 0)
-	_ember.omni_range = 4.0
-	_ember.omni_attenuation = 1.3
+	# Up out of the throat, onto the flaps: a light without a shadow would shine through its belly too.
+	_ember = SpotLight3D.new()
+	_ember.transform = Transform3D(Basis(Vector3.RIGHT, PI * 0.5), Vector3(0, -0.5, 0))
+	_ember.spot_range = 5.0
+	_ember.spot_angle = 62.0
+	_ember.spot_angle_attenuation = 0.5
+	_ember.spot_attenuation = 0.7
 	_ember.light_specular = 0.2
 	_ember.shadow_enabled = false
 	_ember.distance_fade_enabled = true
@@ -219,6 +223,19 @@ func _hang_in() -> void:
 	for c in part(&"drum").get_children():
 		if c is GeometryInstance3D:
 			VehicleLook.dirt(c, 1.25, true)
+	# What hangs there swings by itself (motion kit).
+	for x: float in [-1.0, 1.0]:
+		_hang(&"swing_chain", Vector3(x * 1.72, 0.72, 3.28))
+		_hang(&"swing_hose", Vector3(x * 2.2, 0.62, -0.75))
+
+
+func _hang(id: StringName, at: Vector3) -> void:
+	var m := MeshInstance3D.new()
+	m.name = String(id)
+	m.mesh = _look.mesh(id)
+	m.position = at
+	VehicleLook.dirt(m, 1.6, true)
+	core.add_child(m, true)
 
 
 func _at(x: float, y: float, z: float) -> Transform3D:
@@ -246,6 +263,11 @@ func _ready_robot() -> void:
 	stunned.connect(_on_stunned)
 	part_broken.connect(_on_part_off)
 	_hum = Fx.loop(&"paver_loop", core, Vector3(0, 0.8, 1.5))
+	for id: StringName in [&"stack_l", &"stack_r"]:
+		var l: Object = Fx.loop(&"smoke", part(id), Vector3(0, 0.95, 0))
+		if l:
+			l.set(&"level", 0.0)
+			_smokes.append(l)
 
 
 func _tune_react() -> void:
@@ -427,6 +449,11 @@ func _out_of_step(why: StringName) -> void:
 
 
 func _on_part_off(p: RobotPart) -> void:
+	for l in _smokes:
+		if l.get(&"on") == p:
+			# It comes out of the stump now.
+			l.set(&"on", core)
+			l.set(&"offset", p.rest.origin + Vector3.DOWN * 0.7)
 	if dead or not p.id in [&"track_l", &"track_r"]:
 		return
 	_bare = signf(p.rest.origin.x)
@@ -985,8 +1012,11 @@ func _turn_on(dt: float) -> void:
 	if _ember:
 		var shines := clampf(flaps * 1.4 - 0.3, 0.0, 1.0) * glow * (0.0 if dead else 1.0)
 		_ember.visible = shines > 0.02
-		_ember.light_energy = shines * 3.0
+		_ember.light_energy = shines * 9.0
 		_ember.light_color = Color(0.435, 0.953, 1.0).lerp(Color(1.0, 0.42, 0.12), clampf(_hot * 1.6, 0.0, 1.0))
+	for l in _smokes:
+		# Black out of the stacks whenever it works hard.
+		l.set(&"level", 0.0 if dead or sway == null else clampf(sway.revs * 1.1 - 0.35, 0.0, 0.8))
 	var hot := clampf(1.0 - _jam_left / JAM_TIME, 0.0, 1.0) if doing == JAM else maxf(_hot - dt * 0.35, 0.0)
 	if hot != _hot:
 		_hot = hot
