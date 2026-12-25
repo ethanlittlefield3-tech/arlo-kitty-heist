@@ -200,3 +200,13 @@ func _finish() -> void:
 	await ticks(3)
 	check(exo.pile.state != PileDriver.State.READY, "a click a tenth of a second too early still hits")
 	await ticks(30)
+
+	# A torn-off door in the fist is thrown by the finishing moves themselves.
+	await start()
+	with_moves()
+	moves.offers[&"right"] = {what = Hands.THROW, body = null, at = Vector3.ZERO, name = "Door"}
+	await ticks(6)
+	check(exo.hands.mark.right == Hands.THROW, "with a torn-off part in the fist the mark says throw")
+	await press(&"pile", 4)
+	await ticks(30)
+	check(moves.went.size() == 1 and exo.pile.state == PileDriver.State.READY, "and one click throws it once, without a blow after it")
