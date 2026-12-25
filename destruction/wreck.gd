@@ -392,6 +392,12 @@ class CutSet extends RefCounted:
 		met = met.merge(area) if met_any else area
 		met_any = true
 
+	## At once, without waiting for the end of the round.
+	func take_in(area: AABB) -> void:
+		meet(area)
+		if not node.custom_aabb.encloses(area):
+			node.custom_aabb = node.custom_aabb.merge(area)
+
 	## Tells the engine where they are, so that it draws none that the camera does not see.
 	func fit() -> void:
 		var area := stands.merge(met) if met_any else stands
@@ -430,10 +436,7 @@ func add_cut(k: WreckPiece, t: Transform3D, c: Color, base: int, roams := false)
 	var s := _set_of(k)
 	s.stands = t * k.bounds if s.used == s.spare.size() else s.stands.merge(t * k.bounds)
 	s.roams = s.roams or roams
-	s.met = s.stands
-	s.met_any = true
-	if not s.node.custom_aabb.encloses(s.stands):
-		s.node.custom_aabb = s.node.custom_aabb.merge(s.stands.grow(LEEWAY))
+	s.take_in(s.stands)
 	_shade.put(k, t, base)
 	var row := s.used
 	if not s.spare.is_empty():
@@ -567,6 +570,7 @@ func loosen(h: Breakable, whole: PackedInt32Array, bits: PackedInt32Array, m: Tr
 		for p in whole:
 			h._vanish(p, true)
 		_free_slots.append(s)
+		d.house = null
 		_pool.append(d)
 		return null
 	d.reach = box.size.length() * 0.5
@@ -597,8 +601,11 @@ func loosen(h: Breakable, whole: PackedInt32Array, bits: PackedInt32Array, m: Tr
 	_by_slot[s] = d
 	live.append(d)
 	moving.append(d)
+	_to_meet.append(d)
 	d.in_moving = true
 	_put(s, t * d.rest_inv)
+	if v.length_squared() > FLYING * FLYING:
+		h.meet(d, reach_of(d), true)
 	return d
 
 ## A building goes with its scene: so does all that came off it.
@@ -753,6 +760,8 @@ func _blows(dt: float) -> void:
 				d.last_w = d.angular_velocity
 			continue
 		if dv.length_squared() > HARD * HARD or (d.mass > 3000.0 and (d.angular_velocity - d.last_w).length() * d.reach > 5.0):
+			if v.length_squared() > maxf(d.last_v.length_squared(), FLYING * FLYING):
+				d.house.meet(d, reach_of(d), true)       # Thrown, or blown away.
 			_blow(d, d.last_v, d.last_w, v)
 			d.quiet = 0.0
 		else:
@@ -793,8 +802,14 @@ func _calm(d: Debris, v: Vector3, crowd: bool) -> void:
 	if d.kg > HEAVY:
 		if d.quiet > 1.0:
 			_bed(d, st)
-	else:
-		d.sleeping = true
+		return
+	# A car that lies in the heap has to sleep in the same tick too: awake, it wakes what it touches,
+	# and so the whole heap, for good.
+	for i in st.get_contact_count():
+		var c := st.get_contact_collider_object(i) as RigidBody3D
+		if c and not c is Debris and not c.sleeping and not c.freeze and c.can_sleep and c.linear_velocity.length_squared() < 0.001 and c.angular_velocity.length_squared() < 0.001:
+			c.sleeping = true
+	d.sleeping = true
 
 func _bed(d: Debris, st: PhysicsDirectBodyState3D) -> void:
 	d.on_what.clear()
@@ -1189,6 +1204,7 @@ func _process(_dt: float) -> void:
 
 const ROUND := 16              ## Pictures it takes to look at every loose body once.
 const LEEWAY := 9.0            ## Metres round everything: a piece flies on until it is looked at again.
+const FLYING := 12.0           ## Faster than this (m/s) a round takes too long: its drawing is told at once.
 
 var _to_meet: Array = []
 var _each := 1
@@ -1213,8 +1229,17 @@ func _census() -> void:
 		var d: Debris = x
 		if d.house == null:
 			continue
-		var r := d.far + 0.5 + d.linear_velocity.length() * 0.6
-		d.house.meet(d, AABB(d.global_position - Vector3.ONE * r, Vector3.ONE * r * 2.0))
+		d.house.meet(d, reach_of(d))
+
+## Everywhere a loose body can be until the next round has looked at it.
+func reach_of(d: Debris) -> AABB:
+	var at := d.global_position
+	var r := d.far + 0.5 + d.linear_velocity.length() * 0.6
+	if d.topple:
+		# It turns round its foot, and its top is fast.
+		r += d.topple.now_at(d.topple._foot).distance_to(at)
+		at = d.topple._foot
+	return AABB(at - Vector3.ONE * r, Vector3.ONE * r * 2.0)
 
 func dt_since_tick() -> float:
-	return Engine.get_physics_interpolation_fraction() / Engine.physics_ticks_per_second
+	return Engine.get_physics_interpolation_fraction() * get_physics_process_delta_time()

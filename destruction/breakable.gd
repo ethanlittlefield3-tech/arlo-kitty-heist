@@ -658,13 +658,15 @@ func _widen(m: int) -> void:
 		_mi[m].custom_aabb = _full[m].grow(Wreck.LEEWAY)
 
 ## Wreck's census came by a loose body: everything in it is somewhere in `area`.
-func meet(d: Debris, area: AABB) -> void:
+func meet(d: Debris, area: AABB, at_once := false) -> void:
 	var was: WreckPiece = null
 	for e in d.bits:
 		var k := kind[e >> 6]
 		if k != was:
 			was = k
-			(Wreck._cut_sets[k] as Wreck.CutSet).meet(area)
+			var s: Wreck.CutSet = Wreck._cut_sets[k]
+			if at_once: s.take_in(area)
+			else: s.meet(area)
 	if d.parts.is_empty() or frame:
 		return
 	var last := -1
@@ -672,12 +674,14 @@ func meet(d: Debris, area: AABB) -> void:
 		var m := _mm_of[p]
 		if m != last and m >= 0:
 			last = m
-			_meet(m, area)
-	_meet(_mi.size() - 1, area)
+			_meet(m, area, at_once)
+	_meet(_mi.size() - 1, area, at_once)
 
-func _meet(m: int, area: AABB) -> void:
+func _meet(m: int, area: AABB, at_once: bool) -> void:
 	_met[m] = _met[m].merge(area) if _met_any[m] else area
 	_met_any[m] = 1
+	if at_once and not _mi[m].custom_aabb.encloses(area):
+		_mi[m].custom_aabb = _mi[m].custom_aabb.merge(area)
 
 ## The end of a round: how far the parts of each drawing lie, for the camera and the sun.
 func fit() -> void:
@@ -728,6 +732,7 @@ func _cut(p: int) -> Bits:
 			for c in k.n:
 				d.add(k.hull_rid[c], d.rest_inv * rest[p], p * 64 + c + 1)
 			d.close()
+			(Wreck._cut_sets[k] as Wreck.CutSet).take_in(Wreck.reach_of(d))
 		b.solid = false
 	else:
 		b.held = k.n

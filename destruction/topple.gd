@@ -145,8 +145,11 @@ func speed_at(p: Vector3) -> Vector3:
 func tick(dt: float) -> void:
 	if done:
 		return
-	if d.house == null or d.parts.is_empty():
+	if d.house == null:
 		done = true
+		return
+	if d.parts.is_empty():
+		_free()                          # Only chunks are left of it: they fall by themselves.
 		return
 	_t += dt
 	# The turn: the weight pulls at its lever.
@@ -223,7 +226,7 @@ func _boom(at: Vector3, speed: float) -> void:
 		Fx.play(&"crush_ring", _line(u), clampf(_tall / 12.0, 1.0, 5.0), way)
 	# Windows and small things shake loose all over.
 	var left := 7 + Wreck.quality * 3
-	for i in 60:
+	for i in 60 if d.parts.size() > 0 else 0:
 		var p := d.parts[randi() % d.parts.size()]
 		if h.role[p] == Breakable.GLASS and h.state[p] == Breakable.LOOSE:
 			h.shatter(p)
@@ -418,9 +421,12 @@ func _free() -> void:
 func _settle() -> void:
 	done = true
 	_clear_ground()
-	d.topple = null
 	if d.house == null:
 		return
+	if d.parts.is_empty():
+		_free()
+		return
+	d.topple = null
 	_boom(_line(0.0), 5.0)
 	d.freeze_mode = RigidBody3D.FREEZE_MODE_STATIC
 	d.collision_mask = Layers.LOOSE_MASK
