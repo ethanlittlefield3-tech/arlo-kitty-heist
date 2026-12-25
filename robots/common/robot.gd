@@ -196,7 +196,7 @@ func _part_hurt(part: RobotPart, hit: Hit) -> float:
 		Fx.play(&"robot_part_off", part.global_position, size, hit.dir)
 		part.break_off(hit.dir * part.mass * 4.0)
 	if hit.in_opening:
-		_use_opening(hit)
+		_use_opening()
 	return lost
 
 
@@ -254,7 +254,7 @@ func _in_the_opening(part: RobotPart, hit: Hit, share: float) -> float:
 
 
 ## One opening, one heavy blow.
-func _use_opening(hit: Hit) -> void:
+func _use_opening() -> void:
 	open_left = 0.0
 	_down_used = is_down()
 	_spent = 1.5
