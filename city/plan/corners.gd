@@ -113,7 +113,7 @@ static func pylon() -> StringName:
 	for s in 2:
 		m.push(Transform3D(Basis(Vector3.UP, PI * s), Vector3.ZERO)); m.mat(&"plaster", Color(1.0, 0.96, 0.88), 1.6); CityWords.write(m, "KESTREL", Vector3(0, 10.55, 0.265), 1.0, 0.19); CityWords.write(m, "FUEL", Vector3(0, 9.5, 0.265), 0.42, 0.18)
 		m.mat(&"plaster", Color(1.0, 0.70, 0.22), 2.2); CityWords.write(m, "U 3.49", Vector3(0, 8.25, 0.215), 0.62, 0.17); CityWords.write(m, "D 3.86", Vector3(0, 7.35, 0.215), 0.62, 0.17); CityWords.write(m, "E 0.42", Vector3(0, 6.6, 0.215), 0.42, 0.17); m.pop()
-	return CityKit.put(m.piece(&"fu_pylon", &"steel", 1700.0, 90.0, Vector3i(3, 6, 1)), &"own")
+	return CityKit.put(m.piece(&"fu_pylon", &"steel", 1700.0, 90.0, Vector3i(3, 6, 1)))
 
 static func fuel() -> CityPlan:
 	var f := CityFrame.new(&"fuel", "Kestrel Fuel", 2, 1, B, B, PackedFloat32Array([H]))
