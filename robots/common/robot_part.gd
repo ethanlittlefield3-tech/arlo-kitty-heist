@@ -5,7 +5,7 @@ extends RigidBody3D
 ## While it is attached it is a real rigid body that a servo holds in its place with a
 ## limited force. So ropes, the puck, the magnet, the wrecking ball and falling rubble all act
 ## on it as on any other body; the robot feels what was done to it (see `pull`), and a part
-## that is pulled harder than it can hold tears off and becomes ordinary debris.
+## that is pulled harder than it can hold tears off and becomes an ordinary loose thing.
 
 ## How it is held.
 enum Hold {
@@ -25,13 +25,17 @@ var hold := Hold.SERVO
 ## True once it has broken off.
 var loose := false
 
-# How much it takes. hp 100 is one good piledriver hit.
+# How much it takes. 100 is one good piledriver hit.
 var hp := 100.0
 var max_hp := 100.0
 ## Share of a hit that reaches the robot's own hull: 0 = a wall of steel, 1 = all of it.
 var armor := 0.5
 ## The glowing spot: hits there count `weak_scale` times.
-var weak := false
+var weak := false:
+	set(v):
+		weak = v
+		if not loose:
+			collision_layer = Layers.ROBOTS | (Layers.WEAK if v else 0)
 var weak_scale := 2.0
 ## Breaks off when its hp is gone.
 var breaks := true
@@ -43,8 +47,8 @@ var tear_force := INF  ## newtons from outside that rip it off, when they last `
 var tear_time := 0.1
 var tear_dist := 1.5  ## metres out of its place that rip it off
 
-# What an impact does to it.
-var impact_min := 2500.0  ## N s: softer knocks only call `Robot._part_hit`
+# What a crash does to it.
+var impact_min := 8.0  ## points: softer crashes only call `Robot._part_hit`
 var impact_scale := 1.0
 ## Everything that touches it calls `Robot._part_hit` above this many N s. INF: contacts are off.
 var touch_min := 400.0
@@ -56,7 +60,8 @@ var pull := Vector3.ZERO
 var knock := Vector3.ZERO
 
 var _set_v := Vector3.ZERO
-var _set_w := Vector3.ZERO
+var _seen_v := Vector3.ZERO
+var _late := Vector3.ZERO
 var _goal_com := Vector3.ZERO
 var _was_held := false
 var _tear := 0.0
@@ -66,59 +71,51 @@ var _hits: Array[Dictionary] = []
 
 func _init() -> void:
 	top_level = true
-	collision_layer = RobotDefs.LAYER_ROBOT
-	collision_mask = RobotDefs.MASK_ROBOT
+	collision_layer = Layers.ROBOTS
+	collision_mask = Layers.ROBOT_MASK
 	gravity_scale = 0.0
 	can_sleep = false
 	linear_damp_mode = DAMP_MODE_REPLACE
 	angular_damp_mode = DAMP_MODE_REPLACE
-
-
-## Hurts the robot through this part. `amount` 100 is one good piledriver hit.
-func hurt(amount: float, kind := &"impact", at := Vector3.INF, dir := Vector3.ZERO, by: Node = null) -> void:
-	if at == Vector3.INF:
-		at = global_position
-	if loose or robot == null or robot.dead:
-		return
-	robot._part_hurt(self, amount, kind, at, dir, by)
+	set_meta(&"surface", &"robot")
 
 
 # --- what the exo, the gadgets and the rubble call on whatever they touch --------------------
 
 
-## A `Hit`: amount (100 = one good piledriver hit), at, dir, push (N s), kind, by. True: it broke something.
-func take_hit(h: Variant) -> bool:
-	if h.push > 0.0:
-		push(h.dir * h.push, h.at)
+func take_hit(hit: Hit) -> float:
 	if loose or robot == null or robot.dead:
-		return false
-	hurt(h.amount, h.kind, h.at, h.dir, h.by)
-	return loose or robot == null or robot.dead
+		if hit.push > 0.0:
+			push(hit.dir * hit.push, hit.at)
+		return 0.0
+	return robot._part_hurt(self, hit)
 
 
 ## A push in N s at a place in the world. Works the same attached and loose.
-func push(impulse: Vector3, point := Vector3.INF) -> void:
-	apply_impulse(impulse, Vector3.ZERO if point == Vector3.INF else point - global_position)
+func push(impulse: Vector3, at := Vector3.INF) -> void:
+	sleeping = false
+	apply_impulse(impulse, Vector3.ZERO if at == Vector3.INF else at - global_position)
+	_sync()
 
 
 ## The weight a pull has to move: the whole robot while this part is on it.
-func get_push_mass() -> float:
+func push_mass() -> float:
 	return mass if loose or robot == null else robot.mass_total
 
 
-func velocity_at(point: Vector3) -> Vector3:
-	return linear_velocity + angular_velocity.cross(point - global_transform * center_of_mass)
+func velocity_at(at: Vector3) -> Vector3:
+	return linear_velocity + angular_velocity.cross(at - global_transform * center_of_mass)
 
 
 ## A Resonator is stuck to it: every tick, `power` 0..1.
-func shake(point: Vector3, power: float, delta: float) -> void:
+func shake(at: Vector3, power: float, delta: float) -> void:
 	if not loose and robot and not robot.dead:
-		robot._shaken(self, point, power, delta)
+		robot._shaken(self, at, power, delta)
 
 
-func trip(point: Vector3, dir: Vector3, power: float) -> void:
+func trip(at: Vector3, dir: Vector3, power: float) -> void:
 	if not loose and robot and not robot.dead:
-		robot.trip(point, dir, power)
+		robot.trip(at, dir, power)
 
 
 func stun(seconds: float) -> void:
@@ -141,7 +138,10 @@ func caught_by_puck(on: bool) -> void:
 		robot.caught_by_puck(on)
 
 
-## Tears it off. It keeps its speed, falls, and is debris the gadgets can use.
+# --- for the robot's own code ----------------------------------------------------------------
+
+
+## Tears it off. It keeps its speed, falls, and is a loose thing the gadgets can use.
 func break_off(impulse := Vector3.ZERO) -> RigidBody3D:
 	if loose:
 		return self
@@ -153,10 +153,9 @@ func break_off(impulse := Vector3.ZERO) -> RigidBody3D:
 	can_sleep = true
 	linear_damp_mode = DAMP_MODE_COMBINE
 	angular_damp_mode = DAMP_MODE_COMBINE
-	collision_layer = RobotDefs.LAYER_DEBRIS
-	collision_mask = RobotDefs.MASK_DEBRIS
-	add_to_group(&"loose")
+	contact_monitor = false
 	set_glow(0.0)
+	Wreck.adopt(self, &"robot")
 	if robot:
 		robot._lost(self)
 	if impulse != Vector3.ZERO:
@@ -172,9 +171,9 @@ func snap(to: Transform3D, v := Vector3.ZERO) -> void:
 	linear_velocity = v
 	angular_velocity = Vector3.ZERO
 	_set_v = v
-	_set_w = Vector3.ZERO
 	_goal_com = to * center_of_mass
 	_was_held = true
+	reset_physics_interpolation()
 
 
 ## 0..1 (more is allowed for a flare) on every mesh of this part.
@@ -201,13 +200,24 @@ func _uniform(n: Node, what: StringName, value: Variant) -> void:
 # --- called by Robot, in this order, each physics tick -------------------------------------
 
 
+## The node's own copy of its speed is a step old: a knock someone gave it since then only the
+## physics server knows. Without this, setting the speed would wipe that knock out.
+func _sync() -> void:
+	linear_velocity = PhysicsServer3D.body_get_state(get_rid(), PhysicsServer3D.BODY_STATE_LINEAR_VELOCITY)
+	angular_velocity = PhysicsServer3D.body_get_state(get_rid(), PhysicsServer3D.BODY_STATE_ANGULAR_VELOCITY)
+
+
 ## Reads what the world did to it in the last step.
 func measure(dt: float) -> void:
-	knock = linear_velocity - _set_v if _was_held and hold == Hold.SERVO else Vector3.ZERO
+	_sync()
+	knock = linear_velocity - _set_v + _late if _was_held and hold == Hold.SERVO else Vector3.ZERO
+	_late = Vector3.ZERO
+	_seen_v = linear_velocity
 	pull = pull.lerp(knock * mass / dt, 0.3)
 	if _hits:
 		for h in _hits:
-			robot._part_hit(self, h.other, h.impulse, h.at, h.kind)
+			if is_instance_valid(h.other):
+				robot._part_hit(self, h.other, h.impulse, h.at, h.speed)
 			if loose:
 				break
 		_hits.clear()
@@ -218,6 +228,7 @@ func follow(dt: float) -> void:
 	if hold != Hold.SERVO:
 		_was_held = false
 		return
+	_late = linear_velocity - _seen_v
 	var com := center_of_mass
 	var now := global_transform
 	var goal_com := goal * com
@@ -241,7 +252,6 @@ func follow(dt: float) -> void:
 		turn = Vector3(q.x, q.y, q.z).normalized() * minf(angle / dt, 40.0)
 	angular_velocity += (turn - angular_velocity).limit_length(hold_spin * dt)
 	_set_v = linear_velocity
-	_set_w = angular_velocity
 	_was_held = true
 
 	_tear = _tear + dt if pull.length() > tear_force or d > tear_dist else maxf(_tear - dt, 0.0)
@@ -255,35 +265,30 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 	var n := state.get_contact_count()
 	if n == 0:
 		return
-	var now := Time.get_ticks_msec() * 0.001
+	var now := Time.get_ticks_msec() * 0.001 if not Game.headless else Engine.get_physics_frames() / 60.0
 	for i in n:
 		var other := state.get_contact_collider_object(i) as Node3D
 		if other == null or (other is RobotPart and other.robot == robot):
 			continue
 		var normal := state.get_contact_local_normal(i)
-		var speed := (state.get_contact_local_velocity_at_position(i) - state.get_contact_collider_velocity_at_position(i)).dot(normal)
-		speed = absf(speed)
+		var speed := absf((state.get_contact_local_velocity_at_position(i) - state.get_contact_collider_velocity_at_position(i)).dot(normal))
 		if speed < 0.6:
 			continue
 		var key := other.get_instance_id()
 		if now - _touched.get(key, -1.0) < 0.12:
 			continue
 		var m := robot.mass_total
-		if other is RigidBody3D and not other.freeze:
-			var mo: float = other.robot.mass_total if other is RobotPart and not other.loose else other.mass
+		var mo := Phys.mass(other)
+		if mo < INF:
 			m = m * mo / (m + mo)
-		else:
-			m = minf(m, 20000.0)
-		var impulse := m * speed
-		if impulse < touch_min:
+		if m * speed < touch_min:
 			continue
 		_touched[key] = now
-		var from_above := normal.y < -0.5 or (state.get_contact_collider_position(i).y > global_position.y + 0.5 and other is RigidBody3D and state.get_contact_collider_velocity_at_position(i).y < -4.0)
 		_hits.append({
 			other = other,
-			impulse = impulse,
+			impulse = m * speed,
 			at = state.get_contact_collider_position(i),
-			kind = &"crush" if from_above else &"impact",
+			speed = speed,
 		})
 	if _touched.size() > 24:
 		_touched.clear()
