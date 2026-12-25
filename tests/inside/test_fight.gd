@@ -8,7 +8,7 @@ var ins: CityInside
 func run() -> void:
 	await _begin()
 	var only := str(Game.args.get("part", ""))
-	for part: String in ["_quiet", "_run_through", "_jab", "_hook_wall", "_hook_ceiling", "_palm_throw", "_blast_all", "_floor_goes", "_wall_goes", "_acts", "_settles", "_cheap"]:
+	for part: String in ["_quiet", "_run_through", "_jab", "_hook_wall", "_hook_ceiling", "_palm_throw", "_blast_all", "_floor_goes", "_wall_goes", "_acts", "_eaten", "_sways", "_settles", "_cheap"]:
 		if only == "" or part.trim_prefix("_") in only.split(","): await call(part)
 		if Game.args.has("show"): print("   kept after %s: " % part, Wreck._kept.keys().map(func(b: Variant) -> String: return "%s %s x%d" % [b.kind.id, b.is_inside_tree(), Wreck._kept[b]] if b is InsideThing else str(b)))
 	await all_done()
@@ -242,6 +242,71 @@ func _broken_beside(id: StringName, off: float) -> Array[Hit]:
 	ins.give_body(i).take_hit(Hit.make(Hit.PILE, 900.0, mid(i), Vector3.FORWARD, exo)); await ticks(4)
 	foe.queue_free(); await ticks(1)
 	return took
+
+## The Paver's hopper swallows what falls into it: the body is freed, and nobody asks the rooms.
+func _eaten() -> void:
+	await stand(&"tower", Vector3(-10.5, 9.3, 7.6), Vector3(10, 10.6, 7.6), 60)
+	var desk := -1; var sat := -1
+	for j in near_(&"tower", Vector3(-7.0, 9.3, 7.6), [&"desk", &"desk_white"]): if ins.tops.has(j) and ins.tops[j].size() > 0: desk = j; break
+	for j in near_(&"tower", Vector3(-7.0, 9.3, 7.6), [&"chair"]): if ins.carrier[j] < 0: sat = j; break
+	var on: PackedInt32Array = ins.tops[desk].duplicate(); var high := ins.at[on[0]].origin.y
+	ins.give_body(desk).queue_free()
+	ins.give_body(sat, true).queue_free()
+	await ticks(60)
+	check(ins.state[desk] == CityInside.GONE and ins.state[sat] == CityInside.GONE and ins.row[desk] < 0 and ins.row[sat] < 0, "What a machine swallowed is gone for good, and no longer drawn")
+	check(ins.awake.all(func(t: Variant) -> bool: return is_instance_valid(t)) and ins.resting.all(func(t: Variant) -> bool: return is_instance_valid(t)), "and the rooms go on without it")
+	check(ins.state[on[0]] == CityInside.GONE or (ins.body[on[0]].global_position.y if ins.body[on[0]] else ins.at[on[0]].origin.y) < high - 0.3, "What stood on it falls down")
+	# a real one: a safe into its open hopper
+	exo.respawn(Transform3D(Basis.IDENTITY, Vector3(9, 0.3, -24)))
+	var bot: Paver = (load("res://robots/ground/paver.tscn") as PackedScene).instantiate(); bot.position = Vector3(0, 0.3, -24); place.add_child(bot); await ticks(30)
+	bot.stun(4.0); await ticks(25)
+	var safe := -1
+	for j in ins._bits_from: if ins.kind[j].id == &"safe" and ins.state[j] == CityInside.REST: safe = j; break
+	var t := ins.give_body(safe, true); t.global_transform = Transform3D(Basis.IDENTITY, bot.part(&"throat").global_position + Vector3.UP * 2.2); t.linear_velocity = Vector3.ZERO
+	for n in 120:
+		await ticks(1)
+		if bot.doing == Paver.JAM: break
+	check(bot.doing == Paver.JAM and ins.state[safe] == CityInside.GONE, "A safe in the Paver's open hopper chokes it")
+	bot.queue_free(); await ticks(2)
+
+## How far out of its rest a thing hangs just now, degrees.
+func _tilt(i: int) -> float: return rad_to_deg(ins.sway.pose(i).basis.y.angle_to(Vector3.UP))
+
+func _sways() -> void:
+	# lamps, when something blows up
+	await stand(&"tower", Vector3(-10.5, 23.2, 7.6), Vector3(0, 24.4, 7.6), 60)
+	var lamps: Array[int] = []
+	for c in ins._close: for i in c.hangs: if ins.row[i] >= 0 and ins.kind[i].hold == InsideKind.CEILING and absf(ins.at[i].origin.y - exo.global_position.y - 4.0) < 1.0: lamps.append(i)
+	lamps.sort_custom(func(p: int, q: int) -> bool: return ins.at[p].origin.distance_squared_to(exo.global_position) < ins.at[q].origin.distance_squared_to(exo.global_position))
+	var rest := ins.at[lamps[0]]; var over := ins.at[lamps[0]].origin
+	check(lamps.size() > 2 and ins.sway.count() == 0, "Nothing swings by itself (%d lamps near)" % lamps.size())
+	Wreck.blast(over + Vector3(3.0, -2.6, 1.0), 2.5, 12.0, 300.0, exo)
+	var far := 0.0; var with := true; var many := 0
+	for n in 60:
+		await ticks(1); far = maxf(far, _tilt(lamps[0])); many = maxi(many, ins.sway.count())
+		if ins.body[lamps[0]] and n > 2 and ins.body[lamps[0]].freeze: with = with and ins.body[lamps[0]].transform.basis.y.angle_to(ins.sway.pose(lamps[0]).basis.y) < 0.12
+	check(ins.state[lamps[0]] == CityInside.GONE or far > 6.0, "A blast sets the lamps swinging (%.0f degrees, %d at once)" % [far, many])
+	check(with and many <= InsideSway.MOST, "and what a hook or a hand gets hold of swings along")
+	await ticks(900)
+	check(ins.sway.count() == 0 and ins.at[lamps[0]].is_equal_approx(rest), "Fifteen seconds later all of them hang still where they hung")
+	# the exo runs through under one
+	var one := -1; var from := Vector3.INF
+	for j in near_(&"exchange", Vector3(0, 23.0, 0), [&"shade"], 20.0): from = spot_for(j, 5.0); one = j; if from != Vector3.INF: break
+	await go_to(from, Vector3(mid(one).x, from.y + 2.1, mid(one).z)); want.move = Vector2(0, 1); far = 0.0
+	for n in 80: await ticks(1); far = maxf(far, _tilt(one))
+	want.move = Vector2.ZERO
+	check(far > 3.0, "The exo rushing by sets a lamp swinging too (%.0f degrees)" % far)
+	# the punching bag
+	var bag := -1
+	for j in ins._bits_from: if ins.kind[j].id == &"bag" and ins.state[j] != CityInside.GONE and spot_for(j, 2.2) != Vector3.INF: bag = j; break
+	await go_to(spot_for(bag, 2.2), mid(bag)); await click(&"pile", 3); far = 0.0
+	for n in 40: await ticks(1); far = maxf(far, _tilt(bag))
+	check(ins.state[bag] == CityInside.BODY and ins.body[bag].freeze and far > 8.0, "A jab makes the punching bag swing, and it stays on its chain (%.0f degrees)" % far)
+	var a := Time.get_ticks_usec(); ins._shudder(1.0)
+	for q in ins._close: for i in q.hangs: if ins.row[i] >= 0: ins.sway.push(i, Vector3(3, 0, 1))
+	var n := ins.sway.count(); a = Time.get_ticks_usec()
+	for q in 100: ins.sway.draw(0.016); ins.sway.follow()
+	print("   %d of them swinging: %.3f ms a picture" % [n, (Time.get_ticks_usec() - a) / 100000.0])
 
 func _settles() -> void:
 	await ticks(60 * 9)
