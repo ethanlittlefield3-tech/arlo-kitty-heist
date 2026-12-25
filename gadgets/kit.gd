@@ -383,6 +383,9 @@ static func throw_at(exo: Node3D, from: Vector3, fast: float, skip: Array[RID] =
 			# It is led by most of the time it takes to get there.
 			goal += speed(hit.collider) * minf(from.distance_to(goal) / fast, 1.2) * 0.85
 			most = RISE_AT
+		elif (goal - from).dot(xf.basis.z) > 0.0:
+			# It hangs behind that wall already: on, away from you, not back through the wall.
+			goal = xf.origin - xf.basis.z * 160.0
 		elif hit.normal.y < 0.6 and from.distance_to(goal) < 80.0:
 			most = RISE_WALL
 	var v := lob(from, goal, fast, g)
