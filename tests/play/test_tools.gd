@@ -8,6 +8,10 @@ class Quiet extends PlayRun:
 		add_child(clock)
 
 func run() -> void:
+	for f in DirAccess.get_files_at("res://tests/play/runs"):
+		if f.ends_with(".gd"):
+			var script := load("res://tests/play/runs/" + f) as GDScript
+			check(script != null and script.can_instantiate(), "The run '%s' can start" % f.get_basename())
 	var y := yard()
 	await ticks(3)
 	var r := Quiet.new()

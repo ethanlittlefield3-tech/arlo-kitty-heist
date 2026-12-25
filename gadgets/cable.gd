@@ -71,6 +71,13 @@ func link(first: Grip, second: Grip, length := -1.0) -> void:
 	rest = length if length >= 0.0 else a.pos().distance_to(b.pos())
 
 
+## Takes it away at once: from this moment it holds nothing, not even for the rest of the tick.
+func cut() -> void:
+	a = null
+	b = null
+	queue_free()
+
+
 func holds() -> bool:
 	return a != null and b != null and a.alive() and b.alive()
 
