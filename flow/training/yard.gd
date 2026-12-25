@@ -92,6 +92,31 @@ func renew(which: StringName) -> void:
 			_clear(heap)
 			heap = _heap()
 
+## The barrels and the car on the magnet go, for whoever puts up something of his own here.
+func clear_pins() -> void:
+	_clear(pins)
+	pins.clear()
+
+func empty_magnet() -> void:
+	if is_instance_valid(crane) and crane.has_car():
+		crane.let_car_go()
+		_clear([car])
+
+## What was pushed about stands in its place again, and what was broken is whole.
+func tidy() -> void:
+	if crane.fallen:
+		renew(&"crane")
+		empty_magnet()
+	for b: Breakable in [wall, office]:
+		if b.stands_kg < b.full_kg:
+			renew(&"wall" if b == wall else &"office")
+	for n in _things.get_children():
+		if n is CityThing and n.has_meta(&"put") and n.global_position.distance_to((n.get_meta(&"put") as Transform3D).origin) > 0.4:
+			n.linear_velocity = Vector3.ZERO
+			n.angular_velocity = Vector3.ZERO
+			n.transform = n.get_meta(&"put")
+			n.reset_physics_interpolation()
+
 ## Where a station is, for whoever wants to know how far it is.
 func place(which: StringName) -> Vector3:
 	match which:
@@ -218,6 +243,7 @@ func _stock() -> void:
 func _put(kind: StringName, at: Vector3, turn := 0.0) -> CityThing:
 	var t := CityThings.put(kind, Transform3D(Basis(Vector3.UP, turn), at), _things)
 	t.set_meta(&"stood", at)
+	t.set_meta(&"put", t.transform)
 	return t
 
 func _bale(at: Vector3, turn: float) -> void:

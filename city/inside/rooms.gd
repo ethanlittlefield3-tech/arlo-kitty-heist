@@ -92,6 +92,17 @@ func lounge(x: float, z: float, turn: float, cloth: Color, two := true) -> void:
 	if two: p = at.call(0.0, 1.35); put(&"sofa", p.x, p.z, turn + PI, cloth)
 	else: p = at.call(-0.8, 1.35); drop(&"armchair", p.x, p.z, turn + PI, cloth); p = at.call(0.9, 1.35); drop(&"armchair", p.x, p.z, turn + PI, cloth)
 
+## A side of the boxing ring; the ring itself is 4.9 m wide, four floors with a side for each edge.
+func boxing(x: float, z: float) -> void:
+	var f4: Array[int] = []
+	for i in 4: f4.append(put(&"ring_floor", x + (1.225 if i % 2 else -1.225), z + (1.225 if i > 1 else -1.225)))
+	for q in [[0, 1.075, -1.075, S], [1, 1.075, 1.075, W], [3, -1.075, 1.075, N], [2, -1.075, -1.075, E]]: on(f4[q[0]], &"ring_side", q[1], q[2], q[3])
+
+## The same lamp a few times in a line, `step` apart along x (or along z with `turn` = E).
+func lamps(id: StringName, x: float, z: float, n: int, step: float, turn := 0.0, light := Color.WHITE, up := 4.1, each := 0.0) -> void:
+	var b := Basis(Vector3.UP, turn)
+	for i in n: var p := Vector3(x, 0, z) + b * Vector3((i - (n - 1) * 0.5) * step, 0, 0); hang(id, p.x, p.z, turn + each, light, up)
+
 ## A round table and seats.
 func cafe_table(x: float, z: float, n: int, color := Color.WHITE) -> void:
 	put(&"table_round", x, z); var a := r.randf() * TAU

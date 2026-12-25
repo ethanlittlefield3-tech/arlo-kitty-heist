@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # A strip of pictures of a scene, drawn in software (no GPU needed).
 #   bash tests/scenes/film.sh opening /tmp/film --at=0,0.5,1,2,3 --size=960x540
-#   bash tests/scenes/film.sh title /tmp/film --at=0
+#   bash tests/scenes/film.sh title /tmp/film --at=4,18 [--bare: without the menu's wall]
 #   bash tests/scenes/film.sh landlord_arrives /tmp/film --at=1,2,3
 # Writes one picture a moment and all of them on one sheet: <scene>.jpg.
 set -euo pipefail

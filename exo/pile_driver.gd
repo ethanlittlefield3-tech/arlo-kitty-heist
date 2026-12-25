@@ -1,12 +1,22 @@
 class_name PileDriver
 extends Node
 ## The right arm: a piledriver that drives rail spikes.
-## Tap: a jab. Hold: it cocks; let go: the suit throws itself at what is under the crosshair and
-## the pile goes in. A hard enough ram leaves the spike standing in the target, where it goes on
+## Tap: a quick punch. Hold: it cocks; let go: the suit throws itself at what is under the crosshair
+## and the pile goes in. A hard enough ram leaves the spike standing in the target, where it goes on
 ## doing harm. Hit the spike again and it is driven home: the second, bigger blow.
 ## Let go in the air while looking down: the slam. Punch the street: it throws you up.
+##
+## Two quick punches that land, and the arm draws back: `beat_in` counts down to the moment in which
+## the next press is the heavy third, `beat_left` says how long that lasts. The third staggers a robot,
+## and a staggered robot stands open for a ram. Who only clicks as fast as he can gets weak punches
+## until he rests for a moment.
 
 enum State { READY, COCK, LUNGE, STRIKE, BACK, SLAM }
+
+const THIRD := 0.4                   ## how strong the heavy third looks beside a ram: its `power`
+const REEL := 1.6                    ## metres a second a robot goes back from the third
+const REEL_OPEN := 3.4               ## and from a big blow into an opening
+const REEL_MOST := 42000.0           ## newton seconds: more than that nobody has in the arm
 
 var exo: Exo
 var state := State.READY
@@ -21,6 +31,11 @@ var hit_something := false
 
 var gift := 0.0                      ## seconds in which the next click is a full ram
 
+var combo := 0                       ## the punch under way or just thrown: 1, 2, 3; 0 when the chain is over
+var beat_in := INF                   ## seconds until the moment for the third; 0 while it is there, INF when none is due
+var beat_left := 0.0                 ## seconds that moment still lasts; 0 when it is not there
+var timed := false                   ## this third was pressed in the moment: the heavy one
+
 var _aim := {}
 var _goal: Node3D
 var _goal_at := Vector3.ZERO         ## in the goal's own space
@@ -29,6 +44,10 @@ var _fresh := true                   ## the button was let go since something wa
 var _queued := 0.0                   ## a click that came while the arm was still busy
 var _held := 0.0                     ## seconds the button has been down
 var _came := Vector3.ZERO            ## the speed the suit brought into this blow
+var _row := 0                        ## quick punches that have landed in this chain
+var _since := INF                    ## seconds since the last of them landed
+var _mashed := 0.0                   ## seconds in which a quick punch still counts as mashed
+var _early := false                  ## this press came too soon after the second punch
 
 func reset() -> void:
 	_go(State.READY)
@@ -36,6 +55,8 @@ func reset() -> void:
 	stage = 0
 	gift = 0.0
 	_queued = 0.0
+	_mashed = 0.0
+	_end_chain()
 	_quiet()
 
 func _go(s: State) -> void:
@@ -59,13 +80,18 @@ func tick(dt: float) -> void:
 		_queued = 0.0
 	elif not exo.inp.pile:
 		_fresh = true
-	if _fresh and exo._pressed(&"pile") and state != State.READY:
-		_queued = exo.tune.early
+	_keep_time(dt)
+	if _fresh and exo.alive and exo._pressed(&"pile"):
+		if _row == 2 and beat_in <= exo.tune.beat_early and gift <= 0.0 and (state == State.READY or state == State.BACK):
+			_third()
+		elif state != State.READY:
+			_queued = exo.tune.early
 	match state:
 		State.READY:
 			if _fresh and exo.alive and (exo.inp.pile or _queued > 0.0):
 				_go(State.COCK)
 				t = minf(_held, 0.2)             # time the button was already down counts
+				_early = _row == 2 or _mashed > 0.0
 				_queued = 0.0
 				level = 0.0
 				stage = 0
@@ -93,6 +119,8 @@ func _cock(_dt: float) -> void:
 	var tune := exo.tune
 	level = clampf((t - tune.tap) / tune.charge_time, 0.0, 1.0)
 	if level > 0.0:
+		if _row > 0:
+			_end_chain()                         # held: this is a ram, and no failed third
 		exo.slow = minf(exo.slow, lerpf(1.0, 0.82, level))
 		exo.pile_charge.emit(level)
 		if _loop == null:
@@ -102,6 +130,7 @@ func _cock(_dt: float) -> void:
 		if now != stage:
 			stage = now
 			exo.pile_stage.emit(stage)
+			Fx.play(&"driver_stage", exo.hand_r.global_position, stage / 3.0)
 			exo.eye.push(Vector3(0.04, 0, 0.12) * stage, Vector3(0.05, -0.04, 0.05) * stage)
 	if exo.inp.pile:
 		return
@@ -112,10 +141,19 @@ func _cock(_dt: float) -> void:
 		ram = true
 		power = 1.0
 		gift = 0.0
-	_came = exo.velocity
 	level = 0.0
 	stage = 0
 	exo.pile_charge.emit(0.0)
+	timed = false
+	if ram:
+		_end_chain()
+	elif _early:
+		# Pressed again before the arm had drawn back, and let go at once: that is mashing.
+		_mashed = tune.mash_rest
+		_end_chain()
+		combo = 3
+	else:
+		combo = _row + 1
 	if ram and not exo.on_foot and exo.eye.pitch < -0.72 and height() > 3.0:
 		_go(State.SLAM)
 		exo.cut_thrust()
@@ -123,13 +161,23 @@ func _cock(_dt: float) -> void:
 		exo.velocity.y = minf(exo.velocity.y, -30.0)
 		Fx.play(&"thrust_burst", exo.chest() + Vector3.UP, 1.4, Vector3.UP)
 		return
+	_let_go(tune.lunge * lerpf(0.55, 1.0, power) if ram else 1.6)
+
+## The blow goes off: at once, or with a leap at what stands up to `leap` metres out of reach.
+func _let_go(leap: float) -> void:
+	var tune := exo.tune
+	_came = exo.velocity
 	_goal = null
-	_aim = find(tune.reach + (tune.lunge * lerpf(0.55, 1.0, power) if ram else 1.6))
+	_aim = find(tune.reach + leap)
 	if _aim.is_empty() or _aim.distance <= tune.reach - 0.5 or not _worth(_aim):
 		_strike()
 	else:
 		_goal = _aim.collider
 		_goal_at = _goal.global_transform.affine_inverse() * (_aim.position as Vector3)
+		# Let go in time counts: a robot that is open now does not shut before the blow lands.
+		var r := Phys.robot_of(_goal)
+		if r and r.has_method(&"is_open") and r.call(&"is_open"):
+			r.call(&"open_up", 0.6, r.get(&"open_why"))
 		if not exo.grapple.holds(_goal):
 			exo.grapple.let_go(&"ram")           # the cable would hold it back
 		_go(State.LUNGE)
@@ -137,6 +185,70 @@ func _cock(_dt: float) -> void:
 		if exo.on_foot:
 			exo._leave_floor()
 		Fx.play(&"thrust_burst", exo.chest(), 0.7, -exo.eye.forward())
+
+# --- the rhythm -------------------------------------------------------------
+
+## The moment is there: press now.
+func now() -> bool:
+	return beat_left > 0.0
+
+func _keep_time(dt: float) -> void:
+	_since += dt
+	_mashed = maxf(0.0, _mashed - dt)
+	if _row == 0:
+		if combo != 0 and state == State.READY and _mashed <= 0.0:
+			combo = 0
+		return
+	var tune := exo.tune
+	if _row == 1:
+		if _since > tune.row_keep and state == State.READY:
+			_end_chain()
+		return
+	if state == State.COCK or state == State.LUNGE or state == State.STRIKE:
+		return                                   # a ram is on its way, or the punch that came too soon
+	var was := now()
+	beat_in = maxf(0.0, tune.beat - _since)
+	beat_left = clampf(tune.beat + tune.beat_window - _since, 0.0, tune.beat_window) if beat_in <= 0.0 else 0.0
+	if now() and not was:
+		exo.pile_beat.emit(3)
+		exo.pile_stage.emit(3)
+		Fx.play(&"driver_stage", exo.hand_r.global_position)
+	elif was and not now():
+		_end_chain()
+
+func _end_chain() -> void:
+	var had := _row > 0
+	_row = 0
+	_since = INF
+	beat_in = INF
+	beat_left = 0.0
+	combo = 0
+	if had:
+		exo.pile_beat.emit(0)
+
+## A quick punch has landed on something.
+func _count() -> void:
+	if _mashed > 0.0:
+		return
+	_row += 1
+	_since = 0.0
+	if _row == 2:
+		beat_in = exo.tune.beat
+		beat_left = 0.0
+	exo.pile_beat.emit(_row)
+
+## The heavy third: it goes off with the press. Held on, the pile cocks for a ram right after it.
+func _third() -> void:
+	_row = 0
+	_since = INF
+	beat_in = INF
+	beat_left = 0.0
+	combo = 3
+	timed = true
+	ram = true
+	power = THIRD
+	_queued = 0.0
+	_let_go(exo.tune.third_leap)
 
 func _quiet() -> void:
 	if _loop:
@@ -219,7 +331,7 @@ func _strike() -> void:
 func _land_blow() -> void:
 	var tune := exo.tune
 	var f := exo.eye.forward()
-	back_time = lerpf(0.34, 0.62, power) if ram else 0.17
+	back_time = (0.26 if timed else lerpf(0.34, 0.62, power)) if ram else 0.17
 	hit_something = false
 	var spike := _spike_ahead()
 	if spike != null:
@@ -238,12 +350,14 @@ func _land_blow() -> void:
 	if _goal != null:
 		into = maxf(tune.lunge_speed, (_came - theirs).dot(f))
 	var bonus := momentum(into)
-	var h := Hit.make(Hit.PILE, (lerpf(tune.ram_low, tune.ram_high, power) if ram else tune.jab_damage) * bonus,
-		a.position, f, exo, exo)
-	h.push = (lerpf(3500.0, 11000.0, power) if ram else 1100.0) * bonus
-	h.stun = lerpf(0.4, 1.4, power) if ram else 0.12
+	var mashed := not ram and combo == 3
+	var points := lerpf(tune.ram_low, tune.ram_high, power) if ram else (tune.mash_damage if mashed else tune.jab_damage)
+	var h := Hit.make(Hit.PILE, (tune.third if timed else points) * bonus, a.position, f, exo, exo)
+	h.push = (lerpf(3500.0, 11000.0, power) if ram else (400.0 if mashed else 1100.0)) * bonus
+	h.stun = lerpf(0.4, 1.4, power) if ram else (0.0 if mashed else 0.12)
 	h.radius = lerpf(0.5, 1.5, power) if ram else 0.0
 	h.speed = into
+	h.heavy = ram
 	h.shape = a.get("shape", -1)
 	if a.collider is RigidBody3D and f.y > -0.8 and Phys.robot_of(a.collider) == null:
 		# What lies on the street goes along it, not into it.
@@ -251,11 +365,17 @@ func _land_blow() -> void:
 		h.push = minf(h.push, Phys.mass(a.collider) * 45.0)
 	var gave := _give_back(h, a.collider)
 	deal(a.collider, h)
+	if not ram and gave <= 0.0:
+		_count()
+	_stagger(h, a.collider)
 	exo.pile_hit.emit(h)
-	var size := ((0.9 + power * 2.0) if ram else 0.45) + gave
+	var size := ((0.9 + power * 2.0) if ram else (0.3 if mashed else 0.45)) + gave
 	Fx.play(&"driver_hit", a.position, size, a.normal)
 	Fx.hit(a.position, a.normal, size, a.collider)
-	Game.hitstop(lerpf(0.05, 0.11, power) if ram else 0.028)
+	if h.in_opening:
+		_enormous(h, a)
+	else:
+		Game.hitstop(lerpf(0.05, 0.11, power) if ram else (0.0 if mashed else 0.028))
 	var wall: bool = not is_instance_valid(a.collider) or Phys.mass(a.collider) == INF
 	if ram and h.broke and wall:
 		_go_through(f, h.amount)
@@ -264,6 +384,30 @@ func _land_blow() -> void:
 	if ram and power >= 0.45 and not h.broke and is_instance_valid(a.collider):
 		_set_spike(a, f)
 	_go(State.BACK)
+
+## A robot that the third has thrown out of step stands open for a moment, and reels.
+func _stagger(h: Hit, thing: Object) -> void:
+	var r := Phys.robot_of(thing) as Robot
+	if r == null or r.dead:
+		return
+	if h.in_opening:
+		_throw_back(r, h, REEL_OPEN)
+	elif timed:
+		r.open_up(exo.tune.stagger, &"stagger")
+		_throw_back(r, h, REEL)
+
+## Back it goes, whatever it weighs up to a truck: `speed` metres a second.
+func _throw_back(r: Robot, h: Hit, speed: float) -> void:
+	var way := Vector3(h.dir.x, 0.0, h.dir.z).normalized()
+	r.push(way * minf(r.push_mass() * speed, REEL_MOST), r.center())
+
+## A big blow into an opening: everything about it is more.
+func _enormous(h: Hit, a: Dictionary) -> void:
+	Fx.play(&"robot_weak_hit", h.at, 1.8, a.normal)
+	Fx.play(&"spike_blast", h.at, 1.2 + power, a.normal)
+	Game.hitstop(0.14)
+	Game.slowmo(0.3, 0.2)
+	exo.eye.push(Vector3(0.0, 0.0, -1.5), Vector3(-0.7, 0.5, 0.6))
 
 ## What the plate has kept goes into this blow: it comes back in the fist.
 func _give_back(h: Hit, thing: Object) -> float:
@@ -362,6 +506,7 @@ func _drive(s: RailSpike) -> void:
 	h.push = lerpf(6000.0, 14000.0, power) * bonus
 	h.stun = 1.6
 	h.radius = 2.2
+	h.heavy = true
 	h.speed = exo.velocity.length()
 	h.shape = s.shape
 	var on := s.on
@@ -370,6 +515,7 @@ func _drive(s: RailSpike) -> void:
 	spikes.erase(s)
 	if is_instance_valid(on):
 		deal(on, h)
+		_stagger(h, on)
 	exo.spike_driven.emit(s)
 	exo.pile_hit.emit(h)
 	Fx.play(&"spike_blast", h.at, 1.6 + power, -h.dir)

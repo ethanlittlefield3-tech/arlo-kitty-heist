@@ -53,6 +53,7 @@ func _ready() -> void:
 	cam.far = 900.0
 	add_child(cam)
 	cam.make_current()
+	await LightVolume.wait()                 # as behind the cover: its first light is no part of play
 	add_child(clock)
 	_enter_exo()
 	for i in 30:

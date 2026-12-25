@@ -72,27 +72,35 @@ func begin() -> void:
 		cue(0.2 + i * 0.15, func() -> void: Fx.play(&"dust_fall", _spot + Vector3(cos(i * 2.4), 0.05, sin(i * 2.4)) * (2.0 + i * 0.8), 0.7, Vector3.UP))
 	cue(BURST, func() -> void:
 		Sfx.play(&"house_rise", _spot)
-		Fx.play(&"collapse", _spot + Vector3.UP, 3.0)
+		Fx.play(&"collapse", _spot + Vector3.UP, 2.6)
 		Fx.shake(0.8))
+	# The second and the third heave push the dust out over the square, low and quick: what stands in
+	# it at the end has to be seen.
 	for t: float in [BURST + 0.85, BURST + 1.72]:
 		cue(t, func() -> void:
 			Fx.play(&"building_groan", _spot + Vector3.UP * 5.0, 2.0)
-			Fx.play(&"collapse", _spot + Vector3.UP * 0.5, 2.0)
+			for i in 6:
+				Fx.play(&"robot_step", _spot + _around(i * TAU / 6.0 + t, 7.5), 3.2)
 			Fx.shake(0.6))
 	for i in 4:
 		cue(FEET[i], func() -> void: _foot_down(_feet[_order[i]]))
 	cue(OUT + 1.25, func() -> void: Fx.play(&"metal_groan", _spot + Vector3.UP * 6.0, 3.0))
-	cue(STANDS - 0.05, func() -> void:
-		Fx.play(&"dust_fall", _spot + Vector3.UP * 9.0, 4.0, Vector3.DOWN)
-		Fx.shake(0.4))
+	# Getting up it sheds what still lies on its deck: grit in the light under it.
+	for i in 11:
+		cue(OUT + 0.95 + i * 0.17, func() -> void:
+			var rim := _around(i * 2.4, 6.4)
+			Fx.play(&"dust_fall", boss.core.global_transform * Vector3(rim.x, -0.8, rim.z), 1.1, Vector3.DOWN))
+	cue(STANDS - 0.05, func() -> void: Fx.shake(0.4))
 	cue(CALL, func() -> void:
 		Fx.play(&"landlord_call", _spot + Vector3.UP * 14.0, 3.0)
 		Fx.shake(0.5))
 	cue(BACK, _look_at_it)
 
+static func _around(a: float, r: float) -> Vector3:
+	return Vector3(cos(a) * r, 0.05, sin(a) * r)
+
 func _foot_down(at: Vector3) -> void:
-	Fx.play(&"landlord_step", at, 4.0)
-	Fx.play(&"collapse", at, 0.8)
+	Fx.play(&"landlord_step", at, 1.5)
 	Fx.shake(0.75)
 
 # ---------------------------------------------------------------- where the robot is

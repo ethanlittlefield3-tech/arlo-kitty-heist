@@ -136,8 +136,8 @@ func _look_round(dt: float) -> void:
 		var r := n as Robot
 		if r and r != from and r.react and not r.dead and r.react.walks and r.react.fire <= 0.0 and reaches(r.react.foot(), r.react.reach() * 0.6, 2.4):
 			r.react.burn(5.0, who)
-	var exo := Game.exo as Exo
-	if is_instance_valid(exo) and exo.alive and _n % (EVERY * 3) == 0 and reaches(exo.global_position, -0.2):
+	var exo := Elements.player() as Exo
+	if exo and exo.alive and _n % (EVERY * 3) == 0 and reaches(exo.global_position, -0.2):
 		exo.take_hit(Hit.make(Hit.BURN, POINTS, at, Vector3.UP, who))
 	for c in get_tree().get_nodes_in_group(&"car"):
 		var car := c as BigCar

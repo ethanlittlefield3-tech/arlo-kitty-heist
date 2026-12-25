@@ -56,7 +56,7 @@ func _hold() -> Vector3:
 func _bend(_dt: float) -> void:
 	var land := knock(LAND, 14.0)
 	var sink := rise(STROKE, OFF + 0.05)
-	puppet.lean = Transform3D(Basis.IDENTITY, puppet.core().basis.inverse() * Vector3.DOWN * (0.12 * land + 0.1 * rise(LAND, LAND + 0.1) + 0.8 * sink))
+	sway(Transform3D(Basis.IDENTITY, puppet.core().basis.inverse() * Vector3.DOWN * (0.12 * land + 0.1 * rise(LAND, LAND + 0.1) + 0.8 * sink)))
 	rattle(_side, 0.3 * land + 0.9 * knock(STROKE, 7.0))
 
 

@@ -31,9 +31,6 @@ var _aim := Vector3.FORWARD
 var _loop: Variant
 var _flame := MeshInstance3D.new()
 
-static var _mesh: Mesh
-static var _paint: Material
-
 
 static func launch(from: Vector3, dir: Vector3, at_target: Node3D, shooter: Node, start := Vector3.ZERO) -> AirRocket:
 	var r := AirRocket.new()
@@ -74,7 +71,7 @@ func _ready() -> void:
 	c.shape = s
 	c.rotation.x = PI / 2.0
 	add_child(c)
-	add_child(_body())
+	add_child(AirModel.one(&"hornet", &"Rocket"))
 	var q := QuadMesh.new()
 	q.size = Vector2(1.0, 1.0)
 	q.material = preload("res://robots/air/beam_dot.tres")
@@ -84,21 +81,6 @@ func _ready() -> void:
 	add_child(_flame)
 	_loop = Fx.loop(&"rocket_fly", self, Vector3(0, 0, 0.5))
 	body_entered.connect(_touched)
-
-
-## The rocket's own piece of the Hornet's model, taken out of it once.
-static func _body() -> MeshInstance3D:
-	if _mesh == null:
-		var all := AirModel.pieces(&"hornet")
-		var piece: MeshInstance3D = all[&"Rocket"]
-		_mesh = piece.mesh
-		_paint = piece.get_active_material(0)
-		for id in all:
-			all[id].free()
-	var m := MeshInstance3D.new()
-	m.mesh = _mesh
-	m.material_override = _paint
-	return m
 
 
 func _physics_process(dt: float) -> void:

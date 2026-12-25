@@ -10,6 +10,7 @@ const REACH := 4.6
 const CHEST := 0.35
 ## Heavier than this the arms cannot tear off.
 const TOO_HEAVY := 1000.0
+const BENDS := 0.75                ## radians a flat thing bends open before it lets go
 ## A robot this light is no matter of parts: the hand takes it whole.
 const SMALL := 330.0
 
@@ -21,10 +22,11 @@ var way: StringName = &"torn"      ## for the list of ways to win (flow/ways.gd)
 var while_guarding := false        ## also comes with the guard already held
 var draw_most := 0.34              ## metres it is drawn out before it lets go
 
-var _rest := Transform3D.IDENTITY
-var _far := 0.0
-var _twist := 0.0
 var _palm := Transform3D.IDENTITY  ## how the hand lies on it, in its own space
+var _socket: RobotPart             ## what it is torn out of
+var _held: Array[RobotPart] = []   ## the part and what hangs on it: in his hand now, no more in the robot's
+var _places: Array[Transform3D] = []    ## where they were on the socket as the hand closed
+var _edge := Vector3.ZERO          ## a plate only: from its middle to the edge in his hand, in its own space
 
 
 ## What a hand at `eye` could tear off this robot part, or null.
@@ -42,7 +44,6 @@ static func of_part(part: RobotPart, eye: Vector3) -> RipSpot:
 		s.out = -mark.basis.z.normalized()
 	else:
 		s._feel_for_a_grip(part, eye)
-	s._rest = part.rest
 	return s
 
 
@@ -84,6 +85,9 @@ func _feel_for_a_grip(part: RobotPart, eye: Vector3) -> void:
 func lay_hand(eye: Vector3) -> void:
 	var part := on as RobotPart
 	var h := HeldPiece.half_of(part)
+	if HeldPiece.kind_of(h) == HeldPiece.Kind.PLATE:
+		by_the_edge(part.global_transform, eye)
+		return
 	var com := part.center_of_mass
 	var long := h.max_axis_index()
 	var next := maxf(h[(long + 1) % 3], h[(long + 2) % 3])
@@ -114,6 +118,47 @@ func lay_hand(eye: Vector3) -> void:
 	at = _palm.origin
 
 
+## Something flat is taken by a free edge: the palm on the edge, the fingers round it. Where the
+## part's own origin lies, there it hangs. He bends it best by the edge across from there, only not
+## by one that is far over his head; else by the nearest.
+## `stands`: where it will be as the hand closes.
+func by_the_edge(stands: Transform3D, eye: Vector3) -> void:
+	var box := HeldPiece.box_round(on as RobotPart)
+	var h := box.size * 0.5
+	var mid := box.get_center()
+	var thin := h.min_axis_index()
+	var e := stands.affine_inverse() * eye
+	var wrist := HeldPiece.unit(thin, -1.0 if e[thin] < mid[thin] else 1.0)
+	var hangs := (mid.abs() - h * 0.6)
+	hangs[thin] = -INF
+	var hinged := hangs[hangs.max_axis_index()] > 0.0
+	var least := INF
+	for axis in 3:
+		if axis == thin:
+			continue
+		var along := 3 - axis - thin
+		for s: float in [-1.0, 1.0]:
+			if -mid[axis] * s > h[axis] * 0.6:
+				continue
+			var p := mid
+			p[axis] += s * h[axis]
+			p[along] = clampf(e[along], mid[along] - h[along] * 0.55, mid[along] + h[along] * 0.55)
+			var back := HeldPiece.unit(axis, s)
+			var thumb := back.cross(wrist)
+			var far := p.distance_to(e) + maxf((stands * p).y - eye.y - 0.4, 0.0)
+			# A left hand with its thumb down is a hand that nobody has.
+			far += maxf(-(stands.basis * thumb).y, 0.0) * 1.2
+			if hinged and axis != hangs.max_axis_index():
+				far += 0.8
+			if far < least:
+				least = far
+				at = p
+				_edge = back * h[axis]
+				_palm = Transform3D(Basis(thumb, back, wrist), p)
+	var to_him := (e - at).normalized()
+	out = (_edge.normalized() * 0.3 + wrist * 0.7 + to_him * 0.5).normalized()
+
+
 ## Fingers straight into it, at the grip.
 func _flat_hand(xf: Transform3D, _eye: Vector3) -> Transform3D:
 	var way_out := (xf.basis * out).normalized()
@@ -131,7 +176,12 @@ func palm_on_piece() -> Transform3D:
 
 
 func alive() -> bool:
-	return is_instance_valid(on) and on.is_inside_tree() and can_come_off(on as RobotPart)
+	if not is_instance_valid(on) or not on.is_inside_tree():
+		return false
+	var part := on as RobotPart
+	if _held.is_empty():
+		return can_come_off(part)
+	return not part.loose and part.robot != null and not part.robot.dead and is_instance_valid(_socket) and not _socket.loose
 
 
 func grip() -> Vector3:
@@ -151,24 +201,105 @@ func too_fast() -> bool:
 	return velocity().length() > 16.0
 
 
-## A hand has closed on it: it cannot get away now.
+## A hand has closed on it: it cannot get away now. From here on the part is where his hand has it,
+## however the robot moves its limbs by itself.
 func grab() -> void:
-	(on as RobotPart).robot.stun(0.75)
+	var part := on as RobotPart
+	part.robot.stun(0.75)
+	_socket = part.holder
+	var back := _socket.global_transform.affine_inverse()
+	_held.append(part)
+	_held.append_array(under(part))
+	for q in _held:
+		_places.append(back * q.global_transform)
+		q.hold = RobotPart.Hold.FREE
 
 
 ## How far it has come out, 0 to 1, and how far it is twisted, in radians.
 func draw_out(far: float, twist: float) -> void:
-	_far = far
-	_twist = twist
-	var part := on as RobotPart
-	var gap := Transform3D(Basis(out, twist), out * far * draw_most)
-	part.rest = _rest * gap
+	if _held.is_empty() or not is_instance_valid(_socket):
+		return
+	var own := _places[0]
+	var gap: Transform3D
+	if _edge != Vector3.ZERO:
+		# A plate bends open round the edge that he does not have in his hand.
+		var hinge := HeldPiece.box_round(on as RobotPart).get_center() - _edge
+		var axis := _edge.cross(out).normalized()
+		var open := Basis(axis, far * BENDS)
+		gap = Transform3D(open, hinge - open * hinge + out * far * draw_most * 0.4)
+	else:
+		gap = Transform3D(Basis(out, twist), out * far * draw_most)
+	var way_out := own * gap * own.affine_inverse()
+	for i in _held.size():
+		var q := _held[i]
+		q.global_transform = _socket.global_transform * way_out * _places[i]
+		q.linear_velocity = _socket.velocity_at(q.global_transform * q.center_of_mass)
+		q.angular_velocity = _socket.angular_velocity
 
 
-## Let go before it came off: it slips back into its place.
+## Let go before it came off: the robot has it back.
 func let_go() -> void:
-	if is_instance_valid(on):
-		(on as RobotPart).rest = _rest
+	for q: Variant in _held:
+		if is_instance_valid(q) and not (q as RobotPart).loose:
+			(q as RobotPart).hold = RobotPart.Hold.SERVO
+	_held.clear()
+	_places.clear()
+
+
+## The cables that still hold it as it comes out: from what it is torn out of to the piece.
+func tie() -> RipCords:
+	return _tie_up(on as RobotPart, _socket)
+
+
+## Hangs `piece` on `socket` with cables where the two meet: along the edge it bends round if it is
+## flat, else in a ring round its joint.
+func _tie_up(piece: RigidBody3D, socket: Node3D) -> RipCords:
+	var cords := RipCords.new()
+	Game.home().add_child(cords)
+	var h := HeldPiece.half_of(piece)
+	var mid := HeldPiece.box_round(piece).get_center()
+	var back := piece.global_transform.affine_inverse()
+	var in_it := back * (socket.global_transform * _middle_of(socket))
+	var way_out := (back.basis * pull_way()).normalized()
+	var places: Array[Vector3] = []
+	if HeldPiece.kind_of(h) == HeldPiece.Kind.PLATE:
+		var thin := h.min_axis_index()
+		var l := back * grip() - mid
+		var axis := (thin + 1) % 3
+		var along := (thin + 2) % 3
+		if absf(l[along]) / h[along] > absf(l[axis]) / h[axis]:
+			var other := axis
+			axis = along
+			along = other
+		var side := HeldPiece.unit(thin, signf((in_it - mid)[thin] + 0.0001) * h[thin])
+		for k: float in [-0.7, -0.25, 0.2, 0.65]:
+			places.append(mid + side - HeldPiece.unit(axis, signf(l[axis]) * h[axis] * 0.45) + HeldPiece.unit(along, h[along] * k))
+	else:
+		# The joint: its own origin if it hangs away from there, else its side towards the socket.
+		var joint := Vector3.ZERO if mid.length() > h.length() * 0.3 else mid + (in_it - mid).normalized() * h.dot((in_it - mid).normalized().abs()) * 0.8
+		var x := way_out.cross(Vector3.UP if absf(way_out.y) < 0.9 else Vector3.RIGHT).normalized()
+		var y := way_out.cross(x)
+		var sizes := [h.x, h.y, h.z]
+		sizes.sort()
+		var wide := clampf(float(sizes[1]) * 0.6, 0.07, 0.3)
+		for i in 4:
+			var a := TAU * (i + 0.35) / 4.0
+			places.append(joint + (x * cos(a) + y * sin(a)) * wide)
+	var fat := clampf(h.length() * 0.9, 0.7, 1.5)
+	var body := HeldPiece.box_round(socket as CollisionObject3D)
+	for i in places.size():
+		var place := places[i]
+		var fixed := (socket.global_transform.affine_inverse() * (piece.global_transform * (place - way_out * 0.06))).clamp(body.position, body.end)
+		var hose := i % 2 == 0
+		var down := (Vector3.DOWN + Vector3(randf() - 0.5, 0.0, randf() - 0.5) * 0.8).normalized()
+		cords.add(RipCords.on(socket, fixed), RipCords.on(piece, place),
+			(0.026 if hose else 0.013) * fat, (0.2 + 0.055 * i) * fat, down,
+			RipCords.RUBBER if hose else (RipCords.RED if i == 1 else RipCords.YELLOW))
+	return cords
+
+
+static func _middle_of(n: Node3D) -> Vector3:
+	return (n as RigidBody3D).center_of_mass if n is RigidBody3D else Vector3.ZERO
 
 
 ## Off, and the robot feels it. Answers the loose piece.
@@ -190,7 +321,6 @@ func take_out() -> RigidBody3D:
 	var places: Array[Transform3D] = []
 	for q in limbs:
 		places.append(part.global_transform.affine_inverse() * q.global_transform)
-	part.rest = _rest
 	part.break_off()
 	for i in limbs.size():
 		_weld(part, limbs[i], places[i])

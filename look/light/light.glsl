@@ -32,9 +32,9 @@ const float PI = 3.14159265;
 // for `far`. w: bricks to the nearest brick that is not empty (too small is safe, only slower).
 layout(set = 0, binding = 0, std430) restrict buffer Bricks { uvec4 brick[]; };
 // Light, six ways (+x -x +y -y +z -z), one below the other in z: rgb = its brightness in stops, a = 1.
-// The seventh layer is (sky seen, sun seen, 1 = worked out, 1). Where a wall runs through all of it is
-// 0 (but for `worked out`): whoever reads it with a filter divides by a, and so mixes only what lies on
-// his side of the wall.
+// The seventh layer is (sky seen, sun seen, bricks to the next thing * 8 / 255, 1). Where a wall runs
+// through all of it is 0: whoever reads it with a filter divides by a, and so mixes only what lies on
+// his side of the wall. (The bricks are to be read without a filter: a mirror jumps by them.)
 layout(set = 0, binding = 1, rgba8) uniform restrict image3D light;
 layout(set = 0, binding = 2, rgba8) uniform restrict image3D paint;      // color of what stands in a cell
 struct Box { vec4 at; vec4 x; vec4 y; vec4 z; };                         // at.w: color; x y z: axes, w: half sizes
@@ -364,8 +364,9 @@ void main() {
 	uvec4 w = work[gl_WorkGroupID.x];
 	ivec3 block = ivec3(w.xyz);
 	ivec3 c = block * 8 + ivec3(gl_LocalInvocationID.xy, gl_WorkGroupID.y);
+	float jump = float(min(brick[brick_of(c >> 1)].w, 31u)) * 8.0 / 255.0;
 	if (wall_in(c)) {
-		for (int k = 0; k < 7; k++) imageStore(light, ivec3(c.xy, c.z + k * CELLS.z), k < 6 ? vec4(0.0) : vec4(0.0, 0.0, 1.0, 0.0));
+		for (int k = 0; k < 7; k++) imageStore(light, ivec3(c.xy, c.z + k * CELLS.z), vec4(0.0));
 		return;
 	}
 	vec2 how = unpackHalf2x16(w.w);            // x: how much of what is found now counts, y: smoothing
@@ -414,7 +415,8 @@ void main() {
 		float edge = clamp(1.0 - pow(r / l.half_size.w, 4.0), 0.0, 1.0);
 		if (r > 0.9 && trace(p, d, r - 0.8).hit) continue;
 		vec3 got = l.color.rgb * world.sky_color.w * l.at.w * edge * edge * seen / (PI * max(r * r, 0.3));
-		vec3 q = max(d, vec3(0.0)), m = max(-d, vec3(0.0));
+		// a little of it goes everywhere, or a ceiling would stay black beside the lamp that hangs on it
+		vec3 q = max(d, vec3(0.0)) + 0.14, m = max(-d, vec3(0.0)) + 0.14;
 		e[0] += got * q.x; e[1] += got * m.x;
 		e[2] += got * q.y; e[3] += got * m.y;
 		e[4] += got * q.z; e[5] += got * m.z;
@@ -441,6 +443,6 @@ void main() {
 	float seen_sky = open / max(up, 0.01);
 	ivec3 last = ivec3(c.xy, c.z + 6 * CELLS.z);
 	if (how.x < 1.0) seen_sky = mix(imageLoad(light, last).r, seen_sky, how.x);
-	imageStore(light, last, vec4(seen_sky + (float(h >> 22) / 1023.0 - 0.5) / 255.0, texelFetch(sun_box, c, 0).r, 1.0, 1.0));
+	imageStore(light, last, vec4(seen_sky + (float(h >> 22) / 1023.0 - 0.5) / 255.0, texelFetch(sun_box, c, 0).r, jump, 1.0));
 }
 #endif

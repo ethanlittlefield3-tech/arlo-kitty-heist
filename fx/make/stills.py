@@ -52,16 +52,6 @@ if on('curl_tile'):
 	S = 256; r = np.random.default_rng(5); p = grad(S, 4, r) + 0.45 * grad(S, 9, r) + 0.2 * grad(S, 19, r); u = np.roll(p, -1, 0) - np.roll(p, 1, 0); v = -(np.roll(p, -1, 1) - np.roll(p, 1, 1)); m = np.percentile(np.hypot(u, v), 99.5); save('curl_tile', np.dstack([u / m * 0.5 + 0.5, v / m * 0.5 + 0.5, np.zeros_like(u)]))
 if on('gradient_heat'):
 	k = np.array([0, .10, .26, .42, .60, .80, 1.0]); c = np.array([[0, 0, 0], [.10, .006, .0], [.52, .055, .004], [.92, .26, .02], [1, .56, .10], [1, .84, .42], [1, .97, .86]]); t = np.linspace(0, 1, 256); g = np.stack([np.interp(t, k, c[:, i]) for i in range(3)], -1); save('gradient_heat', np.repeat(g[None], 4, 0))
-if on('sparks'):
-	out = []; r = np.random.default_rng(8); S = 256
-	for n in range(4):
-		y, x = np.mgrid[0:S, 0:S].astype(np.float32); x = (x + .5) / S * 2 - 1; t = (y + .5) / S            # t: 0 head (top), 1 tail
-		wob = [0, 0.02, 0.05, 0.035][n] * np.sin(t * [0, 5, 9, 14][n] + n) * smooth(0.05, 0.6, t); head = [0.07, 0.10, 0.06, 0.12][n]; w = [0.055, 0.04, 0.035, 0.05][n] * (1 - 0.75 * t); d = np.abs(x - wob)
-		body = np.exp(-(d / w) ** 2) * smooth(0.02, head, t) * (1 - smooth(0.25, 0.97, t)) ** [1.2, 1.7, 1.0, 2.2][n]; core = np.exp(-(d / (w * 0.42)) ** 2) * smooth(0.03, head, t) * (1 - smooth(0.10, 0.7, t)); halo = 0.22 * np.exp(-(d / 0.20) ** 2) * smooth(0.0, head, t) * (1 - smooth(0.1, 0.9, t)) ** 2
-		if n == 3:   # one that breaks up into beads
-			body *= 0.45 + 0.55 * (np.sin(t * 46 + 3 * np.sin(t * 9)) > -0.1) * 1.0; body = nd.gaussian_filter(body, 1.2)
-		a = np.clip(body + halo, 0, 1) * edge(S, 2, 8); out.append(np.dstack([np.clip(0.75 * body + core, 0, 1), np.clip(core, 0, 1), np.zeros_like(a), a]))
-	g = grid(out, 2); save('sparks', np.dstack([np.maximum(g[..., 0], 0.35 * g[..., 3]), np.maximum(g[..., 1], 0.35 * g[..., 3]), np.maximum(g[..., 1], 0.3 * g[..., 3]), g[..., 3]]))   # R body, G and B core
 if on('flash'):
 	out = []; r = np.random.default_rng(11); S = 256; x, y, d, a = polar(S)
 	for n in range(4):
