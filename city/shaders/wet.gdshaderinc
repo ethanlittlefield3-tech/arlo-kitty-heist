@@ -25,7 +25,7 @@ vec3 wet_color(vec3 alb, vec3 w, float blot) {
 
 // The slope of the little waves the evening wind makes on a puddle; far away they are too small to see.
 vec2 wet_waves(vec2 p, float off) {
-	float gust = 0.25 + 1.5 * texture(t_grime, p * 0.017 + TIME * vec2(0.011, 0.006)).r;
+	float gust = 0.25 + 1.5 * textureLod(t_grime, p * 0.017 + TIME * vec2(0.011, 0.006), 2.0).r;
 	vec2 w = vec2(0.80, 0.60) * cos(dot(p, vec2(0.80, 0.60)) * 11.0 + TIME * 3.3)
 		+ vec2(-0.45, 0.89) * cos(dot(p, vec2(-0.45, 0.89)) * 17.0 + TIME * 4.1)
 		+ vec2(0.97, -0.24) * cos(dot(p, vec2(0.97, -0.24)) * 26.0 + TIME * 5.1) * 0.7;
