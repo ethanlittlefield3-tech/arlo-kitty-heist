@@ -1,10 +1,12 @@
 extends GadgetReal
-## The gadgets on the robots of the air: what they carry comes off, and what they are tied to
-## brings them down.
+## The gadgets on the robots of the air: what they carry comes off, what they are tied to holds them,
+## and a big one is no wrecking ball before it stands open.
 
 func run() -> void:
 	for where: StringName in [&"cab", &"bomb"]:
 		await _bombs_come_off(where)
+	for kind: StringName in [&"hornet", &"balloonist", &"magpie"]:
+		await _hook(kind)
 
 
 func _flyer(kind: StringName, at: Vector3) -> Robot:
@@ -36,4 +38,34 @@ func _bombs_come_off(where: StringName) -> void:
 	check(r.bomb_count() == 0 or r.dead, "It tears all of them off the rack (%d left after %.1f s)" % [r.bomb_count(), n / 60.0])
 	await ticks(60)
 	check(belt.puck.held >= 3, "and packs them round itself (%d)" % belt.puck.held)
+	await all_done()
+
+
+## In step the hook only holds on, and he is drawn to it. The moment it is out of step it comes to
+## him by itself, and after its few seconds it is off the hook again.
+func _hook(kind: StringName) -> void:
+	var r := await _flyer(kind, Vector3(0, 13, -16))
+	if not r.has_method(&"swings_for"):        # a robot that does not say it swings as it always did
+		await all_done()
+		return
+	for i in 2:
+		look(r.core.global_position)
+		await ticks(1)
+	press(&"grapple")
+	await ticks(20)
+	check(r.is_hooked() and not r.is_hauled and not belt.haul.is_active(), "%s in step: the hook holds on to it, no more" % r.hud_name)
+	check(exo.global_position.y > 0.5, "and he goes to it (%.1f m up)" % exo.global_position.y)
+	r.open_up(2.0, &"stun")
+	var lasts: float = r.call(&"swings_for")
+	await ticks(6)
+	check(r.is_hauled and belt.haul.is_active(), "Out of step it hangs on the cable at once, the button still held")
+	var n := 0
+	while r.is_hauled and n < 600:
+		await ticks(1)
+		n += 1
+	check(n / 60.0 > lasts - 0.2 and n / 60.0 < lasts + 2.5, "It tears itself loose (after %.1f s, it can take %.1f)" % [n / 60.0, lasts])
+	check(not belt.haul.is_active() and r.call(&"swings_for") == 0.0, "and is no wrecking ball again for a while")
+	press(&"grapple", false)
+	await ticks(5)
+	check(not r.is_hooked(), "Nothing holds it any more")
 	await all_done()

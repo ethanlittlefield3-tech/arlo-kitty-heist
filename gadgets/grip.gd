@@ -163,6 +163,12 @@ func swings_for() -> float:
 	return robot.call(&"swings_for") if is_robot() and robot.has_method(&"swings_for") else INF
 
 
+## Light enough to be whirled about, but a living robot of some weight: its engines hold against
+## whatever pulls at it, in step or not.
+func holds_out() -> bool:
+	return is_robot() and mass() <= GadgetKit.SWING_MAX and swings_for() < INF
+
+
 func is_robot() -> bool:
 	return body != null and robot != null and robot.is_in_group(&"robots") and body.get(&"loose") != true
 

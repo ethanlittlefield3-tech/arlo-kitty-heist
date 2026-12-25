@@ -138,8 +138,8 @@ func a_cable_gives_after_three_pulls() -> void:
 	await ticks(3)
 	await link(h.core.global_position + Vector3(0.0, -0.1, 0.6), Vector3(13.2, 6, -15.2))
 	check(belt.tether.links.size() == 1, "A Hornet is tied to a pillar")
-	await ticks(60)
-	check(absf(h.center().x - 13.0) < 3.0 and not h.dead, "The cable has it out of the sky and against the pillar")
+	var in_ := await until(func() -> bool: return absf(h.center().x - 13.0) < 9.0, 240)
+	check(in_ >= 0 and not h.dead, "The cable gets it in, on a short leash by the pillar (%.1f s)" % (in_ / 60.0))
 	var l := belt.tether.links[0]
 	var worn := await until(func() -> bool:
 		h._rest = 9.0
