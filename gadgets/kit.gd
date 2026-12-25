@@ -58,7 +58,6 @@ static func shove(body: Node3D, dv: Vector3) -> void:
 	var h := heart(body)
 	if h is RigidBody3D and not (h as RigidBody3D).freeze:
 		Phys.push(h, dv * (h as RigidBody3D).mass, middle(h))
-		no_crash(h as RigidBody3D, dv)
 	else:
 		Phys.push(h, dv * minf(Phys.mass(h), 1e6), h.global_position)
 

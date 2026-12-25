@@ -31,6 +31,12 @@ const WAYS := {
 	&"winch": "Reeled it into something",
 	&"hum": "Threw a humming slab at it",
 	&"catch": "Caught something and threw it back",
+	&"arm": "Beat it with its own arm",
+	&"cardoor": "Threw a car door at it",
+	&"torn": "Threw a piece of one robot at another",
+	&"rotor": "Sawed it with a rotor",
+	&"finish": "Finished it by hand",
+	&"heart": "Tore its heart out",
 }
 
 var used := {}            # id -> how often
