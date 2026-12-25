@@ -28,7 +28,7 @@ func run() -> void:
 	for f: StringName in Tips.FIGHTS:
 		for wave: Array in Tips.FIGHTS[f].waves:
 			for r: Array in wave:
-				check(Game.ROBOTS.has(r[0]), "%s brings a robot that exists: %s" % [f, r[0]])
+				check(ResourceLoader.exists(Game.ROBOTS.get(r[0], "")), "%s brings a robot that is really built, no stand-in: %s" % [f, r[0]])
 	for k: StringName in Game.ROBOTS:
 		check(k == &"crawler" or Tips.ROBOTS.has(k), "There is a tip for %s" % k)
 	var up: Array[Node3D] = []
@@ -38,3 +38,38 @@ func run() -> void:
 	up[1].free()
 	up = Story.still_up(up)
 	check(up.size() == 1, "A beaten robot, also one that is gone already, does not hold up the story")
+	warm_once()
+	back_in()
+
+func warm_once() -> void:
+	Story.file = "user://test_story.cfg"
+	Story.hands = "user://test_story_hands.cfg"
+	for f in [Story.file, Story.hands]:
+		DirAccess.remove_absolute(f)
+	check(not Story.warm(), "Somebody new gets the warm-up")
+	Story.stay_warm()
+	check(Story.warm(), "and only once: the next time starts in the first fight")
+	DirAccess.remove_absolute(Story.file)
+	var h := ConfigFile.new()
+	for k in ["hit", "go", "ram", "bring", "take"]:
+		h.set_value("used", k, 3)
+	h.save(Story.hands)
+	check(Story.warm(), "Somebody who used most buttons in an earlier version needs none either")
+	for f in [Story.file, Story.hands]:
+		DirAccess.remove_absolute(f)
+	Story.file = "user://story.cfg"
+	Story.hands = "user://hands.cfg"
+	check(not Story.warm(), "A run without a window always has it")
+
+func back_in() -> void:
+	var main := load("res://flow/main.gd") as GDScript
+	var spots: Array[Transform3D] = []
+	for x: float in [0.0, 40.0, 80.0, 160.0]:
+		spots.append(Transform3D(Basis.IDENTITY, Vector3(x, 0, 0)))
+	var fell := Vector3(38, 0, 0)
+	var at: Transform3D = main.call(&"back_in", spots, fell, PackedVector3Array([Vector3(42, 0, 0)]))
+	check(at.origin.x == 0.0 or at.origin.x == 80.0, "The next exo comes down near where the last one fell, not in front of the robot (%.0f m off)" % at.origin.distance_to(fell))
+	at = main.call(&"back_in", spots, fell, PackedVector3Array())
+	check(at.origin.x == 40.0, "with nobody about, at the nearest spot")
+	at = main.call(&"back_in", spots, fell, PackedVector3Array([Vector3(0, 0, 0), Vector3(30, 0, 0), Vector3(75, 0, 0), Vector3(140, 0, 0)]))
+	check(at.origin.x == 160.0, "and with robots everywhere where the most room is")

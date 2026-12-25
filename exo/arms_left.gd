@@ -1,13 +1,40 @@
 class_name ArmsLeft
 extends RefCounted
 ## The left arm: the hook and its reel, the Rebound Plate that unfolds over the chest, the open
-## palm behind it, and the flick that throws a gadget. A gadget leaves the hand in the tick its
-## button goes down, so the arm is at the end of its throw at once and what follows is the
-## follow-through.
+## palm behind it, and what the hand does when it sends a gadget off: the tether is shot over the
+## fist, the puck goes out flat like a plate, the resonator overhand like a dart. A gadget leaves
+## the hand in the tick its button goes down, so the arm is at the end of its throw at once and what
+## follows is the follow-through.
 
 const REEL := 0.066                      ## metres, the drum the cable winds on
 const HINGE := Vector3(-0.115, 0.115, -0.285)
 const MOUTH := Vector3(0.0, 0.140, -0.505)
+
+## How the hand sends something off. Written like every pose for the right arm, +X outward.
+class Send extends RefCounted:
+	var now: ArmPose                     ## the hand in the moment it leaves
+	var then: ArmPose                    ## where the arm swings on to
+	var v := Vector3.ZERO                ## how fast it goes in that moment, metres and radians a second
+	var w := Vector3.ZERO
+	var jump := 0.72                     ## how much of the way to `now` the arm is there at once
+	var on := Vector2(0.05, 0.19)        ## the seconds in which it swings on,
+	var home := Vector2(0.20, 0.42)      ## and in which it comes home
+	var hz := Vector2(11.0, 5.0)
+
+	static func make(at_now: ArmPose, at_then: ArmPose, speed: Vector3, spin: Vector3) -> Send:
+		var s := Send.new()
+		s.now = at_now
+		s.then = at_then
+		s.v = speed
+		s.w = spin
+		return s
+
+	func timed(swings_on: Vector2, comes_home: Vector2, how_much := 0.72) -> Send:
+		on = swings_on
+		home = comes_home
+		jump = how_much
+		return self
+
 
 var a: ExoArms
 var arm: ExoArm
@@ -33,8 +60,10 @@ var _wound := 0.0
 var _guard := 0.0                        ## 1: the plate is in front
 var _flash := 0.0
 var _burst := 0.0                        ## the leaves fly apart when the plate lets go
-var _flick := 9.0                        ## seconds since a throw
+var _flick := 9.0                        ## seconds since something left the hand
+var _sent: Send                          ## and how it left
 var _side_arm := false
+var _sends := {}
 var _was := ExoGrapple.State.READY
 var _held := 0
 var _slack := 0.0
@@ -81,7 +110,9 @@ func _init(arms: ExoArms) -> void:
 		cable.name = "HookCable"
 		cable.set(&"thickness", 0.022)
 		arms.add_child(cable)
+	_learn_to_throw()
 	exo.grapple_fired.connect(_on_fired)
+	exo.grapple_missed.connect(func() -> void: arm.knock(Vector3(0.01, -0.03, 0.06), Vector3(-0.10, 0.0, 0.06), Vector3(-0.25, 0.0, 0.0)))
 	exo.grapple_bit.connect(func(_at: Vector3, _n: Vector3, _thing: Node) -> void: _on_bite())
 	exo.grapple_let_go.connect(func(kind: StringName) -> void: _on_let_go(kind))
 	exo.plate_up.connect(func() -> void: arm.knock(Vector3(-0.05, 0.02, 0.02), Vector3(0.0, 0.10, 0.0)))
@@ -113,9 +144,10 @@ func think(dt: float) -> void:
 	_flash = move_toward(_flash, 0.0, dt * 2.6)
 	_burst = move_toward(_burst, 0.0, dt * 3.2)
 	_yank = move_toward(_yank, 0.0, dt * 5.0)
-	if exo.left_pose == &"throw":
+	if exo.left_pose != &"" and exo.left_pose != &"palm":
+		var what := exo.left_pose
 		exo.left_pose = &""
-		_throw()
+		_send(what)
 	var w := arm.want
 	var swings := grapple.hauling()
 	var on_line := grapple.state == ExoGrapple.State.FLYING or grapple.state == ExoGrapple.State.HELD or swings
@@ -128,7 +160,7 @@ func think(dt: float) -> void:
 		_shield(w, _guard)
 	if on_line and not plate.up:
 		_along_the_line(w)
-	elif _flick < 0.42:
+	elif _sent != null and _flick < _sent.home.y:
 		_follow_through(w)
 	elif not plate.up and palm() != null and bool(palm().get(&"on")):
 		_open_palm(w)
@@ -239,31 +271,67 @@ func _open_palm(w: ArmPose) -> void:
 	arm.shiver = 0.0008 + 0.0009 * n
 
 
-## The hand is already at the end of the throw; from here it goes on, across and down.
-func _throw() -> void:
+func _learn_to_throw() -> void:
+	# What the palm held: over the top, across and down.
+	_sends[&"throw"] = Send.make(
+		ArmPose.make(Vector3(0.19, -0.29, -0.95), Vector3(0.03, 0.22, 0.12), Vector3(-0.35, 0.10, 0.0), 0.02, 0.9, 0.0),
+		ArmPose.make(Vector3(0.03, -0.47, -0.74), Vector3(-0.02, 0.62, 0.60), Vector3(-0.60, 0.0, 0.0), 0.15, 0.5, 0.1),
+		Vector3(-1.4, -0.5, -2.6), Vector3(-3.0, 5.0, 2.0))
+	# The clamp is shot out over the fist, and the arm takes the kick.
+	_sends[&"tether"] = Send.make(
+		ArmPose.make(Vector3(0.25, -0.255, -0.90), Vector3(0.04, 0.17, 0.10), Vector3(0.06, 0.0, 0.0), 1.0, 0.0, 1.0),
+		ArmPose.make(Vector3(0.30, -0.215, -0.63), Vector3(0.30, 0.12, 0.22), Vector3(-0.12, 0.0, 0.0), 0.95, 0.0, 0.9),
+		Vector3(0.1, 0.5, 2.6), Vector3(2.4, 0.0, 0.8)).timed(Vector2(0.0, 0.10), Vector2(0.16, 0.46), 0.80)
+	# Flat out from the chest, palm down, the wrist last.
+	_sends[&"puck"] = Send.make(
+		ArmPose.make(Vector3(0.12, -0.235, -0.80), Vector3(0.22, 0.50, 0.05), Vector3(0.10, 0.25, 0.0), 0.15, 0.4, 0.2),
+		ArmPose.make(Vector3(0.44, -0.225, -0.84), Vector3(0.20, -0.16, -0.30), Vector3(0.12, -0.45, 0.0), 0.0, 0.9, 0.0),
+		Vector3(3.4, 0.1, -0.9), Vector3(0.0, -7.0, -2.0)).timed(Vector2(0.0, 0.10), Vector2(0.18, 0.50), 0.85)
+	# It flies and is told to stay: the hand shuts round it from afar.
+	_sends[&"stay"] = Send.make(
+		ArmPose.make(Vector3(0.23, -0.23, -0.86), Vector3(0.42, 0.14, 0.10), Vector3(0.55, 0.0, 0.0), 0.0, 0.9, 0.0),
+		ArmPose.make(Vector3(0.24, -0.25, -0.68), Vector3(0.40, 0.20, 0.10), Vector3(0.10, 0.0, 0.0), 1.0, 0.0, 1.0),
+		Vector3(0.0, 0.3, -0.8), Vector3.ZERO).timed(Vector2(0.06, 0.18), Vector2(0.30, 0.60), 0.6)
+	# It pulls and is told to push: the fist turns over and springs open.
+	_sends[&"flip"] = Send.make(
+		ArmPose.make(Vector3(0.24, -0.25, -0.76), Vector3(0.36, 0.20, -0.9), Vector3(0.10, 0.0, 0.0), 1.0, 0.0, 1.0),
+		ArmPose.make(Vector3(0.24, -0.24, -0.90), Vector3(0.22, 0.12, 0.55), Vector3(0.45, 0.0, 0.0), 0.0, 1.0, 0.0),
+		Vector3(0.0, 0.2, -0.6), Vector3(0.0, 0.0, 9.0)).timed(Vector2(0.03, 0.14), Vector2(0.26, 0.54), 0.55)
+	# Over the shoulder like a dart.
+	_sends[&"resonator"] = Send.make(
+		ArmPose.make(Vector3(0.20, -0.215, -0.93), Vector3(0.27, 0.20, -0.10), Vector3(-0.25, 0.0, 0.0), 0.10, 0.5, 0.1),
+		ArmPose.make(Vector3(0.13, -0.45, -0.86), Vector3(-0.10, 0.32, 0.12), Vector3(-0.60, 0.0, 0.0), 0.15, 0.5, 0.1),
+		Vector3(-0.2, -1.6, -2.4), Vector3(-3.5, 0.5, 0.0)).timed(Vector2(0.03, 0.15), Vector2(0.20, 0.46), 0.80)
+
+
+## The hand is already at the end of the throw; from here it goes on.
+func _send(what: StringName) -> void:
 	a.quiet = 0.0
+	if what == &"puck" and exo.belt != null:
+		# The button was pressed: it has just been thrown, told to stay where it is, or turned round.
+		var puck := exo.belt.get(&"puck") as GravityPuck
+		if puck != null and puck.state == GravityPuck.Is.PULL:
+			what = &"stay"
+		elif puck != null and puck.state == GravityPuck.Is.REST:
+			what = &"flip"
+	_sent = _sends.get(what, _sends[&"throw"])
 	_flick = 0.0
 	_side_arm = not _side_arm
-	var p := _release_pose()
-	arm.at.x = arm.at.x.lerp(arm._mirror(p.at), 0.72)
-	arm.turn.x = arm.turn.x.lerp(arm._mirror_turn(p.turn), 0.72)
+	var p := _sent.now
+	arm.at.x = arm.at.x.lerp(arm._mirror(p.at), _sent.jump)
+	arm.turn.x = arm.turn.x.lerp(arm._mirror_turn(p.turn + Vector3(0, 0, 0.23 if _side_arm else -0.22) * float(what == &"throw")), _sent.jump)
 	arm.bend.x = arm._mirror_turn(p.hand)
-	arm.at.v = arm._mirror(Vector3(-1.4, -0.5, -2.6))
-	arm.turn.v = arm._mirror_turn(Vector3(-3.0, 5.0, 2.0))
-	arm.hold.x = Vector3(0.0, 1.0, 0.0)
+	arm.at.v = arm._mirror(_sent.v)
+	arm.turn.v = arm._mirror_turn(_sent.w)
+	arm.hold.x = Vector3(p.grip, p.spread, p.thumb)
 	a.r.knock(Vector3(0.02, -0.01, 0.04), Vector3(0.0, -0.06, 0.0))
 
 
-func _release_pose() -> ArmPose:
-	return ArmPose.make(Vector3(0.19, -0.29, -0.95), Vector3(0.03, 0.22, 0.35 if _side_arm else -0.1), Vector3(-0.35, 0.10, 0.0), 0.02, 0.9, 0.0)
-
-
 func _follow_through(w: ArmPose) -> void:
-	var p := _release_pose()
-	var t := _flick
-	p.mix(ArmPose.make(Vector3(0.03, -0.47, -0.74), Vector3(-0.02, 0.62, 0.60), Vector3(-0.60, 0.0, 0.0), 0.15, 0.5, 0.1), smoothstep(0.05, 0.19, t))
-	w.mix(p, 1.0 - smoothstep(0.20, 0.42, t))
-	arm.hz = lerpf(11.0, 5.0, smoothstep(0.08, 0.4, t))
+	var p := ArmPose.new().take(_sent.now)
+	p.mix(_sent.then, smoothstep(_sent.on.x, _sent.on.y, _flick))
+	w.mix(p, 1.0 - smoothstep(_sent.home.x, _sent.home.y, _flick))
+	arm.hz = lerpf(_sent.hz.x, _sent.hz.y, smoothstep(_sent.on.y * 0.5, _sent.home.y, _flick))
 	arm.damp = 0.7
 
 
@@ -307,6 +375,17 @@ func _on_release(power: float) -> void:
 	_flash = 1.6
 	_burst = 0.55 + 0.6 * power
 	_guard = 1.0
+
+
+## For want of anything to do: the leaves of the plate rattle through once, the reel turns to and
+## fro.
+func ripple() -> void:
+	for i in 6:
+		_kv[i] += 5.5 + 1.2 * i
+
+
+func spin(by: float) -> void:
+	_wound += by
 
 
 # --- the moving parts ---------------------------------------------------------

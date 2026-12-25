@@ -61,10 +61,11 @@ func _go() -> void:
 	var times := PackedFloat64Array()
 	for s in str(a.get("times", "0.05,0.25,0.7,1.6,3.5")).split(","):
 		times.append(float(s))
-	RenderingServer.render_loop_enabled = true
 	for i in 3:
 		await get_tree().process_frame
 	await Fx.warm_up()
+	while not Fx.sunlight.ready_once:        # the map of shade is made in the first second
+		await get_tree().process_frame
 	for what in str(a.get("show", "hit")).split(","):
 		var set_: Array = SETS.get(what, [Vector3(-2, 1.8, 12), Vector3(0, 1.8, 0)])
 		cam.position = _v(a.get("at", ""), set_[0])

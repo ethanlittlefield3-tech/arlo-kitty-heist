@@ -12,6 +12,7 @@ const GRIP := 90000.0         ## N m of friction in the ring
 const MOTOR := 260000.0       ## N m the motor has
 const SWEEP := 0.34           ## rad to both sides
 const SWEEP_TIME := 64.0
+const NOD := 0.011          ## rad the arm dips for a load of twice the weight it is used to
 const FALL_START := 0.16      ## rad/s the fall begins with
 
 signal toppled(toward: Vector3)
@@ -29,6 +30,9 @@ var angle := 0.0
 var spin := 0.0
 
 var _torque := 0.0
+var _dip := 0.0               # the arm nods with its load, and springs up when that is gone
+var _dip_v := 0.0
+var _ring := 0.0              # how high it turns
 var _jib_dir := Vector3.RIGHT
 var _t := 0.0
 var _trolley: BigPart
@@ -58,6 +62,7 @@ static func from(plan: CityPlan) -> BigCrane:
 				p.box(Vector3(1.0, 1.7, 1.2), Vector3(0, 0.8, 0))
 		elif p.tag == &"head":
 			p.grounded = true
+			c._ring = p.xf.origin.y
 	c._jib_dir = (plan.marks.get("jib_dir", Vector3.RIGHT) as Vector3).normalized()
 	c.mast = BigBody.make(below, true, &"crane")
 	c.top = BigBody.make(above, true, &"crane")
@@ -102,7 +107,7 @@ func _ready() -> void:
 	hung.top_level = true
 	hung.transform = global_transform
 	hung.can_sleep = false
-	hung.angular_damp = 0.35
+	hung.angular_damp = 0.8       # long slings: it swings, but it does not turn over
 	hung.linear_damp = 0.03
 	hung.tough = 0.12
 	add_child(hung)
@@ -134,6 +139,11 @@ func _physics_process(dt: float) -> void:
 			_topple(_mast_part(3), h)
 	if is_instance_valid(top) and falling == null:
 		_turn(dt)
+		if not is_instance_valid(mast) or mast.is_queued_for_deletion():
+			# Nothing under it any more: it comes down as it is.
+			falling = top
+			top = null
+			falling.let_go()
 	if _hinge:
 		_hinge_t += dt
 		if not is_instance_valid(falling) or _hinge_t > 1.0 and (falling.global_basis.y.y < 0.42 or falling.angular_velocity.length() < 0.02):
@@ -152,7 +162,16 @@ func _turn(dt: float) -> void:
 	spin = move_toward(s, 0.0, grip / TURN_MASS * dt) if not motor or absf(push) > MOTOR else s
 	spin = clampf(spin, -0.9, 0.9)
 	angle += spin * dt
-	top.global_transform = global_transform * Transform3D(Basis(Vector3.UP, angle), Vector3.ZERO)
+	var usual := hung.mass * 12.0 if is_instance_valid(hung) else 1.0
+	var pulled := 0.0 if rope.cut else rope.tension
+	_dip_v += ((clampf(pulled / usual - 1.0, -1.2, 2.5) * NOD - _dip) * 32.0 - _dip_v * 1.5) * dt
+	_dip += _dip_v * dt
+	var up := Vector3.UP * _ring
+	var nod := Basis(_jib_dir.cross(Vector3.DOWN).normalized(), _dip)
+	var level := global_transform * Transform3D(Basis(Vector3.UP, angle))
+	top.global_transform = level * Transform3D(nod, up - nod * up)
+	# Only to look at: the load swings as if the arm were stiff, or a well aimed throw would miss.
+	rope.level = level * top.global_transform.affine_inverse()
 
 
 func _arm() -> Vector3:
@@ -162,6 +181,8 @@ func _arm() -> Vector3:
 # ---------------------------------------------------------------- coming down
 
 func _mast_part(k: int) -> BigPart:
+	if not is_instance_valid(mast):
+		return null
 	var some: Array[BigPart] = mast.parts.filter(func(p: BigPart) -> bool: return p.tag == &"mast")
 	some.sort_custom(func(a: BigPart, b: BigPart) -> bool: return a.xf.origin.y < b.xf.origin.y)
 	return some[clampi(k, 0, some.size() - 1)] if some else null
@@ -289,6 +310,7 @@ func _on_snapped(_at: Vector3) -> void:
 		return
 	hung.can_sleep = true
 	hung.linear_damp = 0.0
+	hung.angular_damp = 0.1
 	hung.tough = 0.2
 	hung.crash_radius = 2.0
 	hung.crash_scale = 3.0       # what everybody waits for has to be worth it
