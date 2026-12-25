@@ -40,7 +40,9 @@ var house: LandlordHouse
 var path := LandlordPath.new()
 
 var act := Do.WALK
+var _next_act := -1            ## what it will do once it stands
 var _perch_t := 0.0
+var _own_mess := -99.0         ## when it last broke something itself
 var act_t := 0.0
 ## 0 shut, 1 wide open.
 var heart_open := 0.0
@@ -208,7 +210,13 @@ func has_aboard(who: Node3D) -> bool:
 	if not is_instance_valid(who):
 		return false
 	var p := on_deck(who)
-	return absf(p.x) < 7.0 and absf(p.z) < 8.0 and p.y > -0.6 and p.y < 18.0
+	if absf(p.x) > 7.0 or absf(p.z) > 8.0 or p.y < -0.6 or p.y > 18.0:
+		return false
+	# On another roof its house leans over is not on its back.
+	var on := Phys.ray(self, who.global_position + Vector3.UP * 0.6, who.global_position + Vector3.DOWN * 4.0, Layers.WORLD | Layers.ROBOTS)
+	if on.is_empty():
+		return true
+	return on.collider is RobotPart and (on.collider as RobotPart).robot == self or on.collider is BreakBody and (on.collider as BreakBody).house == house.live
 
 
 func weak_points() -> Array[Vector3]:
@@ -248,6 +256,7 @@ func _brain(dt: float) -> void:
 func _start(what: Do) -> void:
 	act = what
 	act_t = 0.0
+	_next_act = -1
 	_done = 0
 	acted.emit(act_name())
 	if what != Do.WALK:
@@ -272,8 +281,17 @@ func _walk(dt: float) -> void:
 	if is_down():
 		_want = Vector3.ZERO
 	elif is_instance_valid(target):
+		if _next_act >= 0:
+			# It knows what it wants: it stops walking and gets its feet under it first.
+			_want = _want.move_toward(Vector3.ZERO, 7.0 * dt)
+			if _steady():
+				var what := _next_act as Do
+				_next_act = -1
+				_start(what)
+			return
 		_steer(dt, walk_speed * (1.25 if is_wild() else 1.0) * (1.0 - 0.22 * lame))
-	if _rest > 0.0 or not is_instance_valid(target) or not _steady():
+	_next_act = -1
+	if _rest > 0.0 or not is_instance_valid(target) or is_down() and not _steady():
 		return
 	var aboard := has_aboard(target)
 	var flat := target.global_position - core.global_position
@@ -282,9 +300,9 @@ func _walk(dt: float) -> void:
 	var low := target.global_position.y < 5.0
 	if aboard:
 		if aboard_t > (4.0 if is_wild() else 7.0):
-			_start(Do.SHAKE)
+			_next_act = Do.SHAKE
 		elif is_wild() and _tenants() < 3 and Do.CALL not in _last and ResourceLoader.exists(Game.ROBOTS[&"crawler"]):
-			_start(Do.CALL)
+			_next_act = Do.CALL
 		return
 	var can: Array[Do] = []
 	var perched := not low and far < 30.0
@@ -293,13 +311,14 @@ func _walk(dt: float) -> void:
 		can.append(Do.STOMP)
 	if low and far > 9.0 and far < 32.0 and legs_left() >= 3 and not is_down():
 		can.append(Do.SLAM)
-	if (far > 16.0 or perched and far > 5.0) and _tubes() > 0:
+	if far < 95.0 and (far > 16.0 or perched and far > 5.0) and _tubes() > 0:
 		can.append(Do.VOLLEY)
-	can = can.filter(func(d: Do) -> bool: return _last.is_empty() or d != _last[-1] or d == Do.STOMP)
+	if can.size() > 1:
+		can = can.filter(func(d: Do) -> bool: return _last.is_empty() or d != _last[-1] or d == Do.STOMP)
 	if can.is_empty():
 		_rest = 0.4
 		return
-	_start(can.pick_random())
+	_next_act = can.pick_random()
 
 
 func _steady() -> bool:
@@ -484,8 +503,9 @@ func _do_volley() -> void:
 		Fx.play(&"landlord_mortar", from, 1.0, Vector3.UP)
 		tube.push(Vector3.DOWN * 5000.0)
 		_done += 1
-	elif _done > n and act_t > WARN + n * GAP_T + 2.4:
-		_finish(2.5)
+	elif _done > n and act_t > WARN + n * GAP_T + 1.6:
+		# From afar it mostly comes closer.
+		_finish(6.5 if is_instance_valid(target) and target.global_position.distance_to(core.global_position) > 55.0 else 2.5)
 
 
 ## Somebody on its back: it calls, then throws itself from side to side.
@@ -639,6 +659,8 @@ func _step_legs(dt: float) -> void:
 		var pair := 0 if i in [0, 3] else 1
 		worst[pair] = maxf(worst[pair], Vector2(l.at.x - home.x, l.at.z - home.z).length())
 	var need := 1.6 if ahead.length() > 0.6 else 0.7
+	if _next_act >= 0:
+		need = 2.8        # it stands well enough for what it is about to do
 	var pair := _pair
 	if worst[pair] < need:
 		pair = 1 - pair
@@ -699,7 +721,10 @@ func _hurt(who: Node3D, points: float, at: Vector3, dir: Vector3, push_ns: float
 
 ## What a foot or the deck goes through.
 func _crush(box: Vector3, xf: Transform3D, points: float, v: Vector3) -> int:
-	return Wreck.crush(AABB(-box * 0.5, box), xf, points, v, house.live)
+	var n := Wreck.crush(AABB(-box * 0.5, box), xf, points, v, house.live)
+	if n > 0:
+		_own_mess = _clock
+	return n
 
 
 ## Legs and deck break what they walk into. A few boxes, one after the other.
@@ -849,6 +874,12 @@ func _part_hurt(part_hit: RobotPart, hit: Hit) -> float:
 		var id := hash([Engine.get_physics_frames(), hit.kind, hit.by.get_instance_id() if is_instance_valid(hit.by) else 0])
 		again = id == _blast_seen
 		_blast_seen = id
+	if hit.kind == Hit.CRUSH and not hit.by_player():
+		# What it brings down on itself is its own rubble and does little. A house that the player
+		# drops on it is another thing.
+		var rubble := hit.via as Debris
+		if (rubble and rubble.house == house.live) or _clock - _own_mess < 4.0:
+			hit.amount *= 0.12
 	var heavy := hit.kind in [Hit.CRUSH, Hit.BLAST, Hit.REBOUND]
 	if heavy and hit.amount < 6.0:
 		return 0.0
