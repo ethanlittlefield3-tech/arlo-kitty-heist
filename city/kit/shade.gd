@@ -10,7 +10,7 @@ static var _bodies := {}
 
 var _first := PackedInt32Array()          # part -> its first cube; the next part's first is the end
 var _buf := PackedFloat32Array()          # what the card was last given, 16 numbers a cube
-var _new := false                         # changed since then
+var _new := false
 
 ## `rest`: where each part is. `blocks`: for each part the places of a unit cube, in the part's space.
 static func of(rest: Array[Transform3D], blocks: Array, slot: int, area: AABB) -> CityShade:
@@ -32,17 +32,14 @@ static func of(rest: Array[Transform3D], blocks: Array, slot: int, area: AABB) -
 	s.custom_aabb = area; s.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
 	return s
 
-## The same four numbers the part's own row gets. Only noted: `hand_over` gives them to the card once
-## a picture. (`MultiMesh.set_instance_*` would read everything back from the card first, and wait for it.)
-func show_part(p: int, c: Color) -> void:
+## The same four numbers the part's own row gets. Handed over whole, once a picture: a single
+## `set_instance_*` would read everything back from the card first, and wait for it.
+func show_part(p: int, slot: float, mode: float, crack: float, shaking: float) -> void:
 	for i in range(_first[p], _first[p + 1]):
-		var o := i * 16 + 12
-		_buf[o] = c.r; _buf[o + 1] = c.g; _buf[o + 2] = c.b; _buf[o + 3] = c.a; _new = true
+		var o := i * 16 + 12; _buf[o] = slot; _buf[o + 1] = mode; _buf[o + 2] = crack; _buf[o + 3] = shaking; _new = true
 
 func hand_over() -> void:
-	if _new:
-		_new = false
-		multimesh.buffer = _buf
+	if _new: _new = false; multimesh.buffer = _buf
 
 static func cube() -> ArrayMesh:
 	if _cube: return _cube

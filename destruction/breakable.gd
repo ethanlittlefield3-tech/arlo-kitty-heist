@@ -80,9 +80,15 @@ var storey_of := {}                         # level -> BreakBody
 
 var _mm: Array[MultiMesh] = []
 var _mi: Array[MultiMeshInstance3D] = []
+<<<<<<< HEAD
 var _mm_buf: Array[PackedFloat32Array] = [] # what each of them was last given, 20 numbers a part
 var _mm_new := PackedByteArray()            # 1 = changed since then
 var _shade: CityShade                       # what the sun sees of it: plain blocks
+=======
+var _shade: CityShade                       # what the sun sees of it: plain blocks
+var _mm_buf: Array[PackedFloat32Array] = [] # what each of them was last given, 20 numbers a part
+var _mm_new := PackedByteArray()            # 1 = changed since then
+>>>>>>> origin/claude/project-thread-7slbdx
 var _mm_of := PackedInt32Array()
 var _at := PackedInt32Array()
 var _redraw := false
@@ -591,6 +597,7 @@ func _unsolid(p: int) -> void:
 ## first big hole used to stop the game for half a second.
 func _show(p: int, s: int, mode: int, crack := 0.0, shaking := 0.0) -> void:
 	var m := _mm_of[p]
+<<<<<<< HEAD
 	if m >= 0:
 		var o := _at[p] * 20 + 16
 		var buf := _mm_buf[m]
@@ -601,6 +608,19 @@ func _show(p: int, s: int, mode: int, crack := 0.0, shaking := 0.0) -> void:
 		_mm_buf[m] = buf
 		_mm_new[m] = 1
 	_shade.show_part(p, Color(s, mode, crack, shaking))
+=======
+	if m < 0:
+		return
+	var o := _at[p] * 20 + 16
+	var buf := _mm_buf[m]
+	buf[o] = s
+	buf[o + 1] = mode
+	buf[o + 2] = crack
+	buf[o + 3] = shaking
+	_mm_buf[m] = buf
+	_mm_new[m] = 1
+	_shade.show_part(p, s, mode, crack, shaking)
+>>>>>>> origin/claude/project-thread-7slbdx
 	if not _redraw:
 		_redraw = true
 		Wreck.redraw.append(self)
