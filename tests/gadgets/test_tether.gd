@@ -7,6 +7,8 @@ func run() -> void:
 	await _chain()
 	await _tear()
 	await _trip()
+	await _own_feet()
+	await _snatched()
 	await _limits()
 	await _quick()
 	await _pulled_tight()
@@ -201,6 +203,44 @@ func _trip() -> void:
 	r.walk = Vector3(0, 0, 5)
 	await ticks(260)
 	check(r.trips.size() == 1, "A robot that walks into a line across the street trips over it once (%d)" % r.trips.size())
+	await done()
+
+
+## Leg to leg: the first step it takes, it lies there, and the cable is gone.
+func _own_feet() -> void:
+	await set_up()
+	var r := robot(Vector3(0, 0, -9))
+	await ticks(10)
+	await _link(r.part(&"leg-1").global_position, r.part(&"leg1").global_position)
+	await ticks(20)
+	check(belt.tether.links.size() == 1, "A robot's one leg can be tied to its other (%d)" % belt.tether.links.size())
+	check(r.trips.is_empty() and r.parts.size() == 4 and r.velocity().length() < 3.0, "Standing still it stays up and in one piece (%d parts, %.1f m/s)" % [r.parts.size(), r.velocity().length()])
+	r.walk = Vector3(3.0, 0, 0)
+	await ticks(60)
+	check(r.trips.size() == 1, "The first steps it takes it falls over them (%d)" % r.trips.size())
+	check(belt.tether.links.is_empty(), "and the cable snaps with the fall")
+	await done()
+
+
+## A cable on a small part of a robot, snatched: the part is held by a servo, and the sums must not
+## jerk it to and fro harder every tick.
+func _snatched() -> void:
+	await set_up()
+	var r := robot(Vector3(0, 0, -9))
+	var b := box(Vector3(6, 1.2, -9), Vector3(1.6, 1.6, 1.6), 1500.0)
+	await ticks(15)
+	await _link(r.part(&"head").global_position, b.global_position)
+	var fast := 0.0
+	var hard := 0.0
+	for i in 90:
+		if i == 8:
+			b.linear_velocity = Vector3(40, 6, 0)
+		await ticks(1)
+		fast = maxf(fast, r.velocity().length())
+		for l in belt.tether.links:
+			hard = maxf(hard, l.cable.tension)
+	check(hard < 400000.0, "A snatched cable pulls a robot by the head with what the neck can bear (%.0f kN)" % (hard / 1000.0))
+	check(fast < 25.0, "and does not shoot it across the street (%.0f m/s)" % fast)
 	await done()
 
 

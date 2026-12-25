@@ -5,6 +5,7 @@ func run() -> void:
 	await a_robot_with_the_kit_goes_exactly_where_one_without_goes()
 	await a_foot_that_stands_does_not_slide()
 	await a_struck_arm_gives_way_and_comes_back()
+	await what_only_hangs_there_swings()
 	await a_stunned_robot_sags_and_one_on_the_hook_hangs_like_a_rag()
 	await a_dead_walker_falls_over_before_it_comes_apart()
 	await a_dead_flyer_spins_out_of_the_sky()
@@ -81,6 +82,28 @@ func a_struck_arm_gives_way_and_comes_back() -> void:
 	more(rad_to_deg(most), 6.0, "a struck arm swings away, degrees")
 	await ticks(120)
 	less(rad_to_deg(j.r.length()), 1.5, "and comes back")
+
+func what_only_hangs_there_swings() -> void:
+	await fresh()
+	var r := strider()
+	var lamp: Node3D = r.core.get_node("swing_lamp")
+	var off := func() -> float: return rad_to_deg((lamp.global_basis * Vector3.DOWN).angle_to(Vector3.DOWN))
+	await ticks(60)
+	less(off.call(), 4.0, "a lamp under a robot that stands hangs straight down (degrees)")
+	r.walk = Vector3(0, 0, -5)
+	await ticks(90)
+	r.walk = Vector3.ZERO
+	var most := 0.0
+	for i in 60:
+		await ticks(1)
+		most = maxf(most, off.call())
+	more(most, 6.0, "when the robot stops, its lamp swings on (degrees)")
+	r.core.linear_velocity = Vector3(0, 0, -30)
+	most = 0.0
+	for i in 60:
+		await ticks(1)
+		most = maxf(most, (lamp.global_basis * Vector3.DOWN).angle_to(-r.core.global_basis.y))
+	less(rad_to_deg(most), 75.0, "and however hard it is thrown about, it never turns up into the robot (degrees)")
 
 func a_stunned_robot_sags_and_one_on_the_hook_hangs_like_a_rag() -> void:
 	await fresh()

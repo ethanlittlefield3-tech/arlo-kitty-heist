@@ -18,10 +18,11 @@ robot counts for the player.
 | `Flood` | the wave out of the tank: shoves, stuns 3 s, puts out fires, walls stop it | `Flood.start(at, dir, power, by)` | |
 
 ## Tearing parts off a car
-- `car.rip_spots() -> [{id, at, out, kg}]`, in the car's own space: `door_l`, `door_r`, `hood`, `wheel_0`..`wheel_3`, as far as
+- `car.rip_spots() -> [{id, at, out, kg}]`, in the car's own space: `door_l`, `door_r`, `hood`, `wheel_0`..`wheel_3`,
+  the pickup's `tailgate`, the truck's `rollerdoor`, the bus's `busdoor_front` and `busdoor_middle`, as far as
   it has them and they are still on. Empty while it burns.
 - `car.rip_off(id, by) -> RigidBody3D`: the loose piece, exactly where it was, with the car's dents, colour and scorch.
-  Meta `rip_way`: `cardoor`, `hood` or `wheel`. Null when it is gone already. About 5 ms, once.
+  Meta `rip_way`: `cardoor` (all doors and the tailgate), `hood` or `wheel`. Null when it is gone already. About 5 ms, once.
 
 ## Bodies made of parts (`BigBody`, `BigPart`)
 - `take_hit(hit)`, `shake(at, power, delta)`, `rip(at, toward)`, `push(impulse, at)`, `velocity_at(at)`.

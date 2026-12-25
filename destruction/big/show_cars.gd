@@ -23,6 +23,10 @@ func _ready() -> void:
 					var turn := Basis.IDENTITY
 					if String(s.id).begins_with("door"):
 						turn = Basis(Vector3.UP, 0.9 * signf(s.at.x) if car == c else -2.0 * signf(s.at.x))
+					elif String(s.id).begins_with("busdoor"):
+						turn = Basis(Vector3.UP, 1.1)
+					elif s.id == &"rollerdoor" or s.id == &"tailgate":
+						turn = Basis(Vector3.UP, 0.7)
 					elif s.id == &"hood":
 						turn = Basis(Vector3.RIGHT, 0.9)
 					b.global_transform = Transform3D(b.global_basis * turn, b.global_position + car.global_basis * ((s.out as Vector3) * 1.0))
