@@ -10,6 +10,8 @@ const WAYS := {
 	"idle": [],
 }
 
+var _last: Variant
+
 func play() -> void:
 	var some := names_in("kinds") if Game.args.has("kinds") else kinds()
 	var limit := float(Game.args.get("limit", "60"))
@@ -23,6 +25,8 @@ func play() -> void:
 func _one(kind: StringName, way: String, limit: float) -> void:
 	for r in Game.robots():
 		r.queue_free()
+	if is_instance_valid(_last):         # the beaten one too: the next would stand in its wreck
+		_last.queue_free()
 	var from := Transform3D(Basis.IDENTITY, Vector3(0, 0.1, 40))
 	if in_city():
 		from = Game.city.call(&"spawn_point", &"start")
@@ -39,6 +43,7 @@ func _one(kind: StringName, way: String, limit: float) -> void:
 	var heard := func(_r: Node3D, hit: Hit) -> void: last[0] = hit
 	Game.robot_died.connect(heard)
 	var foe: Node3D = Game.spawn(kind, spot_for(kind))
+	_last = foe
 	bot.plans.assign(WAYS[way])
 	bot.plan = &""
 	bot.on = way != "idle"

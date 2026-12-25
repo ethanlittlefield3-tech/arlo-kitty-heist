@@ -30,12 +30,14 @@ func play() -> void:
 		var last: Dictionary = numbers["lap%d" % laps]
 		result(last.orphans <= numbers.lap1.orphans + 20, "Starting over leaves nothing behind", {"nodes_more": last.nodes - numbers.lap1.nodes, "objects_more": last.objects - numbers.lap1.objects, "orphans": last.orphans})
 
-## Nodes outside the tree, without the rubble that waits to be used again.
+## Nodes outside the tree, without the rubble and the furniture that wait to be used again.
 func _orphans() -> int:
 	var n := 0
 	for id in Node.get_orphan_node_ids():
 		var o := instance_from_id(id)
-		if not (o is Debris or o is Node and o.get_parent() != null):
+		var made := o.get_script() as Script
+		var waits := o is Debris or made != null and made.resource_path == "res://city/inside/thing.gd"
+		if not (waits or o is Node and o.get_parent() != null):
 			n += 1
 	return n
 

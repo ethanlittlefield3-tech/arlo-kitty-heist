@@ -129,14 +129,22 @@ func _loose() -> void:
 			_body(b, "a loose thing")
 	most_loose = maxi(most_loose, n)
 
+## Told once for each body: what is out falls on for minutes.
+func _gone(b: RigidBody3D) -> bool:
+	var known := b.has_meta(&"play_gone")
+	b.set_meta(&"play_gone", true)
+	return known
+
 func _body(b: RigidBody3D, what: String) -> void:
 	# Where its weight is: the origin of a piece of a building can be metres away from it.
 	var at := b.to_global(b.center_of_mass)
 	if not at.is_finite() or not b.linear_velocity.is_finite():
 		run.note(what + "'s place or speed is no number", Vector3.ZERO, run.path_of(b))
 	elif at.y < DEEP:
+		if _gone(b): return
 		run.note(what + " fell through the ground", at, run.path_of(b))
 	elif Vector2(at.x, at.z).length() > OUT * 1.42 and not b.is_in_group(&"train"):
+		if _gone(b): return
 		run.note(what + " is outside the field", at, run.path_of(b))
 	elif b.linear_velocity.length() > FAST:
 		run.note(what + " goes over %d m/s" % FAST, at, "%s %.0f m/s" % [run.path_of(b), b.linear_velocity.length()])

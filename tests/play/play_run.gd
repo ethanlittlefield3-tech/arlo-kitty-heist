@@ -81,7 +81,8 @@ func standing() -> bool:
 		if s and s.is_inside_tree() and mode() == &"title":
 			await ticks(30)
 			return true
-		if is_instance_valid(Game.exo) and Game.exo.is_inside_tree():
+		# The warm-up behind the cover has an exo of its own for a moment.
+		if is_instance_valid(Game.exo) and Game.exo.is_inside_tree() and (s == null or not &"exo" in s or s.get(&"exo") == Game.exo):
 			draw(Game.headless)                  # only pictures are drawn: see shot()
 			await ticks(20)
 			return true
