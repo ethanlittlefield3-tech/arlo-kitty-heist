@@ -65,6 +65,7 @@ var _wave_kind: StringName = &""
 var _wave_paid := 0.0           # what its hull lost by that one
 var _down_used := false         # it lies there, and its opening has been used
 var _was_open := false
+var _wary := 0.0
 var _from_pile := false         # the stun that comes now is the piledriver's own
 var _sent_v := Vector3.ZERO     # how its body went into the step, and where its middle was
 var _sent_w := Vector3.ZERO
@@ -212,6 +213,12 @@ const SHUT_JAB := 0.5
 const HEAVY_BLOW := 45.0
 ## A stun shorter than this opens nothing.
 const OPENS_FROM := 0.35
+## From this weight on (kg) a robot that is in step can not be swung on the hook...
+const SWING_KG := 200.0
+## ...but with this share of its hull or less left it can.
+const NEARLY_DONE := 0.34
+## And for so long after it was swung (seconds) it does not let that happen again.
+const SWING_REST := 7.0
 
 
 ## It stands open for a moment: a heavy blow counts OPEN_HEAVY times now, wherever it lands.
@@ -263,6 +270,7 @@ func _use_opening() -> void:
 
 func _mind_opening(dt: float) -> void:
 	open_left = maxf(open_left - dt, 0.0)
+	_wary = maxf(_wary - dt, 0.0)
 	if not is_down():
 		_down_used = false
 	elif not _was_open and is_open():
@@ -463,6 +471,20 @@ func hauled(on: bool) -> void:
 	is_hauled = on
 	if on:
 		flung = true
+	elif mass_total >= SWING_KG:
+		_wary = SWING_REST
+
+
+## The hook asks this when it bites, and again while it swings the robot: for how many seconds from
+## now. INF: as long as he likes, that is anything light. A heavy one fights the hook as long as it
+## is in step: it answers 0, the hook only holds, and he goes to it as to a wall. Out of step, or
+## nearly done, it can be swung for a moment before it tears itself loose. And not twice in a row.
+func swings_for() -> float:
+	if dead or mass_total < SWING_KG:
+		return INF
+	if hull01() > NEARLY_DONE and (_wary > 0.0 or not is_open()):
+		return 0.0
+	return clampf(4.8 - mass_total / 310.0, 2.0, 4.0)
 
 
 func caught_by_puck(_on: bool) -> void:

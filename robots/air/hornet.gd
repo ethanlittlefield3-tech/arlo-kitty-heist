@@ -12,7 +12,7 @@ extends Flyer
 ## under it, so it can never shoot at what is above it. On a hook its gun goes off at nothing,
 ## and hurts whatever is in the way, other robots too.
 
-enum Do { CIRCLE, AIM, BURST, ROCKETS, COOL, HIDE, DODGE, SHAKE }
+enum Do { CIRCLE, AIM, BURST, ROCKETS, COOL, HIDE, DODGE, SHAKE, TOW }
 
 const POD_IDS: Array[StringName] = [&"PodFL", &"PodFR", &"PodBL", &"PodBR"]
 ## Where the pods sit on the body.
@@ -27,14 +27,21 @@ const HATCH_AT := Vector3(0, 0.635, -0.14)
 const BATTERY_AT := Vector3(0, 0.50, 0.30)
 const TUBE_AT := Vector3(0.72, -0.24, -0.35)
 
-const POD_HP := 60.0
-## One crash costs at most this much hull and one rotor, however many walls and lumps of rubble it
-## goes through: two good slams end it, not one. It is over when nothing hit it for `CRASH_REST`.
-const CRASH_MOST := 115.0
+## In step a rotor bears one full blow, a second one takes it off. Open, one blow does, or his hand.
+const POD_HP := 75.0  # less than CRASH_MOST, or no lump of rubble could
+## Whatever took a rotor off, the others hold for so long: one opening, one rotor. Two gone, it falls.
+const ROTOR_REST := 6.0
+## One crash costs at most this much hull (30 %), however many walls and lumps of rubble it goes
+## through, and the first one a rotor. It is over when nothing hit it for `CRASH_REST`.
+const CRASH_MOST := 78.0
+## Swung and thrown on a hook it is all one, and so is the fall after it: at most this (42 %).
+const SWING_MOST := 110.0
 const CRASH_REST := 0.5
 const CRASH_LONG := 1.8
-## One heavy blow into an opening takes at most this share of the hull: two openings end it, not one.
-const OPEN_MOST := 0.55
+## One heavy blow into an opening takes at most this share of the hull, and one into the bare battery
+## that: it takes two or three openings, not one.
+const OPEN_MOST := 0.40
+const BATTERY_MOST := 0.5
 ## Each rotor can push this share of the whole weight.
 const ROTOR_PUSH := 0.55
 const AIM_TIME := 0.9
@@ -44,6 +51,9 @@ const ROUNDS := 6
 const ROUND_GAP := 0.115
 const ROUND_SPEED := 75.0
 const ROUND_AMOUNT := 4.2
+## So long it carries somebody who hangs on its hook, then it rolls over for so long and is rid of him.
+const TOW_TIME := 2.4
+const TOW_ROLL := 0.8
 const YAW_MASS := 1500.0      ## newton metres of turning force, all four rotors together
 const DASH_PUSH := 34.0       ## m/s2 for a fifth of a second
 const TILT := deg_to_rad(35.0)
@@ -111,6 +121,7 @@ var _fall := 0.0
 var _was_v := Vector3.ZERO
 var _tied := 0             # cables on it
 var _leash := Vector3.ZERO # which way they pulled last
+var _on_hook: Node3D       # who hangs on it by his hook
 var _yank_t := 0.0         # seconds into throwing itself against them; below 0 it rests
 var _puck := false         # a gravity puck has hold of it
 var _clock := 0.0
@@ -121,6 +132,7 @@ var _bothered := 0.0       # seconds: somebody hit, holds or rides it, so what i
 var _crash_age := 9.0      # seconds since the last crash began, and since its last knock
 var _crash_rest := 9.0
 var _crash_left := 0.0     # what this crash may still cost the hull
+var _braced := 0.0         # so long it loses no other rotor
 var _crash_pod := false    # it already cost a rotor
 
 
@@ -185,12 +197,11 @@ func _build() -> void:
 		p.weak = true
 		p.weak_scale = 1.0
 		p.armor = 1.0
-		# Whoever gets that near can tear a rotor off it by hand.
-		p.set_meta(&"rip", &"always")
 		p.set_meta(&"title", "rotor")
 		p.hp = POD_HP
 		p.max_hp = POD_HP
 		p.tear_force = 14000.0
+		p.tear_time = 0.05  # a cable that comes taut jerks, it does not pull for long
 		p.hold_accel = 1500.0
 		p.hold_spin = 1500.0
 		p.touch_min = 500.0
@@ -361,6 +372,8 @@ func _brain(dt: float) -> void:
 				_begin(Do.CIRCLE, 1.0)
 		Do.SHAKE:
 			_shake_off()
+		Do.TOW:
+			_tow()
 
 
 func _begin(what: Do, rest := 1.4) -> void:
@@ -559,23 +572,83 @@ func _shake_off() -> void:
 		_begin(Do.CIRCLE, 1.0)
 
 
+## Somebody hangs on it by his hook, and it is in step: it takes him for a ride. Up and away with
+## him past the houses, its gun silent, until it rolls over so hard that the hook comes out.
+func _tow() -> void:
+	var me := core.global_position
+	if _on_hook == null or not is_instance_valid(_on_hook):
+		_dash = Vector3.ZERO
+		_begin(Do.CIRCLE, 0.8)
+		return
+	var away := me - _on_hook.global_position
+	if _dash == Vector3.ZERO:
+		away.y = 0.0
+		away = away.normalized() if away.length() > 2.0 else -core.global_basis.z
+		_dash = away
+		for turn: float in [0.0, 0.7, -0.7, 1.4, -1.4]:
+			if clear(me, me + away.rotated(Vector3.UP, turn) * 26.0):
+				_dash = away.rotated(Vector3.UP, turn)
+				break
+	fly_at(_dash * 18.0 + Vector3.UP * (5.0 if me.y - ground_at(me) < 22.0 else 0.0))
+	face(_dash)
+	if since < TOW_TIME + TOW_ROLL:
+		return
+	var off := (_on_hook.global_position - me).normalized()
+	var hook: Variant = _on_hook.get(&"grapple")
+	if hook is Object and (hook as Object).has_method(&"let_go"):
+		(hook as Object).call(&"let_go", &"lost")
+	_on_hook.set(&"velocity", (_on_hook.get(&"velocity") as Vector3) + off * 7.0)
+	Fx.play(&"hornet_dodge", me, 1.0, -off)
+	_on_hook = null
+	_dash = Vector3.ZERO
+	_begin(Do.CIRCLE, 0.8)
+
+
+## Not by the wall he swings or throws it into: that crash is what the last opening was good for.
+func open_up(seconds: float, why: StringName) -> void:
+	if not is_hauled and _wary < SWING_REST - 2.0:
+		super(seconds, why)
+
+
 ## Something threw it out of step (`open_up`): what it was about to do comes to nothing.
 func _out_of_step(_why: StringName, seconds: float) -> void:
 	if doing in [Do.AIM, Do.BURST, Do.ROCKETS]:
 		_begin(Do.CIRCLE, 1.0)
 	_rest = maxf(_rest, seconds + 0.5)
-	if has(&"Turret"):
-		_turret.set_meta(&"rip", &"always")
+	_by_hand(true)
 
 
 func _in_step(_used: bool) -> void:
-	if has(&"Turret"):
-		_turret.remove_meta(&"rip")
+	_by_hand(false)
 
 
-func _hooked(_part: RobotPart, _by: Node, _kind: StringName) -> void:
-	if doing == Do.AIM:
+## Whoever is near it while it stands open can tear its gun or a rotor off it.
+func _by_hand(on: bool) -> void:
+	for id: StringName in [&"Turret"] + POD_IDS:
+		if not has(id):
+			continue
+		if _braced > 0.0 and id != &"Turret":
+			part(id).set_meta(&"rip", &"never")
+		elif on:
+			part(id).set_meta(&"rip", &"always")
+		else:
+			part(id).remove_meta(&"rip")
+
+
+func _hooked(_part: RobotPart, by: Node, kind: StringName) -> void:
+	if kind == &"grapple" and by == target and swings_for() == 0.0:
+		_on_hook = target
+		_dash = Vector3.ZERO
+		if doing in [Do.AIM, Do.BURST, Do.ROCKETS]:
+			attack_over()
+		_begin(Do.TOW)
+	elif doing == Do.AIM:
 		_begin(Do.CIRCLE, 1.5)
+
+
+func _unhooked(_part: RobotPart, _by: Node, kind: StringName) -> void:
+	if kind == &"grapple":
+		_on_hook = null
 
 
 ## A cable on it: it goes on fighting on its leash, but the shock spoils its aim.
@@ -596,9 +669,15 @@ func hauled(on: bool) -> void:
 			_begin(Do.CIRCLE, 2.0)
 		_left = 0
 		_gap = 0.2
+		if not was:
+			_crash_left = SWING_MOST
+			_crash_pod = rotors_left() < 4
 	elif was:
-		# It has to find its balance first.
-		open_up(1.7, &"down")
+		# It has to find its balance first. That is no new opening: being swung was what the last one
+		# was good for.
+		_down_used = true
+		open_left = 0.0
+		_begin(Do.CIRCLE, 1.6)
 
 
 func caught_by_puck(on: bool) -> void:
@@ -744,7 +823,7 @@ func _fire_rockets(dt: float) -> void:
 func _thrust(accel: Vector3, dt: float) -> void:
 	var g := _gravity()
 	var up := core.global_basis.y
-	var most := TILT_HARD if doing in [Do.DODGE, Do.SHAKE] or (_tied > 0 and _yank_t > 0.0) else TILT
+	var most := TILT_HARD if doing in [Do.DODGE, Do.SHAKE, Do.TOW] or (_tied > 0 and _yank_t > 0.0) else TILT
 	var live := rotors_running()
 	if live > 2 and not is_hauled and doing != Do.SHAKE:
 		accel = _keep_off(accel, dt)
@@ -764,6 +843,8 @@ func _thrust(accel: Vector3, dt: float) -> void:
 	var lean := all.normalized()
 	if doing == Do.SHAKE:
 		lean = (lean + core.global_basis.x * sin(since * 7.0) * 1.25).normalized()
+	elif doing == Do.TOW and since > TOW_TIME:
+		lean = (up + core.global_basis.x * 2.0).normalized()  # over and over, as fast as it can
 	var weight := core.mass * g
 	var total := core.mass * maxf(all.dot(up), g * 0.2)
 
@@ -883,6 +964,10 @@ func _move(dt: float) -> void:
 	# On three rotors it drops all by itself, and could not stop in time.
 	sags = 0.0 if rotors_left() < 4 else (3.4 if rotors_running() < 4 else 5.0)
 	super(dt)
+	if _braced > 0.0:
+		_braced -= dt
+		if _braced <= 0.0:
+			_by_hand(is_open())
 	_crash_age += dt
 	_crash_rest += dt
 	_bothered = maxf(_bothered - dt, 5.0 if tied() or _ridden > 0.0 or _puck else 0.0)
@@ -974,20 +1059,21 @@ func _part_hurt(part: RobotPart, hit: Hit) -> float:
 	if hit.kind == Hit.CRUSH:
 		hit.amount = _of_crash(part, amount)
 	elif is_open() and hit.by_player() and hit.kind in [Hit.PILE, Hit.SPIKE] and (hit.heavy or amount >= HEAVY_BLOW):
-		var most := 0.86 if part == _battery and part.weak else OPEN_MOST
+		var most := BATTERY_MOST if part == _battery and part.weak else OPEN_MOST
 		var share := maxf(OPEN_HEAVY, part.weak_scale * 1.3 if part.weak else part.armor)
 		hit.heavy = true
 		hit.amount = minf(amount, max_hull * most / share)
-		if POD_IDS.has(part.id):
-			hit.amount = maxf(hit.amount, part.hp + 0.1)  # that rotor is gone
+		if POD_IDS.has(part.id) and _braced <= 0.0:
+			part.hp = minf(part.hp, hit.amount * 0.9)  # that rotor is gone
 	elif POD_IDS.has(part.id):
 		# A rotor takes only what it has: losing it is worse than the hull it costs.
-		hit.amount = minf(amount, maxf(part.hp, 1.0))
+		hit.amount = minf(amount, minf(maxf(part.hp, 1.0), POD_HP * 0.6))
 	elif part == _battery and part.weak:
-		# The best blow there is leaves it burning and barely in the air.
-		hit.amount = minf(amount, max_hull * 0.86 / part.weak_scale)
+		hit.amount = minf(amount, max_hull * BATTERY_MOST / part.weak_scale)
 	if hit.via is AirRocket and hit.by_player():
 		open_up(2.0, &"guard")  # its own rocket, sent back
+	if _braced > 0.0 and POD_IDS.has(part.id):
+		part.hp = maxf(part.hp, hit.amount + 1.0)
 	var lost := super(part, hit)
 	hit.amount = amount
 	return lost
@@ -995,10 +1081,12 @@ func _part_hurt(part: RobotPart, hit: Hit) -> float:
 
 ## What a part takes of a crash that is going on, or starts now.
 func _of_crash(part: RobotPart, amount: float) -> float:
-	if _crash_rest > CRASH_REST or _crash_age > CRASH_LONG:
+	var swung := is_hauled or _wary > SWING_REST - 2.5 or (_wary > 0.0 and flung)
+	if (_crash_rest > CRASH_REST or _crash_age > CRASH_LONG) and not swung:
 		_crash_age = 0.0
 		_crash_left = CRASH_MOST
-		_crash_pod = false
+		# On three rotors it nurses them: a crash never takes the one that keeps it up.
+		_crash_pod = rotors_left() < 4
 	_crash_rest = 0.0
 	var share := part.weak_scale if part.weak else part.armor
 	if POD_IDS.has(part.id):
@@ -1029,7 +1117,7 @@ func _part_hit(part: RobotPart, other: Node3D, impulse: float, at: Vector3, spee
 		if i >= 0 and impulse > 900.0:
 			_jam_rotor(i, 3.0, at)
 			# Blades that run into concrete chew themselves up.
-			var points := Hit.crush_points(minf(Phys.mass(other), 600.0), speed) * 5.0
+			var points := Hit.crush_points(minf(Phys.mass(other), 600.0), speed) * 8.0
 			if points > 6.0:
 				var by: Node = other.get_meta(&"by") if other.has_meta(&"by") else null
 				_part_hurt(part, Hit.make(Hit.CRUSH, points, at, dir, by if is_instance_valid(by) else null, other))
@@ -1072,6 +1160,13 @@ func _jam_rotor(i: int, seconds: float, at: Vector3) -> void:
 		open_up(clampf(seconds, 1.2, 2.2), &"jam")
 
 
+## Only what pulls at it (a cable, a hook) tears a part off, not somebody's boots and no wall.
+func _part_torn(part: RobotPart) -> void:
+	if part == _battery or not tied() or (_braced > 0.0 and POD_IDS.has(part.id)):
+		return
+	super(part)
+
+
 func _lost(p: RobotPart) -> void:
 	super(p)
 	if p.has_meta(&"loose_mass"):
@@ -1083,6 +1178,8 @@ func _lost(p: RobotPart) -> void:
 		if smoke:
 			smoke.level = 0.45
 		if not dead:
+			_braced = ROTOR_REST
+			_by_hand(is_open())
 			_beam.off()
 			if doing in [Do.AIM, Do.BURST, Do.ROCKETS]:
 				attack_over()
