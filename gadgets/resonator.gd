@@ -52,8 +52,13 @@ func ready01() -> float:
 	return 1.0 if left > 0 else _cool / COOL
 
 
+## Seconds until a press does something.
+func ready_in() -> float:
+	return 0.0 if left > 0 else COOL - _cool
+
+
 func press() -> bool:
-	var g := Grip.from_hit(GadgetKit.pick(exo, REACH, Layers.WORLD | Layers.LOOSE | Layers.ROBOTS, 0.6)) if left > 0 else null
+	var g := Grip.from_hit(GadgetKit.aim(exo, REACH)) if left > 0 else null
 	if g == null:
 		Fx.play(&"gadget_empty", _hand())
 		return false
