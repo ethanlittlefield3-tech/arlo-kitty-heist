@@ -101,8 +101,8 @@ static func open_up(car: Array, look: Dictionary, z0: float, z1: float) -> void:
 	if y < 0.0:
 		return
 	var planes: Array[Plane] = [Plane(Vector3.BACK, z1), Plane(Vector3.FORWARD, -z0)]
-	MeshCut.take(car, planes, AABB(Vector3(-2, y - 0.4, z0), Vector3(4, 0.6, z1 - z0)), func(kind: int, a: Vector3, b: Vector3, c: Vector3, _n: Vector3) -> bool:
-		return kind == BigShape.TRIM and maxf(absf(a.y - b.y), absf(a.y - c.y)) < 0.25 and maxf(absf(a.z - b.z), absf(a.z - c.z)) > 2.0 and absf(a.x) < look.wide * 0.5 - 0.2)
+	MeshCut.take(car, planes, AABB(Vector3(-2, y - 0.4, z0), Vector3(4, 0.6, z1 - z0)), func(kind: int, a: Vector3, b: Vector3, c: Vector3, n: Vector3) -> bool:
+		return kind == BigShape.TRIM and n.y > 0.5 and maxf(absf(a.x), maxf(absf(b.x), absf(c.x))) < look.wide * 0.5 - 0.2 and maxf(a.x, maxf(b.x, c.x)) > 0.4)
 
 
 # ---------------------------------------------------------------- what was never seen
@@ -144,6 +144,10 @@ static func cabin(kind: StringName, look: Dictionary) -> Array:
 		for x: float in xs:
 			var w: float = c.half * 0.78
 			s.paint(BigShape.RUBBER, SEAT).box(Vector3(w, 0.18, 0.5), Vector3(x, y, z), Basis(Vector3.RIGHT, 0.1), 0.05)
+			if z > 0.5:
+				# The bench in the back stays under the window's slope.
+				s.box(Vector3(w * 1.1, 0.42, 0.15), Vector3(x, y + 0.24, z + 0.27), Basis(Vector3.RIGHT, 0.22), 0.05)
+				continue
 			s.box(Vector3(w * 0.94, 0.62, 0.15), Vector3(x, y + 0.32, z + 0.3), Basis(Vector3.RIGHT, 0.22), 0.05)
 			s.box(Vector3(w * 0.5, 0.15, 0.09), Vector3(x, y + 0.72, z + 0.38), Basis(Vector3.RIGHT, 0.22), 0.035)
 	if c.dash > c.z0:

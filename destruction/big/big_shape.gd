@@ -212,6 +212,11 @@ func profile(side: PackedVector2Array, half: Callable, bevel := 0.06, strip := 0
 						var p := poly[tri[t + j]]
 						f.append(Vector3(s * half.call(p.y), p.y, p.x))
 					face(f, Vector3(s, 0, 0))
+					# Round as the body is there, and not flat face by face.
+					for j in 3:
+						var y := f[j].y
+						var slope: float = (half.call(y + 0.03) - half.call(y - 0.03)) / 0.06
+						_n[_n.size() - 3 + j] = (at.basis * Vector3(s, -slope, 0)).normalized()
 	return self
 
 
