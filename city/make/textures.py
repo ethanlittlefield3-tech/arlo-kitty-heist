@@ -1,10 +1,17 @@
-"""Draws every surface of the city: a 4 x 5 sheet of tileable textures.
-arch_alb: color (sRGB). arch_nrm: normal x, y. arch_orm: shade in cracks (AO), roughness, bare-metal/edge mask."""
+"""Makes every surface of the city: a 4 x 7 sheet of tileable textures, 2048 pixels each.
+arch_alb: color (sRGB). arch_nrm: normal x, y. arch_orm: shade in cracks (AO), roughness, bare-metal/edge mask.
+Some are drawn here from nothing, some begin as photographs (photos.py, which says where to put them).
+    PACKS=/tmp/packs python3 textures.py <folder> [names,of,layers]
+With names it writes only those, one picture each, to look at. The numbers of the layers are a promise
+to every mesh in the game: new ones go to the end."""
 import numpy as np, sys, os
 from PIL import Image
 from scipy.ndimage import gaussian_filter
 from concurrent.futures import ProcessPoolExecutor
-N = 1024
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import photos as P
+N = int(os.environ.get('N', 2048))
+PX = N / 1024                 # sizes given in pixels were chosen on a 1024 sheet
 OUT = sys.argv[1]
 ONLY = sys.argv[2].split(',') if len(sys.argv) > 2 else None
 
@@ -14,6 +21,7 @@ FY = np.fft.rfftfreq(N)[None, :] * N
 def noise(seed, lo, hi, beta=1.0, ax=1.0, ay=1.0):
     """Tileable noise with waves between lo and hi per tile; ax, ay stretch it. About -1..1."""
     r = rng(seed)
+    if hi >= 400: hi *= PX
     f = np.sqrt((FX * ay) ** 2 + (FY * ax) ** 2)
     a = np.where((f >= lo) & (f <= hi), np.maximum(f, 1e-3) ** -beta, 0.0)
     a = a * np.clip((f - lo * 0.7) / (lo * 0.6 + 1e-6), 0, 1)
@@ -28,7 +36,7 @@ def h2(i, j, s=0):
     return v - np.floor(v)
 def smooth(a, b, x):
     t = np.clip((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t)
-def blur(a, s): return gaussian_filter(a, s, mode='wrap')
+def blur(a, s): return gaussian_filter(a, s * PX, mode='wrap')
 def dots(seed, n, rmin, rmax, tile, power=2.0):
     """Round pits: 1 in the middle, 0 outside; wraps round."""
     r = rng(seed); out = np.zeros((N, N), np.float32); px = N / tile
@@ -68,7 +76,7 @@ def finish(alb, height, rough, tile, mask=None, strength=1.0, ao_r=(6, 24), ao_k
     nx, ny = -gx / l, gy / l                       # y up in the picture = green up (Godot, OpenGL)
     ao = np.ones_like(height)
     for r in ao_r:
-        ao -= np.clip((blur(height, r) - height) / (r * px) * 1.1 * ao_k, 0, 0.45)
+        ao -= np.clip((blur(height, r) - height) / (r * PX * px) * 1.1 * ao_k, 0, 0.45)
     if mask is None: mask = np.zeros_like(height)
     return np.clip(alb, 0, 1), np.stack([nx * .5 + .5, ny * .5 + .5], -1), np.stack([np.clip(ao, 0.15, 1), np.clip(rough, 0.03, 1), np.clip(mask, 0, 1)], -1)
 
@@ -87,7 +95,7 @@ def concrete(seed=1, base=(0.625, 0.628, 0.622)):
     hgt = 0.0012 * noise(seed + 5, 2, 20, 1) + 0.0005 * noise(seed + 6, 40, 400, .6) + (h2(i, j, seed + 9) - .5) * .003
     hgt = blur(hgt, .8) - seam * .006 - tie * .02 - pits * .005
     lum -= pits * .10 + seam * .11 + tie * .20 + ring * .03
-    drip = blur(tie, 1); drip = np.zeros_like(drip) + sum(np.roll(drip, k, 0) * (1 - k / 90) for k in range(4, 90, 4)) / 22; lum -= drip * .22
+    drip = blur(tie, 1); drip = np.zeros_like(drip) + sum(np.roll(drip, int(k * PX), 0) * (1 - k / 90) for k in range(4, 90, 4)) / 22; lum -= drip * .22
     alb = full(base) * (1 + lum[..., None] * 1.25); alb += (noise(seed + 7, 1, 5, 1)[..., None] * col(.006, .002, -.005))
     return finish(alb, hgt, .80 + .08 * noise(seed + 8, 4, 80, .8) + pits * .1, T)
 def board(seed=11):
@@ -131,7 +139,7 @@ def metal(seed=51):
     T = 2.0; g = noise(seed, 60, 500, .3); lo = noise(seed + 1, 1, 10, 1); peel = noise(seed + 2, 50, 160, .6)
     scr = np.zeros((N, N), np.float32); r = rng(seed + 3)
     for _ in range(70):
-        x, y, a, l = r.random() * N, r.random() * N, r.normal(0, .5), 20 + 150 * r.random() ** 2
+        x, y, a, l = r.random() * N, r.random() * N, r.normal(0, .5), PX * (20 + 150 * r.random() ** 2)
         t = np.arange(int(l)); xs = (x + t * np.cos(a)).astype(int) % N; ys = (y + t * np.sin(a)).astype(int) % N; scr[ys, xs] = .35 + .65 * r.random()
     chip = np.clip(noise(seed + 4, 6, 90, .7) - .93, 0, .12) / .12
     lum = .028 * lo + .008 * g - scr * .05
@@ -208,11 +216,11 @@ def roof(seed=171):
 def leaves(seed=181):
     T = 1.0; X, Y = grid(1.0); hgt = np.zeros((N, N), np.float32); tone = np.full((N, N), .25, np.float32); r = rng(seed)
     for k in range(1500):
-        cx, cy = r.random(2) * N; L = r.uniform(28, 54); W = L * r.uniform(.42, .6); a = r.random() * 6.283; z = k / 1500 + r.random() * .15; q = int(L) + 2
+        cx, cy = r.random(2) * N; L = r.uniform(28, 54) * PX; W = L * r.uniform(.42, .6); a = r.random() * 6.283; z = k / 1500 + r.random() * .15; q = int(L) + 2
         xs = np.arange(int(cx) - q, int(cx) + q + 1); ys = np.arange(int(cy) - q, int(cy) + q + 1); dx, dy = np.meshgrid(xs - cx, ys - cy)
         p = dx * np.cos(a) + dy * np.sin(a); s = -dx * np.sin(a) + dy * np.cos(a); t = p / L
         w = W * np.sqrt(np.clip(1 - t * t, 0, 1)) * (1 - .35 * t); ins = np.abs(s) < w
-        rib = 1 - np.clip(np.abs(s) / 2.0, 0, 1); hh = z + .16 * (1 - (s / (w + 1e-3)) ** 2) + .1 * t - rib * .05; ix = np.ix_(ys % N, xs % N)
+        rib = 1 - np.clip(np.abs(s) / (2.0 * PX), 0, 1); hh = z + .16 * (1 - (s / (w + 1e-3)) ** 2) + .1 * t - rib * .05; ix = np.ix_(ys % N, xs % N)
         cur = hgt[ix]; put = ins & (hh > cur); cur[put] = hh[put]; hgt[ix] = cur
         tt = tone[ix]; tv = .55 + .40 * r.random() + 0 * dx - .10 * rib; tt[put] = tv[put]; tone[ix] = tt
     alb = np.stack([tone * .92, tone * .88, tone * .60], -1) * (.45 + .55 * np.clip(hgt, 0, 1))[..., None]
@@ -222,26 +230,145 @@ def tread(seed=191):
     a = (u + s * v) * .7071; b = (u - s * v) * .7071; bump = (1 - smooth(.0065, .0105, np.abs(b))) * (1 - smooth(.034, .042, np.abs(a))); lo = noise(seed, 1, 14, 1); g = noise(seed + 1, 40, 500, .4); wear = np.clip(bump * (.6 + .4 * lo), 0, 1)
     return finish(full((.40, .405, .41)) * (1 + (.10 * lo + .05 * g)[..., None]) + wear[..., None] * .20, .0035 * bump + .0002 * g, .52 + .10 * lo - .18 * wear, T, mask=.85 + 0 * lo, ao_k=.5, ao_r=(3, 10))
 
-LAYERS = ['concrete', 'board', 'plaster', 'brick', 'stone', 'metal', 'steel', 'rust', 'corrugated', 'asphalt', 'paving', 'gravel', 'tiles', 'wood', 'carpet', 'rubble', 'dirt', 'roof', 'leaves', 'tread']
+# ---- surfaces that begin as photographs
+
+def concrete_photo(seed=1):
+    """Cast concrete with the marks of its formwork: 3.6 m, boards of 0.9 x 1.8 m, tie holes."""
+    c, n, r, h = P.read('concrete_wall_008', N)
+    lum = .050 * noise(seed, 1, 9, 1.1) + .030 * noise(seed + 1, 8, 60, 1.0) + .055 * np.minimum(noise(seed + 3, 3, 200, 1.0, ax=1.0, ay=14.0), 0)
+    lum += .012 * noise(seed + 2, 90, 500, .3); pits = dots(seed + 4, 1500, .002, .008, 3.6); lum -= pits * .10
+    return P.done(P.grade(c, (.612, .614, .608), .25, 1.75) * (1 + lum[..., None]), n, .79 + .07 * noise(seed + 8, 3, 60, .9) + pits * .1, P.shade(h * .4, .8) - pits * .25, bump=2.4)
+def slab_photo(seed=201):
+    """The top of a concrete floor: worn, with fine cracks."""
+    c, n, r, h = P.read('cracked_concrete_02', N); lo = noise(seed, 1, 9, 1.1)
+    return P.done(P.grade(c, (.505, .505, .498), .22, 1.05) * (1 + .05 * lo[..., None]), n, .80 + .08 * lo + (r - r.mean()) * 1.2, P.shade(h * .5, .8), bump=1.8)
+def brick_photo(seed=31):
+    c, n, r, h = P.read('red_bricks_04', N); top, low = c.max(-1), c.min(-1); sat = (top - low) / np.maximum(top, .02)
+    clay = smooth(.34, .56, cv2_blur(sat, 1.2)); g = c.mean(-1); lo = noise(seed + 2, 1, 7, 1.1)
+    warm = c - g[..., None]                                       # keeps every brick's own hue
+    a = np.array([.470, .300, .238], np.float32) * (g / g[clay > .5].mean())[..., None] ** .85 + warm * .12
+    m = np.array([.520, .492, .450], np.float32) * (g / g[clay < .5].mean())[..., None] ** .7
+    return P.done(mix(m, a, clay) * (1 + .05 * lo[..., None]), n, .80 + .06 * (1 - clay) + .05 * lo, P.shade(h * .6, .9), bump=1.5)
+def rubble_photo(seed=151):
+    """The inside of a broken concrete wall: small stones in cement, over a rough break."""
+    c, n, r, h = P.read('gravel_embedded_concrete', N); big = noise(seed, 2, 26, 1.35); _, n2, _, h2_ = P.read('concrete_debris', N)
+    lump = np.stack([blur(n2[..., k], 5) for k in (0, 1)], -1) * 1.7
+    return P.done(P.grade(c, (.575, .560, .535), .55, 1.25) * (1 + .13 * big[..., None]), n * 1.0 + lump, .90 + .05 * noise(seed + 2, 40, 500, .4), np.minimum(P.shade(h, .6), P.shade(blur(h2_, 4), 1.2, (12, 30))), bump=1.0)
+def gravel_photo(seed=111):
+    """Loose broken stones."""
+    c, n, r, h = P.read('concrete_debris', N); red = smooth(.06, .16, c[..., 0] - c[..., 2] - .09); g = c.mean(-1); lo = noise(seed, 1, 8, 1)
+    alb = mix(P.grade(c, (.455, .448, .432), .30, 1.35), full((.36, .355, .345)) * (g / g.mean())[..., None], red * .85)
+    return P.done(alb * (1 + .07 * lo[..., None]), n, .90 + (r - r.mean()), P.shade(h, 1.1), bump=1.15)
+def rubble_brick_photo(seed=211):
+    c, n, r, h = P.read('concrete_debris', N); big = noise(seed, 2, 26, 1.35); g = c.mean(-1); rel = g / g.mean(); t = noise(seed + 9, 3, 40, 1.1)
+    alb = mix(full((.480, .292, .228)), full((.60, .570, .52)), smooth(.22, .60, t)) * rel[..., None] ** 1.5
+    return P.done(alb * (1 + .12 * big[..., None]), n, .90 + .05 * noise(seed + 2, 40, 500, .4), P.shade(h, 1.0), bump=1.15)
+def asphalt_photo(seed=91):
+    c, n, r, h = P.read('worn_asphalt', N); lo = noise(seed, 1, 8, 1.1)
+    return P.done(P.grade(c, (.232, .228, .230), .10, 1.15) * (1 + .09 * lo[..., None]), n, .87 - .09 * np.clip(lo, 0, 1) + (r - r.mean()), P.shade(h, .8, (3, 14)), bump=.85)
+def cracked_photo(seed=221):
+    """A second asphalt with long cracks; the streets take turns between the two."""
+    c, n, r, h = P.read('asphalt_02', N)
+    return P.done(P.grade(c, (.238, .235, .235), .3, 1.1), n, .86 + (r - r.mean()) * .8, P.shade(h, .8, (3, 14)), bump=.9)
+def corrugated_photo(seed=81):
+    """Painted sheet with rust running down it. The paint is pale here: the mesh gives it its color."""
+    c, n, r, h = P.read('rusty_painted_metal', N); g = c.mean(-1); red = c[..., 0] - c[..., 2]
+    paint = smooth(.13, .22, cv2_blur(red, 1.0)); rel = g / np.median(g[paint > .5])
+    alb = mix(np.array([.230, .150, .105], np.float32) * (g / g[paint < .5].mean())[..., None], np.array([.770, .765, .750], np.float32) * np.clip(rel, .4, 1.35)[..., None], paint)
+    return P.done(alb, n, r - r.mean() + .55 + .30 * (1 - paint), P.shade(h * .5, .5), mask=(1 - paint) * .15, bump=.9)
+def panels_photo(seed=231):
+    """Old ribbed concrete panels, with rain marks."""
+    c, n, r, h = P.read('concrete_panels', N)
+    return P.done(P.grade(c, (.590, .575, .550), .45, 1.05), n, .84 + (r - r.mean()) * 1.5, P.shade(h * .7, 1.0), bump=1.0)
+def metal_photo(seed=51):
+    """Painted steel: pale here, the mesh gives the color. Worn, scratched, a few chips down to the metal."""
+    c, n, r, h = P.read('blue_metal_plate', N); g = c.mean(-1); rel = g / np.median(g); peel = noise(seed + 2, 50, 160, .6); lo = noise(seed + 1, 1, 10, 1)
+    chip = smooth(1.75, 2.5, rel); chip = np.maximum(chip, np.clip(noise(seed + 4, 8, 120, .7) - 1.02, 0, .1) / .1)
+    alb = mix(full((.795, .795, .790)) * np.clip(rel, .6, 1.3)[..., None] ** .42 * (1 + .02 * lo[..., None]), full((.36, .33, .30)), chip * .85)
+    a, m, o = finish(alb, .00020 * peel - chip * .0009, .40 + (r - r.mean()) * 1.7 + .05 * lo + .25 * chip, 2.0, mask=chip * .75, ao_k=.4)
+    return a, m, o
+def rust_photo(seed=71):
+    c, n, r, h = P.read('rust_coarse_01', N); fl = noise(seed + 1, 20, 500, .55); pit = dots(seed + 3, 900, .003, .012, 2.0)
+    a, m, o = finish(P.grade(c, (.425, .245, .150), .95, 1.1) * (1 + .07 * fl[..., None]) * (1 - .22 * pit[..., None]), .0007 * fl - pit * .0016, r + .06 + .05 * fl, 2.0, mask=np.full((N, N), .06), ao_k=.6)
+    return a, over(m, n, 2.2), o
+def dirt_photo(seed=161):
+    c, n, r, h = P.read('dirt_floor', N); lo = noise(seed, 1, 7, 1.2)
+    return P.done(P.grade(c, (.420, .340, .258), .85, 1.25) * (1 + .13 * lo[..., None]), n, .94 - .05 * np.clip(-lo, 0, 1), P.shade(h * .7, 1.0), bump=1.5)
+def roof_photo(seed=171):
+    c, n, r, h = P.read('bitumen', N); lo = noise(seed + 1, 1, 9, 1.1); pud = smooth(.35, .75, noise(seed + 2, 1, 6, 1.3)); g = noise(seed, 150, 500, .2)
+    return P.done(P.grade(c, (.305, .298, .295), .5, 1.25) * (1 + (.08 * lo + .05 * g - .12 * pud)[..., None]), n, .90 - .30 * pud, P.shade(h * .4, .7), bump=2.6)
+def plaster_photo(seed=21):
+    c, n, r, h = P.read('white_stucco', N); b = noise(seed + 1, 1, 9, 1.1); scuff = np.clip(noise(seed + 3, 4, 200, .8, ax=5, ay=1) - .75, 0, 1)
+    return P.done(P.grade(c, (.795, .780, .755), .6, 1.2) * (1 + (.022 * b - .12 * scuff)[..., None]), n, .87 + (r - r.mean()), P.shade(h * .3, .6), bump=1.3)
+def old_plaster_photo(seed=241):
+    """Plaster that has come off the bricks in places."""
+    c, n, r, h = P.read('damaged_plaster', N)
+    return P.done(P.grade(c, (.600, .555, .508), .80, 1.0), n, .88 + (r - r.mean()) * 1.4, P.shade(h * .8, 1.0), bump=1.0)
+def tiles_photo(seed=121):
+    c, n, r, h = P.read('interior_tiles', N); lo = noise(seed, 1, 8, 1)
+    return P.done(P.grade(c, (.655, .622, .575), .65, 1.05), n, .24 + (r - r.min()) / (np.ptp(r) + 1e-6) * .45 + .05 * lo, P.shade(h * .4, .7), bump=1.0)
+def wood_photo(seed=131):
+    """Oak planks, each with its own piece of the photograph."""
+    c, n, r, h = P.read('oak_veneer_01', N); T = 2.4; w = .20; X, Y = grid(T); i = np.floor(X / w); u = X % w; ysh = h2(i, 2, seed) * T
+    j = np.floor(((Y + ysh) % T) / 1.2); seam = np.maximum(1 - smooth(.0015, .005, np.minimum(u, w - u)), 1 - smooth(.0015, .005, np.abs(((Y + ysh + .6) % 1.2) - .6)))
+    c2 = lay(c, i, j, seed); tone = (h2(i, j + 5, seed) - .5) * .24
+    a, m, o = finish(P.grade(c2, (.540, .395, .258), .9, 1.35) * (1 + (tone - .55 * seam)[..., None]), -.004 * seam + (h2(i, j, seed + 8) - .5) * .002, .62 + .5 * (lay(r, i, j, seed) - r.mean()) + .2 * seam, T, ao_k=.6)
+    return a, over(m, lay(n, i, j, seed), 1.0), o
+def grass_photo(seed=251):
+    c, n, r, h = P.read('grass_ground', N); lo = noise(seed, 1, 7, 1.2)
+    return P.done(P.grade(c, (.335, .345, .200), 1.0, 1.25) * (1 + .10 * lo[..., None]), n, .92 + 0 * lo, P.shade(h * .7, 1.0), bump=1.2)
+def herringbone_photo(seed=261):
+    c, n, r, h = P.read('herringbone_concrete_tile_03', N)
+    return P.done(P.grade(c, (.470, .458, .440), .55, .95), n, .74 + (r - r.mean()) * 1.2, P.shade(h * .7, 1.0), bump=1.1)
+def linoleum_photo(seed=271):
+    c, n, r, h = P.read('linoleum_brown', N); lo = noise(seed, 1, 9, 1.1)
+    return P.done(P.grade(c, (.530, .515, .480), .45, 1.1) * (1 + .03 * lo[..., None]), n, .34 + .10 * lo, P.shade(h * .3, .5), bump=.8)
+def paving_photo(seed=101):
+    """Concrete slabs of 0.6 m, each cut from its own place in a photograph of old concrete."""
+    a, m, o = paving(seed); c, n, r, h = P.read('cracked_concrete_02', N); X, Y = grid(2.4); i, j = np.floor(X / .60), np.floor(Y / .60)
+    g = c.mean(-1); rel = lay(g / g.mean(), i, j, seed); return a * np.clip(rel, .45, 1.5)[..., None] ** .85, over(m, lay(n, i, j, seed), 1.7), o + np.stack([0 * rel, (1 - rel) * .10, 0 * rel], -1)
+def stone_photo(seed=41):
+    """Sandstone blocks."""
+    a, m, o = stone(seed); c, n, r, h = P.read('gravel_embedded_concrete', N); X, Y = grid(2.4); row = np.floor(Y / .60); i = np.floor((X + (row % 2) * .6) / 1.2) % 2
+    g = c.mean(-1); rel = lay(g / g.mean(), i, row, seed); return a * rel[..., None] ** .55, over(m, lay(n, i, row, seed), .55), o
+def board_photo(seed=11):
+    a, m, o = board(seed); c, n, r, h = P.read('concrete_wall_008', N); g = c.mean(-1); X, _ = grid(2.4); i = np.floor(X / .15); rel = lay(g / g.mean(), i, 0 * i, seed)
+    return a * np.clip(rel, .6, 1.4)[..., None] ** 1.3, over(m, lay(n, i, 0 * i, seed), 1.2), o
+def lay(a, i, j, seed):
+    """Gives every slab, plank or block (i, j) its own piece of the picture."""
+    y, x = np.indices((N, N)); return a[(y + (h2(i, j, seed + 11) * N).astype(int)) % N, (x + (h2(i, j, seed + 12) * N).astype(int)) % N]
+def over(m, nxy, k):
+    """Adds a photograph's bumps to those of a drawn surface."""
+    n = (m * 2 - 1) + nxy * k; l = np.sqrt((n ** 2).sum(-1, keepdims=True)); return n * np.minimum(1.0, .92 / np.maximum(l, 1e-6)) * .5 + .5
+def cv2_blur(a, s):
+    import cv2; return cv2.GaussianBlur(a, (0, 0), s * PX)
+
+LAYERS = ['concrete', 'board', 'plaster', 'brick', 'stone', 'metal', 'steel', 'rust', 'corrugated', 'asphalt', 'paving', 'gravel', 'tiles', 'wood', 'carpet', 'rubble', 'dirt', 'roof', 'leaves', 'tread',
+          'rubble_brick', 'slab', 'panels', 'cracked', 'old_plaster', 'grass', 'herringbone', 'linoleum']
+DRAWN = ['steel', 'carpet', 'leaves', 'tread']           # everything else begins as a photograph
+COLS, ROWS = 4, 7
 def make(name):
-    a, n, o = globals()[name]()
+    a, n, o = globals()[name if name in DRAWN else name + '_photo']()
     q = lambda v: (np.clip(v, 0, 1) * 255 + .5).astype(np.uint8)
     return name, q(a), q(n), q(o)
+def lit(a, n, o, S):
+    """What it looks like with light from the upper left."""
+    a, n, o = [v.astype(np.float32) / 255 for v in (a, n, o)]; nx, ny = n[..., 0] * 2 - 1, n[..., 1] * 2 - 1; nz = np.sqrt(np.clip(1 - nx * nx - ny * ny, 0, 1))
+    l = np.clip(nx * -.55 + ny * .45 + nz * .70, 0, 1); im = (a ** 2.2 * (.25 + 1.0 * l[..., None]) * o[..., :1]) ** (1 / 2.2)
+    return np.array(Image.fromarray((np.clip(im, 0, 1) * 255).astype(np.uint8)).resize((S, S), Image.LANCZOS))
+
 if __name__ == '__main__':
     os.makedirs(OUT, exist_ok=True); names = ONLY or LAYERS
     with ProcessPoolExecutor(4) as ex: done = {r[0]: r[1:] for r in ex.map(make, names)}
     if ONLY:
-        for k, (a, n, o) in done.items(): Image.fromarray(a).save(f'{OUT}/{k}.png')
+        for k, (a, n, o) in done.items(): Image.fromarray(lit(a, n, o, 1024)).save(f'{OUT}/{k}.jpg', quality=90)
         sys.exit()
-    A = np.zeros((5 * N, 4 * N, 3), np.uint8); B = A.copy(); C = A.copy()
+    A = np.zeros((ROWS * N, COLS * N, 3), np.uint8); B = np.full_like(A, 128); C = A.copy()
     for k, nm in enumerate(LAYERS):
-        y, x = (k // 4) * N, (k % 4) * N; a, n, o = done[nm]; A[y:y + N, x:x + N] = a; B[y:y + N, x:x + N, :2] = n; C[y:y + N, x:x + N] = o
-    Image.fromarray(A).save(f'{OUT}/arch_alb.webp', quality=92, method=2)
-    Image.fromarray(B & 254).save(f'{OUT}/arch_nrm.webp', lossless=True, quality=30, method=1); Image.fromarray(C).save(f'{OUT}/arch_orm.webp', quality=90, method=2)
-    # a look at everything, lit from the upper left
-    S = 512; sheet = np.zeros((4 * S, 5 * S, 3), np.uint8)
-    for k, nm in enumerate(LAYERS):
-        a, n, o = [v.astype(np.float32) / 255 for v in done[nm]]; nx, ny = n[..., 0] * 2 - 1, n[..., 1] * 2 - 1; nz = np.sqrt(np.clip(1 - nx * nx - ny * ny, 0, 1))
-        l = np.clip(nx * -.55 + ny * .45 + nz * .70, 0, 1); im = (a ** 2.2 * (.25 + 1.0 * l[..., None]) * o[..., :1]) ** (1 / 2.2)
-        im = Image.fromarray((np.clip(im, 0, 1) * 255).astype(np.uint8)).resize((S, S), Image.LANCZOS); y, x = (k // 5) * S, (k % 5) * S; sheet[y:y + S, x:x + S] = np.array(im)
-    Image.fromarray(sheet).save('/tmp/sheet.jpg', quality=88)
+        y, x = (k // COLS) * N, (k % COLS) * N; a, n, o = done[nm]; A[y:y + N, x:x + N] = a; B[y:y + N, x:x + N, :2] = n; C[y:y + N, x:x + N] = o
+    def save(job): Image.fromarray(job[0]).save(f'{OUT}/{job[1]}', quality=job[2], method=2)
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(3) as ex: list(ex.map(save, [(A, 'arch_alb.webp', 80), (B, 'arch_nrm.webp', 78), (C, 'arch_orm.webp', 76)]))
+    S = 512; sheet = np.zeros((4 * S, 7 * S, 3), np.uint8)
+    for k, nm in enumerate(LAYERS): sheet[(k // 7) * S:(k // 7 + 1) * S, (k % 7) * S:(k % 7 + 1) * S] = lit(*done[nm], S)
+    Image.fromarray(sheet).save(f'{OUT}/look.jpg', quality=88)

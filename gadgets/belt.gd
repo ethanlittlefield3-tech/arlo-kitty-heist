@@ -21,6 +21,9 @@ var puck: GravityPuck
 var palm: MagnetPalm
 var resonator: Resonator
 
+var _aim := {}                 ## what the crosshair is on, asked every third step
+var _aimed_at := -9
+
 
 func _ready() -> void:
 	add_to_group(&"gadget_belt")
@@ -41,6 +44,12 @@ func _ready() -> void:
 	for part: Node3D in [haul, tether, puck, palm, resonator]:
 		part.set(&"exo", exo)
 		add_child(part)
+	if exo is Exo:
+		palm.spikes = SpikeCall.new()
+		palm.spikes.palm = palm
+		palm.spikes.name = "Spikes"
+		add_child(palm.spikes)
+	haul.hand = func(body: Node3D) -> bool: return palm.hand_over(body)
 	haul.took.connect(func(g: Grip) -> void: hauling.emit(g.body))
 	haul.threw.connect(func(body: Node3D, speed: float) -> void: threw.emit(body, speed))
 	tether.tied.connect(func(a: Node3D, b: Node3D) -> void: tethered.emit(a, b))
@@ -66,12 +75,10 @@ func _physics_process(_delta: float) -> void:
 		if palm:
 			palm.drop()
 		return
-	if Input.is_action_just_pressed(&"tether") and tether.press():
-		_pose(&"throw")
-	if Input.is_action_just_pressed(&"puck") and puck.press():
-		_pose(&"throw")
-	if Input.is_action_just_pressed(&"resonator") and resonator.press():
-		_pose(&"throw")
+	for what: StringName in [&"tether", &"puck", &"resonator"]:
+		var gadget: Object = get(what)
+		if _asked(what, gadget.call(&"ready_in")) and gadget.call(&"press"):
+			_pose(&"throw")
 	# Who has which button is decided in one place, core/hands.gd: the palm is open while the left
 	# hand guards, and what is on the hook or in the hand is thrown from there.
 	var hands: Hands = exo.get(&"hands")
@@ -79,7 +86,7 @@ func _physics_process(_delta: float) -> void:
 		palm.hold(hands.guard)
 		haul.wind = hands.wind
 	else:
-		palm.hold(Input.is_action_pressed(&"palm") or Input.is_action_pressed(&"guard"))
+		palm.hold((Input.is_action_pressed(&"palm") or Input.is_action_pressed(&"guard")) and exo.get(&"busy_l") != &"rip")
 		haul.wind = haul.is_active() and Input.is_action_pressed(&"pile")
 		if Input.is_action_just_pressed(&"pile") and not haul.is_active():
 			palm.throw_one()
@@ -92,6 +99,17 @@ func _physics_process(_delta: float) -> void:
 			tether.reel(3.0 * wheel)
 	if Input.is_action_just_pressed(&"cut"):
 		tether.cut_all()
+
+
+## Was its button pressed? A press a moment too early still counts: the exo remembers it.
+func _asked(what: StringName, wait: float) -> bool:
+	if not exo.has_method(&"early"):
+		return Input.is_action_just_pressed(what)
+	if wait <= 0.0:
+		return exo.call(&"early", what)
+	if wait > 0.24 and Input.is_action_just_pressed(what):
+		Fx.play(&"gadget_empty", (exo.get(&"palm_l") as Node3D).global_position)
+	return false
 
 
 ## Something hangs on the hook or in the left hand: the pile button throws that, it does not strike.
@@ -116,7 +134,15 @@ func hud_state() -> Array[Dictionary]:
 
 ## What the crosshair is on, for the display: a loose thing, a robot, a part of a building.
 func aim_state() -> Dictionary:
-	var hit := GadgetKit.pick(exo, Tether.REACH)
+	var now := Engine.get_physics_frames()
+	if now - _aimed_at >= 3 or now < _aimed_at:
+		_aimed_at = now
+		_aim = _look_at()
+	return _aim
+
+
+func _look_at() -> Dictionary:
+	var hit := GadgetKit.aim(exo, Tether.REACH)
 	if hit.is_empty():
 		return {what = &"", kg = 0.0, name = "", dist = 0.0}
 	var body: Node3D = hit.collider

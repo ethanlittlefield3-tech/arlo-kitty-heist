@@ -122,7 +122,7 @@ func _physics_process(delta: float) -> void:
 			w.st.sleeping = false
 			w.st.linear_velocity = w.v
 			w.st.angular_velocity = w.w
-			GadgetKit.no_crash(w.grip.rb, w.v - w.v0)
+			Wreck.pushed(w.grip.rb, w.v - w.v0)
 		elif w.im > 0.0:
 			w.grip.push((w.v - w.v0) * w.m)
 	for l in lines:

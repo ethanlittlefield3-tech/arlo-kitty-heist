@@ -152,3 +152,47 @@ func run() -> void:
 	exo.respawn(Transform3D(Basis.IDENTITY, Vector3(0, 0.1, 0)))
 	await ticks(20)
 	check(exo.alive and exo.hull == 100.0 and exo.on_foot, "and stands again whole")
+
+	await _put_elsewhere()
+
+## A new place at once: a checkpoint, a scene, a fall out of the world.
+func _put_elsewhere() -> void:
+	await start()
+	exo.eye.yaw = 1.0
+	exo.respawn(Transform3D(Basis(Vector3.UP, PI * 0.5), Vector3(5, 0.1, 0)))
+	await ticks(2)
+	near(exo.eye.yaw, PI * 0.5, 0.01, "a new place decides where it looks, not where it looked before")
+
+	for how: StringName in [&"respawn", &"by hand"]:
+		await start()
+		var near_by: Array[RigidBody3D] = []
+		for i in 6:
+			near_by.append(crate(Vector3(cos(i * TAU / 6.0), 0, sin(i * TAU / 6.0)) * 0.98 + Vector3.UP * 0.45, 60.0))
+		await ticks(20)
+		if how == &"respawn":
+			exo.respawn(Transform3D(Basis.IDENTITY, Vector3(40, 0.1, 30)))
+		else:
+			exo.global_position = Vector3(40, 0.1, 30)
+		var fastest := 0.0
+		var own := 0.0
+		for i in 8:
+			await ticks(1)
+			own = maxf(own, exo.velocity.length())
+			for b in near_by:
+				fastest = maxf(fastest, b.linear_velocity.length())
+		check(fastest < 4.0, "%s somewhere else, what it touched stays where it was (%.0f m/s)" % [how, fastest])
+		check(own < 4.0 and exo.global_position.distance_to(Vector3(40, 0, 30)) < 1.0, "and so does the suit (%.0f m/s)" % own)
+
+	await start()
+	var top := crate(Vector3(0, 0.3, 0), 3000.0, 3.0)
+	top.gravity_scale = 0.0
+	exo.global_position = Vector3(0, 1.9, 0)
+	await ticks(20)
+	check(exo.on_foot, "it stands on a turning block")
+	top.angular_velocity = Vector3(0, 0, 1.5)
+	exo.respawn(Transform3D(Basis.IDENTITY, Vector3(60, 0.1, 0)))
+	var most := 0.0
+	for i in 8:
+		await ticks(1)
+		most = maxf(most, exo.global_position.distance_to(Vector3(60, 0, 0)))
+	check(most < 1.0, "put elsewhere from a turning block it is not thrown (%.1f m)" % most)

@@ -102,7 +102,7 @@ func mass() -> float:
 
 ## Physics moves it, and nothing else has a say: a part of a robot only once it is off.
 func is_rigid() -> bool:
-	return rb != null and not rb.freeze and (not rb.has_method(&"push") or rb.get(&"loose") == true)
+	return rb != null and not rb.freeze and (not rb is RobotPart or (rb as RobotPart).loose)
 
 
 ## Nothing we do moves it: a wall, the ground, a robot too big to care.
@@ -117,6 +117,14 @@ func is_haulable() -> bool:
 
 func is_robot() -> bool:
 	return is_instance_valid(robot) and robot.is_in_group(&"robots") and body.get(&"loose") != true
+
+
+## A part of a building that comes out at one pull: it has cracks there, or only stands there. A
+## sound wall does not, it carries whoever hangs on it.
+func comes_out() -> bool:
+	if not alive() or is_rigid() or not body.has_method(&"rip"):
+		return false
+	return not body.has_method(&"loose_at") or body.loose_at(pos())
 
 
 func push(impulse: Vector3) -> void:
@@ -160,5 +168,6 @@ func rip(toward: Vector3) -> Grip:
 	if not alive() or not body.has_method(&"rip"):
 		return null
 	var at := pos()
-	var chunk: RigidBody3D = body.rip(at, toward)
-	return Grip.on(chunk, at, normal()) if chunk else null
+	var out := normal()
+	var chunk: RigidBody3D = body.rip(at, toward)      # with its last piece the wall itself is gone
+	return Grip.on(chunk, at, out) if chunk else null

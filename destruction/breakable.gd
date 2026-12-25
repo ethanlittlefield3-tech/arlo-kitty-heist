@@ -23,6 +23,7 @@ const CHUNK_HP := 0.55         ## One chunk takes this much of the part's points
 const FALL_WAIT := 0.28        ## Seconds between losing its hold and coming down.
 const TOUCH := 0.07            ## Parts this close hang together.
 const GRID := 4.0
+const GO_OVER := 3.0           ## The longest the far columns of a storey that gives way hold on (s).
 
 ## A part that has been cut up.
 class Bits extends RefCounted:
@@ -45,6 +46,9 @@ var frame_inv := Transform3D.IDENTITY
 var count := 0
 var stands_kg := 0.0                ## What still stands.
 var full_kg := 0.0
+var span := AABB()                  ## The whole of it, as built.
+var ground_y := 0.0                 ## The street under it.
+var _spent := 0.0
 var down := false
 
 var kind: Array[WreckPiece] = []
@@ -64,6 +68,7 @@ var wear := PackedFloat32Array()
 var sound := PackedFloat32Array()           # 1 = full strength, for what carries
 var kg := PackedFloat32Array()
 var box: Array[AABB] = []
+var middle := PackedVector3Array()
 var shape0 := PackedInt32Array()
 var tint: Array[Color] = []
 var bits := {}                              # part -> Bits
@@ -72,18 +77,26 @@ var storey_of := {}                         # level -> BreakBody
 
 var _mm: Array[MultiMesh] = []
 var _mi: Array[MultiMeshInstance3D] = []
+var _mm_buf: Array[PackedFloat32Array] = [] # what each of them was last given, 20 numbers a part
+var _mm_new := PackedByteArray()            # 1 = changed since then
 var _mm_of := PackedInt32Array()
 var _at := PackedInt32Array()
+var _redraw := false
 var _grid := {}
 var _marks := {}
 var _nodes := {}                            # part -> nodes that go with it
 var _levels := PackedInt32Array()
 var _bear := {}                             # level -> parts that carry it
+var _floor_cap := {}                        # level -> most one bay of that floor can carry (kg)
 var _cap := {}                              # part -> most it can carry (kg)
 var _load := {}                             # part -> what it carries now (kg)
 var _strain := {}                           # part -> seconds of too much weight
+var _fuse := {}                             # part -> when it bursts
+var _press := {}                            # part -> [when, times too much] from a loose block that lies on it
+var _going := {}                            # storeys that gave way: what still stands there is weak
 var _doubt := {}                            # part -> when to ask whether it still stands
 var _weigh_at := -1.0
+var _line := false
 var _roomy := false
 var _haste := 1.0
 
@@ -130,6 +143,7 @@ func _make() -> void:
 		kg[i] = k.mass
 		full_kg += k.mass
 		box.append(xf * k.bounds)
+		middle.append(box[i].get_center())
 		ups.append(PackedInt32Array())
 		touch.append(PackedInt32Array())
 		hung.append(PackedInt32Array())
@@ -186,6 +200,7 @@ func _draw_all(per_kind: Dictionary) -> void:
 			_mm_of[i] = _mm.size()
 			_at[i] = j
 			full = box[i] if j == 0 else full.merge(box[i])
+		mm.custom_aabb = full.grow(0.5)
 		mm.buffer = buf
 		mm.physics_interpolation_quality = MultiMesh.INTERP_QUALITY_FAST
 		var mi := MultiMeshInstance3D.new()
@@ -199,6 +214,8 @@ func _draw_all(per_kind: Dictionary) -> void:
 			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(mi)
 		_mm.append(mm)
+		_mm_buf.append(buf)
+		_mm_new.append(0)
 		_mi.append(mi)
 
 func _solid_all() -> void:
@@ -345,6 +362,7 @@ func near(at: Vector3, r: float) -> PackedInt32Array:
 static func reach_of(amount: float) -> float:
 	return 0.5 + 0.72 * sqrt(maxf(amount, 0.0) / 100.0)
 
+## Answers how much of the blow it took to break what broke: the rest is still in whatever hit it.
 func take_hit(h: Hit, body: Node) -> float:
 	var m := _where_is(body)
 	var inv := m.affine_inverse()
@@ -356,11 +374,13 @@ func take_hit(h: Hit, body: Node) -> float:
 		var el: PackedInt32Array = body.get(&"el")
 		if h.shape < el.size():
 			hot = el[h.shape] >> 6
+	_spent = 0.0
 	var broke := strike(at, dir, h.amount, r, body, hot, h.radius > 0.05)
 	h.broke = h.broke or broke > 0
 	if body is Debris and h.push > 0.0 and is_instance_valid(body) and (body as Debris).house == self:
+		(body as Debris).back()
 		Phys.push(body, h.dir * h.push, h.at)
-	return h.amount
+	return minf(_spent, h.amount)
 
 ## A blow at a point in rest space on whatever hangs on `body`. Answers how much came off.
 ## A round blow (`burst`) throws outward from the point; the others throw along `dir`.
@@ -392,12 +412,15 @@ func strike(at: Vector3, dir: Vector3, amount: float, r: float, body: Node, hot 
 			var a := amount * (1.0 - pow(d / r, 1.5))
 			if _hurt_single(p, a, at, dir, push, loose, burst):
 				hits += 1
+				_spent += k.hp
 				if _structural(p) and loose == null:
 					lost.append(p)
 			continue
 		var list := _hurt_chunks(p, at, amount, r, s)
 		if not list.is_empty():
 			hits += list.size()
+			for e in list:
+				_spent += k.hp * k.share[e & 63]
 			freed.append(list)
 			if loose == null:
 				lost.append(p)
@@ -550,10 +573,33 @@ func _unsolid(p: int) -> void:
 	shape0[p] = -1
 
 ## Tells the drawing what a whole part does: which body it moves with, and whether it is drawn.
+## Only noted here, and handed over once a picture. Never by `MultiMesh.set_instance_*`: after
+## `buffer` was set, the first of those reads everything back from the graphics card and waits
+## until the card has finished every picture on its way. A house has 20 to 40 of them, so the
+## first big hole used to stop the game for half a second.
 func _show(p: int, s: int, mode: int, crack := 0.0, shaking := 0.0) -> void:
 	var m := _mm_of[p]
-	if m >= 0:
-		_mm[m].set_instance_custom_data(_at[p], Color(s, mode, crack, shaking))
+	if m < 0:
+		return
+	var o := _at[p] * 20 + 16
+	var buf := _mm_buf[m]
+	buf[o] = s
+	buf[o + 1] = mode
+	buf[o + 2] = crack
+	buf[o + 3] = shaking
+	_mm_buf[m] = buf
+	_mm_new[m] = 1
+	if not _redraw:
+		_redraw = true
+		Wreck.redraw.append(self)
+
+## Once a picture, from Wreck: what changed goes to the card.
+func hand_over() -> void:
+	_redraw = false
+	for m in _mm_new.size():
+		if _mm_new[m] == 1:
+			_mm_new[m] = 0
+			_mm[m].buffer = _mm_buf[m]
 
 func _roam() -> void:
 	if _roomy:
@@ -901,11 +947,55 @@ func _ask() -> void:
 				_doubt[u] = Wreck.now + 0.05
 	if fall.is_empty():
 		return
-	_drop_set(fall)
+	_drop_set(fall, true)
 	_weigh_at = Wreck.now + 0.05
 
-## Lets a set of parts come down: what hangs together falls together.
-func _drop_set(fall: Dictionary) -> void:
+## The side a big slice of a building goes over to when it comes down: away from what still stands
+## next to it. Zero for a piece of floor, which just drops.
+func _peel_way(whole: PackedInt32Array, loose: PackedInt32Array) -> Vector3:
+	if whole.size() < 10:
+		return Vector3.ZERO
+	var weight := 0.0
+	var at := AABB()
+	var slabs := 0
+	var mid := Vector3.ZERO
+	var floors := {}
+	for p in whole:
+		weight += kg[p]
+		mid += middle[p] * kg[p]
+		if role[p] == SLAB:
+			at = box[p] if slabs == 0 else at.merge(box[p])
+			slabs += 1
+			floors[level[p]] = true
+	if weight < Wreck.HEAVY or floors.size() < 2:
+		return Vector3.ZERO
+	mid /= weight
+	var mine := {}
+	for p in whole:
+		mine[p] = true
+	for e in loose:
+		mine[e >> 6] = true
+	var by := Vector3.ZERO
+	var n := 0
+	for p in whole:
+		for q in touch[p]:
+			if not mine.has(q) and state[q] <= CUT and stands[q] and box[q].end.y > at.position.y + 1.0:
+				by += middle[q]
+				n += 1
+	var way := mid - by / n if n > 0 else mid - span.get_center()
+	way.y = 0.0
+	if way.length() < 0.2:
+		way = Vector3.RIGHT if at.size.x < at.size.z else Vector3.BACK
+	# Straight off the nearest side: a slice does not go over its own corner.
+	if absf(way.x) * 0.6 > absf(way.z):
+		way.z = 0.0
+	elif absf(way.z) * 0.6 > absf(way.x):
+		way.x = 0.0
+	return way.normalized()
+
+## Lets a set of parts come down: what hangs together falls together. `peel`: big slices go over.
+func _drop_set(fall: Dictionary, peel := false) -> Array[Debris]:
+	var out: Array[Debris] = []
 	var seen := {}
 	var area := AABB()
 	var first := true
@@ -943,9 +1033,16 @@ func _drop_set(fall: Dictionary) -> void:
 					queue.append(q)
 		if whole.is_empty() and loose.is_empty():
 			continue
-		_let_go(whole, loose, _push_v, _push_w)
+		var way := _peel_way(whole, loose) if peel and frame == null else Vector3.ZERO
+		var d := _let_go(whole, loose, _push_v, _push_w)
+		if d:
+			out.append(d)
+			if way != Vector3.ZERO and d.house:
+				var m := _home()
+				Topple.start(d, (m.basis * way).normalized(), (m * Vector3(0, ground_y, 0)).y, PackedInt32Array())
 	Wreck.wake(area.grow(1.5))
 	Wreck.changed.emit(area)
+	return out
 
 ## Standing parts and chunks become one loose body.
 func _let_go(whole: PackedInt32Array, loose: PackedInt32Array, v: Vector3, w: Vector3) -> Debris:
@@ -995,8 +1092,64 @@ func _let_go(whole: PackedInt32Array, loose: PackedInt32Array, v: Vector3, w: Ve
 ## What a part can take on top of it (kg) before it gives way.
 func bears(p: int) -> float:
 	if _cap.has(p):
-		return maxf(_cap[p] * clampf(sound[p], 0.05, 1.0), 4000.0)
+		return maxf(_cap[p] * clampf(sound[p], 0.05, 1.0) * (0.4 if _going.has(level[p]) else 1.0), 4000.0)
 	return kind[p].hp * 55.0
+
+func weight_of(whole: PackedInt32Array, loose: PackedInt32Array) -> float:
+	var w := _kg_of(loose)
+	for p in whole:
+		w += kg[p]
+	return w
+
+## More weight than a part can take (`over` times as much). What carries the building cracks from
+## end to end and bursts; the rest is worn down where it is touched.
+func press(p: int, at_world: Vector3, over: float, body: Node) -> void:
+	if _fuse.has(p):
+		return
+	if _cap.has(p) and body is BreakBody:
+		_press[p] = [Wreck.now, over]
+		if not _strain.has(p):
+			_strain[p] = 0.0
+		return
+	var a := kind[p].hp * clampf(0.07 * over * over, 0.08, 0.7)
+	strike(_where_is(body).affine_inverse() * at_world, Vector3.DOWN, a, 1.2, body, p)
+
+## How a stiff block of `W` kg with its middle over (X, Z) lies on supports at these points: kg on
+## each. load = stiffness * (a + b x + c z), with a, b, c from the balance of forces and moments.
+static func share_out(at: PackedVector3Array, stiff: PackedFloat32Array, W: float, X: float, Z: float) -> PackedFloat32Array:
+	var n := at.size()
+	var out := PackedFloat32Array()
+	out.resize(n)
+	var k0 := 0.0; var kx := 0.0; var kz := 0.0
+	var even := stiff.is_empty()
+	for i in n:
+		var k := 1.0 if even else stiff[i]
+		k0 += k; kx += k * at[i].x; kz += k * at[i].z
+	if k0 <= 0.0:
+		return out
+	var cx := kx / k0
+	var cz := kz / k0
+	var xx := 0.0; var zz := 0.0; var xz := 0.0
+	for i in n:
+		var k := 1.0 if even else stiff[i]
+		var x := at[i].x - cx
+		var z := at[i].z - cz
+		xx += k * x * x
+		zz += k * z * z
+		xz += k * x * z
+	# A row of columns still has some width.
+	xx += k0 * 0.3
+	zz += k0 * 0.3
+	var a := W / k0
+	var ex := W * (X - cx)
+	var ez := W * (Z - cz)
+	var det := xx * zz - xz * xz
+	var bx := (ex * zz - ez * xz) / det
+	var bz := (ez * xx - ex * xz) / det
+	for i in n:
+		var k := 1.0 if even else stiff[i]
+		out[i] = maxf(k * (a + bx * (at[i].x - cx) + bz * (at[i].z - cz)), 0.0)
+	return out
 
 ## A floor's edge lies on the columns round it and is held down by those above. When only one of
 ## the two goes, the edge tears off there: the loose floor's box is a little smaller on that side.
@@ -1071,14 +1224,37 @@ func _find_bearing() -> void:
 			_bear[level[i]] = l
 	_levels = PackedInt32Array(levels.keys())
 	_levels.sort()
+	# A viaduct is no block: every pier has only its own spans.
+	var floor_area := {}
+	var all := AABB()
+	for i in count:
+		all = box[i] if i == 0 else all.merge(box[i])
+		if role[i] == SLAB:
+			floor_area[level[i]] = float(floor_area.get(level[i], 0.0)) + box[i].size.x * box[i].size.z
+	span = all
+	ground_y = all.position.y
+	if not _levels.is_empty() and _bear.has(_levels[0]):
+		ground_y = INF
+		for p: int in _bear[_levels[0]]:
+			ground_y = minf(ground_y, box[p].position.y)
+	if not floor_area.is_empty() and (floor_area.values().max() as float) < all.size.x * all.size.z * 0.35:
+		_line = true
 	_weigh(true)
+	var bays := {}
+	for i in count:
+		if role[i] == SLAB:
+			bays[level[i]] = int(bays.get(level[i], 0)) + 1
+	for L: int in bays:
+		var sum := 0.0
+		for p: int in _bear.get(L, PackedInt32Array()):
+			sum += float(_cap.get(p, 0.0))
+		_floor_cap[L] = sum * 1.3 / bays[L]
 
-## Shares the load of everything above each storey out over what carries it. The block above is
-## taken as stiff: load = stiffness * (a + b x + c z), with a, b, c from the balance of forces
-## and moments. `first` sets the limits from the building as it was built.
+## Shares the load of everything above each storey out over what carries it. `first` sets the
+## limits from the building as it was built.
 func _weigh(first := false) -> void:
 	var n := _levels.size()
-	if n == 0:
+	if n == 0 or _line:
 		return
 	# Mass and middle of what stands above each storey.
 	var mass := PackedFloat32Array(); mass.resize(n + 1)
@@ -1094,7 +1270,7 @@ func _weigh(first := false) -> void:
 		if state[p] == CUT:
 			w *= float((bits[p] as Bits).held) / kind[p].n
 		var i: int = idx[level[p]]
-		var c := box[p].get_center()
+		var c := middle[p]
 		mass[i] += w
 		mx[i] += w * c.x
 		mz[i] += w * c.z
@@ -1107,51 +1283,34 @@ func _weigh(first := false) -> void:
 		var W := mass[i + 1]
 		if not _bear.has(L) or W < 200.0:
 			continue
-		var X := mx[i + 1] / W
-		var Z := mz[i + 1] / W
-		var list: PackedInt32Array = _bear[L]
-		var k0 := 0.0; var kx := 0.0; var kz := 0.0
-		for p in list:
+		var list := PackedInt32Array()
+		var at := PackedVector3Array()
+		var stiff := PackedFloat32Array()
+		for p: int in _bear[L]:
 			if stands[p] and state[p] <= CUT:
-				var k := _stiff(p)
-				var c := box[p].get_center()
-				k0 += k; kx += k * c.x; kz += k * c.z
-		if k0 <= 0.0:
+				list.append(p)
+				at.append(middle[p])
+				stiff.append(_stiff(p))
+		if list.is_empty():
 			if not first:
 				_drop_storey(L)
 				return
 			continue
-		var cx := kx / k0
-		var cz := kz / k0
-		var xx := 0.0; var zz := 0.0; var xz := 0.0
-		for p in list:
-			if stands[p] and state[p] <= CUT:
-				var k := _stiff(p)
-				var c := box[p].get_center()
-				xx += k * (c.x - cx) * (c.x - cx)
-				zz += k * (c.z - cz) * (c.z - cz)
-				xz += k * (c.x - cx) * (c.z - cz)
-		# A row of columns still has some width.
-		xx += k0 * 0.3
-		zz += k0 * 0.3
-		var a := W / k0
-		var ex := W * (X - cx)
-		var ez := W * (Z - cz)
-		var det := xx * zz - xz * xz
-		var bx := (ex * zz - ez * xz) / det
-		var bz := (ez * xx - ex * xz) / det
+		var load := share_out(at, stiff, W, mx[i + 1] / W, mz[i + 1] / W)
+		if first:
+			var even := 0.0
+			for k in stiff:
+				even += k
+			for j in list.size():
+				_load[list[j]] = load[j]
+				_cap[list[j]] = maxf(load[j], stiff[j] * W / even * 0.5) * SAFE
+			continue
 		var over := 0.0
 		var total := 0.0
-		for p in list:
-			if not stands[p] or state[p] > CUT:
-				continue
-			var k := _stiff(p)
-			var c := box[p].get_center()
-			var N := maxf(k * (a + bx * (c.x - cx) + bz * (c.z - cz)), 0.0)
+		for j in list.size():
+			var p := list[j]
+			var N := load[j]
 			_load[p] = N
-			if first:
-				_cap[p] = maxf(N, k * a * 0.5) * SAFE
-				continue
 			var cap: float = _cap.get(p, INF) * clampf(sound[p], 0.05, 1.0)
 			total += cap
 			var u := N / cap
@@ -1159,12 +1318,12 @@ func _weigh(first := false) -> void:
 				over += cap
 				if not _strain.has(p):
 					_strain[p] = 0.0
-					var at := _home() * c
-					Wreck.strained.emit(self, at, u)
-					Fx.play(&"building_groan", at, clampf(W / 40000.0, 0.5, 6.0))
-			elif _strain.has(p):
+					var w := _home() * middle[p]
+					Wreck.strained.emit(self, w, u)
+					Fx.play(&"building_groan", w, clampf(W / 40000.0, 0.5, 6.0))
+			elif _strain.has(p) and not _press.has(p):
 				_strain.erase(p)
-		if not first and (over > total * 0.55 or W > total):
+		if over > total * 0.55 or W > total:
 			_drop_storey(L)
 			return
 
@@ -1179,6 +1338,14 @@ func _strained(dt: float) -> void:
 			continue
 		var cap: float = _cap.get(p, INF) * clampf(sound[p], 0.05, 1.0)
 		var u: float = _load.get(p, 0.0) / cap
+		if _press.has(p):
+			if Wreck.now - _press[p][0] < 0.3:
+				u = maxf(u, _press[p][1])
+			else:
+				_press.erase(p)
+				if u <= 1.0:
+					_strain.erase(p)
+					continue
 		_strain[p] += dt * clampf(0.45 + (u - 1.0) * 1.8, 0.4, 5.0) * _haste
 		var t: float = _strain[p]
 		var b: Bits = bits.get(p)
@@ -1192,6 +1359,7 @@ func _strained(dt: float) -> void:
 			Fx.play(&"crack", _home() * box[p].get_center(), 0.6)
 		if t >= 1.0:
 			_strain.erase(p)
+			_press.erase(p)
 			_haste = minf(_haste * 1.35, 4.0)
 			crumble(p)
 
@@ -1218,40 +1386,103 @@ func crumble(p: int) -> void:
 	_free(list, box[p].get_center(), Vector3.UP * 0.2, 5.0, storey_of[level[p]], true, 120.0)
 	_after(PackedInt32Array([p]))
 
-## A storey can not hold any more: everything above it goes, in one body.
+## A storey can not hold any more: everything above it goes, in one body. It goes over to the side
+## where the supports are missing: what still stands on that side bursts at once, the columns on
+## the far side hold on a little longer and it turns round them, like a tree that is felled.
 func _drop_storey(L: int) -> void:
+	if _going.has(L):
+		return
+	_going[L] = true
 	var fall := {}
+	var weight := 0.0
+	var mid := Vector3.ZERO
+	var at := AABB()
+	var first := true
 	for p in count:
 		if state[p] <= CUT and level[p] > L:
 			fall[p] = true
-	for p: int in _strain.keys():
-		if level[p] == L:
-			_strain.erase(p)
-			crumble(p)
-	_strain.clear()
+			stands[p] = 0
+			weight += kg[p]
+			mid += middle[p] * kg[p]
+			at = box[p] if first else at.merge(box[p])
+			first = false
+	var left := PackedInt32Array()
+	var foot := Vector3.ZERO
+	for p: int in _bear.get(L, PackedInt32Array()):
+		_strain.erase(p)
+		_press.erase(p)
+		if stands[p] and state[p] <= CUT:
+			left.append(p)
+			foot += middle[p]
 	if fall.is_empty():
 		return
-	var at := AABB()
-	var first := true
-	var weight := 0.0
-	for p: int in fall:
-		stands[p] = 0
-		weight += kg[p]
-		at = box[p] if first else at.merge(box[p])
-		first = false
+	mid /= weight
+	var way := Vector3.ZERO
+	if not left.is_empty():
+		way = mid - foot / left.size()
+		way.y = 0.0
+	if way.length() < 0.25:
+		way = Vector3.FORWARD.rotated(Vector3.UP, randf() * TAU)
+	way = way.normalized()
+	var lo := INF
+	var hi := -INF
+	for p in left:
+		var k := middle[p].dot(way)
+		lo = minf(lo, k)
+		hi = maxf(hi, k)
+	var hinge := PackedInt32Array()
+	for p in left:
+		var far := 1.0 - (middle[p].dot(way) - lo) / maxf(hi - lo, 0.1)     # 0 at the side it goes to
+		if far > 0.7 and hi - lo > 4.0:
+			hinge.append(p)
+			_fuse[p] = Wreck.now + GO_OVER + randf() * 0.4      # topple.gd sets it off earlier
+		else:
+			_fuse[p] = Wreck.now + 0.03 + far * 0.55 + randf() * 0.1
 	var m := _home()
 	Fx.play(&"building_groan", m * at.get_center(), 10.0)
-	Fx.play(&"collapse", m * Vector3(at.get_center().x, at.position.y, at.get_center().z), clampf(weight / 60000.0, 2.0, 10.0))
-	_drop_set(fall)
+	Wreck.unsettle(m * at.grow(1.0), (m * at.position).y - 6.0)
+	var big: Debris = null
+	for d in _drop_set(fall):
+		if big == null or d.kg > big.kg:
+			big = d
+	if big and big.parts.size() > 12:
+		var foot_y := ground_y
+		for p: int in _bear.get(L, PackedInt32Array()):
+			foot_y = maxf(foot_y, box[p].position.y)
+			break
+		Topple.start(big, m.basis * way, (m * Vector3(mid.x, foot_y, mid.z)).y, hinge)
+
+## The columns of a storey that is going, each at its moment.
+func _burn() -> void:
+	for p: int in _fuse.keys():
+		if state[p] > CUT:
+			_fuse.erase(p)
+			continue
+		var left: float = _fuse[p] - Wreck.now
+		if left <= 0.0:
+			_fuse.erase(p)
+			crumble(p)
+		elif left < 0.5 and kind[p].n > 1:
+			var b: Bits = bits.get(p)
+			if b == null:
+				b = _cut(p)
+			if b:
+				for c in b.where.size():
+					if b.where[c] == home_slot:
+						Wreck.set_chunk(b.base + c, home_slot, 0.0, 1.0 - left, 0.8 - left)
 
 # ================================================================ loose bodies
 
 ## After something came off a loose body: whatever no longer hangs together goes its own way.
-func _come_apart(d: Debris) -> void:
+func _come_apart(d: Debris, at_once := false) -> void:
 	if d.house != self:
 		return
 	if d.count() == 0:
 		Wreck.retire(d)
+		return
+	if d.count() > 30 and not at_once:
+		if d.torn == 0.0:
+			d.torn = Wreck.now + 0.12
 		return
 	var groups := _groups(d)
 	if groups.size() < 2:
@@ -1418,6 +1649,37 @@ func shake_at(at_world: Vector3, power: float, dt: float, body: Node) -> void:
 		else:
 			_after(PackedInt32Array([p]))
 
+## Does the part hang loose at this point already: cracked there, or only standing on the floor?
+## The hook asks: it takes such a piece along, while a sound wall carries whoever hangs on it.
+func loose_at(at_world: Vector3, body: Node) -> bool:
+	var at := _where_is(body).affine_inverse() * at_world
+	var s := _slot_of(body)
+	var p := -1
+	var best := 1.0
+	for i in near(at, 1.0):
+		if role[i] == TRIM or (state[i] != CUT and slot[i] != s):
+			continue
+		var d := at.distance_to(at.clamp(box[i].position, box[i].end))
+		if d < best:
+			best = d
+			p = i
+	if p < 0:
+		return false
+	var k := kind[p]
+	if k.n < 2:
+		return role[p] == PROP or (role[p] != GLASS and wear[p] >= k.hp * 0.5)
+	var bt: Bits = bits.get(p)
+	if bt == null:
+		return false
+	var q := rest[p].affine_inverse() * at
+	var c := -1
+	best = INF
+	for i in k.n:
+		if bt.where[i] == s and q.distance_squared_to(k.mid[i]) < best:
+			best = q.distance_squared_to(k.mid[i])
+			c = i
+	return c >= 0 and bt.hurt[c] >= k.hp * CHUNK_HP * 0.35
+
 ## Pulls a chunk out towards a point. Sound concrete does not let go; cracked parts, walls, glass
 ## and furniture do.
 func rip_at(at_world: Vector3, toward: Vector3, body: Node) -> RigidBody3D:
@@ -1499,6 +1761,8 @@ func tick(dt: float) -> void:
 	if _weigh_at >= 0.0 and Wreck.now >= _weigh_at:
 		_weigh_at = -1.0
 		_weigh()
+	if not _fuse.is_empty():
+		_burn()
 	if not _strain.is_empty():
 		_strained(dt)
 	elif _haste > 1.0:
@@ -1610,95 +1874,106 @@ func supports(near_: Vector3, radius: float) -> Array[Dictionary]:
 
 const BRITTLE := 5.0           ## A whole wall or floor that lands harder than this (m/s) breaks up.
 
-## A loose body of this building was stopped at `at`. True when it ate part of itself there and
-## should go on moving.
-func crash(d: Debris, st: PhysicsDirectBodyState3D, at_world: Vector3, nrm: Vector3, vc: Vector3, speed: float) -> bool:
-	var n := d.count()
-	if n == 1 and d.parts.is_empty():
-		return false
+## A light loose body (up to a few parts) was stopped at `at_world`: walls and floors in it break up.
+func crash(d: Debris, at_world: Vector3, speed: float) -> void:
+	if d.parts.is_empty():
+		return
+	var at := d.at_rest().affine_inverse() * at_world
+	var broke := false
+	var few := d.parts.size() < 7
+	for p in d.parts.duplicate():
+		if state[p] != LOOSE or not (few or box[p].grow(0.6).has_point(at)):
+			continue
+		if role[p] == GLASS:
+			if speed > 3.0:
+				shatter(p)
+				broke = true
+		elif kind[p].n > 1 and speed > BRITTLE * randf_range(0.9, 1.3):
+			_shatter_whole(d, p, at, speed)
+			broke = true
+		if d.house == null:
+			return
+	if broke:
+		if d.count() == 0:
+			Wreck.retire(d)
+		else:
+			_come_apart(d)
+
+## What a part of a loose block takes at the block's bottom (kg) before it is crushed. A floor that
+## lies flat takes as much as the columns that stood on it.
+func holds(e: int, _d: Debris) -> float:
+	var p := e >> 6
+	if (e & 63) != 0:
+		return bears(p) * 0.6
+	if role[p] == SLAB or role[p] == BEAM:
+		return maxf(float(_floor_cap.get(level[p], 0.0)), 15000.0)
+	return bears(p)
+
+## Standing parts burst at once.
+func burst_all(list: PackedInt32Array) -> void:
+	var opened := {}
+	for p in list:
+		var b: BreakBody = storey_of.get(level[p])
+		if b and not opened.has(b):
+			opened[b] = true
+			b.open()
+	for p in list:
+		crumble(p)
+	for b: BreakBody in opened:
+		b.close()
+
+## Parts of a loose block are crushed where it touches the ground or another building: some fly out
+## as pieces, the rest is dust.
+func eat(d: Debris, list: PackedInt32Array, at_world: Vector3, nrm: Vector3, speed: float) -> void:
 	var m := d.at_rest()
 	var inv := m.affine_inverse()
 	var at := inv * at_world
-	if n == 1 or (n < 7 and speed > BRITTLE):
-		var broke := false
-		for p in d.parts.duplicate():
-			if state[p] != LOOSE:
-				continue
-			if role[p] == GLASS:
-				if speed > 3.0:
-					shatter(p)
-					broke = true
-			elif kind[p].n > 1 and speed > BRITTLE * randf_range(0.9, 1.3):
-				_shatter_whole(d, p, at, speed)
-				broke = true
-			if d.house == null:
-				return false
-		if broke:
-			if d.count() == 0:
-				Wreck.retire(d)
-			else:
-				_come_apart(d)
-		return false
-	if speed < 4.0:
-		return false
-	# A block of many parts: what touches the ground is crushed, the rest goes on.
 	var down_n := (inv.basis * -nrm).normalized()
-	var deep := clampf(speed * 0.09, 0.3, 1.3)
-	var edge := at.dot(down_n) - deep
-	var crushed := PackedInt32Array()
-	var wide := clampf(4.0 + n * 0.05 + speed * 0.4, 5.0, 22.0)
-	for p in d.parts:
-		var b := box[p]
-		var c := b.get_center()
-		var h := b.size * 0.5
-		var low := c.dot(down_n) + absf(down_n.x) * h.x + absf(down_n.y) * h.y + absf(down_n.z) * h.z
-		if low > edge and c.distance_to(at) < wide + h.length() * 0.5:
-			crushed.append(p)
-	var chunks := PackedInt32Array()
-	for e in d.bits:
-		var c := rest[e >> 6] * kind[e >> 6].mid[e & 63]
-		if c.dot(down_n) > edge - 0.4 and c.distance_to(at) < wide:
-			chunks.append(e)
-	if crushed.is_empty() and chunks.is_empty():
-		return false
-	var com := d.global_position
-	var show := 5 + Wreck.quality * 3
+	var show := 3 + Wreck.quality * 2
+	var puffs := 3
+	var many := d.count() > 40
 	d.open()
-	var whole := 0
-	for p in crushed:
-		if state[p] != LOOSE:
+	var chunks := PackedInt32Array()
+	for e in list:
+		var p := e >> 6
+		if (e & 63) != 0:
+			if state[p] == CUT and (bits[p] as Bits).where[(e & 63) - 1] == d.slot:
+				chunks.append(e - 1)
+			continue
+		if state[p] != LOOSE or slot[p] != d.slot:
 			continue
 		if _structural(p) and kind[p].n > 1 and show > 0:
 			show -= 1
 			var bt := _cut(p)
 			if bt:
-				var list := PackedInt32Array()
+				var all := PackedInt32Array()
 				for c in kind[p].n:
-					list.append(p * 64 + c)
-				_spill(d, list, at, down_n, speed, 0.45)
+					all.append(p * 64 + c)
+				_spill(d, all, at, down_n, speed, 0.45)
 				continue
 		if role[p] == GLASS:
 			shatter(p)
 		else:
-			_vanish(p, whole < 6)
-			whole += 1
+			_vanish(p, puffs > 0)
+			puffs -= 1
 	if not chunks.is_empty():
 		_spill(d, chunks, at, down_n, speed, 0.5)
 	d.close()
-	var size := clampf(crushed.size() / 9.0, 0.5, 8.0)
-	Fx.play(&"crush_ring" if n > 40 else &"floor_break", at_world, size, nrm)
-	if n > 25 and speed > 5.0:
-		Fx.play(&"collapse", at_world, clampf(d.mass / 45000.0, 1.0, 10.0), Vector3.UP)
+	Fx.play(&"crush_ring" if many else &"floor_break", at_world, clampf(list.size() / 5.0, 0.6, 6.0), nrm)
+	if many and speed > 4.5 and Wreck.now > d.boomed + 0.6:
+		d.boomed = Wreck.now
+		Fx.play(&"collapse", at_world, clampf(d.kg / 60000.0, 1.0, 10.0), Vector3.UP)
 	if d.count() == 0:
 		Wreck.retire(d)
-		return false
-	# A long block that comes down on its side breaks its back.
-	if n > 24 and speed > 5.0 and absf(down_n.y) < 0.86:
+		return
+	# A tall block that hits the ground leaning breaks its back.
+	if many and speed > 4.0 and m.basis.y.y < 0.9 and Wreck.now > d.snapped + 0.5:
+		d.snapped = Wreck.now
 		_snap(d, at)
-	if d.house == null:
-		return false
+		if d.house == null:
+			return
+	Wreck.reweigh(d)
 	_come_apart(d)
-	return d.house != null and n > 6
 
 ## A whole part in a loose body goes to pieces: groups of one to four chunks.
 func _shatter_whole(d: Debris, p: int, at: Vector3, speed: float) -> void:

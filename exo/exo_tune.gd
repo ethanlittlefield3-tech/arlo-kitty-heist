@@ -25,6 +25,8 @@ extends Resource
 @export var rise_held := 0.74
 @export var fall := 1.16
 @export var terminal := 58.0
+## Nothing, no blast and no falling house, throws the suit faster than this.
+@export var top := 80.0
 @export var air_accel := 26.0
 @export var jump := 9.8
 @export var double_jump := 11.2
@@ -55,6 +57,15 @@ extends Resource
 @export var refill_ground := 0.95
 @export var refill_air := 2.4
 @export var burst_gap := 0.12
+## The least that gives a burst. Less than a whole charge gives a smaller one.
+@export var burst_least := 0.25
+@export var burst_low := 13.0
+## Held down, the thrusters go on after this long: `burn` is the speed, one charge lasts `burn_time`.
+@export var burn_wait := 0.12
+@export var burn := 17.0
+@export var burn_up := 0.6
+@export var burn_push := 62.0
+@export var burn_time := 0.55
 
 @export_group("Grapple")
 @export var hook_range := 70.0
@@ -83,6 +94,8 @@ extends Resource
 @export_group("Plate")
 @export var plate_arc := 72.0
 @export var plate_full := 100.0
+## Points a full plate adds to a blow of the pile.
+@export var fist_back := 130.0
 @export var perfect := 0.2
 ## A blow caught in the very moment loads the pile for this long: the next click is a full ram.
 @export var gift := 1.4

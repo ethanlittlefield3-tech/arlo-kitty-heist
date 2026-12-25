@@ -21,15 +21,8 @@ static func gravity() -> float:
 
 ## The living robot that a body is a part of, or null. A part that was torn off is a loose thing,
 ## and so is one that says `for_itself`: the Landlord's supports come out without the Landlord.
-static func robot_of(n: Object) -> Node3D:
-	if not is_instance_valid(n) or n.get(&"loose") == true or n.get(&"for_itself") == true:
-		return null
-	var at := n as Node
-	while at:
-		if at.is_in_group(&"robots"):
-			return at as Node3D
-		at = at.get_parent()
-	return null
+static func robot_of(n: Variant) -> Node3D:
+	return Phys.robot_of(n)
 
 
 ## The one body to move when the whole thing has to move: a robot's core, else the body itself.
@@ -60,17 +53,6 @@ static func shove(body: Node3D, dv: Vector3) -> void:
 		Phys.push(h, dv * (h as RigidBody3D).mass, middle(h))
 	else:
 		Phys.push(h, dv * minf(Phys.mass(h), 1e6), h.global_position)
-
-
-## Wreck takes any sudden change of speed of a loose thing that touches something for a crash. This
-## one was ours: it is no crash.
-static func no_crash(rb: RigidBody3D, dv: Vector3) -> void:
-	if rb is Debris:
-		(rb as Debris).last_v += dv
-	else:
-		var seen: Dictionary = Wreck._seen_v
-		if seen.has(rb):
-			seen[rb][0] += dv
 
 
 ## A robot is told that something has taken hold of it, so that it can struggle.
@@ -223,14 +205,103 @@ static func forget_ways() -> void:
 
 # ------------------------------------------------------------ aiming
 
+## Where the pilot looks at this very tick. The drawn camera is one picture late, so a press in the
+## middle of a flick would go to what was there before; it also sways with every step.
 static func eye(exo: Node3D) -> Transform3D:
+	var head: Object = exo.get(&"eye")
+	if head and head.has_method(&"basis_now"):
+		return Transform3D(head.call(&"basis_now"), head.call(&"eye_now"))
 	var cam: Camera3D = exo.get(&"cam")
 	return cam.global_transform if cam else exo.global_transform.translated(Vector3.UP * 2.15)
 
 
-## What the exo looks at. A thin ray first; when that finds only a wall, or nothing, a fat one
-## looks for something loose or a robot close to the crosshair, so a kite can be caught.
-## `help` is how fat, in metres.
+## What a press of a gadget's button would get: the one answer for tether, puck, resonator and the
+## mark at the crosshair. What is right under the crosshair wins. When that is only a wall, a robot
+## a little beside it does (or, with `loose`, something heavy that lies there), and what was picked
+## stays picked until the view is well off it. Answers like a ray: {collider, position, normal, shape}.
+static func aim(exo: Node3D, reach := 60.0, loose := true) -> Dictionary:
+	var xf := eye(exo)
+	var look := -xf.basis.z
+	var skip: Array[RID] = []
+	if exo is CollisionObject3D:
+		skip.append((exo as CollisionObject3D).get_rid())
+	var space := exo.get_world_3d().direct_space_state
+	var ray := PhysicsRayQueryParameters3D.create(xf.origin, xf.origin + look * reach,
+			Layers.WORLD | Layers.LOOSE | Layers.ROBOTS | Layers.SHOTS, skip)
+	var hit := space.intersect_ray(ray)
+	var was: Variant = _aimed
+	_aimed = null
+	if not hit.is_empty() and moves(hit.collider):
+		_aimed = heart(hit.collider)
+		return hit
+	if is_instance_valid(was) and (loose or robot_of(was)):
+		var kept := _in_cone(space, xf, reach, AIM_KEEP, Layers.LOOSE | Layers.ROBOTS, skip).filter(func(b: Node3D) -> bool: return heart(b) == was)
+		var again := _best_seen(space, ray, look, kept)
+		if not again.is_empty():
+			_aimed = was
+			return again
+	var near := _best_seen(space, ray, look, _in_cone(space, xf, reach, AIM_ROBOT, Layers.ROBOTS, skip))
+	if near.is_empty() and loose:
+		near = _best_seen(space, ray, look, _in_cone(space, xf, reach, AIM_LOOSE, Layers.LOOSE, skip).filter(
+				func(b: Node3D) -> bool: return Phys.mass(b) >= AIM_KG))
+	if near.is_empty():
+		return hit
+	_aimed = heart(near.collider)
+	return near
+
+
+const AIM_ROBOT := 2.4         ## degrees beside the crosshair
+const AIM_LOOSE := 1.2
+const AIM_KEEP := 4.0
+const AIM_KG := 120.0          ## lighter stones do not get in the way of a wall
+
+static var _aimed: Variant     ## the heart of what was picked last
+static var _cones := {}
+
+
+## Every body whose own shape comes this near to the crosshair (degrees).
+static func _in_cone(space: PhysicsDirectSpaceState3D, xf: Transform3D, reach: float, deg: float, mask: int, skip: Array[RID]) -> Array[Node3D]:
+	var key := Vector2(reach, deg)
+	if not _cones.has(key):
+		var pts := PackedVector3Array([Vector3.ZERO])
+		var r := reach * tan(deg_to_rad(deg))
+		for i in 8:
+			pts.append(Vector3(cos(i * TAU / 8.0) * r, sin(i * TAU / 8.0) * r, -reach))
+		var cone := ConvexPolygonShape3D.new()
+		cone.points = pts
+		_cones[key] = cone
+	var q := PhysicsShapeQueryParameters3D.new()
+	q.shape = _cones[key]
+	q.transform = xf.orthonormalized()
+	q.collision_mask = mask
+	q.exclude = skip
+	var out: Array[Node3D] = []
+	for r in space.intersect_shape(q, 24):
+		var n := r.collider as Node3D
+		if n and not out.has(n):
+			out.append(n)
+	return out
+
+
+## The one nearest to the crosshair that can be seen, and the place on it nearest to the crosshair.
+static func _best_seen(space: PhysicsDirectSpaceState3D, ray: PhysicsRayQueryParameters3D, look: Vector3, list: Array) -> Dictionary:
+	var off := func(b: Node3D) -> float: return look.angle_to(b.global_position - ray.from)
+	list.sort_custom(func(a: Node3D, b: Node3D) -> bool: return off.call(a) < off.call(b))
+	var reach := ray.from.distance_to(ray.to)
+	for i in mini(list.size(), 3):
+		var body: Node3D = list[i]
+		var h := heart(body)
+		var to := ((middle(body) if body == h else body.global_position) - ray.from).normalized()
+		for k: float in [0.25, 0.5, 0.75, 1.0]:
+			ray.to = ray.from + look.slerp(to, k) * reach
+			var hit := space.intersect_ray(ray)
+			if not hit.is_empty() and is_instance_valid(hit.collider) and heart(hit.collider) == h:
+				return hit
+	return {}
+
+
+## For throwing at: a thin ray first; when that finds only a wall, or nothing, a fat one looks for
+## something loose or a robot close to the crosshair. `help` is how fat, in metres.
 static func pick(exo: Node3D, reach := 60.0, mask := Layers.WORLD | Layers.LOOSE | Layers.ROBOTS | Layers.SHOTS,
 		help := 0.9, skip: Array[RID] = []) -> Dictionary:
 	var xf := eye(exo)

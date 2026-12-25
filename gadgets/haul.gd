@@ -30,6 +30,8 @@ var length := 8.0                     ## how far out it hangs
 
 ## Hold to wind it up. The belt sets this from the pile button.
 var wind := false
+## Asked when the button is let go: does the left hand take it over? (body) -> bool
+var hand: Callable
 
 var _kg := 1000.0
 var _heft := 0.4
@@ -84,8 +86,12 @@ func begin(g: Grip) -> void:
 	took.emit(g)
 
 
-## The button was let go: throw it, or when it is still on its way, just drop it.
+## The button was let go: throw it, or when it is still on its way, just drop it. An open palm
+## takes it over instead: from the hook into the hand.
 func release() -> void:
+	if state != Is.FREE and hand.is_valid() and grip.alive() and hand.call(grip.body):
+		drop()
+		return
 	match state:
 		Is.SPIN:
 			state = Is.SEND
@@ -256,6 +262,7 @@ func _physics_process(delta: float) -> void:
 	tension = lerpf(tension, clampf(pull / 220000.0 + (0.5 if state == Is.YANK else 0.0), 0.0, 1.0), 1.0 - exp(-10.0 * delta))
 	pull_on_exo = (u * pull * 0.026).limit_length(6500.0)
 	cable.tension = pull
+	cable.bow_most = lerpf(0.15, 0.0, clampf(tension / 0.3, 0.0, 1.0))
 	if _loop:
 		_loop.level = clampf(speed / 34.0, 0.0, 1.0)
 
