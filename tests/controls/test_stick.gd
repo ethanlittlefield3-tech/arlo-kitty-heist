@@ -141,3 +141,26 @@ func _rumble() -> void:
 	up(&"pile")
 	await ticks(60)
 	check(r.high < 0.02, "and stops humming when it is let go")
+	exo.charges = 0.0
+	exo.thrust_changed.emit(0.0)
+	down(&"thrust")
+	var felt := await _felt(10)
+	up(&"thrust")
+	check(felt.x > 0.1 and felt.x < 0.3 and felt.y == 0.0, "a press with no dash left is a short, dull knock (%.2f)" % felt.x)
+	check(r.low == 0.0, "and no more than that")
+	while exo.charges < 1.0:
+		await ticks(1)
+	felt = await _felt(6)
+	check(felt.y > 0.1 and felt.x == 0.0, "the first dash that is back is a light tick (%.2f)" % felt.y)
+	while exo.charges < 2.0:
+		await ticks(1)
+	felt = await _felt(6)
+	check(felt == Vector2.ZERO, "the ones after it are not felt: there is one to use already")
+
+## The most the two motors did in so many ticks: x the heavy one, y the light one.
+func _felt(n: int) -> Vector2:
+	var most := Vector2.ZERO
+	for i in n:
+		most = most.max(Vector2(Controls.rumble.low, Controls.rumble.high))
+		await ticks(1)
+	return most

@@ -41,6 +41,15 @@ var _carry_r := ArmPose.new()
 var _carry_l := ArmPose.new()
 var _leads := {}                         ## "l", "r": what the finishing moves want of a hand
 var _grab := 0.0
+var _crowd := 0.0                        ## 1: a wall is right in front, the arms are drawn in
+var _cough := 0.0                        ## seconds the thrusters splutter: no dash was left
+var _glitch := 0.0                       ## seconds an arm of a badly hurt suit fails
+var _glitch_in := 3.0
+var _bad: ExoArm
+var _bored := 0.0                        ## seconds into what the hands do for want of anything else
+var _bored_at := 6.0                     ## how long it takes until they do
+var _doing := -1
+var _did := 0
 
 
 func _ready() -> void:
@@ -62,6 +71,8 @@ func _ready() -> void:
 	exo.landed.connect(_on_land)
 	exo.stepped.connect(_on_step)
 	exo.thrusted.connect(_on_thrust)
+	exo.thrust_refused.connect(_on_refused)
+	exo.repaired.connect(_on_repaired)
 	exo.hurt.connect(_on_hurt)
 	exo.died.connect(func() -> void:
 		quiet = 0.0
@@ -133,6 +144,8 @@ func _process(dt: float) -> void:
 	l.held_w = 0.0
 	right.think(dt)
 	left.think(dt)
+	_fail(dt)
+	_while_away(dt)
 	_on_the_world(dt)
 	if not exo.alive:
 		_limp(dt)
@@ -233,10 +246,112 @@ func _carry(dt: float) -> void:
 		var way := (exo.eye.basis_now().inverse() * exo.burst_dir)
 		a.shift(Vector3(-way.x * 0.10, -way.y * 0.12, -way.z * 0.13), Vector3(-0.12 * absf(way.z), 0.0, 0.0))
 		b.shift(Vector3(way.x * 0.10, -way.y * 0.12, -way.z * 0.15), Vector3(-0.12 * absf(way.z), 0.0, 0.0))
+	if _crowd > 0.01:
+		# A wall in front of the chest: the elbows go back.
+		a.shift(Vector3(0.015, 0.0, 0.13) * _crowd, Vector3(0.16, 0.05, 0.0) * _crowd)
+		b.shift(Vector3(0.015, 0.01, 0.13) * _crowd, Vector3(0.22, 0.10, 0.0) * _crowd)
 	# Sideways: the outer arm opens, the inner one tucks in.
 	var side := clampf(view_v.x / exo.tune.run, -1.2, 1.2)
 	a.shift(Vector3(-0.016 * side, 0.0, 0.0), Vector3(0.0, 0.0, -0.05 * side))
 	b.shift(Vector3(0.016 * side, 0.0, 0.0), Vector3(0.0, 0.0, 0.05 * side))
+
+
+## How near the next wall is, asked once a tick.
+func _physics_process(dt: float) -> void:
+	if exo == null or not exo.alive:
+		return
+	var eye := exo.eye.eye_now()
+	var f := exo.eye.forward()
+	var there := exo.ray(eye, eye + f * 1.6, Layers.WORLD)
+	var near := 0.0
+	if not there.is_empty() and exo.pile.state == PileDriver.State.READY:
+		near = 1.0 - smoothstep(0.75, 1.5, eye.distance_to(there.position))
+	_crowd = lerpf(_crowd, near, 1.0 - exp(-9.0 * dt))
+
+
+## No dash was left, and a suit that has taken too much: the arms say it before the display does.
+func _fail(dt: float) -> void:
+	if _cough > 0.0:
+		_cough -= dt
+		var k := clampf(_cough / 0.28, 0.0, 1.0) * (0.5 + 0.5 * signf(sin(_clock * 58.0)))
+		r.shiver = maxf(r.shiver, 0.010 * k)
+		l.shiver = maxf(l.shiver, 0.010 * k)
+	var worn := 1.0 - smoothstep(0.15, 0.45, exo.hull / exo.tune.hull)
+	if worn <= 0.0 or not exo.alive:
+		_glitch = 0.0
+		return
+	r.shiver = maxf(r.shiver, 0.0007 * worn)
+	l.shiver = maxf(l.shiver, 0.0009 * worn)
+	_glitch_in -= dt
+	if _glitch_in <= 0.0:
+		_glitch_in = randf_range(2.0, 5.5) * lerpf(1.6, 0.8, worn)
+		_glitch = randf_range(0.16, 0.34)
+		_bad = l if randf() < 0.65 else r
+		Fx.play(&"spark", global_transform * _bad.fore.transform * Vector3(0.0, 0.06, -0.38), 0.25 + 0.35 * worn, Vector3.UP)
+		_bad.knock(Vector3(0.01, -0.03, 0.02) * worn, Vector3(randf_range(-0.10, 0.02), 0.0, randf_range(-0.25, 0.25)) * worn, Vector3(randf_range(-0.4, 0.4), 0.0, 0.0) * worn)
+	if _glitch > 0.0:
+		# The drive cuts out for a moment, catches, cuts out.
+		_glitch -= dt
+		var off := worn * (1.0 if sin(_clock * 71.0) > -0.2 else 0.3)
+		_bad.want.shift(Vector3(0.0, -0.055, 0.02) * off, Vector3(-0.16, 0.0, 0.10) * off)
+		_bad.want.grip = lerpf(_bad.want.grip, 0.15, off * 0.7)
+		_bad.shiver = maxf(_bad.shiver, 0.006 * off)
+
+
+## Nobody asks anything of the hands: they look after themselves. Any move ends it at once.
+func _while_away(dt: float) -> void:
+	if quiet < 0.1 or exo.busy_l != &"" or exo.eye.turn_rate.length() > 1.6 or _crowd > 0.3 or speed > 0.8:
+		if _doing >= 0 and quiet >= 0.1:
+			quiet = 1.0
+		_doing = -1
+		_bored = 0.0
+		return
+	if _doing < 0:
+		if quiet < _bored_at:
+			return
+		_doing = _did % 4
+		_did += 1
+		_bored = 0.0
+		if _doing == 1:
+			right.pump()
+	_bored += dt
+	var t := _bored
+	var long: float = [2.7, 1.5, 2.2, 1.7][_doing]
+	if t >= long:
+		_doing = -1
+		quiet = 0.2
+		_bored_at = randf_range(5.0, 11.0)
+		return
+	var on := smoothstep(0.0, 0.38, t) * (1.0 - smoothstep(long - 0.45, long, t))
+	match _doing:
+		0:
+			# The left hand comes up, spreads its fingers, turns over and makes a fist.
+			var over := smoothstep(0.95, 1.45, t)
+			var fist := smoothstep(1.55, 1.75, t) * (1.0 - smoothstep(2.05, 2.25, t))
+			var open := smoothstep(0.30, 0.60, t) * (1.0 - fist)
+			l.want.mix(ArmPose.make(Vector3(0.21, -0.215, -0.66), Vector3(0.52, 0.42, lerpf(1.05, -0.35, over)), Vector3(lerpf(0.20, -0.10, over), 0.0, 0.0), lerpf(lerpf(0.34, -0.05, open), 1.0, fist), 0.9 * open, 0.3 * (1.0 - open) + fist, 0.2), on)
+			l.hz = 4.2
+			l.damp = 0.8
+		1:
+			# The right arm turns its breech up and works the hammer once.
+			r.want.shift(Vector3(-0.045, 0.045, 0.06) * on, Vector3(0.10, 0.06, 0.40) * on)
+			r.hz = 4.4
+			if t > 0.52 and t - dt <= 0.52:
+				r.knock(Vector3(0.0, -0.012, -0.030), Vector3(-0.05, 0.0, -0.06))
+				l.knock(Vector3(0.0, -0.006, 0.0))
+		2:
+			# It loosens its shoulders: both arms out and round.
+			var round_ := t / long * TAU
+			r.want.shift(Vector3(0.05 * sin(round_), 0.045 * (1.0 - cos(round_)), 0.05 * sin(round_)), Vector3(0.10 * (1.0 - cos(round_)), -0.12 * sin(round_), 0.16 * sin(round_)))
+			l.want.shift(Vector3(0.05 * sin(round_ - 0.5), 0.045 * (1.0 - cos(round_ - 0.5)), 0.05 * sin(round_ - 0.5)) * on, Vector3(0.12 * (1.0 - cos(round_ - 0.5)), -0.12 * sin(round_ - 0.5), -0.18 * sin(round_ - 0.5)) * on)
+		3:
+			# The left arm rolls the folded plate into view, lets its leaves rattle through once and
+			# turns the reel to and fro.
+			l.want.shift(Vector3(-0.055, 0.055, 0.02) * on, Vector3(0.20, 0.16, 0.62) * on)
+			l.hz = 4.4
+			if t > 0.45 and t - dt <= 0.45:
+				left.ripple()
+			left.spin(9.0 * dt * cos(t * 9.0))
 
 
 # --- on the world -------------------------------------------------------------
@@ -357,6 +472,25 @@ func _on_thrust(dir: Vector3, _n: int) -> void:
 	var way := exo.eye.basis_now().inverse() * dir
 	r.knock(Vector3(-way.x * 0.08, -way.y * 0.08, -way.z * 0.07), Vector3(way.y * -0.12 + way.z * 0.12, 0.0, way.x * -0.10))
 	l.knock(Vector3(way.x * 0.08, -way.y * 0.08, -way.z * 0.09), Vector3(way.y * -0.12 + way.z * 0.12, 0.0, way.x * 0.10))
+
+
+## Asked for a dash and there is none: the thrusters cough, and that is all.
+func _on_refused() -> void:
+	quiet = 0.0
+	_cough = 0.28
+	r.knock(Vector3(0.0, 0.010, 0.022), Vector3(0.04, 0.0, 0.02))
+	l.knock(Vector3(0.0, 0.010, 0.026), Vector3(0.05, 0.0, -0.02), Vector3(0.15, 0.0, 0.0))
+	exo.eye.push(Vector3(0.0, -0.10, 0.30), Vector3(-0.32, 0.0, 0.0))
+
+
+## Whole again: both fists close, and the arms come up firm.
+func _on_repaired() -> void:
+	if quiet < 1.0:
+		return
+	quiet = 0.0
+	_both(Vector3(-0.01, 0.045, 0.03), Vector3(0.10, 0.05, 0.0), Vector3(0.2, 0.0, 0.0))
+	r.hold.v.x += 14.0
+	l.hold.v.x += 18.0
 
 
 func _on_hurt(h: Hit) -> void:

@@ -84,7 +84,7 @@ static func make() -> CityPlan:
 	var st := PackedFloat32Array(); st.resize(LV); st.fill(H)
 	var f := CityFrame.new(&"exchange", "Union Exchange", NX, NZ, B, B, st)
 	var c := CityKit.column(H, 0.85, 0.85, &"stone", CityKit.PALE); var cs := CityKit.column(H, 0.8, 0.8, &"concrete", CityKit.WARM); var mid := CityKit.column(H, 1.3, 1.3, &"stone", CityKit.WARM)
-	var stone := CityKit.slab(B, B, &"tiles", CityKit.WARM, &"ribs"); var wood := CityKit.slab(B, B, &"wood", CityKit.PALE, &"lights"); var deck := CityKit.slab(B, B, &"concrete", CityKit.DIM, &"ribs", 0.55); var top := CityKit.slab(B, B, &"gravel", CityKit.PALE, &"bare")
+	var stone := CityKit.slab(B, B, &"tiles", CityKit.WARM, &"ribs"); var platform := CityKit.slab(B, B, &"herringbone", CityKit.WARM, &"ribs"); var wood := CityKit.slab(B, B, &"wood", CityKit.PALE, &"lights"); var deck := CityKit.slab(B, B, &"concrete", CityKit.DIM, &"ribs", 0.55); var top := CityKit.slab(B, B, &"gravel", CityKit.PALE, &"bare")
 	var girder := CityKit.beam(2 * B, 0.8, 1.4, &"concrete", CityKit.WARM)
 	var tall_glass := CityKit.glass(4.8, H * 2 - 2.1, 4, 4, CityKit.TEAL, Color(0.62, 0.60, 0.50)); var small := CityKit.glass(2.3, 3.0, 2, 3, CityKit.TEAL, Color(0.58, 0.56, 0.48))
 	var over := {}
@@ -96,7 +96,7 @@ static func make() -> CityPlan:
 			for i in NX: for k in NZ:
 				if not has_floor(i, k, l): continue
 				var also := PackedInt32Array([over[i], over[i + 1]]) if l == 4 and (k == 1 or k == 2) else PackedInt32Array()
-				f.floor_bay(i, l, k, top if l == LV else (deck if l == 2 and hall(k, l) else (stone if l <= 3 else wood)), also)
+				f.floor_bay(i, l, k, top if l == LV else (deck if l == 2 and hall(k, l) else (platform if l == 2 else (stone if l <= 3 else wood))), also)
 		if l == LV: break
 		for i in NX + 1: for k in NZ + 1:
 			if k == 2 and (l == 2 or l == 3): continue

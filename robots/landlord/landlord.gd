@@ -21,6 +21,14 @@ const STAND := 11.3            ## the deck's middle over the street
 const KNELT := 5.4
 const DECK := Vector3(11.0, 2.2, 13.0)
 const DECK_TOP := 1.1
+const BRACE := 7.0              ## seconds it holds the other supports tight after one is gone
+## What its blows take from the 100 points of the exo. The big ones are always shown 0.7 s ahead or
+## more, and never come twice within PAUSE.
+const STEP := 15.0
+const STOMP := 38.0
+const SLAM := 42.0
+const PAUSE := 1.5
+const SMALL := 18.0             ## what a big one does that comes too soon after another
 const LAMPS := 2.4              ## how bright the lamps under its house are
 const GAP := 3.0               ## from the deck to the house
 const HOUSE_AT := Vector3(0, 0, 0.6)
@@ -62,11 +70,15 @@ var _step_no := 0
 var _rest := 4.0
 var _pair := 0
 var _want := Vector3.ZERO      ## speed over the street
+var _push := 3.2               ## m/s² it gets to that speed with
+var _shove := Vector3.ZERO     ## m/s it stumbles with
+var _shove_t := 0.0
 var _yaw := 0.0
 var _yaw_to := 0.0
-var _bounce := 0.0             ## the body on its legs, metres
-var _bounce_v := 0.0
+var _yaw_v := 0.0
 var _lean := Vector2.ZERO      ## pitch, roll: from what it does now
+var _bounce := 0.0             ## in the fall: the body on its legs, metres
+var _bounce_v := 0.0
 var _lean_now := Vector2.ZERO
 var _tilt := Vector2.ZERO      ## the house on its columns
 var _tilt_v := Vector2.ZERO
@@ -81,6 +93,7 @@ var _done := 0                 ## what of the act has happened
 var _last: Array[Do] = []
 var _tripped := -99.0
 var _staggered := -99.0
+var _street := 0.0             ## the ground its feet stand on
 var _clock := 0.0
 var _waves: Array = []             ## LandlordWave, those still running or lying there
 var _blast_seen := -1
@@ -92,7 +105,11 @@ var _under := {}
 var _hums: Array[RefCounted] = []
 var _told := {}
 var _worker: Node             ## who last got a column out
+var _big_t := -99.0            ## when a big blow last landed
+var _brace := 0.0             ## seconds it still holds the other columns tight
 var _petals: Array[Node3D] = []
+## How the deck and the house answer to all of it: motion/kinds/landlord.gd.
+var weight: LandlordMotion
 
 
 func _init() -> void:
@@ -173,10 +190,20 @@ func _build() -> void:
 		p.touch_min = 2500.0
 		p.hold_accel = 5000.0
 		p.hold_spin = 4000.0
+	# Everything it can bring into the fight later hangs on it from the start, unseen.
+	for n: Node3D in LandlordWave.ready_made() + LandlordShell.ready_made() + LandlordMark.ready_made():
+		n.name = "Ready"
+		n.visible = false
+		deck.add_child(n, true)
 	house = LandlordHouse.new()
 	house.name = "House"
 	add_child(house)
 	house.put_on(tray)
+
+
+func _ready() -> void:
+	super()
+	weight = motion
 
 
 func _ready_robot() -> void:
@@ -303,6 +330,8 @@ func _finish(rest: float) -> void:
 		_last.pop_front()
 	_rest = rest * (0.65 if is_wild() else 1.0)
 	_lean = Vector2.ZERO
+	_push = 3.2
+	weight.poise()
 	for l in legs:
 		if l.state == LandlordLeg.Is.HELD:
 			l.step(Vector3(l.at.x, _ground(l.at), l.at.z), _yaw, 0.5)
@@ -312,21 +341,31 @@ func _finish(rest: float) -> void:
 func _walk(dt: float) -> void:
 	_rest -= dt
 	var lame := 4 - legs_left()
+	var waits := false                    # beside the line, for the train
+	if is_instance_valid(target) and target.get(&"alive") == false:
+		# Down. It lets him get up, and comes for him where he is then.
+		_next_act = -1
+		_rest = maxf(_rest, 2.2)
 	if is_down():
 		_want = Vector3.ZERO
 	elif _mind_train(dt):
-		_next_act = -1
-		return
+		waits = true
+		if _want.length() > 0.5:
+			_next_act = -1
+			return
 	elif is_instance_valid(target):
 		if _next_act >= 0:
 			# It knows what it wants: it stops walking and gets its feet under it first.
 			_want = _want.move_toward(Vector3.ZERO, 7.0 * dt)
-			if _steady():
-				var what := _next_act as Do
-				_next_act = -1
-				_start(what)
+			# Turning on, it would go on stepping for seconds. Only a slam has to face him.
+			if _next_act != Do.SLAM or absf(angle_difference(_yaw, _yaw_to)) < 0.6:
+				_yaw_to = _yaw
+			_start_next()
 			return
 		_steer(dt, walk_speed * (1.25 if is_wild() else 1.0) * (1.0 - 0.22 * lame))
+	if waits and _next_act >= 0:
+		_start_next()
+		return
 	_next_act = -1
 	if _rest > 0.0 or not is_instance_valid(target) or is_down() and not _steady():
 		return
@@ -354,12 +393,22 @@ func _walk(dt: float) -> void:
 		# It likes this best.
 		for i in 4:
 			can.append(Do.KICK)
+	if waits:
+		# Only what it can do without a step.
+		can = can.filter(func(d: Do) -> bool: return d in [Do.VOLLEY, Do.KICK])
 	if can.size() > 1:
 		can = can.filter(func(d: Do) -> bool: return _last.is_empty() or d != _last[-1] or d == Do.STOMP)
 	if can.is_empty():
 		_rest = 0.4
 		return
 	_next_act = can.pick_random()
+
+
+func _start_next() -> void:
+	if _steady():
+		var what := _next_act as Do
+		_next_act = -1
+		_start(what)
 
 
 func _steady() -> bool:
@@ -492,6 +541,7 @@ func _do_stomp() -> void:
 			_finish(1.0)
 			return
 		_done = 1
+		Hud.mark(_leg.foot, &"danger")
 		Fx.play(&"landlord_call", _leg.foot.global_position, 0.5)
 	var reach := core.global_transform * Vector3(_leg.home.x, 0, _leg.home.z)
 	if act_t < UP:
@@ -502,14 +552,20 @@ func _do_stomp() -> void:
 		_stomp_at = Vector3(reach.x + p.x, 0.0, reach.z + p.z)
 		_stomp_at.y = _ground(_stomp_at)
 		_leg.hold(_stomp_at + Vector3.UP * 5.0, 14.0)
-		_lean = Vector2(-0.03 * signf(_leg.home.z), 0.03 * signf(_leg.home.x))
+		# It takes its weight over to the other three.
+		_lean = -LandlordMotion.toward(_leg.home) * 0.075
+		weight.poise(0.8, 0.6, 0.25)
+		_want = core.global_basis * -Vector3(_leg.home.x, 0, _leg.home.z).normalized() * (1.1 if act_t < 0.55 else 0.0)
 	elif act_t < UP + WAIT:
-		if _done == 1:
-			_done = 2
-			Hud.mark(_leg.foot, &"danger")
+		_want = Vector3.ZERO
 	else:
 		if _leg.at.y > _stomp_at.y + 0.02:
-			_leg.hold(_stomp_at, 42.0)
+			_leg.hold(_stomp_at, 46.0, true)
+			# And throws all of it after that foot.
+			_push = 14.0
+			_want = core.global_basis * Vector3(_leg.home.x, 0, _leg.home.z).normalized() * 2.6
+			_lean = LandlordMotion.toward(_leg.home) * 0.05
+			weight.poise(1.5, 0.6)
 		elif _done < 3:
 			_done = 3
 			Hud.unmark(_leg.foot)
@@ -517,6 +573,8 @@ func _do_stomp() -> void:
 			_land(_leg, 2.2)
 			_ring(_stomp_at, 12.0, 16.0, 0.9)
 			_lean = Vector2.ZERO
+			_want = Vector3.ZERO
+			weight.poise(0.7)
 		elif act_t > UP + WAIT + 0.7:
 			_finish(2.2)
 
@@ -599,35 +657,52 @@ func _boot(way: Vector3) -> void:
 			p.remove_collision_exception_with(car)
 
 
-## Rears up on its hind legs and drops: a wave runs out through the street.
+## Ducks, rears up on its hind legs, hangs there and falls on its front feet with all it weighs:
+## a wave runs out through the street.
 func _do_slam() -> void:
-	const UP := 1.25
+	const DUCK := 0.32
+	const UP := 1.05
+	const FALL := 0.33            # seconds from the top to the street
 	var front := [legs[0], legs[1]]
 	if _done == 0:
 		_done = 1
 		Fx.play(&"landlord_call", center(), 1.0)
 		_yaw_to = atan2(core.global_position.x - target.global_position.x, core.global_position.z - target.global_position.z)
-	if act_t < UP:
-		_lean = Vector2(0.2, 0.0)
+	var ahead := -(Basis(Vector3.UP, _yaw).z)
+	if act_t < DUCK:
+		_lean = Vector2(-0.06, 0.0)
+		weight.poise(1.5, 0.7, -1.1)
+	elif act_t < UP:
+		_lean = Vector2(0.27, 0.0)
+		weight.poise(0.9, 0.72, -0.2)
+		_push = 5.0
+		_want = -ahead * (1.6 if act_t < 0.8 else 0.0)
 		for l: LandlordLeg in front:
 			var p := core.global_transform * Vector3(l.home.x, 0, l.home.z)
-			l.hold(Vector3(p.x, _ground(p) + 5.6, p.z), 9.0)
+			l.hold(Vector3(p.x, _ground(p) + 5.6, p.z), 12.0)
 	elif _done == 1:
-		_lean = Vector2(-0.05, 0.0)
+		weight.plunge(5.6)
+		_push = 30.0
+		_want = ahead * 5.0
+		var t := act_t - UP
 		var down := true
 		for l: LandlordLeg in front:
 			var g := _ground(l.at)
-			l.hold(Vector3(l.at.x, g, l.at.z), 46.0)
+			var to := Vector3(l.at.x, g, l.at.z) + ahead * (l.at.y - g) * 0.22
+			l.hold(to, 6.0 + 11.2 / (FALL * FALL) * t, true)
 			down = down and l.at.y < g + 0.05
 		if down:
 			_done = 2
+			_lean = Vector2.ZERO
+			_want = Vector3.ZERO
+			weight.poise(0.62, 0.40)
 			for l: LandlordLeg in front:
 				l.stand(l.at, _yaw)
 				_land(l, 2.6)
 			var mid: Vector3 = (front[0].at + front[1].at) * 0.5
 			Fx.play(&"landlord_slam", mid, 3.0)
-			_ring(mid, 36.0, 26.0, 1.5)
-	elif act_t > UP + 1.3:
+			_ring(mid, 36.0, SLAM, 1.5)
+	elif act_t > UP + 1.5:
 		_finish(3.0)
 
 
@@ -652,6 +727,7 @@ func _do_volley() -> void:
 		LandlordShell.shoot(self, from, to, time, house.live.storeys if house.live else ([] as Array[BreakBody]))
 		Fx.play(&"landlord_mortar", from, 1.0, Vector3.UP)
 		tube.push(Vector3.DOWN * 5000.0)
+		weight.recoil(tube)
 		_done += 1
 	elif _done > n and act_t > WARN + n * GAP_T + 1.6:
 		# From afar it mostly comes closer.
@@ -669,9 +745,11 @@ func _do_shake() -> void:
 			_told[&"shake"] = true
 			Hud.say("It will shake you off. Hook it.", 3.0)
 	if act_t < WARN:
-		_lean = Vector2(0, 0.03 * sin(act_t * 30.0))
+		_lean = Vector2(0, 0.035 * sin(act_t * 24.0))
+		weight.poise(3.0, 0.5, -0.5)
 		return
 	var t := act_t - WARN
+	weight.poise(1.5, 0.55, -0.3)
 	if t < LONG:
 		var side := 1.0 if fmod(t, 0.9) < 0.45 else -1.0
 		_lean = Vector2(0.035 * -side, 0.15 * side)
@@ -711,12 +789,14 @@ func _do_call() -> void:
 func _do_kneel() -> void:
 	if act_t > 7.5 and legs_left() > 1:
 		Fx.play(&"landlord_call", center(), 1.0)
+		weight.rise()
 		_finish(2.0)
 
 
 ## One column left, and it can't carry the house alone.
 func _do_strain() -> void:
 	_lean = Vector2(0, 0.02 * sin(act_t * 21.0))
+	weight.poise(3.0, 0.5, -0.6)
 	if int(act_t / 0.8) > _done:
 		_done += 1
 		Fx.play(&"landlord_support", tray.global_position, 1.0 + _done * 0.3)
@@ -758,34 +838,42 @@ func _move(dt: float) -> void:
 	if (Engine.get_physics_frames() % 10) == 0:
 		_mind_hobble()
 
-	# The body rides on its feet like on springs.
-	_bounce_v += (-_bounce * 60.0 - _bounce_v * 5.5) * dt
-	_bounce += _bounce_v * dt
+	# Its legs carry the deck, and it is as heavy as it looks.
 	var up := 0.0
-	var lame := Vector2.ZERO
+	var n := 0
 	for l in legs:
-		up += l.at.y if l.state == LandlordLeg.Is.STANDS else 0.0
-		if l.broken:
-			lame += Vector2(-0.075 * signf(l.home.z), -0.075 * signf(l.home.x)) * -1.0
-	var tall := KNELT if is_down() else STAND - 0.9 * (4 - legs_left()) - (0.7 if still else 0.0)
-	var y := up / 4.0 + tall + _bounce
-	_lean_now = _lean_now.lerp(_lean, 1.0 - exp(-dt * (9.0 if act == Do.SHAKE else 5.0)))
-	var lean := _lean_now + Vector2(-lame.x, lame.y)
-
-	var vy := clampf((y - core.global_position.y) * 5.0, -9.0, 5.0)
+		if l.state == LandlordLeg.Is.STANDS:
+			up += l.at.y
+			n += 1
+	if n > 0:
+		_street = lerpf(_street, up / n, 1.0 - exp(-dt * 4.0))
+	if is_down():
+		weight.buckle(Vector3.INF)
+	weight.ride(dt)
+	var want := _want
+	var push := _push
+	if _shove_t > 0.0:
+		_shove_t -= dt
+		want = _shove
+		push = 9.0
+	var vy := clampf((_street + weight.high - core.global_position.y) * 9.0 + weight.high_v, -16.0, 9.0)
 	var v := core.linear_velocity
 	var flat := Vector3(v.x, 0, v.z)
-	flat += (_want - flat).limit_length(3.2 * dt)
-	core.linear_velocity = Vector3(flat.x, move_toward(v.y, vy, 26.0 * dt), flat.z)
+	flat += (want - flat).limit_length(push * dt)
+	core.linear_velocity = Vector3(flat.x, move_toward(v.y, vy, 90.0 * dt), flat.z)
 
-	var turn := wrapf(_yaw_to - _yaw, -PI, PI)
+	# It is slow to start turning, and slow to stop.
+	var turn := 0.0
 	if not still and act in [Do.WALK, Do.SLAM]:
-		_yaw += clampf(turn, -turn_speed * dt, turn_speed * dt)
-	_turn_to(Basis(Vector3.UP, _yaw) * Basis(Vector3.RIGHT, lean.x) * Basis(Vector3.BACK, lean.y), dt)
+		turn = clampf(wrapf(_yaw_to - _yaw, -PI, PI) * 1.4, -turn_speed, turn_speed)
+	_yaw_v = move_toward(_yaw_v, turn, 0.4 * dt)
+	_yaw += _yaw_v * dt
+	var b := Basis(Vector3.UP, _yaw)
+	_turn_to(b * Basis(Vector3.RIGHT, weight.tip.x) * Basis(Vector3.BACK, weight.tip.y), dt, b * Vector3(weight.tip_v.x, _yaw_v, weight.tip_v.y), 40.0)
 	_mind_heart(dt)
 
 
-func _turn_to(b: Basis, dt: float) -> void:
+func _turn_to(b: Basis, dt: float, along := Vector3.ZERO, sharp := 9.0) -> void:
 	var q := (b.get_rotation_quaternion() * core.global_basis.get_rotation_quaternion().inverse()).normalized()
 	if q.w < 0.0:
 		q = -q
@@ -793,7 +881,7 @@ func _turn_to(b: Basis, dt: float) -> void:
 	var w := Vector3.ZERO
 	if angle > 0.0003:
 		w = Vector3(q.x, q.y, q.z).normalized() * angle * 6.0
-	core.angular_velocity += (w - core.angular_velocity).limit_length(9.0 * dt)
+	core.angular_velocity += (w + along - core.angular_velocity).limit_length(sharp * dt)
 
 
 ## Two feet at a time, crosswise, whenever the body has gone too far from them.
@@ -836,7 +924,7 @@ func _step_legs(dt: float) -> void:
 ## A foot comes down.
 func _land(l: LandlordLeg, power: float) -> void:
 	_step_no += 1
-	_bounce_v -= 0.75 * power
+	weight.trod(l, power)
 	Fx.play(&"landlord_step", l.at, power)
 	if power <= 1.0:
 		LandlordMark.leave(Game.home(), l.at, 4.6, 6.0)
@@ -868,13 +956,21 @@ func _spare(l: LandlordLeg) -> void:
 			d.y = 0.0
 			var way := d.normalized() if d.length() > 0.3 else (l.at - core.global_position).slide(Vector3.UP).normalized()
 			# A step is no attack: it hurts, but only what was aimed hurts badly.
-			_hurt(target, 34.0 if act == Do.STOMP else 14.0, l.at, way + Vector3.UP * 0.35, 6500.0)
+			_hurt(target, blow(STOMP) if act == Do.STOMP and l == _leg else STEP, l.at, way + Vector3.UP * 0.35, 6500.0)
 	elif _under.has(l):
 		_under[l] -= get_physics_process_delta_time()
 		if _under[l] <= 0.0 and not is_under:
 			_under.erase(l)
 			for p: RobotPart in [l.foot, l.shin]:
 				p.remove_collision_exception_with(target)
+
+
+## A big blow lands now: what it may take. Two of them at once would be no fight but an accident.
+func blow(points: float) -> float:
+	if _clock - _big_t < PAUSE:
+		return minf(points, SMALL)
+	_big_t = _clock
+	return points
 
 
 func _hurt(who: Node3D, points: float, at: Vector3, dir: Vector3, push_ns: float) -> void:
@@ -921,13 +1017,15 @@ func _ring(at: Vector3, far: float, points: float, power: float) -> void:
 
 
 func _mind_heart(dt: float) -> void:
-	var open := dead or is_down() or act in [Do.VOLLEY, Do.STRAIN] or supports_left() <= 2 or stun_left > 0.6
+	_brace = maxf(_brace - dt, 0.0)
+	var open := dead or is_down() or _brace > 1.0 or act in [Do.VOLLEY, Do.STRAIN] or supports_left() <= 2 or stun_left > 0.6
 	heart_open = move_toward(heart_open, 1.0 if open else 0.0, dt * 2.2)
 	heart.weak = heart_open > 0.5
 	for i in _petals.size():
 		_petals[i].rotation.x = 1.25 * smoothstep(0.0, 1.0, heart_open)
 	var beat := pow(maxf(sin(_clock * TAU * (1.6 if is_wild() else 0.9)), 0.0), 6.0)
-	glow = 0.75 + 0.65 * beat
+	# In steps: every step is sent to every part of it.
+	glow = 0.75 + snappedf(0.65 * beat, 0.05)
 	_shine.visible = heart_open > 0.05
 	_shine.light_energy = heart_open * (1.4 + 2.2 * beat)
 
@@ -954,6 +1052,7 @@ func _pose(dt: float) -> void:
 			lost += Vector2(-1.0 if i % 2 == 0 else 1.0, -1.0 if i < 2 else 1.0)
 			continue
 		left += 1
+		s.grip = 0.2 if _brace > 0.0 else 1.0
 		s.work(dt, core.goal.basis)
 		# A column on its way out carries less.
 		lost += Vector2(-1.0 if i % 2 == 0 else 1.0, -1.0 if i < 2 else 1.0) * 0.25 * s.slid
@@ -971,7 +1070,7 @@ func _pose(dt: float) -> void:
 	var lean: Vector2 = lost * [0.0, 0.085, 0.085, 0.13, 0.13][4 - left]
 	_tilt_v += ((lean - _tilt) * 7.0 - _tilt_v * 2.2) * dt
 	_tilt += _tilt_v * dt
-	var b := Basis(Vector3.RIGHT, _tilt.y) * Basis(Vector3.BACK, -_tilt.x)
+	var b := Basis(Vector3.RIGHT, _tilt.y + weight.sway.x) * Basis(Vector3.BACK, -_tilt.x + weight.sway.y)
 	# It tips over the columns that stand, so the high side does not rise.
 	var down := absf(_tilt.x) * COLUMNS.x * 0.6 + absf(_tilt.y) * COLUMNS.y * 0.6
 	var place := tray.rest
@@ -988,8 +1087,9 @@ func _lose_support(s: LandlordSupport) -> void:
 	s.set_meta(&"by", who)
 	s.break_off((way + Vector3.UP * 0.25) * s.mass * (3.0 if s.pull.length() > 18000.0 else 8.0))
 	hull -= max_hull * 0.1
-	_flash = 1.0
-	_bounce_v -= 1.2
+	# A glint, not a white robot.
+	_flash = 0.25
+	_stumble(way, 1.3)
 	var left := supports_left()
 	support_out.emit(supports.find(s), left)
 	house.corner_out(supports.find(s))
@@ -1004,8 +1104,36 @@ func _lose_support(s: LandlordSupport) -> void:
 		_finish(0.0)
 		_start(Do.STRAIN)
 		Hud.say("Its house is coming down. Get off.", 4.0)
-	elif act != Do.KNEEL:
-		stun(1.6)
+	else:
+		# It clamps down on the others, and has to open its heart for that.
+		_brace = BRACE
+		if not _told.has(&"brace"):
+			_told[&"brace"] = true
+			Hud.say("It braces the others. Its heart is open.", 3.5)
+		if act != Do.KNEEL:
+			stun(1.6)
+
+
+## Knocked off its balance: the deck lurches that way, and its feet have to catch it.
+func _stumble(way: Vector3, power: float) -> void:
+	way = way.slide(Vector3.UP).normalized()
+	weight.lurch(way, power)
+	if is_down() or act not in [Do.WALK, Do.STRAIN]:
+		return
+	_shove = way * 2.6 * power
+	_shove_t = 0.38
+	if not _steady():
+		# In the middle of a stride: what is in the air comes down where it falls.
+		for l in legs:
+			var p := l.lands() + way * 1.7 * power
+			l.thrown(Vector3(p.x, _ground(p), p.z))
+		return
+	var side := legs.filter(func(l: LandlordLeg) -> bool: return not l.broken)
+	side.sort_custom(func(a: LandlordLeg, b: LandlordLeg) -> bool:
+		return (core.global_basis * a.home).dot(way) > (core.global_basis * b.home).dot(way))
+	for i in mini(side.size(), 2):
+		var p: Vector3 = side[i].at + way * (1.9 - 0.5 * i) * power
+		side[i].step(Vector3(p.x, _ground(p), p.z), _yaw, 0.42, 0.06 + 0.5 * i)
 
 
 # --- what is done to it --------------------------------------------------------------------
@@ -1023,10 +1151,11 @@ func _part_hurt(part_hit: RobotPart, hit: Hit) -> float:
 	if hit.kind == Hit.CRUSH and not hit.by_player():
 		# What it brings down on itself is its own rubble and does little. A house that the player
 		# drops on it is another thing.
+		# A support of its own that lies about on its deck is no more than that.
 		var rubble := hit.via as Debris
 		# So does what it steps on by itself: a car under its foot is a car under its foot.
 		var trod := (part_hit.name.begins_with("foot") or part_hit.name.begins_with("shin")) and hit.via is RigidBody3D and (hit.via as RigidBody3D).mass < 6000.0
-		if (rubble and rubble.house == house.live) or _clock - _own_mess < 4.0 or trod:
+		if (rubble and rubble.house == house.live) or (hit.via is RobotPart and hit.via in parts) or _clock - _own_mess < 4.0 or trod:
 			hit.amount *= 0.12
 	# One train takes half of it at most, however its wagons and what was on them pile up.
 	var train := _the_train()
@@ -1048,6 +1177,9 @@ func _part_hurt(part_hit: RobotPart, hit: Hit) -> float:
 		else:
 			part_hit.armor = 0.05
 	else:
+		if hit.kind == Hit.SPIKE and part_hit in [core, tray]:
+			# The plates are as thick as a house: a spike anywhere is work, a spike in the right place wins.
+			hit.amount *= 0.5
 		for l in legs:
 			if part_hit == l.shin or part_hit == l.thigh:
 				_hurt_knee(l, hit)
@@ -1055,6 +1187,8 @@ func _part_hurt(part_hit: RobotPart, hit: Hit) -> float:
 					return 0.0
 	var lost := super(part_hit, hit)
 	if not dead and heavy and hit.amount > 150.0:
+		if _clock - _staggered > 7.0:
+			_stumble(hit.dir, clampf(hit.amount / 260.0, 0.6, 1.2))
 		stun(1.4)
 	return lost
 
@@ -1129,16 +1263,17 @@ func can_finish(who: Node3D) -> bool:
 
 
 ## A taut cable across its legs, or round two of them.
-func trip(_at: Vector3, _dir: Vector3, power: float) -> void:
+func trip(at: Vector3, _dir: Vector3, power: float) -> void:
 	if dead or act == Do.KNEEL or _clock - _tripped < 14.0:
 		return
 	if power < 0.35:
 		stun(1.5)
 		return
-	kneel()
+	kneel(at)
 
 
-func kneel() -> void:
+## `at` is where it was caught: that knee gives first.
+func kneel(at := Vector3.INF) -> void:
 	if dead or act == Do.KNEEL:
 		return
 	_tripped = _clock
@@ -1148,6 +1283,7 @@ func kneel() -> void:
 		return
 	_finish(0.0)
 	_start(Do.KNEEL)
+	weight.buckle(at)
 	Fx.play(&"landlord_stagger", center(), 2.0)
 	if not _told.has(&"kneel"):
 		_told[&"kneel"] = true
@@ -1210,6 +1346,7 @@ func _die(hit: Hit) -> void:
 	_want = Vector3.ZERO
 	stun_left = 0.0
 	_fall_v = 0.0
+	_lean_now = weight.tip
 	var from := hit.at if hit else core.global_position + core.global_basis.x
 	var d := core.global_transform.affine_inverse() * from
 	_fall_lean = Vector2(0.10 * signf(d.z + 0.01), 0.13 * -signf(d.x + 0.01))
@@ -1276,6 +1413,7 @@ func _physics_process(dt: float) -> void:
 	for p in parts:
 		p.goal = next if p == core else p.holder.goal * p.rest
 	_pose(dt)
+	weight.dangle(dt)
 	for p in parts.duplicate():
 		if not p.loose:
 			p.follow(dt)

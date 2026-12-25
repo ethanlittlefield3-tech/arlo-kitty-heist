@@ -5,6 +5,9 @@ extends Decal
 
 const MOST := 14
 const FADE := 3.0
+const CRACK := preload("res://robots/landlord/models/crack.png")
+const SCORCH := preload("res://robots/landlord/models/scorch.png")
+const DENTS := preload("res://robots/landlord/models/crack_normal.png")
 
 static var _all: Array[LandlordMark] = []
 
@@ -18,8 +21,8 @@ static func leave(home: Node, at: Vector3, wide: float, seconds := 14.0, burnt :
 	if _all.size() >= MOST:
 		_all.pop_front().queue_free()
 	var m := LandlordMark.new()
-	m.texture_albedo = load("res://robots/landlord/models/%s.png" % ("scorch" if burnt > 0.5 else "crack"))
-	m.texture_normal = load("res://robots/landlord/models/crack_normal.png")
+	m.texture_albedo = SCORCH if burnt > 0.5 else CRACK
+	m.texture_normal = DENTS
 	m.size = Vector3(wide, 1.0, wide)
 	m.position = at
 	m.rotation.y = randf() * TAU
@@ -30,6 +33,19 @@ static func leave(home: Node, at: Vector3, wide: float, seconds := 14.0, burnt :
 	home.add_child(m)
 	_all.append(m)
 	return m
+
+
+## Both pictures, hidden. All decals share one big picture on the card, and it is put together again
+## when one is new in it: as long as these two hang on the robot, none ever is.
+static func ready_made() -> Array[Decal]:
+	var out: Array[Decal] = []
+	for t: Texture2D in [CRACK, SCORCH]:
+		var d := Decal.new()
+		d.texture_albedo = t
+		d.texture_normal = DENTS
+		d.visible = false
+		out.append(d)
+	return out
 
 
 func _process(dt: float) -> void:
