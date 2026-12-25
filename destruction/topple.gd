@@ -392,8 +392,11 @@ func _break_up() -> void:
 			loose.append(e)
 	var m := d.at_rest()
 	var c := m * h._middle(whole, loose)
+	var lost := d.lost.duplicate()
+	var sure := d.sure
 	h._take_out(d, whole, loose)
 	var o := Wreck.loosen(h, whole, loose, m, speed_at(c) * 0.96, axis * omega * randf_range(0.85, 1.25) + _side * randf_range(-0.08, 0.08))
+	h._halved(d, o, from, lost, sure)
 	if o:
 		o.set_meta(&"by", Wreck._who(d)) if Wreck._who(d) else null
 	Fx.play(&"building_groan", c, 4.0)

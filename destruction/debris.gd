@@ -24,7 +24,8 @@ var fading := false
 var in_moving := false
 var torn := 0.0                       ## When to look whether it still hangs together (0 = no need).
 var sure := false                     ## It did hang together before it lost what is in `lost`.
-var lost := PackedInt32Array()        ## Elements that left it since somebody looked.
+var lost := PackedInt32Array()        ## Elements that left it since somebody looked. Below 0: part
+                                      ## -e / 64 - 1 is still here, but lost what it lay against.
 var topple: Topple                    ## Set while it goes over (topple.gd moves it).
 var settled := false                  ## Lies for good: a slope of floors that is not simulated.
 var rests_at := 0.0                   ## The height it came to lie at.
