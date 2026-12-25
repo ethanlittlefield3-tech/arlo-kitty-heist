@@ -59,7 +59,10 @@ var _charge := 0.0             ## what the plate has stored, a tick ago
 var _throwing: Array[Held] = []
 var _next := 0.0
 var _sent := {}                ## what was just thrown is not caught again -> seconds
-var _ghosts := {}
+var _ghosts := {}              ## let go and still going through us -> seconds
+## Who goes through whom: body -> {id at the physics server: the other}. The palm keeps this itself:
+## the engine cannot name one that is gone, and a drum may burst in the air.
+var _through := {}
 var _loop: RefCounted
 var _would: Node3D             ## what it would take now, asked every third step
 var _would_at := -9
@@ -184,6 +187,11 @@ func _stop_loop() -> void:
 func _physics_process(delta: float) -> void:
 	if not _ghosts.is_empty():
 		_harden(delta)
+	for body: Variant in _through.keys():
+		if is_instance_valid(body):
+			_let_touch(body as PhysicsBody3D, false)
+		else:
+			_through.erase(body)
 	for body: Variant in _sent.keys():
 		_sent[body] -= delta
 		if _sent[body] <= 0.0 or not is_instance_valid(body):
@@ -337,10 +345,10 @@ func _take(body: Node3D, shot: bool) -> Held:
 	if exo is PhysicsBody3D:
 		for b in GadgetKit.bodies(body):
 			_ghosts.erase(b)
-			b.add_collision_exception_with(exo)
+			_pass(b, exo as PhysicsBody3D)
 			for other in held:
 				if is_instance_valid(other.body) and other.body is PhysicsBody3D:
-					b.add_collision_exception_with(other.body)
+					_pass(b, other.body as PhysicsBody3D)
 	if held.is_empty():
 		Fx.play(&"magnet_on", _palm())
 	held.append(h)
@@ -544,6 +552,14 @@ func _free(h: Held) -> void:
 		_ghosts[b] = 0.45
 
 
+## These two go through each other from now on.
+func _pass(b: PhysicsBody3D, other: PhysicsBody3D) -> void:
+	b.add_collision_exception_with(other)
+	if not _through.has(b):
+		_through[b] = {}
+	_through[b][other.get_rid()] = other
+
+
 ## What was let go is not solid for the exo, nor for the others, until it is well away.
 func _harden(delta: float) -> void:
 	for body: Variant in _ghosts.keys():
@@ -553,6 +569,15 @@ func _harden(delta: float) -> void:
 		_ghosts[body] -= delta
 		if _ghosts[body] <= 0.0:
 			_ghosts.erase(body)
-			for other: PhysicsBody3D in (body as PhysicsBody3D).get_collision_exceptions():
-				if other == exo or other.is_in_group(&"loose"):
-					(body as PhysicsBody3D).remove_collision_exception_with(other)
+			_let_touch(body as PhysicsBody3D, true)
+
+
+## Everything it went through is solid for it again, or only what is gone meanwhile.
+func _let_touch(b: PhysicsBody3D, all: bool) -> void:
+	var friends: Dictionary = _through.get(b, {})
+	for rid: RID in friends.keys():
+		if all or not is_instance_valid(friends[rid]):
+			PhysicsServer3D.body_remove_collision_exception(b.get_rid(), rid)
+			friends.erase(rid)
+	if friends.is_empty():
+		_through.erase(b)

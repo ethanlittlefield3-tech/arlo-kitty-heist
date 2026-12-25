@@ -168,6 +168,7 @@ func _limits() -> void:
 	for b in list:
 		free_ = free_ and not b.get_collision_exceptions().has(exo)
 	check(free_, "What was dropped is solid again")
+	await _gone_friend()
 	var arm := box(Vector3(0, 1.5, -3), Vector3(0.5, 0.5, 2.2), 600.0)
 	belt.palm.take(arm)
 	await ticks(40)
@@ -176,6 +177,20 @@ func _limits() -> void:
 	await tap(&"pile")
 	check(not belt.palm.has(arm) and arm.linear_velocity.length() > 30.0, "Until the pile button throws it (%.0f m/s)" % arm.linear_velocity.length())
 	await done()
+
+
+## Pieces that flew together let go of each other later; one of them may be gone by then.
+func _gone_friend() -> void:
+	var two: Array[RigidBody3D] = [box(Vector3(-1, 0.4, -7), Vector3(0.6, 0.5, 0.6), 200.0), box(Vector3(1, 0.4, -7), Vector3(0.6, 0.5, 0.6), 200.0)]
+	await ticks(20)
+	belt.palm.take(two[0])
+	belt.palm.take(two[1])
+	await ticks(20)
+	belt.palm.drop()
+	two[0].queue_free()
+	await ticks(60)
+	check(not two[1].get_collision_exceptions().has(exo), "A dropped piece is solid again, also when the one it flew with is gone")
+	two[1].queue_free()
 
 
 ## The same hand tears doors and arms off (robots/finish): one press never does both.
