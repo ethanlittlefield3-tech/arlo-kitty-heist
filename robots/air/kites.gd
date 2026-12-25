@@ -10,7 +10,7 @@ extends Flyer
 ## A red cable is hot: it hurts whoever it touches. If the Rebound Plate takes it, the jolt runs
 ## back through the whole line.
 
-enum Mode { SOAR, RING, TRAWL, DART, STRAIN, TANGLED, DOWN, LOOSE }
+enum Doing { SOAR, RING, TRAWL, DART, STRAIN, TANGLED, DOWN, LOOSE }
 
 const COUNT := 7
 ## Metres of cable between two kites, and of trail from one kite's middle to the next: a little less
@@ -103,7 +103,7 @@ class Kite extends RobotPart:
 var kites: Array[Kite] = []
 ## cables[i] joins kites[i] and kites[i + 1]; null once it is cut.
 var cables: Array[AirCable] = []
-var mode := Mode.SOAR
+var mode := Doing.SOAR
 ## Seconds since the last change of mode, and of the step within it.
 var mode_time := 0.0
 var step := 0
@@ -128,7 +128,7 @@ var _heat_to := 0.0
 var _touch_wait := 0.0
 var _robot_wait := 0.0
 var _rest := 2.5
-var _last := Mode.SOAR
+var _last := Doing.SOAR
 var _attacking := false
 var _trail := PackedVector3Array()
 var _head := 0
@@ -276,20 +276,20 @@ func _brain(dt: float) -> void:
 	_lay_trail()
 	_watch_tangles(dt)
 	var hold := _someone_held()
-	if hold and mode != Mode.TANGLED and mode != Mode.LOOSE:
-		if mode != Mode.STRAIN:
-			_go(Mode.STRAIN)
-	elif _live.size() <= COUNT - 4 and mode in [Mode.SOAR, Mode.STRAIN, Mode.RING, Mode.TRAWL, Mode.DART]:
-		_go(Mode.DOWN)
+	if hold and mode != Doing.TANGLED and mode != Doing.LOOSE:
+		if mode != Doing.STRAIN:
+			_go(Doing.STRAIN)
+	elif _live.size() <= COUNT - 4 and mode in [Doing.SOAR, Doing.STRAIN, Doing.RING, Doing.TRAWL, Doing.DART]:
+		_go(Doing.DOWN)
 	match mode:
-		Mode.SOAR: _soar(dt)
-		Mode.RING: _ring(dt)
-		Mode.TRAWL: _trawl(dt)
-		Mode.DART: _dive(dt)
-		Mode.STRAIN: _strain(hold)
-		Mode.TANGLED: _tangled(dt)
-		Mode.DOWN: _down()
-		Mode.LOOSE: _loose(dt)
+		Doing.SOAR: _soar(dt)
+		Doing.RING: _ring(dt)
+		Doing.TRAWL: _trawl(dt)
+		Doing.DART: _dive(dt)
+		Doing.STRAIN: _strain(hold)
+		Doing.TANGLED: _tangled(dt)
+		Doing.DOWN: _down()
+		Doing.LOOSE: _loose(dt)
 	_heat = move_toward(_heat, _heat_to, dt * (1.4 if _heat_to > _heat else 3.0))
 	for c in cables:
 		if c:
@@ -298,15 +298,15 @@ func _brain(dt: float) -> void:
 		_burn_what_touches()
 
 
-func _go(to: Mode) -> void:
-	if _attacking and (to == Mode.SOAR or to == Mode.STRAIN or to == Mode.TANGLED):
+func _go(to: Doing) -> void:
+	if _attacking and (to == Doing.SOAR or to == Doing.STRAIN or to == Doing.TANGLED):
 		_attacking = false
 		attack_over()
 		_rest = randf_range(3.0, 4.6)
-	if to == Mode.SOAR and mode != Mode.SOAR:
+	if to == Doing.SOAR and mode != Doing.SOAR:
 		_refill_trail()
 		_way_time = 0.0
-	if mode == Mode.DART and is_instance_valid(_dart) and _dart.stuck > 0.0 and not _dart.pinned and to != Mode.STRAIN:
+	if mode == Doing.DART and is_instance_valid(_dart) and _dart.stuck > 0.0 and not _dart.pinned and to != Doing.STRAIN:
 		_pull_out(_dart)
 	mode = to
 	mode_time = 0.0
@@ -400,35 +400,35 @@ func _choose() -> void:
 		var far: float = here.distance_to(hit.position) if hit else 45.0
 		room.append(far)
 		least = minf(least, far)
-	var can: Array[Mode] = []
+	var can: Array[Doing] = []
 	if _live.size() >= 4 and low:
 		if least >= 9.5:
-			can.append_array([Mode.RING, Mode.RING])
+			can.append_array([Doing.RING, Doing.RING])
 		if _find_street(here, floor_y, room):
-			can.append_array([Mode.TRAWL, Mode.TRAWL])
-	can.append(Mode.DART)
-	var others := can.filter(func(m: Mode) -> bool: return m != _last)
-	var pick: Mode = (others if others else can).pick_random()
+			can.append_array([Doing.TRAWL, Doing.TRAWL])
+	can.append(Doing.DART)
+	var others := can.filter(func(m: Doing) -> bool: return m != _last)
+	var pick: Doing = (others if others else can).pick_random()
 	attack(pick)
 
 
 ## Starts an attack. The tests and free play use it too.
-func attack(what: Mode) -> void:
+func attack(what: Doing) -> void:
 	_last = what
 	_go(what)
 	var here := aim_point()
-	if what == Mode.RING:
+	if what == Doing.RING:
 		_mid = Vector3(here.x, ground_at(here), here.z)
 		_radius = 9.0
-	elif what == Mode.TRAWL and _line_far <= 0.0:
+	elif what == Doing.TRAWL and _line_far <= 0.0:
 		var room := PackedFloat32Array()
 		for i in 8:
 			var d := Vector3(cos(i * TAU / 8.0), 0.0, sin(i * TAU / 8.0))
 			var hit := Phys.ray(self, here, here + d * 45.0, Layers.WORLD | Layers.FIELD)
 			room.append(here.distance_to(hit.position) if hit else 45.0)
 		if not _find_street(here, ground_at(here), room):
-			_go(Mode.SOAR)
-	elif what == Mode.DART:
+			_go(Doing.SOAR)
+	elif what == Doing.DART:
 		_dart = _live[-1]
 		_dart_hit = false
 
@@ -556,7 +556,7 @@ func _ring(dt: float) -> void:
 			_follow_trail(16.0)
 			if out.length() < 15.0 or step_time > 4.0:
 				if not clear(lead_kite.global_position, _mid + Vector3.UP * 1.5):
-					_go(Mode.SOAR)
+					_go(Doing.SOAR)
 					return
 				_angle = atan2(out.z, out.x)
 				_spin = 1.0 if Vector3.UP.cross(out).dot(lead_kite.linear_velocity) < 0.0 else -1.0
@@ -590,7 +590,7 @@ func _ring(dt: float) -> void:
 				k.to_v = Vector3.ZERO
 				k.hurry = 2.0
 			if step_time > 2.0:
-				_go(Mode.SOAR)
+				_go(Doing.SOAR)
 			return
 	var r := absf(_radius)
 	var w := minf(16.0 / maxf(r, 1.0), sqrt(20.0 / maxf(r, 1.5)))
@@ -675,7 +675,7 @@ func _trawl(_dt: float) -> void:
 			if off.length() < 9.0 or step_time > 4.5:
 				if off.length() > 20.0:
 					_line_far = 0.0
-					_go(Mode.SOAR)
+					_go(Doing.SOAR)
 					return
 				# The end the leader is nearer to is its end.
 				_line_flip = 1.0 if off.dot(side) > 0.0 else -1.0
@@ -699,7 +699,7 @@ func _trawl(_dt: float) -> void:
 			gone = _line_run
 			if step_time > 1.5:
 				_line_far = 0.0
-				_go(Mode.SOAR)
+				_go(Doing.SOAR)
 				return
 	var n := _live.size()
 	var wide := minf(_line_left + _line_right, STEP * 0.93 * (n - 1))
@@ -727,7 +727,7 @@ func _trawl(_dt: float) -> void:
 
 func _dive(dt: float) -> void:
 	if not is_instance_valid(_dart) or not _dart.alive:
-		_go(Mode.SOAR)
+		_go(Doing.SOAR)
 		return
 	var lead_kite := _leader()
 	var here := aim_point()
@@ -744,7 +744,7 @@ func _dive(dt: float) -> void:
 				_next()
 				_take_aim()
 			elif step_time > 8.0:
-				_go(Mode.SOAR)
+				_go(Doing.SOAR)
 			return
 		1:
 			var back := (_dart.global_position - _dart_at).normalized()
@@ -782,12 +782,12 @@ func _dive(dt: float) -> void:
 					i += 1
 				if _dart.pinned:
 					# It is held for good: the others fly on, on their leash.
-					_go(Mode.SOAR)
+					_go(Doing.SOAR)
 				elif _dart.stuck <= 0.0:
 					_pull_out(_dart)
-					_go(Mode.SOAR)
+					_go(Doing.SOAR)
 			else:
-				_go(Mode.SOAR)
+				_go(Doing.SOAR)
 
 
 ## Marks the place it is going to hit. It stops, rises a little and stares at it.
@@ -906,7 +906,7 @@ func _strain(hold: bool) -> void:
 	if hold:
 		step_time = 0.0
 	elif step_time > 1.0:
-		_go(Mode.SOAR)
+		_go(Doing.SOAR)
 		return
 	var from := aim_point() if target else center() + Vector3.DOWN * 10.0
 	for k in _live:
@@ -929,7 +929,7 @@ func _watch_tangles(dt: float) -> void:
 	var puck := false
 	for k in _live:
 		puck = puck or k.in_puck
-	if not puck and _swung <= 0.0 and mode != Mode.TANGLED:
+	if not puck and _swung <= 0.0 and mode != Doing.TANGLED:
 		return
 	var knot: Array[Kite] = []
 	for k in _live:
@@ -940,11 +940,11 @@ func _watch_tangles(dt: float) -> void:
 		if near >= 2:
 			knot.append(k)
 	if knot.size() < 3:
-		if mode == Mode.TANGLED and mode_time > 0.6:
-			_go(Mode.STRAIN if _someone_held() else Mode.SOAR)
+		if mode == Doing.TANGLED and mode_time > 0.6:
+			_go(Doing.STRAIN if _someone_held() else Doing.SOAR)
 		return
-	if mode != Mode.TANGLED and mode != Mode.LOOSE:
-		_go(Mode.TANGLED)
+	if mode != Doing.TANGLED and mode != Doing.LOOSE:
+		_go(Doing.TANGLED)
 	_tangle_time += 0.2
 	Fx.play(&"kite_zap", knot.pick_random().global_position, 0.6)
 	for k in knot.duplicate():
@@ -964,7 +964,7 @@ func _tangled(_dt: float) -> void:
 		for k in _live:
 			k.apply_central_impulse((k.global_position - center()).normalized() * k.mass * 6.0)
 		_swung = 0.0
-		_go(Mode.SOAR)
+		_go(Doing.SOAR)
 
 
 ## Four of them hang dead on the cable: the rest can only just hold themselves up, and jerk at
@@ -1124,8 +1124,8 @@ func _move(dt: float) -> void:
 			_flung_time = 0.0
 	var lead_kite := _leader()
 	# While it soars or comes closer the base finds the leader's way round the buildings.
-	var free_way := (mode == Mode.SOAR or mode == Mode.LOOSE or (step == 0 and (mode == Mode.RING or mode == Mode.TRAWL or mode == Mode.DART)))
-	if mode == Mode.LOOSE and lead_kite == _dart and step in [1, 2]:
+	var free_way := (mode == Doing.SOAR or mode == Doing.LOOSE or (step == 0 and (mode == Doing.RING or mode == Doing.TRAWL or mode == Doing.DART)))
+	if mode == Doing.LOOSE and lead_kite == _dart and step in [1, 2]:
 		free_way = false
 	if free_way and lead_kite.stuck <= 0.0 and not lead_kite.pinned:
 		super(dt)
@@ -1154,7 +1154,7 @@ func _look_out(k: Kite) -> void:
 	k.wary = Vector3.ZERO
 	var v := k.linear_velocity
 	var fast := v.length()
-	if fast < 3.0 or k.freeze or k.on_hook or (k == _dart and (mode == Mode.DART or mode == Mode.LOOSE) and step == 2):
+	if fast < 3.0 or k.freeze or k.on_hook or (k == _dart and (mode == Doing.DART or mode == Doing.LOOSE) and step == 2):
 		return
 	var way := v / fast
 	k.left_eye = not k.left_eye
@@ -1291,8 +1291,8 @@ func _jolt_back() -> void:
 		k.stun(1.5)
 		Fx.play(&"kite_zap", k.global_position, 0.8)
 		_zap(k, JOLT, target, Hit.REBOUND)
-	if not _live.is_empty() and mode != Mode.LOOSE:
-		_go(Mode.SOAR)
+	if not _live.is_empty() and mode != Doing.LOOSE:
+		_go(Doing.SOAR)
 		_rest = 4.5
 
 
@@ -1406,7 +1406,7 @@ func _kite_dies(k: Kite, hit: Hit) -> void:
 			_hum[0] = Fx.loop(&"kite_loop", _first)
 		_refill_trail()
 		_way_time = 0.0
-	if _live.size() <= 2 and mode != Mode.LOOSE:
+	if _live.size() <= 2 and mode != Doing.LOOSE:
 		_cut_loose()
 
 
@@ -1422,7 +1422,7 @@ func _cut_loose() -> void:
 			_kite_dies(k, Hit.make(Hit.SPIKE, 0.0, k.global_position, Vector3.UP, Game.exo))
 			if dead:
 				return
-	_go(Mode.LOOSE)
+	_go(Doing.LOOSE)
 
 
 func _die(_hit: Hit) -> void:

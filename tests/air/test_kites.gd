@@ -48,7 +48,7 @@ func _measure() -> void:
 		if c:
 			var far := c.span() / c.length
 			if far > 1.07 and far > worst:
-				print("        stretched to %.3f in mode %s, step %d, tick %d, cable %d" % [far, Kites.Mode.keys()[k.mode], k.step, Engine.get_physics_frames(), k.cables.find(c)])
+				print("        stretched to %.3f in mode %s, step %d, tick %d, cable %d" % [far, Kites.Doing.keys()[k.mode], k.step, Engine.get_physics_frames(), k.cables.find(c)])
 			worst = maxf(worst, far)
 
 
@@ -108,7 +108,7 @@ func _grapple() -> void:
 	var far: float = q.global_position.distance_to(belt.haul.global_position)
 	near(far, belt.haul.length, 1.6, "Pulled in, that one hangs on the grapple")
 	check(on_a_leash(q), "And the others hang on it")
-	check(k.mode == Kites.Mode.STRAIN or k.mode == Kites.Mode.TANGLED, "They stop attacking and pull away")
+	check(k.mode == Kites.Doing.STRAIN or k.mode == Kites.Doing.TANGLED, "They stop attacking and pull away")
 	# Wound up and thrown at a wall.
 	var wall_ := post(Vector3(0, 10, -40), Vector3(60, 20, 4))
 	look(Vector3(0, 6, -38))
@@ -219,7 +219,7 @@ func _tangle() -> void:
 		await ticks(1)
 		if k.dead:
 			break
-		knot = knot or k.mode == Kites.Mode.TANGLED
+		knot = knot or k.mode == Kites.Doing.TANGLED
 		var wide := 0.0
 		for q in k.living():
 			wide = maxf(wide, q.global_position.distance_to(k.living()[k.living().size() / 2].global_position))
@@ -231,13 +231,13 @@ func _tangle() -> void:
 
 ## Sends the tail down and steps aside.
 func miss() -> Kites.Kite:
-	k.attack(Kites.Mode.DART)
+	k.attack(Kites.Doing.DART)
 	var t := 0
-	while k.mode == Kites.Mode.DART and k.step < 2 and t < 560:
+	while k.mode == Kites.Doing.DART and k.step < 2 and t < 560:
 		await ticks(1)
 		t += 1
 	exo.global_position += Vector3(9, 0, 4)
-	while k.mode == Kites.Mode.DART and k.step < 3 and t < 700:
+	while k.mode == Kites.Doing.DART and k.step < 3 and t < 700:
 		await ticks(1)
 		t += 1
 	return k._dart
@@ -278,7 +278,7 @@ func _plate() -> void:
 	y.add_child(s)
 	s.global_position = exo.global_position + Vector3(0, 0, 3)
 	k.set_target(s)
-	k.attack(Kites.Mode.TRAWL)
+	k.attack(Kites.Doing.TRAWL)
 	var t := 0
 	while s.hits.is_empty() and t < 700:
 		await ticks(1)
@@ -307,20 +307,20 @@ func _line_away() -> float:
 
 func _trawl() -> void:
 	await fly()
-	k.attack(Kites.Mode.TRAWL)
+	k.attack(Kites.Doing.TRAWL)
 	await ticks(60)
-	while k.mode == Kites.Mode.TRAWL:
+	while k.mode == Kites.Doing.TRAWL:
 		await ticks(1)
 	check(exo.hits.size() > 0 and exo.hits[0].kind == Hit.SHOCK, "Whoever stands still is caught by the trawl")
 	near(exo.hits[0].amount if exo.hits else 0.0, Kites.TOUCH, 0.1, "A hot cable costs 14 points")
 	exo.hits.clear()
 	exo.velocity = Vector3.ZERO
 	await ticks(120)
-	k.attack(Kites.Mode.TRAWL)
+	k.attack(Kites.Doing.TRAWL)
 	var red := -1
 	var t := 0
 	var jumped := false
-	while k.mode == Kites.Mode.TRAWL:
+	while k.mode == Kites.Doing.TRAWL:
 		await ticks(1)
 		t += 1
 		if red < 0 and k.cables[2].heat > 0.3:
@@ -336,14 +336,14 @@ func _trawl() -> void:
 
 func _ring() -> void:
 	await fly()
-	k.attack(Kites.Mode.RING)
+	k.attack(Kites.Doing.RING)
 	var t := 0
 	var hot := 0
 	var wide := 0.0
-	while k.mode == Kites.Mode.RING and k.step < 2 and t < 600:
+	while k.mode == Kites.Doing.RING and k.step < 2 and t < 600:
 		await ticks(1)
 		t += 1
-	while k.mode == Kites.Mode.RING and k.step == 2 and exo.hits.is_empty() and t < 900:
+	while k.mode == Kites.Doing.RING and k.step == 2 and exo.hits.is_empty() and t < 900:
 		await ticks(1)
 		t += 1
 		hot += 1
@@ -352,7 +352,7 @@ func _ring() -> void:
 				wide = maxf(wide, Vector2(q.global_position.x - exo.global_position.x, q.global_position.z - exo.global_position.z).length())
 	check(wide > 6.0 and wide < 13.0, "They circle the player about 9 m out (%.1f m)" % wide)
 	check(hot > 70, "From the first glow it takes more than a second until the ring can hurt (%.1f s)" % (hot / 60.0))
-	while k.mode == Kites.Mode.RING and t < 1200:
+	while k.mode == Kites.Doing.RING and t < 1200:
 		await ticks(1)
 		t += 1
 	check(exo.hits.size() > 0, "Whoever stays inside is burnt")
@@ -396,7 +396,7 @@ func _last_two() -> void:
 		if k.kites[i].alive:
 			kill(k.kites[i])
 		await ticks(3)
-	check(k.living().size() == 2 and k.mode == Kites.Mode.LOOSE, "The last two cut themselves loose")
+	check(k.living().size() == 2 and k.mode == Kites.Doing.LOOSE, "The last two cut themselves loose")
 	check(k.cables.all(func(c: Variant) -> bool: return c == null or not is_instance_valid(c) or c.is_queued_for_deletion() or not c.a.alive and not c.b.alive), "No cable holds them any more")
 	k.peaceful = false
 	var hit := false
