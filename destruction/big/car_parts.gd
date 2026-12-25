@@ -21,9 +21,55 @@ static func warm(kind: StringName) -> void:
 		cabin(kind, look)
 		door_back(kind, look, -1.0)
 		door_back(kind, look, 1.0)
+		for id: StringName in [&"door_l", &"door_r"]:
+			whole_cut(kind, id)
 	if look.has("hood"):
 		bay(kind, look)
 		hood_back(kind, look)
+		whole_cut(kind, &"hood")
+
+
+## {car, piece}: a door or the hood cut out of a car that has everything and no dent, with the room
+## behind it already in the car. Made once for a kind while the game loads: most cars are torn at new.
+static func whole_cut(kind: StringName, id: StringName) -> Dictionary:
+	var key := "cut_%s_%s" % [kind, id]
+	if not _made.has(key):
+		_made[key] = cut(MeshCut.arrays(BigCar.with_wheels(kind, CarLook.of(kind))), kind, id, true)
+	var d: Dictionary = _made[key]
+	return {"car": MeshCut.copy(d.car), "piece": MeshCut.copy(d.piece)}
+
+
+## Cuts `id` out of `car` (arrays, changed). `open`: nobody has seen what is behind it yet.
+## `dents`: what was hidden has to be as crumpled as the skin around it.
+static func cut(car: Array, kind: StringName, id: StringName, open: bool, dents: Array[Array] = []) -> Dictionary:
+	var look := CarLook.of(kind)
+	var piece: Array
+	var back: Array
+	var room: Array
+	if id == &"hood":
+		piece = cut_hood(car, look)
+		back = hood_back(kind, look)
+		if open:
+			open_up(car, look, look.hood.z0, look.hood.z1)
+			room = bay(kind, look)
+	else:
+		var s := -1.0 if id == &"door_l" else 1.0
+		piece = cut_door(car, look, s)
+		back = door_back(kind, look, s)
+		if open:
+			open_up(car, look, look.cabin.z0, look.cabin.z1)
+			room = cabin(kind, look)
+	# Both are kept for every car of the kind: a copy gets the dents.
+	if not dents.is_empty():
+		back = MeshCut.copy(back)
+		BigShape.press(back, dents)
+	MeshCut.add(piece, back)
+	if room:
+		if not dents.is_empty():
+			room = MeshCut.copy(room)
+			BigShape.press(room, dents)
+		MeshCut.add(car, room)
+	return {"car": car, "piece": piece}
 
 
 # ---------------------------------------------------------------- where
@@ -95,14 +141,15 @@ static func cut_hood(car: Array, look: Dictionary) -> Array:
 		return kind == BigShape.PAINT and n.y > 0.3 and a.y > low)
 
 
-## Takes the lid off the dark filling of a car, over a stretch of it, so that there is a room.
+## Takes the lid off the dark filling of a car, over a stretch of it, so that there is a room. The
+## filling is the first thing `CarLook` draws, so only the start of the mesh is searched.
 static func open_up(car: Array, look: Dictionary, z0: float, z1: float) -> void:
 	var y: float = look.under
 	if y < 0.0:
 		return
 	var planes: Array[Plane] = [Plane(Vector3.BACK, z1), Plane(Vector3.FORWARD, -z0)]
 	MeshCut.take(car, planes, AABB(Vector3(-2, y - 0.4, z0), Vector3(4, 0.6, z1 - z0)), func(kind: int, a: Vector3, b: Vector3, c: Vector3, n: Vector3) -> bool:
-		return kind == BigShape.TRIM and n.y > 0.5 and maxf(absf(a.x), maxf(absf(b.x), absf(c.x))) < look.wide * 0.5 - 0.2 and maxf(a.x, maxf(b.x, c.x)) > 0.4)
+		return kind == BigShape.TRIM and n.y > 0.5 and maxf(absf(a.x), maxf(absf(b.x), absf(c.x))) < look.wide * 0.5 - 0.2 and maxf(a.x, maxf(b.x, c.x)) > 0.4, 300)
 
 
 # ---------------------------------------------------------------- what was never seen

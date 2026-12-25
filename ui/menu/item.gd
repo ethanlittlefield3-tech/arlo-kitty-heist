@@ -58,6 +58,7 @@ class Slide extends MenuItem:
 	var to := 1.0
 	var step := 0.05
 	var written := Callable()        ## value -> words
+	var shown := Callable()          ## lets the player feel the new value at once
 
 	func _init(t: String, setting: StringName, a: float, b: float, s: float, words := Callable()) -> void:
 		text = t
@@ -75,11 +76,19 @@ class Slide extends MenuItem:
 	func turn(by: int, _page: MenuPage) -> void:
 		var v := clampf(snappedf(value() + step * by, step), from, to)
 		if not is_equal_approx(v, value()):
-			Settings.set_value(name, v)
+			_choose(v)
 			Sfx.ui(&"move")
 
+	func _choose(v: float) -> void:
+		if is_equal_approx(v, value()):
+			return
+		Settings.set_value(name, v)
+		if shown.is_valid():
+			shown.call()
+
 	func press(_page: MenuPage) -> void:
-		pass
+		if shown.is_valid():
+			shown.call()
 
 	func click(x: float, page: MenuPage) -> void:
 		drag(x, page)
@@ -87,7 +96,7 @@ class Slide extends MenuItem:
 	func drag(x: float, _page: MenuPage) -> void:
 		var u := (x - MenuPage.X - VALUE_X) / WIDE
 		if u > -0.12 and u < 1.12:
-			Settings.set_value(name, clampf(snappedf(lerpf(from, to, clampf(u, 0.0, 1.0)), step), from, to))
+			_choose(clampf(snappedf(lerpf(from, to, clampf(u, 0.0, 1.0)), step), from, to))
 
 	func draw(on: MenuPage, p: Vector2, a: float) -> void:
 		super(on, p, a)

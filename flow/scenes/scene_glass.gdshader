@@ -114,7 +114,7 @@ void fragment() {
 	}
 	col *= 1.0 - 0.9 * cut * cut;
 	col *= 1.0 - dark;
-	float edge = 0.1275 * bars;
+	float edge = 0.105 * bars;
 	col *= step(edge, uv.y) * step(edge, 1.0 - uv.y);
 	COLOR = vec4(col, 1.0);
 }
