@@ -10,7 +10,6 @@ const SKIN := "res://robots/landlord/landlord_skin.tres"
 static var _meshes: Dictionary[StringName, Mesh] = {}
 static var _grey: Material
 static var _cyan: Material
-static var _wave: Mesh
 
 
 func _init() -> void:
@@ -152,25 +151,3 @@ static func _box(size: Vector3, at: Vector3) -> Array:
 	var b := BoxShape3D.new()
 	b.size = size
 	return [b, Transform3D(Basis.IDENTITY, at)]
-
-
-## The wave of a slam: a low wall of dust that runs out through the street. Radius 1, height 1.
-static func wave() -> MeshInstance3D:
-	if _wave == null:
-		var c := CylinderMesh.new()
-		c.top_radius = 1.0
-		c.bottom_radius = 1.0
-		c.height = 1.0
-		c.radial_segments = 64
-		c.rings = 1
-		c.cap_top = false
-		c.cap_bottom = false
-		var mat := ShaderMaterial.new()
-		mat.shader = load("res://robots/landlord/wave.gdshader")
-		c.material = mat
-		_wave = c
-	var m := MeshInstance3D.new()
-	m.mesh = _wave
-	m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	m.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
-	return m

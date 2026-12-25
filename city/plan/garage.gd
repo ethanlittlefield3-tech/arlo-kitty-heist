@@ -23,7 +23,7 @@ static func edge(kind: int) -> StringName:
 		for i in 12: m.box(Vector3(-3.2 + i * 0.58, 2.6, 0.34), Vector3(0.10, 3.7, 0.34), 0.0)
 		m.mat(&"metal", CityKit.DARK).box(Vector3(0, 1.6, 0.2), Vector3(6.9, 0.10, 0.12), 0.0).box(Vector3(0, 3.6, 0.2), Vector3(6.9, 0.10, 0.12), 0.0)
 		m.solid(Vector3(0, 2.6, 0.34), Vector3(6.6, 3.7, 0.3))
-	return CityKit.put(m.piece(id, &"concrete", 2600.0, 100.0, Vector3i(5, 1, 1)))
+	return CityKit.put(m.piece(id, &"concrete", 2600.0, 100.0, Vector3i(5, 1, 1)), &"own")
 
 ## One twelfth of a turn of the ramp, climbing H / 12.
 static func ramp() -> StringName:
