@@ -15,6 +15,7 @@ var slim := 0.2                    ## and for the ground and the walls: it flies
 var least := 45.0                  ## points at the least
 var most := 260.0
 var t := 0.0
+var _was := Vector3.ZERO           ## its speed a tick ago, before anything touched it
 
 signal struck(on: Node, h: Hit)
 
@@ -27,13 +28,20 @@ static func start(b: RigidBody3D, who: Node3D, way: StringName) -> PieceFlight:
 	f.fat = clampf(GadgetKit.radius(b) * 0.45, 0.25, 0.7)
 	var h := GadgetKit.half(b)
 	f.slim = clampf(minf(h.x, minf(h.y, h.z)) * 0.8, 0.08, f.fat)
+	b.max_contacts_reported = maxi(b.max_contacts_reported, 2)
+	f._was = b.linear_velocity
 	b.add_child(f)
 	return f
 
 
 func _physics_process(dt: float) -> void:
 	t += dt
+	var bump := _touched()
+	if not bump.is_empty():
+		_land(bump, _was)
+		return
 	var v := body.linear_velocity
+	_was = v
 	if t > LAST or v.length() < 9.0:
 		_done()
 		return
@@ -41,6 +49,17 @@ func _physics_process(dt: float) -> void:
 	var hit := _ahead(from, v * dt * 1.15)
 	if not hit.is_empty():
 		_land(hit, v)
+
+
+## It turns as it flies: an end can come down while its middle is still high.
+func _touched() -> Dictionary:
+	var state := PhysicsServer3D.body_get_direct_state(body.get_rid())
+	if state == null or state.get_contact_count() == 0 or _was.length() < 9.0:
+		return {}
+	var on := state.get_contact_collider_object(0) as Node3D
+	if on == null or on == by:
+		return {}
+	return {on = on, at = state.get_contact_collider_position(0), normal = state.get_contact_local_normal(0), shape = state.get_contact_collider_shape(0), far = 0.0}
 
 
 func _ahead(from: Vector3, way: Vector3) -> Dictionary:

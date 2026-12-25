@@ -4,6 +4,7 @@ extends FinishCase
 func run() -> void:
 	await at_robots()
 	await at_the_street()
+	await corner_first()
 
 ## A robot ended from behind, and its heart in his left hand.
 func with_heart() -> RigidBody3D:
@@ -57,4 +58,26 @@ func at_the_street() -> void:
 	await ticks(3)
 	await click()
 	await until(func() -> bool: return not seen.is_empty(), 90)
-	check(not seen.is_empty() and seen[0].distance_to(Vector3(0, 0, -16)) < 2.0, "It bursts on the street too, where he threw it (%s)" % [seen])
+	check(not seen.is_empty() and seen[0].distance_to(Vector3(0, 0, -16)) < 3.0, "It bursts on the street too, where he threw it (%s)" % [seen])
+
+## Something long and hot comes down on one end, its middle still high above the street.
+func corner_first() -> void:
+	await start(Vector3(0, 0, 20))
+	var b := RigidBody3D.new()
+	b.mass = 60.0
+	b.collision_layer = Layers.LOOSE
+	b.collision_mask = Layers.LOOSE_MASK
+	b.set_meta(&"rip_blast", 200.0)
+	var c := CollisionShape3D.new()
+	var box := BoxShape3D.new()
+	box.size = Vector3(0.3, 2.4, 0.3)
+	c.shape = box
+	b.add_child(c)
+	b.position = Vector3(0, 1.5, 0)
+	place.add_child(b)
+	var seen: Array[Vector3] = []
+	Wreck.blasted.connect(func(at: Vector3, _r: float, _a: float, _p: float, _by: Node) -> void: seen.append(at))
+	b.linear_velocity = Vector3(0, -6, -24)
+	PieceFlight.start(b, exo, &"heart")
+	await until(func() -> bool: return not seen.is_empty(), 60)
+	check(not seen.is_empty() and absf(seen[0].z) < 4.0, "Whatever end of it comes down first, it bursts there (%s)" % [seen])

@@ -12,9 +12,10 @@ static var _ball: SphereMesh
 static var _ring: TorusMesh
 static var _cap: CylinderMesh
 static var _stub: CylinderMesh
+static var _glow: ShaderMaterial
 
 var _lamp: OmniLight3D
-var _glow: StandardMaterial3D
+var _fire: MeshInstance3D
 var _t := 0.0
 
 
@@ -62,12 +63,11 @@ func _make() -> void:
 	steel.albedo_color = Color(0.10, 0.105, 0.115)
 	steel.metallic = 0.7
 	steel.roughness = 0.42
-	_glow = StandardMaterial3D.new()
-	_glow.albedo_color = Color(0.05, 0.12, 0.13)
-	_glow.emission_enabled = true
-	_glow.emission = LIGHT
-	_glow.emission_energy_multiplier = 5.0
-	_part(_ball, _glow, Transform3D.IDENTITY)
+	if _glow == null:
+		_glow = ShaderMaterial.new()
+		_glow.shader = preload("res://robots/finish/heart_core.gdshader")
+		_glow.set_shader_parameter(&"light", LIGHT)
+	_fire = _part(_ball, _glow, Transform3D.IDENTITY)
 	for i in 3:
 		_part(_ring, steel, Transform3D(Basis(Vector3.UP, PI * i / 3.0) * Basis(Vector3.RIGHT, PI * 0.5), Vector3.ZERO))
 	_part(_cap, steel, Transform3D(Basis.IDENTITY, Vector3.UP * R * 0.95))
@@ -83,12 +83,13 @@ func _make() -> void:
 	add_child(_lamp)
 
 
-func _part(m: Mesh, mat: Material, at: Transform3D) -> void:
+func _part(m: Mesh, mat: Material, at: Transform3D) -> MeshInstance3D:
 	var n := MeshInstance3D.new()
 	n.mesh = m
 	n.material_override = mat
 	n.transform = at
 	add_child(n)
+	return n
 
 
 ## It beats, twice and a rest, a little faster than a man's.
@@ -96,5 +97,5 @@ func _process(dt: float) -> void:
 	_t += dt * 1.7
 	var k := fposmod(_t, 1.0)
 	var beat := exp(-k * 9.0) + 0.7 * exp(-absf(k - 0.28) * 16.0)
-	_glow.emission_energy_multiplier = 3.2 + 4.5 * beat
+	_fire.set_instance_shader_parameter(&"beat", beat)
 	_lamp.light_energy = 1.0 + 2.4 * beat

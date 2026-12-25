@@ -21,6 +21,7 @@ func aboard(side := Vector3(3.6, 0, 0.2)) -> void:
 
 func run() -> void:
 	await from_where()
+	await the_glass()
 	await the_end()
 
 func from_where() -> void:
@@ -37,6 +38,28 @@ func from_where() -> void:
 	look_at_point(r.heart.global_position)
 	await ticks(3)
 	check(moves.offer(&"right").is_empty(), "and not from the street, where his arms do not reach")
+
+func the_glass() -> void:
+	await aboard()
+	var skin: MeshInstance3D = null
+	for c in r.heart.get_children():
+		if skin == null and c is MeshInstance3D:
+			skin = c
+	check(BrokenBall.fits((skin.get_active_material(0) as ShaderMaterial).shader.code), "The Landlord's paint still hands over what the hole in its glass needs")
+	await click()
+	await ticks(8)
+	check(skin.material_override == null, "Its glass is whole until the pile is in it")
+	await ticks(16)
+	var gap := skin.material_override as ShaderMaterial
+	check(gap != null and gap.get_shader_parameter(&"rim") == BrokenBall.rim(), "Then there is a hole in it")
+	var core: HeartCore = null
+	for n in Game.home().get_children():
+		if n is HeartCore:
+			core = n
+	var middle := r.heart.global_transform * Vector3(0, 1.4, 0)
+	check(core != null and core.global_position.distance_to(middle) < 0.8, "and what burns in there can be seen, deep inside")
+	await until(func() -> bool: return r.dead, 150)
+	check(skin.material_override == gap, "The hole stays when it is dead")
 
 func the_end() -> void:
 	for side: Vector3 in [Vector3(3.6, 0, 0.2), Vector3(0.4, 0, -3.4)]:
