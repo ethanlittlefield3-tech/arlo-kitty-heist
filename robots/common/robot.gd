@@ -57,6 +57,7 @@ var _hooks: Dictionary[RobotPart, Array] = {}
 var _glow_sent := -1.0
 var _wreck := 0.0
 var _flash := 0.0
+var _gape: Object               # sparks and steam, as long as it stands open
 var _crash_at := -99            # physics frame it last crashed into something
 var _crash_points := 0.0
 var _wave_at := -1              # physics frame of the last wave that reached it
@@ -195,7 +196,7 @@ func _part_hurt(part: RobotPart, hit: Hit) -> float:
 		Fx.play(&"robot_part_off", part.global_position, size, hit.dir)
 		part.break_off(hit.dir * part.mass * 4.0)
 	if hit.in_opening:
-		_use_opening()
+		_use_opening(hit)
 	return lost
 
 
@@ -232,8 +233,17 @@ func is_open() -> bool:
 
 func _say_open(why: StringName, seconds: float) -> void:
 	_was_open = true
-	Fx.play(&"robot_stagger", center(), size)
+	Fx.play(&"robot_open", center(), size)
+	if _gape == null and is_instance_valid(core):
+		_gape = Fx.loop(&"robot_open", core, core.center_of_mass)
+		_gape.set(&"level", clampf(size, 0.5, 3.0))
 	opened.emit(why, seconds)
+
+
+func _stop_gaping() -> void:
+	if _gape:
+		_gape.call(&"stop")
+		_gape = null
 
 
 ## A blow of the pile, or a spike driven home: how much of it counts.
@@ -252,11 +262,12 @@ func _in_the_opening(part: RobotPart, hit: Hit, share: float) -> float:
 
 
 ## One opening, one heavy blow.
-func _use_opening() -> void:
+func _use_opening(hit: Hit) -> void:
 	open_left = 0.0
 	_down_used = is_down()
 	_was_open = false
-	Fx.play(&"robot_weak_hit", center(), 3.0)
+	_stop_gaping()
+	Fx.play(&"robot_open_hit", hit.at, size, -hit.dir)
 	Game.slowmo(0.3, 0.16)
 	closed_up.emit(true)
 
@@ -269,6 +280,7 @@ func _mind_opening(dt: float) -> void:
 		_say_open(&"down", 1.0)
 	if _was_open and not is_open():
 		_was_open = false
+		_stop_gaping()
 		closed_up.emit(false)
 
 

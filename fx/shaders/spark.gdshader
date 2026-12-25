@@ -2,6 +2,7 @@ shader_type spatial;
 render_mode unshaded, blend_add, depth_draw_never, cull_disabled, shadows_disabled, world_vertex_coords, fog_disabled;
 // A drop of glowing steel, smeared along its way: a hot thread with a soft shine round it.
 
+#include "res://fx/bank.gdshaderinc"
 varying flat vec3 tone;
 varying flat float kind;       // 0 whole, 1 it splutters
 varying flat float own;
@@ -24,6 +25,9 @@ void vertex() {
 	float hot = INSTANCE_CUSTOM.x;
 	tone = mix(vec3(1.0, 0.16, 0.03), mix(vec3(1.0, 0.42, 0.09), vec3(1.0, 0.74, 0.38), smoothstep(0.55, 1.0, hot)), smoothstep(0.05, 0.6, hot));
 	tone = mix(tone, vec3(1.0), COLOR.a) * COLOR.rgb * INSTANCE_CUSTOM.y * faint;
+	if (banks > 0) {
+		tone *= 0.15 + 0.85 * exp(-0.6 * bank_all(CAMERA_POSITION_WORLD, -to_eye / max(dist, 0.001), dist));    // light finds its way through dust
+	}
 	kind = step(2.5, INSTANCE_CUSTOM.z) * (1.0 - COLOR.a);
 	own = float(INSTANCE_ID) * 0.37;
 }

@@ -97,8 +97,11 @@ vec3 look_air(vec3 p) {
 	return mix(vec3(0.42, 0.44, 0.50) + light_sun.rgb * 0.16, all, here * step(0.05, air.a));
 }
 
+#include "res://fx/dust.gdshaderinc"
 #define LOOK_LIGHT_N(FLAT) { \
 	mat3 light_view = mat3(INV_VIEW_MATRIX); \
+	float light_dust = dust_lies((INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz, light_view * (FLAT)); \
+	if (light_dust > 0.0) { ALBEDO = mix(ALBEDO, DUST_TONE, light_dust); ROUGHNESS = mix(ROUGHNESS, 0.95, light_dust); METALLIC *= 1.0 - light_dust; } \
 	look_light((INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz, light_view * NORMAL, light_view * (FLAT), light_view * normalize(VERTEX), ROUGHNESS, IRRADIANCE, RADIANCE); }
 #define LOOK_LIGHT LOOK_LIGHT_N(NORMAL)
 #define LOOK_MIRROR_N(FLAT) { \

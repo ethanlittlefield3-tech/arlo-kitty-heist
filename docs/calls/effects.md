@@ -21,6 +21,12 @@ it is read from `collider.get_meta("surface")`, else it guesses from the groups.
 `Fx.hit` also leaves a mark: a chip, from power 0.75 a crater, from 1.8 long cracks round it. Marks ride along on what moves. `collapse` tells the dust that shade is gone.
 `Fx.clear()` takes everything out of the air and off the walls (a new start).
 
+**Big clouds.** `collapse`, `crush_ring`, `building_down`, `blast`, `rocket_blast`, `landlord_step`, `landlord_slam` and `landlord_fall` also leave a true volume of dust
+in the air: one can see into it, walk into it and stand in it. It goes by power, so a wall is not a `collapse`. It costs one pass over the part of the view it is in.
+To give a scene its own: `Fx.banks.add(foot, wide, tall, thick, seconds, way_it_runs)`, 0.2 is thick. `Fx.banks` is null without a screen.
+**What stays:** where something big fell the street, the cars and the rubble turn pale (`Fx.coat.fall(at, metres, 0..1)`), until the next `Fx.clear()`. Every material
+that ends with `LOOK_LIGHT` gets it by itself.
+
 ## 2. One call for a thing that goes on: picture + looping sound that follows a node
 
 ```gdscript
@@ -80,7 +86,8 @@ skid (steel dragged over the street: sparks and scraping, level = how hard). In 
 
 **City** train_horn, field_touch (dir = normal). Loops: city_air, field_hum, wires, birds.
 
-**Robots, all** robot_hit, robot_weak_hit, robot_blocked, robot_stagger, robot_part_off, robot_die_small, robot_die, robot_die_big, robot_alert, robot_step (power: 0.5 small, 1 Bulwark, 4 Landlord),
+**Robots, all** robot_hit, robot_weak_hit, robot_blocked, robot_stagger, robot_open (thrown out of step: power = its size) with the loop robot_open for as long as it stands
+open (level = its size, 0.5 to 3), robot_open_hit (the one heavy blow into it: power = its size), robot_part_off, robot_die_small, robot_die, robot_die_big, robot_alert, robot_step (power: 0.5 small, 1 Bulwark, 4 Landlord),
 bullet_shot, bullet_hit, bullet_pass, rocket_fire, rocket_blast, crash. Loops: robot_servo, rocket_fly, robot_burn (smoke and fire on a dying one).
 **Each** bulwark_charge, bulwark_slam, bulwark_trip; paver_lay, paver_loop; truck_loop, truck_door, truck_jam, truck_burst, crawler_loop, crawler_bite, crawler_die;
 landlord_step, landlord_call, landlord_support, landlord_stagger, landlord_slam, landlord_fall, landlord_loop; kite_loop, kite_dive, kite_zap, kite_snag; hornet_loop, hornet_spin, hornet_shot, hornet_crash;

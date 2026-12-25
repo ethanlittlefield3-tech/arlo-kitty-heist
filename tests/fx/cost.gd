@@ -20,8 +20,10 @@ func play() -> void:
 	_rid = get_viewport().get_viewport_rid()
 	RenderingServer.viewport_set_measure_render_time(_rid, true)
 	var rows: Array[Dictionary] = []
+	Quality.hold = true                   # nothing of this goes into the player's own settings
 	for level: String in ["low", "medium", "high"]:
-		Settings.set_value(&"quality", ["low", "medium", "high"].find(level))
+		Quality.level = ["low", "medium", "high"].find(level)
+		Quality.apply()
 		await _frames_of(90)
 		print("--- %s: %s at %s" % [level, RenderingServer.get_video_adapter_name(), get_viewport().size])
 		for i in SHOTS.size():
