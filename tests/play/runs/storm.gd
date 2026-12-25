@@ -30,13 +30,18 @@ func _bring_down(plan: CityPlan, share: float, rest: int) -> void:
 		feet.sort_custom(func(a: Vector3, b: Vector3) -> bool: return a.length() < b.length())
 	feet = feet.slice(0, maxi(1, ceili(feet.size() * share)))
 	var house: Object = Game.city.get(&"buildings").get(plan.id) if in_city() else null
-	put((plan.xf * plan.bounds.get_center()) * Vector3(1, 0, 1) + Vector3(plan.bounds.size.x * 0.5 + 25.0, 0.2, 0.0))
+	# Stands well back, on the side of the block's middle, and looks at it.
+	var mid := (plan.xf * plan.bounds.get_center()) * Vector3(1, 0, 1)
+	var off := (-mid if mid.length() > 30.0 else Vector3.BACK).normalized() * (25.0 + 0.5 * minf(plan.bounds.size.x, 80.0))
+	put(mid + off + Vector3.UP * 0.2, atan2(off.x, off.z))
 	clock.clear()
 	var t0 := time
 	for f in feet:
 		for y: float in [0.8, 2.4]:
 			Wreck.blast(f + Vector3.UP * y, 2.0, 700.0, 3000.0, Game.exo)
 		await ticks(6)
+	await wait(1.0)
+	await shot("storm-%s-falls" % plan.id)
 	var still := -1.0
 	while time - t0 < 60.0:
 		await ticks(30)
@@ -51,5 +56,6 @@ func _bring_down(plan: CityPlan, share: float, rest: int) -> void:
 	n.loose = get_tree().get_nodes_in_group(&"loose").size()
 	if house and house.get(&"full_kg"):
 		n.stands = snappedf(house.stands_kg / house.full_kg, 0.01)
+	Game.exo.eye.pitch = 0.12
 	await shot("storm-%s" % plan.id)
 	result(still > 0.0, "What fell of the %s lies still again" % plan.id, n)

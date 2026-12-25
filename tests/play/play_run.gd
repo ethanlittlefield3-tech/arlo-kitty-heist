@@ -60,6 +60,7 @@ func _ready() -> void:
 		finish()
 		return
 	numbers.load_ms = Time.get_ticks_msec() - t0
+	RenderingServer.render_loop_enabled = Game.headless or title == "tour"
 	clock.clear()
 	time = 0.0
 	await play()
@@ -87,6 +88,7 @@ func finish() -> void:
 	if _done:
 		return
 	_done = true
+	RenderingServer.render_loop_enabled = true
 	bot.rest()
 	var report := {
 		"run": title, "seed": int(rng.seed), "part": "%d/%d" % [part + 1, parts], "args": Game.args, "played": snappedf(time, 0.1),
@@ -194,5 +196,8 @@ func spot_for(kind: StringName) -> Vector3:
 func shot(name_of: String) -> void:
 	if Game.headless:
 		return
-	await RenderingServer.frame_post_draw
+	RenderingServer.render_loop_enabled = true
+	for i in 3:
+		await RenderingServer.frame_post_draw
 	get_viewport().get_texture().get_image().save_jpg(out_dir.path_join(name_of + ".jpg"), 0.88)
+	RenderingServer.render_loop_enabled = false      # software drawing takes half a second a picture
