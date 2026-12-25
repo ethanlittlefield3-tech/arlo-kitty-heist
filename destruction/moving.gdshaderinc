@@ -71,7 +71,7 @@ vec2 wreck_move(inout vec3 v, inout vec3 n, inout vec3 tg, inout vec3 bn, mat4 m
 		n = wreck_rotate(n, a, b, c);
 		tg = wreck_rotate(tg, a, b, c);
 		bn = wreck_rotate(bn, a, b, c);
-		crack = max(crack, clamp(did.x * 1.8 - rnd, 0.0, 1.0));       // one piece has much of it, the next one little
+		crack = max(crack, clamp(did.x * 1.1 - rnd * 0.7, 0.0, 0.5));  // one piece has much of it, the next one none
 		dark = max(dark, did.z);
 	}
 	if (dark < 0.9 && max(max(dark, shake), crack) > 0.02) {

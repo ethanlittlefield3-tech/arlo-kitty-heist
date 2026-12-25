@@ -827,6 +827,7 @@ func forget(h: Breakable) -> void:
 		var b: Breakable.Bits = h.bits[p]
 		_drop_cut(h.kind[p], b.row, b.base)
 	h.bits.clear()
+	_tears = _tears.filter(func(e: Array) -> bool: return is_instance_valid(e[0]) and e[0] != h)
 	for p: int in h.torn:
 		drop_torn(h.kind[p], h.torn[p][1])
 	h.torn.clear()
