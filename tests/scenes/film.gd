@@ -78,8 +78,8 @@ func _hurry() -> void:
 	if not s is Scenes:
 		return
 	if s.now:
-		if s.now.name() != _which and s._t > s.now.hold + 0.1 and (_which != "ending" or s.now.name() != "landlord_falls" or s._t > 2.4):
-			s._skip = true
+		if s.now.name() != _which and s._t > s.now.hold + 0.1 and s.now.name() != "landlord_falls":
+			s._skip = true                     # the fall plays to its end: its dust is in the ending
 		return
 	var boss: Landlord
 	for r in Game.robots():
