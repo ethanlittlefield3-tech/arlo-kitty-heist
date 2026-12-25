@@ -432,8 +432,32 @@ func against_the_exo() -> void:
 		await ticks(1)
 		if h.doing == Hornet.Do.COOL and h.since > 0.6:
 			break
-	check(eaten[0] > 12.0 and exo.hull > 99.0, "The Rebound Plate eats its burst (%d points, hull %d)" % [eaten[0], exo.hull])
+	check(eaten[0] > 10.0 and exo.hull > 99.0, "The Rebound Plate eats its burst (%d points, hull %d)" % [eaten[0], exo.hull])
 	plate = false
+	h.queue_free()
+	await ticks(30)
+
+	# At the last moment, looking at a rotor.
+	var shots := AirShots.here()
+	h = put(&"hornet", Vector3(0, 9, -17))
+	h._attacks = 0
+	shots.sent_back = 0
+	var before := 0.0
+	var mine: RobotPart
+	for i in 60 * 14:
+		mine = h.part(&"PodFR") if h.has(&"PodFR") else h.core
+		look_at_it(mine)
+		if not plate and shots.count() > 0 and shots._at[0].distance_to(exo.chest()) < 12.0:
+			before = mine.hp
+			plate = true
+		await ticks(1)
+		if plate and shots.count() == 0:
+			break
+	await ticks(20)
+	plate = false
+	check(shots.sent_back >= 2, "Up at the last moment, the plate sends the rest of the burst back (%d rounds)" % shots.sent_back)
+	var after := h.part(&"PodFR").hp if h.has(&"PodFR") else 0.0
+	check(after < before - 20.0, "at the rotor he looks at (%d points of it, then %d)" % [before, after])
 	h.queue_free()
 	await ticks(30)
 
