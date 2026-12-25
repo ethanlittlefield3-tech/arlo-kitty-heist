@@ -724,14 +724,19 @@ func _ring(dt: float) -> void:
 				_next()
 				_heat_to = 0.0
 		4:
-			# In its own way for a moment.
+			# Pulled up inside the room the ring had, then in its own way for a moment.
 			for i in n:
 				var k := _live[i]
-				k.push01 = 0.62
-				k.to = k.global_position + Vector3(sin(_clock * 2.0 + k.phase), 1.2 + sin(_clock * 3.0 + k.phase * 2.0), cos(_clock * 1.7 + k.phase))
 				k.to_v = Vector3.ZERO
+				if step_time < 0.6:
+					k.push01 = 1.5
+					k.hurry = 8.0
+					k.to = k.global_position
+					continue
+				k.push01 = 0.62
 				k.hurry = 2.0
-			if step_time > 2.0:
+				k.to = k.global_position + Vector3(sin(_clock * 2.0 + k.phase), 1.2 + sin(_clock * 3.0 + k.phase * 2.0), cos(_clock * 1.7 + k.phase))
+			if step_time > 2.3:
 				_go(Doing.SOAR)
 			return
 	var r := absf(_radius)
@@ -1498,8 +1503,9 @@ func _part_hit(part_: RobotPart, other: Node3D, impulse: float, at: Vector3, spe
 		brushes += 1
 	if other.is_in_group(&"loose"):
 		return
-	# One that is in control has its own wings under it; swung, thrown or limp it takes it all.
-	var slam := pow(maxf(speed - 7.0, 0.0), 2.0) * 0.4 if _helpless(k) else pow(maxf(speed - 12.0, 0.0), 2.0) * 0.25
+	# One that is in control has its own wings under it, and does not kill itself in one go; swung,
+	# thrown or limp it takes it all.
+	var slam := pow(maxf(speed - 7.0, 0.0), 2.0) * 0.4 if _helpless(k) else minf(pow(maxf(speed - 12.0, 0.0), 2.0) * 0.25, 14.0)
 	if slam < 1.0:
 		return
 	# The whole chain is the player's doing while it is swung or has just been thrown.
