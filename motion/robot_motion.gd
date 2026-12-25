@@ -9,7 +9,8 @@ extends RefCounted
 ## place and speed are never touched, so nothing here changes the rules.
 ##
 ## Every robot has one: `robot.motion`. What a kind does differently is in
-## `motion/kinds/<class name in snake_case>.gd`, which fills in `_setup`.
+## `motion/kinds/<class name in snake_case>.gd`, which fills in `_setup`. A kind without a file of
+## its own takes that of the class it extends (`vehicle.gd` for everything on tracks or wheels).
 
 # ------------------------------------------------------------ numbers of its kind
 
@@ -34,6 +35,9 @@ var body_most := 0.22        # metres, times the robot's size
 var body_tilt := 0.20        # radians
 ## Falls over when it dies. False: it comes apart where it is.
 var falls := true
+## It stands on tracks or wheels: it does not fall over like a tree, it is thrown up by what bursts
+## inside it and comes down on its belly.
+var rolls := false
 
 # ------------------------------------------------------------ how it is doing
 
@@ -102,6 +106,8 @@ class Joint extends RefCounted:
 	var gaze := 0.0
 	## How far it hangs down when the power is gone, 0..1.
 	var hangs := 1.0
+	## A flap or a fork turns about this and nothing else, in the robot's axes. ZERO: every way.
+	var hinge := Vector3.ZERO
 	var hz := 3.0
 	var damp := 0.32
 	var arm := Vector3.ZERO        # from its joint to its middle, in its own space
@@ -136,12 +142,18 @@ class Bob extends RefCounted:
 
 # ------------------------------------------------------------ making one
 
-## The one for this robot: its kind's own, or the plain one.
+## The one for this robot: its kind's own, that of what its kind is made from, or the plain one.
 static func of(r: Robot) -> RobotMotion:
+	var m: RobotMotion
 	var script := r.get_script() as Script
-	var called := String(script.get_global_name()).to_snake_case() if script else ""
-	var path := "res://motion/kinds/%s.gd" % called
-	var m: RobotMotion = (load(path) as GDScript).new() if called != "" and ResourceLoader.exists(path) else RobotMotion.new()
+	while script and m == null:
+		var called := String(script.get_global_name()).to_snake_case()
+		var path := "res://motion/kinds/%s.gd" % called
+		if called != "" and ResourceLoader.exists(path):
+			m = (load(path) as GDScript).new()
+		script = script.get_base_script()
+	if m == null:
+		m = RobotMotion.new()
 	m._take(r)
 	return m
 
@@ -527,6 +539,9 @@ func _swing(j: Joint, g: Transform3D, b: Basis, mid: Vector3, felt: Vector3, gon
 	var d := j.r - to
 	j.r = to + d * k.x + j.rv * k.y
 	j.rv = d * k.z + j.rv * k.w
+	if j.hinge != Vector3.ZERO:
+		j.r = j.hinge * j.r.dot(j.hinge)
+		j.rv = j.hinge * j.rv.dot(j.hinge)
 	if j.r.length_squared() > most * most:
 		j.r = j.r.limit_length(most)      # against its stop: it bounces a little
 		j.rv *= -0.25
