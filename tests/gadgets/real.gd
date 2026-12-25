@@ -7,9 +7,12 @@ extends ExoCase
 const BUTTONS := [&"jump", &"thrust", &"grapple", &"pile", &"plate"]
 
 var belt: GadgetBelt
+var caught: PlayCatch
 
 
 func start(at := Vector3.ZERO, yaw := 0.0) -> void:
+	caught = PlayCatch.new()
+	OS.add_logger(caught)
 	for a: StringName in [&"tether", &"puck", &"resonator", &"palm", &"plate", &"pile", &"grapple", &"guard"]:
 		if InputMap.has_action(a):
 			Input.action_release(a)
@@ -63,3 +66,9 @@ func all_done() -> void:
 		place.queue_free()
 		place = null
 	await ticks(3)
+	if caught:
+		OS.remove_logger(caught)
+		for e: Dictionary in caught.list():
+			if e.kind != "warning":
+				check(false, "No error: %s (%s) %d times" % [e.text, e.where, e.count])
+		caught = null
