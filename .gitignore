@@ -1,4 +1,9 @@
-node_modules/
-dist/
+.godot/
+.cache/
+tools/
+build/
 tests/out/
-.env*
+*.translation
+/android/
+*.blend1
+__pycache__/
