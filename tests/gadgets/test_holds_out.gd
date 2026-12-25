@@ -167,6 +167,7 @@ func _on_a_leash() -> void:
 func _at_the_end_of_it() -> void:
 	var r: Variant = await _hooked(0.0)
 	_make_it_weigh(r, 720.0)
+	r.react._bared = INF         # only what the cable does here, not what it does about the cable
 	post(Vector3(16, 5, -18), Vector3(2, 10, 10))
 	look(r.center())
 	await tap(&"tether")
@@ -180,7 +181,7 @@ func _at_the_end_of_it() -> void:
 	l.cable.rest = l.cable.gap() + 2.0
 	await ticks(30)
 	l.tight.clear()
-	r.open_left = 0.0            # it has torn at the cable once: that opening is over
+	r.open_left = 0.0            # as if the winch had never got hold of it
 	r.walk = Vector3(-9, 0, 0)
 	while l.cable.tension < 5000.0 and r.center().x > -8.0:
 		await ticks(1)
