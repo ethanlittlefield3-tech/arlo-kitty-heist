@@ -1,6 +1,7 @@
 """The streets, drawn from above: 260 x 260 m, north up. Same numbers as city/plan/layout.gd.
 ground_marks: R white paint, G yellow paint, B tar, patches, tyre marks. ground_kind: R dirt, G puddles, B worn concrete."""
-import sys, math, numpy as np
+import os, sys, math, numpy as np
+os.environ['N'] = '1024'
 from PIL import Image, ImageDraw, ImageFont, ImageFilter
 sys.argv, OUT = [sys.argv[0], '/tmp'], sys.argv[1]
 import textures as T

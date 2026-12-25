@@ -31,11 +31,15 @@ var _was_w := Vector3.ZERO
 var _touched := {}            # instance id -> tick
 var _todo: Array[Dictionary] = []
 var _groaned := 0
+var _shared_look: StringName = &""
+static var _shared := {}
 
 
-static func make(some: Array[BigPart], stands: bool, a_way: StringName = &"") -> BigBody:
+## `look`: bodies with the same name look the same, and share one mesh.
+static func make(some: Array[BigPart], stands: bool, a_way: StringName = &"", look: StringName = &"") -> BigBody:
 	var b := BigBody.new()
 	b.way = a_way
+	b._shared_look = look
 	b.take_parts(some)
 	if stands:
 		b.stand()
@@ -70,12 +74,16 @@ func _ready() -> void:
 
 # ---------------------------------------------------------------- being put together
 
-func take_parts(some: Array[BigPart]) -> void:
+## `by_part`: drawn part by part. Making one mesh of them in the middle of a fall would cost a hitch.
+func take_parts(some: Array[BigPart], by_part := false) -> void:
 	for p in some:
 		parts.append(p)
 		p.holder = weakref(self)
 		_add_shapes(p)
-	_draw_whole()
+	if by_part:
+		_draw_each()
+	else:
+		_draw_whole()
 	_weigh()
 
 
@@ -93,7 +101,15 @@ func _add_shapes(p: BigPart) -> void:
 ## One mesh for the whole thing as long as it is whole: one draw call.
 func _draw_whole() -> void:
 	_whole = MeshInstance3D.new()
-	_whole.mesh = BigShape.merged(parts)
+	if parts.size() == 1:
+		_whole.mesh = parts[0].mesh
+		_whole.transform = parts[0].xf
+	elif _shared_look != &"":
+		if not _shared.has(_shared_look):
+			_shared[_shared_look] = BigShape.merged(parts)
+		_whole.mesh = _shared[_shared_look]
+	else:
+		_whole.mesh = BigShape.merged(parts)
 	add_child(_whole)
 
 
@@ -103,6 +119,10 @@ func _draw_parts() -> void:
 		return
 	_whole.queue_free()
 	_whole = null
+	_draw_each()
+
+
+func _draw_each() -> void:
 	for p in parts:
 		if p.mesh:
 			var m := MeshInstance3D.new()
@@ -372,7 +392,7 @@ func _new_piece(g: Array[BigPart], v: Vector3, w: Vector3, clear := 0.5) -> BigB
 	b.crash_scale = crash_scale if kg > 4000.0 else 1.0
 	b.max_contacts_reported = 16 if kg > 8000.0 else 8
 	b.tough = tough
-	b.take_parts(g)
+	b.take_parts(g, g.size() > 1)
 	if has_meta(&"by"):
 		b.set_meta(&"by", get_meta(&"by"))
 	b.transform = Transform3D(global_basis, global_transform * mid)
@@ -444,6 +464,12 @@ func _groups(some: Array[BigPart]) -> Array:
 func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 	if standing:
 		return
+	if not is_physics_processing():
+		# Woken by code (a tether, a puck, a hook): `sleeping_state_changed` never says that, and
+		# without this a parked car that is pulled into something would do no harm at all.
+		set_physics_process(true)
+		_was_v = state.linear_velocity
+		_was_w = state.angular_velocity
 	var c := state.get_contact_count()
 	var now := Engine.get_physics_frames()
 	for i in c:

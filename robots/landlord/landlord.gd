@@ -40,6 +40,7 @@ var house: LandlordHouse
 var path := LandlordPath.new()
 
 var act := Do.WALK
+var _burst := 0.0               ## seconds since the house came down on the heart
 var _shine: OmniLight3D        ## what the open heart throws on the deck
 var _next_act := -1            ## what it will do once it stands
 var _perch_t := 0.0
@@ -74,7 +75,7 @@ var _last: Array[Do] = []
 var _tripped := -99.0
 var _staggered := -99.0
 var _clock := 0.0
-var _waves: Array[Dictionary] = []
+var _waves: Array = []             ## LandlordWave, those still running or lying there
 var _blast_seen := -1
 var _falling := -1.0
 var _fall_v := 0.0
@@ -603,7 +604,6 @@ func _move(dt: float) -> void:
 	if still:
 		_want = Vector3.ZERO
 	_step_legs(dt)
-	_run_waves(dt)
 	_smash()
 	if (Engine.get_physics_frames() % 10) == 0:
 		_mind_hobble()
@@ -688,6 +688,8 @@ func _land(l: LandlordLeg, power: float) -> void:
 	_step_no += 1
 	_bounce_v -= 0.75 * power
 	Fx.play(&"landlord_step", l.at, power)
+	if power <= 1.0:
+		LandlordMark.leave(Game.home(), l.at, 4.6, 6.0)
 	var box := Transform3D(Basis(Vector3.UP, l.yaw), l.at + Vector3.UP * 1.0)
 	_crush(Vector3(3.0, 2.6, 3.4), box, 500.0 * power, Vector3.DOWN * 12.0)
 	# Loose things that were not flattened are thrown out sideways.
@@ -698,8 +700,8 @@ func _land(l: LandlordLeg, power: float) -> void:
 	if is_instance_valid(target) and power <= 1.0:
 		var d := target.global_position - l.at
 		d.y = 0.0
-		if d.length() < 6.0 and target.global_position.y < l.at.y + 1.5:
-			_hurt(target, 6.0, l.at, d.normalized() + Vector3.UP * 0.6, 2200.0)
+		if d.length() < 5.0 and target.global_position.y < l.at.y + 1.0:
+			_hurt(target, 3.0, l.at, d.normalized() + Vector3.UP * 0.6, 2200.0)
 
 
 ## Nobody is pushed through the street: whoever is under a foot is hurt and thrown clear.
@@ -715,7 +717,8 @@ func _spare(l: LandlordLeg) -> void:
 				p.add_collision_exception_with(target)
 			d.y = 0.0
 			var way := d.normalized() if d.length() > 0.3 else (l.at - core.global_position).slide(Vector3.UP).normalized()
-			_hurt(target, 34.0 if act == Do.STOMP else 22.0, l.at, way + Vector3.UP * 0.35, 6500.0)
+			# A step is no attack: it hurts, but only what was aimed hurts badly.
+			_hurt(target, 34.0 if act == Do.STOMP else 14.0, l.at, way + Vector3.UP * 0.35, 6500.0)
 	elif _under.has(l):
 		_under[l] -= get_physics_process_delta_time()
 		if _under[l] <= 0.0 and not is_under:
@@ -760,37 +763,8 @@ func _smash() -> void:
 
 
 func _ring(at: Vector3, far: float, points: float, power: float) -> void:
-	var w := {at = at, r = 2.0, far = far, points = points, hit = false, look = LandlordLook.wave(), power = power, dust = 0.0}
-	Game.home().add_child(w.look)
-	w.look.global_position = at + Vector3.UP * 0.1
-	_waves.append(w)
-
-
-func _run_waves(dt: float) -> void:
-	for w in _waves.duplicate():
-		var before: float = w.r
-		w.r += 27.0 * dt
-		var k := clampf(1.0 - w.r / w.far, 0.0, 1.0)
-		if is_instance_valid(w.look):
-			w.look.scale = Vector3(w.r, 1.4 * w.power * sqrt(k) + 0.05, w.r)
-			w.look.set_instance_shader_parameter(&"fade", k)
-		w.dust += w.r - before
-		if w.dust > 4.0:
-			w.dust = 0.0
-			for i in 6:
-				var a := randf() * TAU
-				Fx.hit(w.at + Vector3(cos(a), 0, sin(a)) * w.r, Vector3.UP, 0.6 * k, &"asphalt")
-		if not w.hit and is_instance_valid(target):
-			var d: Vector3 = target.global_position - w.at
-			var up := d.y
-			d.y = 0.0
-			if d.length() < w.r and d.length() >= before - 1.0 and up < 1.3 and up > -2.0:
-				w.hit = true
-				_hurt(target, w.points * (0.5 + 0.5 * k), target.global_position - d.normalized(), d.normalized() + Vector3.UP * 0.9, 4200.0 * w.power * (0.4 + 0.6 * k))
-		if w.r >= w.far:
-			if is_instance_valid(w.look):
-				w.look.queue_free()
-			_waves.erase(w)
+	_waves = _waves.filter(func(w: Variant) -> bool: return is_instance_valid(w))
+	_waves.append(LandlordWave.start(self, at, far, points, power))
 
 
 # --- the heart and the house ---------------------------------------------------------------
@@ -1070,9 +1044,9 @@ func _die(hit: Hit) -> void:
 	for l in legs:
 		if l.state != LandlordLeg.Is.STANDS:
 			l.stand(Vector3(l.at.x, _ground(l.at), l.at.z), l.yaw)
-	for w in _waves:
-		if is_instance_valid(w.look):
-			w.look.queue_free()
+	for w: Variant in _waves:
+		if is_instance_valid(w):
+			w.stop()
 	_waves.clear()
 
 
@@ -1114,7 +1088,14 @@ func _physics_process(dt: float) -> void:
 		_lean_now.y = 0.02 * sin(_clock * 40.0)
 	core.linear_velocity = core.linear_velocity.move_toward(Vector3(0, -_fall_v + _bounce_v * 0.5, 0), 40.0 * dt)
 	_turn_to(Basis(Vector3.UP, _yaw) * Basis(Vector3.RIGHT, _lean_now.x) * Basis(Vector3.BACK, _lean_now.y), dt)
-	_shine.light_energy = maxf(3.0 - _falling * 1.6, 0.0)
+	# The heart bursts under the house: one flash through every gap, then it dies down.
+	_shine.visible = true
+	if _crushed:
+		_burst += dt
+		_shine.omni_range = 26.0
+		_shine.light_energy = 16.0 * exp(-_burst * 3.5) + (0.8 if randf() < 0.4 else 0.0)
+	else:
+		_shine.light_energy = 3.0 + 1.5 * sin(_clock * 38.0)
 	glow = maxf(1.6 - _falling * 0.9, 0.0) * (0.6 + 0.4 * sin(_clock * 45.0))
 	if _crushed and y + core.linear_velocity.y * dt <= low + 1.2:
 		_lie_down()
@@ -1136,6 +1117,8 @@ func _lie_down() -> void:
 	var at := core.global_position
 	Fx.play(&"landlord_fall", at, 4.0)
 	Fx.play(&"collapse", Vector3(at.x, 0.3, at.z), 8.0)
+	# The whole street feels it; it hurts nobody.
+	LandlordWave.start(self, Vector3(at.x, _ground(at), at.z), 48.0, 0.0, 2.2)
 	_crush(Vector3(14, 4, 16), Transform3D(core.global_basis, at), 600.0, Vector3.DOWN * 12.0)
 	# To the side it was hit from less, and never square on.
 	var lean := core.global_basis * Vector3(-signf(_fall_lean.y), 0, 0.5 * signf(_fall_lean.x)).normalized()

@@ -25,6 +25,8 @@ extends Resource
 @export var rise_held := 0.74
 @export var fall := 1.16
 @export var terminal := 58.0
+## Nothing, no blast and no falling house, throws the suit faster than this.
+@export var top := 80.0
 @export var air_accel := 26.0
 @export var jump := 9.8
 @export var double_jump := 11.2

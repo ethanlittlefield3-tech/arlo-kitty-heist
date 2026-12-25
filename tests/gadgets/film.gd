@@ -13,6 +13,11 @@ var home := Vector3.ZERO
 var ahead := Vector3.FORWARD
 
 
+## --studio: a small place that stands at once, for close pictures (studio.gd).
+func scene() -> String:
+	return "res://tests/gadgets/studio.tscn" if Game.args.has("studio") else super()
+
+
 func play() -> void:
 	bot.on = false
 	Game.exo.set(&"no_harm", true)
@@ -241,3 +246,114 @@ func act_street() -> void:
 	await ticks(5)
 	await eye("throws")
 	hold(&"guard", false)
+
+
+# --- close up, in the studio (--studio) -------------------------------------------
+
+func act_cables() -> void:
+	await stand(Vector3(0, 0.1, 4), Vector3(0, 1.5, -10))
+	var c := car(Vector3(-2.6, 0.1, -5), 0.5)
+	var d := car(Vector3(4.4, 0.1, -9), 1.9, &"taxi")
+	await ticks(15)
+	look(c.global_position + Vector3.UP * 0.9)
+	await click(&"tether")
+	await ticks(3)
+	await eye("flies")
+	look(d.global_position + Vector3.UP * 0.9)
+	await click(&"tether")
+	await ticks(14)
+	await eye("tied")
+	await near("clamp", c.global_position + Vector3.UP * 0.9, 3.0, -0.7, 0.8)
+	await wait(0.6)
+	await eye("meet")
+
+
+func act_hook() -> void:
+	await stand(Vector3(0, 0.1, 6), Vector3(0, 1.5, -10))
+	var c := car(Vector3(-2.6, 0.1, -9), 0.5)
+	await ticks(15)
+	look(c.global_position + Vector3.UP * 0.8)
+	hold(&"grapple")
+	await wait(0.22)
+	await eye("bite")
+	look(Vector3(0, 2.6, -14))
+	await wait(1.0)
+	await eye("hangs")
+	await side("hangs", 7.0, 2.5, 1.0, 4.0, 1.5)
+	hold(&"pile")
+	for i in 5:
+		await ticks(9)
+		await eye("whirl")
+	hold(&"pile", false)
+	hold(&"grapple", false)
+
+
+## The puck in the middle of loose things: how it pulls, and how it flips.
+func act_pull() -> void:
+	await stand(Vector3(0, 0.1, 4), Vector3(0, 1.5, -10))
+	var kinds: Array[StringName] = [&"barrel", &"brick_block", &"drum", &"barrel", &"bricks", &"crate", &"brick_block"]
+	for i in kinds.size():
+		CityThings.put(kinds[i], Transform3D(Basis(Vector3.UP, i * 0.7), Vector3(-5 + 1.7 * i, 0.5, -6 - (i % 3) * 1.6)), Game.arena)
+	await ticks(20)
+	look(Vector3(0, 0.1, -7.5))
+	await click(&"puck")
+	await ticks(8)
+	await eye("flies")
+	await wait(0.35)
+	await eye("pulls")
+	await wait(0.6)
+	await eye("lump")
+	await near("puck", _puck_at(), 4.0, 0.7, 1.2)
+	await wait(0.5)
+	look(Vector3(0, 1.5, -7.5))
+	await ticks(2)
+	hold(&"puck")
+	await ticks(2)
+	await eye("bursts")
+	await eye("bursts")
+	hold(&"puck", false)
+	await ticks(4)
+	await eye("bursts")
+
+
+func _puck_at() -> Vector3:
+	return Game.exo.belt.puck.at
+
+
+func act_hum() -> void:
+	await stand(Vector3(0, 0.1, -4), Vector3(0, 1.5, -10))
+	await ticks(10)
+	look(Vector3(0, 3.0, -13.6))
+	await click(&"resonator")
+	await wait(0.5)
+	await eye("hums")
+	await near("fork", Vector3(0, 2.9, -13.5), 2.2, 0.8, 0.5)
+	await wait(0.6)
+	await eye("hums")
+	look(Vector3(2.2, 0.0, -9))
+	await click(&"resonator")
+	await wait(0.6)
+	await eye("street")
+	await side("street", 5.0, 2.5, -1.0, 7.0, 1.0)
+
+
+func act_magnet() -> void:
+	await stand(Vector3(0, 0.1, 2), Vector3(0, 1.5, -10))
+	var kinds: Array[StringName] = [&"barrel", &"brick_block", &"brick_block", &"barrel", &"bricks", &"brick_block"]
+	for i in kinds.size():
+		CityThings.put(kinds[i], Transform3D(Basis(Vector3.UP, i * 0.7), Vector3(-3 + 1.2 * i, 0.5, -4 - (i % 3) * 1.4)), Game.arena)
+	await ticks(20)
+	look(Vector3(0, 0.8, -5.5))
+	hold(&"guard")
+	await ticks(9)
+	await eye("comes")
+	await wait(0.8)
+	look(Vector3(0, 1.8, -8))
+	await wait(0.3)
+	await eye("holds")
+	await side("holds", 4.0, 2.2, -6.0, 0.0, 1.5)
+	look(Vector3(0, 4, -18))
+	await wait(0.2)
+	hold(&"guard", false)
+	await ticks(5)
+	await eye("throws")

@@ -12,7 +12,7 @@ Folder `robots/landlord/`, `Game.spawn(&"landlord", at)`, class `Landlord extend
 | **Its own shells** | `catchable`; thrown back 190 points. The two chimneys break at 170 points |
 
 ## What it does
-Walks at the player through the streets (`LandlordPath`: a cost map of the block, brought up to date by `Wreck.changed`), and to and fro when the player is on its back. `STOMP` one foot at the player; `SLAM` a wave 36 m through the street, jump over it; `VOLLEY` 4 to 6 shells with a ring where each lands; `SHAKE` after 7 s aboard: who is not on the grapple is thrown; `CALL` crawlers out of its door when wild.
+Walks at the player through the streets (`LandlordPath`: a cost map of the block, brought up to date by `Wreck.changed`), and to and fro when the player is on its back. `STOMP` one foot at the player; `SLAM` a wave 36 m through the street, jump over it; `VOLLEY` 4 to 6 shells with a ring where each lands (a second ring closes in as it comes down); `SHAKE` after 7 s aboard: who is not on the grapple is thrown; `CALL` crawlers out of its door when wild.
 
 ## For others
 - `act_name()`, signals `acted(what)`, `support_out(which, left)`; `supports_left()`, `legs_left()`, `heart_open` (0 to 1), `has_aboard(node)`.

@@ -7,7 +7,8 @@ class_name CityMesher extends RefCounted
 const LAYER := {
 	&"concrete": 0, &"board": 1, &"plaster": 2, &"brick": 3, &"stone": 4, &"metal": 5, &"steel": 6, &"rust": 7,
 	&"corrugated": 8, &"asphalt": 9, &"paving": 10, &"gravel": 11, &"tiles": 12, &"wood": 13, &"carpet": 14, &"rubble": 15,
-	&"dirt": 16, &"roof": 17, &"leaves": 18, &"tread": 19,
+	&"dirt": 16, &"roof": 17, &"leaves": 18, &"tread": 19, &"rubble_brick": 20, &"slab": 21, &"panels": 22, &"cracked": 23,
+	&"old_plaster": 24, &"grass": 25, &"herringbone": 26, &"linoleum": 27,
 }
 const TURN := 32.0
 const OWN_UV := 64.0

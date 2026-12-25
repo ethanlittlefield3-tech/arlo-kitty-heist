@@ -54,7 +54,7 @@ window/vsync/vsync_mode=1
 3d/physics_engine="Jolt Physics"
 common/physics_ticks_per_second=60
 common/physics_interpolation=true
-common/max_physics_steps_per_frame=4
+common/max_physics_steps_per_frame=2
 3d/default_gravity=12.0
 
 [rendering]
