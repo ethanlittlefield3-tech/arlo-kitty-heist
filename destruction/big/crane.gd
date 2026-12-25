@@ -12,7 +12,7 @@ const GRIP := 90000.0         ## N m of friction in the ring
 const MOTOR := 260000.0       ## N m the motor has
 const SWEEP := 0.34           ## rad to both sides
 const SWEEP_TIME := 64.0
-const FALL_START := 0.13      ## rad/s the fall begins with
+const FALL_START := 0.16      ## rad/s the fall begins with
 
 signal toppled(toward: Vector3)
 signal dropped(load_body: BigBody)
@@ -194,7 +194,7 @@ func _topple(p: BigPart, hit: Hit) -> void:
 		q.xf = turn * q.xf
 		over.append(q)
 	p.hp = p.max_hp
-	falling = mast._new_piece(over, Vector3.ZERO, Vector3.ZERO)
+	falling = mast._new_piece(over, Vector3.ZERO, Vector3.ZERO, 5.0)
 	top.queue_free()
 	top = null
 	if mast.parts:

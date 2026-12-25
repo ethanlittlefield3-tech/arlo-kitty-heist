@@ -245,6 +245,9 @@ func settle() -> void:
 	_look_again()
 	if Game.headless or wish() != AUTO or _auto_level >= 0:
 		return
+	# Pictures drawn by the processor (test machines) are to show the game at its best.
+	if RenderingServer.get_video_adapter_type() == RenderingDevice.DEVICE_TYPE_CPU and not Game.args.has("settle"):
+		return
 	var had := get_viewport().get_camera_3d()
 	var cam := Camera3D.new()
 	cam.fov = 80.0

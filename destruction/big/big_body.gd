@@ -342,7 +342,7 @@ func _weight(g: Array[BigPart]) -> float:
 	return kg
 
 
-func _new_piece(g: Array[BigPart], v: Vector3, w: Vector3) -> BigBody:
+func _new_piece(g: Array[BigPart], v: Vector3, w: Vector3, clear := 0.5) -> BigBody:
 	var kg := _weight(g)
 	# The new body's origin sits in the middle of what it is made of.
 	var mid := Vector3.ZERO
@@ -370,7 +370,7 @@ func _new_piece(g: Array[BigPart], v: Vector3, w: Vector3) -> BigBody:
 	b.add_collision_exception_with(self)
 	if kg < 4000.0:
 		b._goes_later(pieces_stay)
-	get_tree().create_timer(0.5, true, true).timeout.connect(func() -> void:
+	get_tree().create_timer(clear, true, true).timeout.connect(func() -> void:
 		if is_instance_valid(b) and is_instance_valid(self):
 			b.remove_collision_exception_with(self))
 	return b
@@ -474,6 +474,8 @@ func _crash(c: Dictionary) -> void:
 		return
 	var by: Node = get_meta(&"by") if has_meta(&"by") and is_instance_valid(get_meta(&"by")) else null
 	var broke := false
+	if Game.args.has("crashes"):
+		print("%d %s meets %s: %.0f points, own %.1f, %.1f m/s at %s" % [Engine.get_physics_frames(), name, other.name, points, c.own, c.v, (c.at as Vector3).round()])
 	if c.own > SLOWEST and not other is BigBody:
 		var h := Hit.make(Hit.CRUSH, minf(points * crash_scale, 600.0), c.at, c.dir, by, self)
 		h.speed = c.v
