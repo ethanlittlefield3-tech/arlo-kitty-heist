@@ -1,6 +1,13 @@
-# How a building is put together (city <-> destruction)
+# The city: what to call, and how a building is put together
 
-Proposal from the city thread, Dec 24. City writes the plans, destruction makes them live. No nodes in the plan: only data.
+City writes the plans (data only), destruction makes them live.
+
+## Calls
+- `city/city.tscn` (`class_name City`): sets `Game.city`; `spawn_point(name) -> Transform3D`, `street_points() -> PackedVector3Array`, `buildings` (plan id -> node). `still = true` stands everything up without destruction, for looking.
+- `CityPlans.all() -> Array[CityPlan]`, `CityPlans.get_plan(id)`: `tower exchange halden garage lot9 viaduct crane water_tower`. `CityPlans.rail() -> Curve3D` (top of the rail, west to east, out past the field at both ends).
+- `CityKit.piece(id) -> CityPiece`, `CityMesher` (boxes, tubes, plates, lathes with the city's materials), `CityMats.solid()`, `CityMats.glass()`.
+- `city/plan/layout.gd` (`CityLayout`): where everything stands. x east, z south.
+- Things that move by themselves and wear `CityMats.solid()`: `set_instance_shader_parameter(&"own_space", 1.0)` so textures stick to the mesh, `&"scorch"` 0..1 for burnt.
 
 ## A piece of the kit (`res://city/kit/piece.gd`, `class_name CityPiece extends Resource`)
 One per kind of piece, shared by every building, so the same mesh is drawn many times (good for MultiMesh).
