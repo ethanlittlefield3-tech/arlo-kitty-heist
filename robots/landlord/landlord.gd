@@ -26,6 +26,7 @@ const HOUSE_AT := Vector3(0, 0, 0.6)
 const COLUMNS := Vector2(3.3, 3.7)
 const FEET := Vector2(5.7, 6.9)
 const HULL := 3200.0
+const PATIENCE := 5.0          ## seconds it leaves somebody on a roof before it walks through the house
 
 @export var walk_speed := 3.8
 @export var turn_speed := 0.26
@@ -39,6 +40,7 @@ var house: LandlordHouse
 var path := LandlordPath.new()
 
 var act := Do.WALK
+var _perch_t := 0.0
 var act_t := 0.0
 ## 0 shut, 1 wide open.
 var heart_open := 0.0
@@ -122,7 +124,7 @@ func _build() -> void:
 		s.weak_scale = 0.35
 		supports.append(s)
 	for i in 2:
-		var c := add_part(StringName("chimney_%d" % i), 900.0, deck, Transform3D(Basis.IDENTITY, Vector3(-4.6 if i == 0 else 4.6, DECK_TOP, 5.6)), look.of(&"chimney"), look.shapes(&"chimney"))
+		var c := add_part(StringName("chimney_%d" % i), 900.0, deck, Transform3D(Basis.IDENTITY, Vector3(-4.6 if i == 0 else 4.6, DECK_TOP, 5.95)), look.of(&"chimney"), look.shapes(&"chimney"))
 		c.max_hp = 170.0
 		c.hp = 170.0
 		c.tear_force = 260000.0
@@ -285,12 +287,13 @@ func _walk(dt: float) -> void:
 			_start(Do.CALL)
 		return
 	var can: Array[Do] = []
+	var perched := not low and far < 30.0
 	if low and far < 14.0 and not is_down():
 		can.append(Do.STOMP)
 		can.append(Do.STOMP)
 	if low and far > 9.0 and far < 32.0 and legs_left() >= 3 and not is_down():
 		can.append(Do.SLAM)
-	if far > 16.0 and _tubes() > 0:
+	if (far > 16.0 or perched and far > 5.0) and _tubes() > 0:
 		can.append(Do.VOLLEY)
 	can = can.filter(func(d: Do) -> bool: return _last.is_empty() or d != _last[-1] or d == Do.STOMP)
 	if can.is_empty():
@@ -325,6 +328,19 @@ func _steer(dt: float, speed: float) -> void:
 	else:
 		_roam = Vector3.INF
 	var far := here.distance_to(goal)
+	# Somebody up on a roof: it waits a moment, then comes through the house to fetch them.
+	var perched := not aboard and target.global_position.y > 7.0 and far < 32.0
+	_perch_t = minf(_perch_t + dt, 14.0) if perched else maxf(_perch_t - dt * 3.0, 0.0)
+	if perched and _perch_t > PATIENCE:
+		if _perch_t >= 14.0:
+			_perch_t = 0.0
+		if far > 3.0:
+			var through := (goal - here).normalized()
+			_yaw_to = atan2(-through.x, -through.z)
+			_want = _want.move_toward(through * speed * 0.7, 2.2 * dt)
+		else:
+			_want = _want.move_toward(Vector3.ZERO, 2.5 * dt)
+		return
 	if not aboard and far < 11.0:
 		_want = _want.move_toward(Vector3.ZERO, 2.5 * dt)
 		return
@@ -461,10 +477,10 @@ func _do_volley() -> void:
 			return
 		var tube: RobotPart = tubes[_done % tubes.size()]
 		var from := tube.global_transform * Vector3(0, LandlordLook.CHIMNEY + 0.8, 0)
-		var time := 2.3 + randf() * 0.4
+		var time := 2.5 + randf() * 0.4
 		var spread := Vector3(randf_range(-4, 4), 0, randf_range(-4, 4)) * (0.3 if _done % 3 == 1 else 1.3)
 		var to := target.global_position + _speed_of(target).limit_length(12.0) * Vector3(1, 0, 1) * time * 0.45 + spread
-		LandlordShell.shoot(self, from, to, time)
+		LandlordShell.shoot(self, from, to, time, house.live.storeys if house.live else ([] as Array[BreakBody]))
 		Fx.play(&"landlord_mortar", from, 1.0, Vector3.UP)
 		tube.push(Vector3.DOWN * 5000.0)
 		_done += 1
@@ -682,8 +698,8 @@ func _hurt(who: Node3D, points: float, at: Vector3, dir: Vector3, push_ns: float
 
 
 ## What a foot or the deck goes through.
-func _crush(box: Vector3, xf: Transform3D, points: float, v: Vector3) -> void:
-	Wreck.crush(AABB(-box * 0.5, box), xf, points, v)
+func _crush(box: Vector3, xf: Transform3D, points: float, v: Vector3) -> int:
+	return Wreck.crush(AABB(-box * 0.5, box), xf, points, v, house.live)
 
 
 ## Legs and deck break what they walk into. A few boxes, one after the other.
@@ -697,7 +713,13 @@ func _smash() -> void:
 		if l.v.length() > 0.5:
 			_crush(Vector3(1.6, LandlordLeg.SHIN * 0.8, 1.6), l.shin.global_transform.translated_local(Vector3(0, -LandlordLeg.SHIN * 0.5, 0)), 260.0, l.v)
 	elif i == 4 and core.linear_velocity.length() > 0.5:
-		_crush(DECK, core.global_transform, 260.0, core.linear_velocity)
+		if _crush(DECK, core.global_transform, 260.0, core.linear_velocity) > 0:
+			house.jolt(0.2)
+	elif i == 5 and core.linear_velocity.length() > 0.5 and not tray.loose:
+		# Its house goes through other houses, and loses its panes to them.
+		var up := tray.global_transform.translated_local(Vector3.UP * (LandlordHouse.BASE + LandlordHouse.TALL * 0.5))
+		if _crush(Vector3(8.4, LandlordHouse.TALL, 9.4), up, 260.0, core.linear_velocity) > 0:
+			house.jolt(0.5)
 
 
 # --- the wave through the street -----------------------------------------------------------
@@ -799,6 +821,7 @@ func _lose_support(s: LandlordSupport) -> void:
 	_bounce_v -= 1.2
 	var left := supports_left()
 	support_out.emit(supports.find(s), left)
+	house.corner_out(supports.find(s))
 	Game.hitstop(0.07)
 	Fx.play(&"landlord_tilt", tray.global_position, 2.0)
 	if hull <= 0.0 or left == 0:
@@ -902,6 +925,21 @@ func stun(seconds: float) -> void:
 		_finish(1.5)
 	Fx.play(&"landlord_stagger", center(), 1.0)
 	super(minf(seconds, 3.0))
+
+
+## Keeps it quiet for a finishing move: no cooldown, whatever it was doing.
+func hold_still(seconds: float) -> void:
+	if dead:
+		return
+	if act not in [Do.WALK, Do.STRAIN, Do.KNEEL]:
+		_drop_marks()
+		_finish(1.5)
+	stun_left = maxf(stun_left, seconds)
+
+
+## Its heart may be torn out by hand: open, nearly done for, and somebody can stand at it.
+func can_finish(who: Node3D) -> bool:
+	return not dead and heart_open > 0.5 and not heart.loose and hull < max_hull * 0.15 and (is_down() or has_aboard(who))
 
 
 ## A taut cable across its legs, or round two of them.
@@ -1056,7 +1094,9 @@ func _lie_down() -> void:
 	Fx.play(&"landlord_fall", at, 4.0)
 	Fx.play(&"collapse", Vector3(at.x, 0.3, at.z), 8.0)
 	_crush(Vector3(14, 4, 16), Transform3D(core.global_basis, at), 600.0, Vector3.DOWN * 12.0)
-	house.let_go(core.linear_velocity)
+	# To the side it was hit from less, and never square on.
+	var lean := core.global_basis * Vector3(-signf(_fall_lean.y), 0, 0.5 * signf(_fall_lean.x)).normalized()
+	house.let_go(core.linear_velocity, lean)
 	for h in _hums:
 		h.stop()
 	if is_instance_valid(Game.exo):
@@ -1073,3 +1113,17 @@ func _lie_down() -> void:
 		p.linear_velocity.y = maxf(p.linear_velocity.y, -6.0)
 		Wreck.keep(p, true)
 	down.emit()
+	_settle()
+
+
+## Parts that lie inside a wall or the street when they come loose are pushed out of it hard.
+## For the first seconds nothing of this weight goes fast.
+func _settle() -> void:
+	for i in 100:
+		await get_tree().physics_frame
+		if not is_inside_tree():
+			return
+		for p: Variant in parts:
+			if is_instance_valid(p):
+				p.linear_velocity = p.linear_velocity.limit_length(9.0)
+				p.angular_velocity = p.angular_velocity.limit_length(1.6)
