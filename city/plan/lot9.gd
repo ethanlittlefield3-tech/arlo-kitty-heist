@@ -10,7 +10,7 @@ const LV := 9
 const STEEL := 5                      # steel from this storey up
 const GAPS := {1: [[1, 2]], 2: [[1, 2], [3, 0]], 3: [[1, 2], [0, 3]], 4: [[1, 2], [2, 3]], 5: [[1, 2], [3, 3]], 6: [[0, 0], [0, 1], [1, 2], [2, 3], [3, 3]], 7: [[0, 0], [0, 1], [0, 2], [1, 2], [2, 3], [3, 1], [3, 3]], 8: [[0, 0], [0, 1], [0, 2], [0, 3], [1, 2], [1, 3], [2, 3], [3, 2], [3, 3]], 9: [[0, 0], [0, 1], [0, 2], [0, 3], [1, 0], [1, 2], [1, 3], [2, 0], [2, 1], [2, 2], [2, 3], [3, 0], [3, 1], [3, 2], [3, 3]]}
 
-const NETS := [[3, 4, 0, CityFrame.N], [2, 4, 0, CityFrame.N], [0, 2, 0, CityFrame.N], [1, 2, 0, CityFrame.N], [0, 3, 1, CityFrame.W], [0, 3, 2, CityFrame.W], [2, 3, 3, CityFrame.S], [3, 3, 3, CityFrame.S]]      # bay, storey, bay, side: where no scaffolding stands
+const NETS := [[3, 4, 0, CityFrame.N], [2, 4, 0, CityFrame.N], [0, 2, 0, CityFrame.N], [1, 2, 0, CityFrame.N], [0, 3, 1, CityFrame.W], [0, 3, 2, CityFrame.W], [2, 3, 3, CityFrame.S], [3, 1, 3, CityFrame.S]]      # bay, storey, bay, side: where no scaffolding stands
 const DECK := 8                       # the work platform where the game begins: open to the sky, the sun behind it
 
 static func core(i: int, k: int) -> bool: return i == 2 and k == 2
