@@ -59,6 +59,7 @@ var grapple: ExoGrapple
 var pile: PileDriver
 var plate: ReboundPlate
 var body: BodyBlow               ## going through windows and walls
+var sounds: SuitSounds             ## wind, servos, the alarm
 var hands: Hands                 ## which job each hand has: guard, tear, throw, finish, hit
 var belt: Node3D                 ## the gadgets: tether, puck, resonator, palm, and the wrecking ball
 var moves: Node3D                ## tearing parts off, throwing them, and finishing moves
@@ -173,6 +174,10 @@ func _ready() -> void:
 	body.name = "Body"
 	body.exo = self
 	add_child(body)
+	sounds = SuitSounds.new()
+	sounds.name = "Sounds"
+	sounds.exo = self
+	add_child(sounds)
 	if ResourceLoader.exists(BELT):
 		belt = (load(BELT) as PackedScene).instantiate() as Node3D
 		add_child(belt)
@@ -189,6 +194,7 @@ func _ready() -> void:
 	arms.name = "Arms"
 	arms.exo = self
 	cam.add_child(arms)
+	RailSpike.warm(self)
 	_take_turn()
 	feet_was = global_position
 	feet_now = global_position
@@ -396,6 +402,7 @@ func _physics_process(dt: float) -> void:
 	feet_was = feet_now
 	feet_now = global_position
 	_remember_safe(dt)
+	sounds.tick(dt)
 	_was.move = inp.move
 	_was.jump = inp.jump
 	_was.thrust = inp.thrust
@@ -565,6 +572,12 @@ func _leave_floor() -> void:
 	_coyote = 0.0
 	_no_snap = 0.12
 	floor_snap_length = 0.0
+
+## Thrown up off something it came down on (a head, a car): the way on is open again.
+func bounce(up := 7.0) -> void:
+	velocity.y = maxf(velocity.y, up)
+	air_jumps = tune.air_jumps
+	_leave_floor()
 
 func _right() -> Vector3:
 	return Vector3(cos(eye.yaw), 0.0, -sin(eye.yaw))
