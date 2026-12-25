@@ -16,10 +16,16 @@ instance uniform float own_space : hint_range(0.0, 1.0) = 0.0;
 instance uniform float scorch : hint_range(0.0, 1.0) = 0.0;
 
 //                             concrete board plaster brick stone metal steel rust corrug asphalt paving gravel tiles wood carpet rubble dirt roof leaves tread
-const float TILE[20] = float[20](4.8, 2.4, 2.0, 2.4, 2.4, 2.0, 1.5, 2.0, 1.2, 4.0, 2.4, 2.0, 2.4, 2.4, 1.0, 1.5, 4.0, 3.0, 1.0, 1.0);
-const float METAL[20] = float[20](0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 0.6, 0.6, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0);
-const float DIRT[20] = float[20](1.0, 1.0, 0.25, 0.8, 0.9, 0.35, 0.4, 0.3, 0.6, 0.6, 0.7, 0.5, 0.15, 0.3, 0.1, 0.3, 0.0, 0.6, 0.0, 0.4);
-const float WORN[20] = float[20](0.30, 0.26, 0.10, 0.10, 0.24, 0.20, 0.25, 0.15, 0.15, 0.1, 0.2, 0.0, 0.1, 0.2, 0.0, 0.1, 0.0, 0.1, 0.0, 0.3);
+//                             broken brick, slab, panels, cracked asphalt, old plaster, grass, herringbone, linoleum
+const float TILE[28] = float[28](3.6, 2.4, 2.0, 3.0, 2.4, 2.0, 1.5, 2.0, 1.6, 3.0, 2.4, 2.0, 2.4, 2.4, 1.0, 1.2, 3.0, 3.0, 1.0, 1.0,
+	1.4, 3.0, 2.4, 3.6, 2.8, 4.0, 2.4, 2.0);
+const float METAL[28] = float[28](0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 0.6, 0.6, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0,
+	0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
+const float DIRT[28] = float[28](1.0, 1.0, 0.25, 0.8, 0.9, 0.35, 0.4, 0.3, 0.6, 0.6, 0.7, 0.5, 0.15, 0.3, 0.1, 0.3, 0.0, 0.6, 0.0, 0.4,
+	0.3, 0.8, 0.8, 0.6, 0.5, 0.0, 0.7, 0.3);
+const float WORN[28] = float[28](0.30, 0.26, 0.10, 0.10, 0.24, 0.20, 0.25, 0.15, 0.15, 0.1, 0.2, 0.0, 0.1, 0.2, 0.0, 0.1, 0.0, 0.1, 0.0, 0.3,
+	0.1, 0.3, 0.25, 0.1, 0.1, 0.0, 0.2, 0.1);
+const int SLAB = 21;
 
 varying flat float v_code;
 varying flat float v_glow;
@@ -44,6 +50,7 @@ void fragment() {
 	int l = int(code);
 
 	vec3 n = normalize(rest_normal);
+	if (l < 2 && n.y > 0.7) l = SLAB;       // formwork leaves its marks on walls; a floor is troweled
 	vec3 a = abs(n);
 	vec2 uv;
 	if (own) uv = UV * TILE[l];

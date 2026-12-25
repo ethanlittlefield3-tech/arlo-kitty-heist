@@ -15,12 +15,13 @@ instance uniform float flow = 0.0;
 instance uniform vec3 flow_tint : source_color = vec3(1.0, 0.45, 0.12);
 instance uniform float fray = 0.0;
 
-uniform vec3 steel : source_color = vec3(0.16, 0.165, 0.18);
+uniform vec3 steel : source_color = vec3(0.30, 0.30, 0.32);
 uniform vec3 glow : source_color = vec3(1.0, 0.42, 0.1);
 
 varying float along;
 varying float around;
 varying float span;
+varying vec3 sideways;       // round the cable, as the eye sees it
 
 vec3 at(float t, vec3 side, vec3 up_) {
 	vec3 p = mix(end_a, end_b, t);
@@ -52,19 +53,29 @@ void vertex() {
 	float dist = length(here - CAMERA_POSITION_WORLD);
 	float r = max(radius, dist * 0.00075);
 	// Worn through: thin in the middle, with strands standing off.
-	float worn = fray * exp(-pow((t - 0.5) * span / 0.35, 2.0));
+	// (No pow() here: of a number below zero it is no number at all, and half the cable was gone.)
+	float off = (t - 0.5) * span / 0.35;
+	float worn = fray * exp(-off * off);
 	r *= 1.0 - worn * 0.65 + worn * 0.9 * step(0.8, fract(sin(floor(UV.x * 6.0) * 41.7) * 437.5));
 	VERTEX = here + n * r;
 	NORMAL = n;
+	sideways = mat3(VIEW_MATRIX) * (u2 * cos(a) - s2 * sin(a));
 }
 
 void fragment() {
-	// Strands wound round the cable, and a bright core that shows when it is pulling.
-	float wind = sin((along * span * 26.0 + around * TAU));
-	float strand = smoothstep(-0.35, 0.5, wind);
-	float pulse = pow(0.5 + 0.5 * sin((along * span * 1.6 - TIME * 14.0 * flow)), 6.0) * abs(flow);
-	ALBEDO = steel * mix(0.45, 1.25, strand);
-	METALLIC = 0.75;
-	ROUGHNESS = 0.42;
-	EMISSION = glow * (1.0 - strand) * (0.5 + heat * 5.0) + flow_tint * pulse * 5.0;
+	// Six strands laid round each other, one turn in half a metre. One of them carries light: that is what
+	// shows a thin dark line against a dark street, and it runs hot while the cable pulls.
+	float lay = around * 6.0 + along * span * 12.0;
+	float f = fract(lay);
+	float far = smoothstep(0.35, 1.0, fwidth(lay));          // too small to see: one plain grey
+	float back = mix(4.0 * f * (1.0 - f), 0.66, far);
+	float lit = step(mod(floor(lay), 6.0), 0.5) * smoothstep(0.35, 0.8, back);
+	lit = mix(lit, 0.05, far);
+	float pulse = pow(0.5 + 0.5 * sin(along * span * 1.6 - TIME * 14.0 * flow), 6.0) * abs(flow);
+	NORMAL = normalize(NORMAL + sideways * (f - 0.5) * 1.5 * (1.0 - far));
+	ALBEDO = mix(steel * (0.15 + 0.85 * back), glow * 0.5, lit);
+	METALLIC = 0.8 * (1.0 - lit);
+	ROUGHNESS = 0.36;
+	AO = 0.35 + 0.65 * back;
+	EMISSION = glow * lit * (1.6 + heat * 7.0) + glow * heat * heat * (1.0 - back) * 5.0 + flow_tint * pulse * 5.0;
 }

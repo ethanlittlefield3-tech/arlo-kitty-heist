@@ -1,0 +1,80 @@
+class_name FinishTakes
+## The moves tests/finish/film.gd can film. Time 0 is the press.
+
+func _stand(f: Node, away := 3.2) -> TestBrute:
+	f.exo.position = Vector3(0.3, 0, away)
+	var r: TestBrute = f.brute(Vector3.ZERO)
+	f.at(-0.3, func() -> void: r.stun(4.0))
+	return r
+
+func take_arm(f: Node) -> void:
+	var r := _stand(f)
+	f.at(-0.25, func() -> void: f.look(FinishCase.middle(r.part(&"arm_r"))))
+	f.press(&"plate", 0.0, 0.05)
+	f.at(1.2, func() -> void: f.look(Vector3(8, 2, -20)))
+
+## The arm in the fist, hanging low, then held up.
+func take_hold(f: Node) -> void:
+	take_arm(f)
+	f.at(0.9, func() -> void: r_away(f))
+	f.press(&"plate", 1.6, 9.0)
+
+func r_away(f: Node) -> void:
+	for n in f.yard.get_children():
+		if n is TestBrute:
+			n.free()
+
+func take_throwarm(f: Node) -> void:
+	take_arm(f)
+	f.at(0.9, func() -> void:
+		r_away(f)
+		f.brute(Vector3(8, 0, -14)))
+	f.press(&"pile", 1.5, 1.55)
+
+func _car(f: Node) -> TestRipCar:
+	f.exo.position = Vector3(3.4, 0, 0.3)
+	f.exo.set_meta(&"yaw", PI * 0.5)
+	var car := TestRipCar.new()
+	car.position = Vector3(0, 0.55, 0)
+	f.yard.add_child(car)
+	return car
+
+func take_door(f: Node) -> void:
+	var car := _car(f)
+	f.at(-0.25, func() -> void: f.look(car.global_position + Vector3(0.9, 0.1, 0.2)))
+	f.press(&"plate", 0.0, 0.05)
+	f.at(1.2, func() -> void: f.look(Vector3(0, 2, -20)))
+	f.press(&"plate", 1.6, 2.6)
+
+func _end(f: Node, from: Vector3) -> TestBrute:
+	f.exo.position = from
+	var r: TestBrute = f.brute(Vector3.ZERO)
+	f.at(-0.3, func() -> void: r.hull = 30.0)
+	f.at(-0.2, func() -> void: f.look(r.center()))
+	f.press(&"pile", 0.0, 0.05)
+	return r
+
+func take_through(f: Node) -> void:
+	_end(f, Vector3(0.4, 0, 3.8))
+
+func take_heart(f: Node) -> void:
+	_end(f, Vector3(0.4, 0, -3.8))
+
+func take_down(f: Node) -> void:
+	var r := _end(f, Vector3(0, 9.0, 1.6))
+	f.lead = 0.55
+	f.at(-0.05, func() -> void: f.look(r.center() + Vector3.UP * 0.6))
+
+## A real car of the city, its driver's door.
+func take_cardoor(f: Node) -> void:
+	f.exo.position = Vector3(3.6, 0, 0.6)
+	f.exo.set_meta(&"yaw", PI * 0.5)
+	var car := BigCar.park(&"sedan", Transform3D.IDENTITY, Color(0.75, 0.2, 0.12))
+	f.yard.add_child(car)
+	f.at(-0.25, func() -> void:
+		for d: Dictionary in car.rip_spots():
+			if d.id == &"door_r":
+				f.look(car.global_transform * d.at))
+	f.press(&"plate", 0.0, 0.05)
+	f.at(1.2, func() -> void: f.look(Vector3(0, 2, -20)))
+	f.press(&"plate", 1.6, 2.6)
