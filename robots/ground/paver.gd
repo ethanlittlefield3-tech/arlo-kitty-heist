@@ -860,7 +860,8 @@ func choke(at: Vector3, kg: float) -> void:
 
 
 func _mind_throat() -> void:
-	if flaps < 0.45 or not has(&"throat") or _n % 3 != 0 or doing == JAM:
+	var shut := flaps < 0.45 and has(&"wing_l") and has(&"wing_r")      # without its flaps it is never shut
+	if shut or not has(&"throat") or _n % 3 != 0 or doing == JAM:
 		return
 	var th := part(&"throat")
 	var s := BoxShape3D.new()

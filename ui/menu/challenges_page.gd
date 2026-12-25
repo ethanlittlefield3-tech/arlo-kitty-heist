@@ -7,8 +7,10 @@ const APART := 118.0
 func build() -> void:
 	heading = "Challenges"
 	top = 330.0
-	for r: Dictionary in (load("res://flow/challenges/challenge_list.gd") as GDScript).call(&"rows"):
+	var rows: Array[Dictionary] = (load("res://flow/challenges/challenge_list.gd") as GDScript).call(&"rows")
+	for r in rows:
 		var i := MenuChallengeItem.new(r)
+		i.tall = 104.0 if rows.size() <= 6 else 90.0
 		i.does = func() -> void: Menu.play(StringName("challenge/" + str(r.id)))
 		add(i)
 		for p in i.plates:

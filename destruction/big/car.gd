@@ -531,6 +531,8 @@ func _squeeze_wheels_out() -> void:
 
 
 func _burn(seconds: float, by: Node) -> void:
+	if _flat >= 0.0:
+		return                       # pressed flat: no tank, and no wheels to come down on
 	state = BURNING
 	fuse = seconds
 	if by:
