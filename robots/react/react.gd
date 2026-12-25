@@ -48,6 +48,14 @@ var throw_from := 14.0
 var too_high := 5.0
 ## Seconds between two throws.
 var throw_every := 9.0
+## Goes down when the floor goes or something heavy hits it. False: nothing throws it over.
+var falls := true
+## A blow that changes its speed by this much (m/s) takes it off its feet.
+var tips_at := 5.0
+## How slowly it gets up again: 1 is a second or two.
+var gets_up := 1.0
+## It limps below this share of its hull. 0: never.
+var limps_at := 0.35
 
 # ------------------------------------------------------------ how it is doing
 
@@ -68,6 +76,8 @@ var wants := Vector3.ZERO
 
 ## What it picks up and throws.
 var throws: RobotThrow
+## Whether it stands, falls, lies or gets up.
+var feet: RobotFeet
 
 const ORDER: Array[StringName] = [&"rubble", &"cable", &"fork", &"spike", &"puck"]
 
@@ -82,6 +92,8 @@ var _v0 := Vector3.ZERO        # its speed before it thought
 var _w0 := Vector3.ZERO
 var _throw_wait := 0.0
 var _go_to := Vector3.INF      # where a reaction makes it walk
+var _water := Vector3.INF      # where it runs to when it burns
+var _smoke: RefCounted
 
 
 ## The one for this robot: its kind's own, or the plain one.
@@ -99,6 +111,7 @@ func _ready() -> void:
 	super()
 	_size = _half.length()
 	throws = RobotThrow.new(robot, self)
+	feet = RobotFeet.new(robot, self)
 	_throw_wait = throw_every * randf_range(0.3, 0.8)
 
 
@@ -164,6 +177,9 @@ func tick(dt: float) -> void:
 		# Coming through a wall is work.
 		if _t - _hit_at < 0.4:
 			pace = minf(pace, 0.55)
+		if falls:
+			feet.tick(dt)
+	_ache()
 	var held := _held_by()
 	for what: StringName in _since.keys():
 		if not held.has(what):
@@ -178,7 +194,8 @@ func tick(dt: float) -> void:
 	_more(dt)
 	_go_to = Vector3.INF
 	# Out cold, or swinging on the grapple: nothing it can do.
-	if robot.stun_left > 0.0 or robot.is_hauled or robot.flung:
+	if robot.stun_left > 0.0 or robot.is_hauled or robot.flung or feet.off():
+		busy = feet.off()
 		_beat = 0.0
 		if throws.busy():
 			throws.drop()
@@ -190,6 +207,8 @@ func tick(dt: float) -> void:
 		if _own_way(what, _since[what], dt) or _deal_with(what, _since[what], dt):
 			with = what
 			break
+	if with == &"" and fire > 0.8 and walks and _run_for_water():
+		with = &"fire"
 	if with == &"" and lifts > 0.0:
 		_think_of_throwing(dt)
 	elif throws.busy():
@@ -205,6 +224,11 @@ func tick(dt: float) -> void:
 
 ## Called right after the robot has set how it wants to move.
 func drive(dt: float) -> void:
+	_steer(dt)
+	feet.after()
+
+
+func _steer(dt: float) -> void:
 	var core := robot.core
 	# What it just did to its own speed says where it wants to go, also when something stops it.
 	wants = core.linear_velocity + (core.linear_velocity - _v0) * 8.0
@@ -439,6 +463,40 @@ func _brace(_dt: float) -> bool:
 	return false
 
 
+# ------------------------------------------------------------ badly hurt, or on fire
+
+## You see how it is doing without a bar: it limps, and smoke comes out of it.
+func _ache() -> void:
+	var left := robot.hull01()
+	if left > limps_at or limps_at <= 0.0:
+		if _smoke:
+			_smoke.call(&"stop")
+			_smoke = null
+		return
+	if _smoke == null:
+		_smoke = Fx.loop(&"smoke", robot.core, _mid + Vector3.UP * _half.y * 0.4)
+	_smoke.set(&"level", clampf(1.2 - left / limps_at, 0.2, 1.0))
+	if walks:
+		# Each other step is shorter.
+		pace = minf(pace, 0.62 + 0.28 * absf(sin(_t * 3.6 + _n % 7)))
+		_motion(&"limp", [1.0 - left / limps_at])
+
+
+## It burns: it runs for water, or knocks a hydrant over to get at some. That is a robot that has
+## no time for the player, and one that is easy to follow.
+func _run_for_water() -> bool:
+	if _n % 20 == 0 or not _water.is_finite():
+		if _n % 20 != 0:
+			return false
+		_water = Mains.water_near(robot, robot.center(), 34.0, smash > 0.0)
+	if not _water.is_finite():
+		return false
+	_go_to = _water
+	looks_at = _water
+	_turn_to(_water)
+	return true
+
+
 # ------------------------------------------------------------ throwing the city about
 
 ## The player is out of its reach: it takes what lies about.
@@ -546,11 +604,13 @@ func _mind_the_wall() -> void:
 	var ahead := 0.25 + speed * 0.045
 	var xf := robot.core.global_transform.orthonormalized()
 	var box := AABB(_mid - _half, _half * 2.0)
-	# From just over what it stands on: the wall goes down to its foot, the floor stays.
+	# From just over what it stands on: the wall goes down to its foot, the floor stays. A body
+	# that stands on legs tramples what is under it too: hydrants, fences, lamps.
 	var low := xf * Vector3(_mid.x, box.position.y, _mid.z)
-	var under := Phys.ray(robot, low + Vector3.UP * _half.y, low + Vector3.DOWN * 0.5, Layers.WORLD, _bodies())
+	var legs := clampf(feet.height - (robot.core.global_position.y - low.y), 0.5, 4.0)
+	var under := Phys.ray(robot, low + Vector3.UP * _half.y, low + Vector3.DOWN * legs, Layers.WORLD, _bodies())
 	if not under.is_empty():
-		var lift := maxf(under.position.y + 0.15 - low.y, 0.0)
+		var lift: float = under.position.y + 0.15 - low.y
 		box.position.y += lift
 		box.size.y -= lift
 	var s := BoxShape3D.new()
