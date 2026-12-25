@@ -30,6 +30,7 @@ const DRIVE_DOWN := preload("res://robots/finish/moves/drive_down.gd")
 const OWN := {
 	&"Landlord": [preload("res://robots/finish/moves/evict.gd")],
 	&"Paver": [preload("res://robots/finish/moves/feed.gd")],
+	&"HiveTruck": [preload("res://robots/finish/moves/shut.gd"), preload("res://robots/finish/moves/engine_out.gd")],
 }
 ## These end in no other way.
 const ONLY: Array[StringName] = [&"Landlord"]
