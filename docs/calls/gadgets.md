@@ -14,6 +14,17 @@ Folder `res://gadgets/`. One scene, `res://gadgets/belt.tscn` (`class GadgetBelt
 
 **Charges.** Tether, puck and fork share three (`GadgetBelt.CHARGES`), for what is fired: a tether is one, both ends; hanging the puck in the air and flipping it are free. Each comes back by itself in 3 s (`REFILL`), one after the other, as the dashes do. A robot brought down gives one back at once, and so does an end that is let go again. The hook, the hand and the plate cost nothing here.
 
+**Openings.** Each gadget throws a robot out of step (`Robot.open_up`, INTERFACES "Openings"), any robot, the same way every time, and one press does it once:
+
+| Word | What does it | Open for |
+| --- | --- | --- |
+| `tied` | a tether pulled hard for 0.2 s against something that holds: a wall, another robot, or at least 0.3 of its own weight | 2.2 s |
+| `dazed` | the puck lets go of it (run out, flipped, or blown on by the plate) after it had it for 0.6 s: sat on it, or had it in the lump | 2 s |
+| `jam` | the fork's burst, right on it 2.4 s, near it down to 1.4 s; or the part the fork sat on comes off | 1.4 to 2.4 s |
+| `jam` | a rocket, bomb or shell that the hand threw back strikes it | 2.4 s |
+
+A hook that swings it or slams it down opens it as `down`, a line across its way or from leg to leg as `trip`. From 20 m off there is time to see it, run there and land a full ram (`tests/gadgets/test_real_openings.gd` plays it). Everything else a gadget does to a robot stuns it for 0.3 s at most, so it opens nothing by accident.
+
 They work on each other without another button: a puck on the car you swing gathers rubble; a slab that hums (resonator) bursts on the first thing it meets when thrown or swung; shaking runs along tethers to the other end; a resonator's burst flips a puck near it; the plate's wave throws the whole heap a puck has gathered.
 
 A puck on something that can move is pulled as hard as it pulls, and what it gathers hangs there with its weight: a robot in the air comes down, one on the ground is held but not carried off. What the player swings or has just thrown takes its lump along.

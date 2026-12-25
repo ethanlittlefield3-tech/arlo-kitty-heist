@@ -26,6 +26,8 @@ const LOOK := 4                ## ticks between two looks round for what is new
 const DRAG := 1.5              ## 1/s, how soon a lump that slides along the street comes to rest
 const JERK := 18.0             ## m/s², the most that what it pulls pulls the thing it sits on
 const ALONG := 2.0             ## seconds a thing that you threw takes its lump along for nothing
+const GRASP := 0.6             ## seconds it has to have held a robot to daze it
+const DAZED := 2.0             ## seconds that one stands open when it lets go
 const WAVE_SLOW := 30.0        ## m/s, a lump thrown by a plate that had hardly anything in it
 const WAVE_FAST := 54.0        ## and by a full one
 
@@ -42,6 +44,7 @@ var _t := 0.0
 var _rest := 0.0
 var _axis := Vector3.UP
 var _caught := {}              ## robots that were told
+var _had := {}                 ## robot -> seconds it has held it: sat on it, or had it in the lump
 var _lump: Array[Caught] = []  ## what it pulls
 var _look := 0                 ## ticks until it looks round again
 var _spared: Array[Caught] = []  ## the plate's wave goes round these
@@ -175,6 +178,7 @@ func _settle(g: Grip, normal: Vector3) -> void:
 	_bite = 0.0
 	_look = 0
 	_along = 0.0
+	_had.clear()
 	_base = g.vel() if g else Vector3.ZERO
 	_axis = (normal + Vector3(0.35, 0.6, 0.15)).normalized()
 	_field = GadgetField.make(self, [&"lens", &"streaks", &"rings", &"light"], REACH * 0.7)
@@ -218,6 +222,7 @@ func flip() -> void:
 	if state != Is.PULL:
 		return
 	var host := grip.body if grip and grip.alive() else null
+	var dazed := _daze()
 	Fx.play(&"puck_push", at, clampf(0.8 + held * 0.05, 0.8, 2.5), _axis)
 	for body in _things(BLOW):
 		var mid := GadgetKit.middle(body)
@@ -236,8 +241,11 @@ func flip() -> void:
 		GadgetKit.mine(body, exo)
 		GadgetKit.way(body, &"puck", 2.5)
 		GadgetKit.shove(body, dir.normalized() * v)
-		if GadgetKit.robot_of(body) and near > 0.35:
-			Hit.deal(body, Hit.make(Hit.BLAST, 30.0 * near, mid, dir, exo, null, 0.0, 0.6 * near))
+		var who := GadgetKit.robot_of(body)
+		if who and near > 0.35:
+			# One that it has not held is only pushed: too short a stun to open it.
+			var dizzy := 0.6 * near if dazed.has(who) else minf(0.6 * near, 0.3)
+			Hit.deal(body, Hit.make(Hit.BLAST, 30.0 * near, mid, dir, exo, null, 0.0, dizzy))
 	for body in Phys.around(self, at, 5.0, Layers.WORLD, 12):
 		var spot := at + (body.global_position - at).limit_length(1.0) if grip == null or body != grip.body else at
 		var h := Hit.make(Hit.BLAST, 55.0, spot, -grip.normal() if grip and body == grip.body else (body.global_position - at), exo)
@@ -250,6 +258,17 @@ func flip() -> void:
 		_field.burst(GadgetModels.PUSH, BLOW)
 		_field = null
 	_finish()
+
+
+## What it has held for a while stumbles when it lets go, and stands open for a moment.
+func _daze() -> Array[Node3D]:
+	var out: Array[Node3D] = []
+	for who: Variant in _had:
+		if is_instance_valid(who) and _had[who] >= GRASP:
+			GadgetKit.open_up(who, DAZED, &"dazed")
+			out.append(who)
+	_had.clear()
+	return out
 
 
 ## Standing next to it when it flips is a jump.
@@ -306,6 +325,7 @@ func blown(_from: Vector3, _way: Vector3, power: float) -> void:
 			skip.append(c.rid)
 	var fast := lerpf(WAVE_SLOW, WAVE_FAST, power)
 	var v := GadgetKit.throw_at(exo, at, fast, skip)
+	_daze()
 	# On the way it draws together, so that most of it is on one spot when it gets there.
 	var hit := GadgetKit.pick(exo, 160.0, Layers.WORLD | Layers.LOOSE | Layers.ROBOTS, 1.3, skip)
 	var draw := clampf(0.8 * fast / maxf(at.distance_to(hit.position), 1.0), 0.8, 4.0) if not hit.is_empty() else 0.8
@@ -395,8 +415,11 @@ func _pull(delta: float) -> void:
 			at = grip.pos() + grip.normal() * 0.08
 	if left <= 0.0:
 		Fx.play(&"puck_end", at)
+		_daze()
 		_finish()
 		return
+	if grip and grip.is_robot():
+		_had[grip.robot] = _had.get(grip.robot, 0.0) + delta
 	var power := clampf(_t / 0.35, 0.0, 1.0)
 	var host := GadgetKit.heart(grip.body) if grip else null
 	# What the player swings takes its lump along: what is packed round it turns with it, and it pulls
@@ -455,6 +478,8 @@ func _pull(delta: float) -> void:
 			held += 1
 			if _look == LOOK:
 				GadgetKit.way(c.body, &"puck", 0.5)
+			if c.who:
+				_had[c.who] = _had.get(c.who, 0.0) + delta
 		if not c.alone:
 			pull += a * c.kg
 			goes += (rel + base) * c.kg

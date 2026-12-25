@@ -21,6 +21,7 @@ const SHOCK := 5.5             ## metres its burst reaches
 const AFTER := 1.2             ## seconds it hums on in a piece that broke off with it
 const PASSES := 0.6            ## of the shaking, that goes on through a body to the part next to the fork
 const NEXT := [0.5, 1.2, 2.2, 3.5]  ## metres round the fork in which it looks for that part
+const JAMMED := 2.4            ## seconds a robot stands open after the burst, or after it lost a part to it
 
 
 class Fork extends RefCounted:
@@ -41,6 +42,7 @@ class Fork extends RefCounted:
 	var normal := Vector3.UP
 	var loose := false
 	var beside: RobotPart      ## the part next to it, when the one it sits on cannot come off
+	var jammed: Array[int] = []  ## robots it has thrown out of step already: one fork does it once
 	var loop: RefCounted
 	var field: GadgetField     ## the rings that run over what it shakes
 
@@ -187,6 +189,7 @@ func _shake(f: Fork, delta: float) -> void:
 ## worth three good blows to the part it sits on.
 func _shake_robot(f: Fork, on: RobotPart, delta: float) -> void:
 	var power := f.power * (1.0 + f.t / f.life)
+	var who := on.robot
 	on.shake(f.at, power, delta)
 	if on.loose:
 		# It came off: that is a loose thing now, and it hums.
@@ -194,8 +197,19 @@ func _shake_robot(f: Fork, on: RobotPart, delta: float) -> void:
 		f.life = f.t + AFTER
 		f.v = f.grip.vel()
 		GadgetKit.mine(on, exo)
+		_jam(f, who, 1.0)
 	elif is_instance_valid(f.beside) and not f.beside.loose and not _comes_off(on):
 		f.beside.shake(f.at, power * PASSES, delta)
+
+
+## It throws a robot out of step: that one stands open for a moment, `near` 0..1 how long. False when
+## this fork has done that to it before.
+func _jam(f: Fork, who: Node3D, near: float) -> bool:
+	if f.jammed.has(who.get_instance_id()):
+		return false
+	f.jammed.append(who.get_instance_id())
+	GadgetKit.open_up(who, lerpf(1.4, JAMMED, near), &"jam")
+	return true
 
 
 ## With every beat what it works on jumps in its place, and the one next to it is looked for.
@@ -269,6 +283,7 @@ func _broke(f: Fork) -> void:
 func _burst(f: Fork, power: float, already := false) -> void:
 	var at := f.at
 	var host := f.grip.body if f.grip and f.grip.same() else null
+	var on := f.grip.robot if f.grip and f.grip.is_robot() else null
 	_drop(f)
 	Fx.play(&"resonator_break", at, 1.6 * power, f.normal)
 	var wave := GadgetField.make(self, [&"lens", &"rings", &"streaks", &"light"], SHOCK, GadgetModels.PUSH)
@@ -285,7 +300,13 @@ func _burst(f: Fork, power: float, already := false) -> void:
 		var near := clampf(1.2 - out.length() / (SHOCK * sqrt(power)), 0.15, 1.0)
 		var who := GadgetKit.robot_of(body)
 		if who:
-			var hit := Hit.make(Hit.SHAKE, 42.0 * near * power, at.lerp(mid, 0.6), out, exo, host, 0.0, 1.3 * near * power)
+			# The one it sat on has all of it, however far its middle is. What it does not jam is too
+			# short a stun to open it.
+			var close := 1.0 if who == on else near
+			var dizzy := 1.3 * near * power
+			if close < 0.5 or not _jam(f, who, close):
+				dizzy = minf(dizzy, 0.3)
+			var hit := Hit.make(Hit.SHAKE, 42.0 * near * power, at.lerp(mid, 0.6), out, exo, host, 0.0, dizzy)
 			hit.radius = SHOCK             # a wave goes round armour that stops a blow
 			Hit.deal(who.call(&"part_near", at) if who.has_method(&"part_near") else body, hit)
 			GadgetKit.shove(body, (out.normalized() + Vector3.UP * 0.4) * 5.0 * near * power * lerpf(1.0, 0.25, GadgetKit.heft(Phys.mass(body))))
