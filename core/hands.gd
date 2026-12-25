@@ -49,10 +49,11 @@ var wind := false              ## what hangs on the hook is wound up
 ##   hook   &"go" it pulls you there, &"bring" it comes to you
 ##   left   TEAR, or &"take" something loose comes into the hand
 ##   right  THROW, FINISH, HIT in reach, &"ram" a charged one gets there
+##   who    the robot that a blow would meet now, or null
 ## hook_size and left_size are metres from the middle of the thing to its edge.
 var mark := {
 	hook = &"", left = &"", right = &"", hook_at = Vector3.ZERO, left_at = Vector3.ZERO, right_at = Vector3.ZERO,
-	hook_size = 0.0, left_size = 0.0,
+	hook_size = 0.0, left_size = 0.0, who = null,
 }
 
 var _l_down := false
@@ -279,10 +280,12 @@ func _look_ahead() -> void:
 				mark.left_at = GadgetKit.middle(body)
 				mark.left_size = GadgetKit.radius(body)
 	mark.right = &""
+	mark.who = null
 	var r := _offer(&"right")
 	if not r.is_empty():
 		mark.right = r.get("what", FINISH)
 		mark.right_at = r.get("at", Vector3.ZERO)
+		mark.who = GadgetKit.robot_of(r.get("body"))
 		return
 	if full():
 		mark.right = THROW
@@ -294,9 +297,10 @@ func _look_ahead() -> void:
 	var a: Dictionary = pile.call(&"find", near + exo.get(&"tune").lunge)
 	if not a.is_empty() and pile.call(&"_worth", a):
 		# A ram gets nearly everywhere: only say so where it matters, at a robot.
+		mark.who = GadgetKit.robot_of(a.collider)
 		if a.distance <= near:
 			mark.right = HIT
-		elif GadgetKit.robot_of(a.collider) != null:
+		elif mark.who != null:
 			mark.right = &"ram"
 		mark.right_at = a.position
 

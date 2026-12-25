@@ -50,7 +50,11 @@ A throw goes to what is under the crosshair (`GadgetKit.throw_at`), whatever the
 | arrow | something hangs on the hook or is in the hand: it will fly |
 | four wedges round the point | a robot at its end: finish it |
 | claw on a part | it can be torn off |
+| four thick orange arcs | a robot stands open (INTERFACES, "Openings"). Big, round the point: a ram gets there, now, with everything. Small, on the robot or at the rim where it is: it is open, get there |
+| the wedge draws back and shoots in | two punches landed: the third counts as heavy while wedge and point are orange (`exo.pile.beat_in`, `beat_left`) |
 | three flames under the point | the dashes that are left: for a second after each dash. Shaking, all out: a press asked for one and there is none |
+
+The arcs (`OpenMark`) close in by 46 pixels a second, always, and touch the ring of the pile when the time is up. So their size says how long there is: a quarter of a second to see it, one second for a full ram and a third for the leap to it need the arcs 135 pixels out. A robot that lies there keeps them wide until it gets up. Whoever makes openings only calls `Robot.open_up(seconds, why)`; everything here follows from the signals.
 
 Left hand left, right hand right, inside 34 pixels (at 1080 lines). The button stands beside its sign until it was used three times (`user://hands.cfg`).
 
@@ -69,4 +73,5 @@ A prompt: 6 words at most, 3 are better, no "press" and no "hold" (the drawing s
 - `HandsCase` (tests/controls/hands_case.gd) presses the real buttons in an empty yard: `press`, `down`, `up`, `aim_at`.
 - `bash tests/exo/drive.sh ../../controls/city_course /tmp/out --from=warmup_1 [--dry]` plays them in the real city, with pictures or without.
 - `../../controls/dash_course` shows the three flames.
-- `bash scripts/shot.sh res://tests/controls/mark_look.tscn out.png --state=hit --play=1.6` shows one sign (go, bring, hit, ram, throw, tear, finish, take).
+- `bash scripts/shot.sh res://tests/controls/mark_look.tscn out.png --state=hit --play=1.6` shows one sign (go, bring, hit, ram, throw, tear, finish, take, open, open_late, open_far, open_side).
+- `../../controls/robot_course --who=paver --part=open`: does a person's hand land the heavy blow inside an opening, from 5, 9 and 13 m.

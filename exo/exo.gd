@@ -44,7 +44,6 @@ const GADGETS: Array[StringName] = [&"tether", &"puck", &"resonator"]
 ## What the feet, hands and hook can touch.
 const SOLID := Layers.WORLD | Layers.LOOSE | Layers.ROBOTS
 const THROUGH_KG := 2500.0       ## the heaviest piece that swings aside when it goes through a wall
-const RIDE := 32.0               ## m/s: faster than any floor goes (the train is the fastest)
 
 @export var tune: ExoTune
 
@@ -92,7 +91,6 @@ var feet_was := Vector3.ZERO
 var feet_now := Vector3.ZERO
 
 var _moved := false              ## put somewhere else since the last step
-var _slips := false              ## what was under the boots shot off without them
 var _was := ExoInput.new()
 var _jump_wait := 0.0
 var _thrust_want := 0.0
@@ -749,7 +747,7 @@ func _move(dt: float) -> void:
 	if on_foot and velocity.y <= 0.0:
 		velocity.y = 0.0
 	var was_on := on_foot
-	platform_floor_layers = SOLID if _carried() else 0
+	platform_floor_layers = 0 if _moved else SOLID
 	_moved = false
 	move_and_slide()
 	velocity = velocity.limit_length(tune.top)
@@ -767,16 +765,6 @@ func _move(dt: float) -> void:
 		_air_time += dt
 		if velocity.y > 0.0 and is_on_ceiling():
 			velocity.y = minf(velocity.y, 0.0)
-
-## Whether what it stands on takes it along. A torn wing that whips away under the boots or a crate
-## that a blast throws goes without it: only what is slow or heavy enough moves like a floor.
-func _carried() -> bool:
-	if _moved or not is_on_floor():
-		return not _moved
-	var c := move_and_collide(Vector3.DOWN * 0.1, true)
-	if c:                                       # else it is gone already, and what was true of it stays
-		_slips = c.get_collider_velocity().length() > RIDE * clampf(2.0 * Phys.mass(c.get_collider()) / tune.mass, 0.3, 1.0)
-	return not _slips
 
 func _land(before: Vector3) -> void:
 	fall_speed = maxf(0.0, -before.y)

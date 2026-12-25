@@ -1,7 +1,7 @@
 extends "res://tests/controls/city_course.gd"
 ## One robot against the eight buttons, in the real street: what the signs say, whether each press
 ## does it, and what the guard is worth while it fights.
-##   bash tests/exo/drive.sh ../../controls/robot_course /tmp/out --from=warmup_1 --who=hornet [--dry] [--part=signs|hook|guard|tear|gadgets|throw|finish]
+##   bash tests/exo/drive.sh ../../controls/robot_course /tmp/out --from=warmup_1 --who=hornet [--dry] [--part=signs|hook|guard|tear|open|gadgets|throw|finish]
 const BUTTONS: Array[StringName] = [&"grapple", &"guard", &"pile", &"thrust", &"jump", &"tether", &"puck", &"resonator", &"move_forward", &"move_left"]
 var who: StringName
 var bot: Robot
@@ -25,7 +25,7 @@ func run() -> void:
 			lost += (a as Hit).amount
 			hits[(a as Hit).kind] = int(hits.get((a as Hit).kind, 0)) + 1)
 	var only := str(Game.args.get("part", ""))
-	for what: String in ["signs", "hook", "guard", "tear", "gadgets", "throw", "finish"]:
+	for what: String in ["signs", "hook", "guard", "tear", "open", "gadgets", "throw", "finish"]:
 		if only == "" or only == what:
 			d.say("---- %s: %s" % [who, what])
 			await call("_" + what)
@@ -231,3 +231,32 @@ func _finish() -> void:
 		await d.snap("finish_%d" % i)
 	await d.ticks(60)
 	d.say("  .. it is %s" % ("alive, hull %.0f" % bot.hull if alive() else "dead"))
+
+## Thrown out of step for a moment, and a person's hand: a quarter of a second to see it, then the
+## ram. Does it land in time, from near and far, wound up a little and all the way?
+func _open() -> void:
+	for far: float in [5.0, 9.0, 13.0]:
+		if Game.args.has("far") and float(Game.args.far) != far:
+			continue
+		for hold: float in [0.35, 0.7, 1.05]:
+			await _meet(far, 4.0 if who in [&"kites", &"balloonist", &"magpie", &"hornet"] else 0.0)
+			if bot.has_method(&"begin_nothing"):
+				bot.call(&"begin_nothing")
+			exo.hull = 9999.0
+			await _look(20)
+			var blow: Array[Hit] = []
+			exo.pile_hit.connect(func(h: Hit) -> void: blow.append(h))
+			bot.open_up(1.6, &"trip")
+			await _look(15)
+			if hold > 1.0:
+				await d.snap("open_%d" % int(far))
+			var had := bot.hull
+			Input.action_press(&"pile")
+			await _look(int(hold * 60.0))
+			Input.action_release(&"pile")
+			if hold > 0.5 and hold < 1.0:
+				await d.snap("late_%d" % int(far))
+			await _look(40)
+			d.say("  %.0f m, wound up %.2f s: %s, hull %.0f to %.0f" % [far, hold,
+				"nothing met" if blow.is_empty() else "%.0f points, %s" % [blow[0].amount, "in the opening" if blow[0].in_opening else "too late or not at it"],
+				had, bot.hull if is_instance_valid(bot) else 0.0])
