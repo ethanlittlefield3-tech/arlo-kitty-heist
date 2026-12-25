@@ -836,7 +836,7 @@ func _run_loops(dt: float) -> void:
 		if is_instance_valid(l.sound):
 			l.sound.set(&"level", l.level)
 		if l.level > 0.01:
-			_go_on(l, l.on.global_transform * l.offset, dt)
+			_go_on(l, l.on.get_global_transform_interpolated() * l.offset, dt)
 
 func _go_on(l: Loop, at: Vector3, dt: float) -> void:
 	_k = _amount(at)
@@ -917,7 +917,7 @@ func _go_on(l: Loop, at: Vector3, dt: float) -> void:
 			_glow(at, 1.3, 1.1, 0.05, 5, 9.0, FIRE)
 			_spark(at, _about() * 2.0 - v * 0.1, 0.4, -1000.0, 10.0)
 		&"thrust":
-			var d := l.aim if l.aim.length_squared() > 0.01 else Vector3.DOWN
+			var d := l.aim if l.aim.length_squared() > 0.01 else (Vector3.DOWN - v.limit_length(20.0) * 0.12).normalized()
 			for i in _due(l, 26.0 * _k * l.level, dt):
 				var s := _rng.randf_range(0.35, 0.55)
 				_puff(at + d * 0.5, d * _rng.randf_range(7.0, 12.0) + v * 0.6, s, s * 3.0, _rng.randf_range(0.35, 0.6), BURST, _tone(Color(0.6, 0.58, 0.55), 0.3 * l.level), 3.0, 0.3, 0.0, 0.1, -1000.0, 0.0, 62.0, _rng.randf_range(-PI, PI))
