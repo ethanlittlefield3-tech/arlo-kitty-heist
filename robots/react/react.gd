@@ -534,7 +534,10 @@ func bumped(by: Node3D, part: RobotPart, v: Vector3, at: Vector3, into: Vector3)
 	var his := 450.0
 	var both := his * kg / (his + kg)
 	var stomp := into.y < -0.65
-	if speed < (8.0 if stomp else 12.0) or _t - _checked < 0.7:
+	# With the plate first it has had its blow already (ReboundPlate._ram).
+	var plate: Object = by.get(&"plate")
+	var bashed: bool = plate != null and plate.get(&"last_eat") is float and float(plate.get(&"last_eat")) < 0.35
+	if speed < (8.0 if stomp else 12.0) or _t - _checked < 0.7 or bashed:
 		part.push(into * minf(speed, 1.2) * both, at)
 		return
 	_checked = _t
