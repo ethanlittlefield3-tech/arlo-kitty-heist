@@ -54,6 +54,9 @@ func _early_presses() -> void:
 	want.grapple = false
 
 	await start()
+	# The belt on the exo's back would take the press itself.
+	if exo.belt:
+		exo.belt.process_mode = Node.PROCESS_MODE_DISABLED
 	Input.action_press(&"puck")
 	await ticks(2)
 	Input.action_release(&"puck")
