@@ -32,6 +32,8 @@ A press belongs to its job until it is let go. A press up to 0.25 s early, or wh
 
 A full left hand keeps what it has: a car just caught stays in it when a door passes the crosshair. Only scraps under 400 kg fall for the arm of a robot that reels, and they fall, they are not thrown.
 
+The guard alone wins no fight: what a robot holds on to, and a flying one over 150 kg, comes into the hand only while that robot stands open. What it shoots, throws or drops can always be caught.
+
 The guard stops what comes from where you look. What comes up out of the street or down on the head has no side of its own: there it counts who dealt it (`Hit.by`), so looking at him is enough. A blow that shall be blocked needs its `by`.
 
 A throw goes to what is under the crosshair (`GadgetKit.throw_at`), whatever the thing leans on. What hangs behind the wall you look at flies on, away from you.
