@@ -22,29 +22,15 @@ const FIGHTS := {
 		"waves": [
 			[[&"paver", "ground"]],
 			[[&"hornet", "air"]],
-			[[&"hive_truck", "ground"], [&"kites", "air"]],
+			[[&"bulwark", "ground"], [&"kites", "air"]],
 		],
 	},
 	&"fight2": {
 		"title": "They brought more",
 		"waves": [
-			[[&"balloonist", "air"], [&"paver", "ground"]],
-			[[&"magpie", "air"], [&"hornet", "air"]],
-			[[&"hive_truck", "ground"], [&"kites", "air"], [&"hornet", "air"]],
+			[[&"hive_truck", "ground"], [&"balloonist", "air"]],
+			[[&"magpie", "air"], [&"paver", "ground"]],
+			[[&"bulwark", "ground"], [&"hornet", "air"], [&"kites", "air"]],
 		],
 	},
-}
-
-## The whole plan, for when all eight are built. FIGHTS becomes this, robot by robot.
-const PLAN := {
-	&"fight1": [
-		[[&"bulwark", "ground"]],
-		[[&"kites", "air"]],
-		[[&"hive_truck", "ground"], [&"balloonist", "air"]],
-	],
-	&"fight2": [
-		[[&"paver", "ground"], [&"hornet", "air"]],
-		[[&"magpie", "air"], [&"bulwark", "ground"]],
-		[[&"hornet", "air"], [&"hive_truck", "ground"], [&"kites", "air"]],
-	],
 }
