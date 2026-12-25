@@ -27,6 +27,8 @@ signal pile_charge(level: float)
 signal pile_stage(stage: int)
 signal pile_fired(level: float)
 signal pile_hit(h: Hit)
+## Quick punches in a row: 1 and 2 have landed, 3: now is the moment for the heavy third, 0: over.
+signal pile_beat(n: int)
 signal spike_set(spike: Node3D)
 signal spike_driven(spike: Node3D)
 signal slammed(at: Vector3, level: float)
