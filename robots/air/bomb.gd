@@ -62,6 +62,7 @@ func _init() -> void:
 	can_sleep = false
 	angular_damp = 1.2
 	linear_damp = 0.0
+	linear_damp_mode = RigidBody3D.DAMP_MODE_REPLACE  # it has to land where the ring is
 	var m := PhysicsMaterial.new()
 	m.friction = 0.7
 	m.bounce = 0.12

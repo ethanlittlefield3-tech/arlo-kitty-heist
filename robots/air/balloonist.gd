@@ -332,10 +332,10 @@ func _best_bomb() -> int:
 	return -1
 
 
-## Chooses where the next bomb lands: mostly where the player is going to be soon, now and then
-## well ahead of someone who keeps running. Never exactly on a runner.
+## Chooses where the next bomb lands: mostly a little behind someone who keeps running, now and
+## then ahead of them, so that they have to turn. Never exactly on a runner.
 func _aim(at: Vector3) -> void:
-	var ahead: float = [0.3, 0.3, 1.3][_shots % 3]
+	var ahead: float = [0.62, 0.62, 1.3][_shots % 3]
 	var v := target_velocity()
 	var spot := at + Vector3(v.x, 0, v.z).limit_length(12.0) * (WINDUP - _t_mode + _fall) * ahead
 	spot.y = _floor if not _lob else ground_at(at)

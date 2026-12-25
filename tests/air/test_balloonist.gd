@@ -60,6 +60,23 @@ func rule_bombs_land_in_their_rings() -> void:
 	check(r.bomb_count() >= 2, "it makes new bombs (%d on the rack)" % r.bomb_count())
 
 
+func rule_it_throws_at_a_roof() -> void:
+	var r := _one(Vector3(0, 20, 0))
+	_wall(Vector3(0, 9, 25), Vector3(10, 18, 10))
+	_who.global_position = Vector3(0, 18.1, 25)
+	_who.set(&"hull", 1e6)
+	var worst := {"off": 0.0, "n": 0, "lob": 0}
+	r.dropped.connect(func(b: AirBomb, spot: Vector3) -> void:
+		worst.lob += 1 if r._lob else 0
+		b.went_off.connect(func(at: Vector3) -> void:
+			worst.n += 1
+			worst.off = maxf(worst.off, Vector2(at.x - spot.x, at.z - spot.z).length())))
+	await ticks(60 * 14)
+	check(worst.lob >= 1, "someone on a roof as high as it is gets a bomb thrown at them (%d in 14 s)" % worst.lob)
+	check(worst.n >= 2 and worst.off < 1.5, "and that lands in its ring too (%.2f m off at most)" % worst.off)
+	check(r.core.global_position.y > 34.0, "until it has climbed over them (%.0f m, the roof is at 18)" % r.core.global_position.y)
+
+
 func rule_a_runner_is_not_hit_in_the_middle() -> void:
 	var r := _one(Vector3(0, 20, -60))
 	_who.global_position = Vector3(0, 0.1, -80)
