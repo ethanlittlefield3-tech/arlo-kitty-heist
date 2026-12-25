@@ -21,6 +21,8 @@ const GARAGE := Vector3(90, 0, -86)
 const LOT9 := Vector3(-83, 0, 30)
 const CRANE := Vector3(-60, 0, 34)
 const WATER_TOWER := Vector3(23, 0, 47)
+const SHOPS := Vector3(86, 0, 93)
+const FUEL := Vector3(-86, 0, 112)
 
 static var _plans: Array[CityPlan] = []
 

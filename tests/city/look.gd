@@ -38,6 +38,11 @@ func _ready() -> void:
 		var q := str(a.touch).split_floats(","); city.field.touch(Vector3(q[0], q[1], q[2]), 1.6)
 		for i in 3: await get_tree().process_frame
 	if a.has("open"): city.field.open(float(a.open))
+	var no := str(a.get("no", "")).split(",", false)         # --no=shadow,Cars,Things,street: what to leave out, for counting
+	for x in no:
+		if x == "shadow":
+			for l in city.find_children("*", "DirectionalLight3D", true, false): (l as DirectionalLight3D).shadow_enabled = false
+		elif city.get_node_or_null(NodePath(x)): (city.get_node(NodePath(x)) as Node3D).visible = false
 	for c in str(a.get("cams", "")).split(";", false):
 		var p := c.split(":"); var f := p[0].split_floats(","); var t := p[1].split_floats(",")
 		list.append(["cam%d" % n, Vector3(f[0], f[1], f[2]), Vector3(t[0], t[1], t[2]), float(p[2]) if p.size() > 2 else 80.0]); n += 1
