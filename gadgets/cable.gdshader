@@ -52,7 +52,8 @@ void vertex() {
 	float dist = length(here - CAMERA_POSITION_WORLD);
 	float r = max(radius, dist * 0.00075);
 	// Worn through: thin in the middle, with strands standing off.
-	float worn = fray * exp(-pow((t - 0.5) * span / 0.35, 2.0));
+	float off = (t - 0.5) * span / 0.35;          // squared by hand: pow() of a negative number is no number
+	float worn = fray * exp(-off * off);
 	r *= 1.0 - worn * 0.65 + worn * 0.9 * step(0.8, fract(sin(floor(UV.x * 6.0) * 41.7) * 437.5));
 	VERTEX = here + n * r;
 	NORMAL = n;
