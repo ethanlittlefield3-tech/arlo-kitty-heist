@@ -246,7 +246,8 @@ func _on_over(won: bool) -> void:
 	var numbers := game.numbers()
 	exo.set(&"input_on", false)
 	Hud.call(&"finish")
-	await scene(&"ending", [won, numbers])
+	if not numbers.has("challenge"):
+		await scene(&"ending", [won, numbers])
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	Menu.call(&"end_card", won, numbers)
 
