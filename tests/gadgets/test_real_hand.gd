@@ -8,6 +8,7 @@ func run() -> void:
 	await _hook_to_hand()
 	await _rocket()
 	await _a_little_early()
+	await _flick()
 	await all_done()
 
 
@@ -129,3 +130,23 @@ func _a_little_early() -> void:
 	check(belt.puck.state == GravityPuck.Is.REST, "A press a moment before it is back")
 	await ticks(12)
 	check(belt.puck.state == GravityPuck.Is.FLY or belt.puck.state == GravityPuck.Is.PULL, "still throws it")
+
+
+## The view snaps round and the button goes down before the next picture is drawn.
+func _flick() -> void:
+	await start()
+	var c := car(Vector3(-9, 0.1, -8), 0.5)
+	var d := car(Vector3(9, 0.1, -8), 1.9)
+	await ticks(20)
+	look(c.global_position + Vector3.UP * 0.8)
+	await ticks(6)
+	await get_tree().create_timer(0.0).timeout      # after the picture's work, as a real mouse comes in
+	look(d.global_position + Vector3.UP * 0.8)
+	press(&"tether")
+	await ticks(3)
+	press(&"tether", false)
+	var first: Grip = null
+	if belt.tether.open:
+		first = belt.tether.open.a if belt.tether.open.a else belt.tether.open.dart_a.to
+	check(first != null and first.body == d, "Pressed in the middle of a flick, it goes where you look now, not where you looked a picture ago")
+	await all_done()

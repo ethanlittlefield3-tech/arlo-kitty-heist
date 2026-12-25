@@ -49,6 +49,8 @@ func _ready() -> void:
 		cam.look_at(_v(looks[mini(i, looks.size() - 1)]))
 		print("t %.2f: loose %d, awake %d, slowest tick %.1f ms, cut pieces %d, biggest %s" % [t, Wreck.live.size(), Wreck._awake, slowest, _cut_pieces(), _biggest()])
 		slowest = 0.0
+		if a.has("awake"):
+			_list_awake()
 		if a.has("shots"):
 			RenderingServer.render_loop_enabled = true
 			for k in 3:
@@ -58,6 +60,18 @@ func _ready() -> void:
 			get_viewport().get_texture().get_image().save_jpg("%s_%02d.jpg" % [a.shots, i], 0.9)
 			RenderingServer.render_loop_enabled = false
 	get_tree().quit()
+
+## What still moves, heaviest first: for finding out why a heap does not come to rest.
+func _list_awake() -> void:
+	var l := Wreck.moving.duplicate()
+	l.sort_custom(func(x: Debris, z: Debris) -> bool: return x.kg > z.kg)
+	for d: Debris in l.slice(0, 40):
+		var st := PhysicsServer3D.body_get_direct_state(d.get_rid())
+		var with := {}
+		for i in st.get_contact_count():
+			var o := st.get_contact_collider_object(i)
+			with[("%.0ft" % ((o as Debris).kg / 1000.0) + ("s" if (o as Debris).sleeping else "")) if o is Debris else str(o).left(12)] = true
+		print("   %7.0f kg, %d parts %d bits, y %.1f, v %.2f w %.2f, quiet %.2f, %s" % [d.kg, d.parts.size(), d.bits.size(), d.global_position.y, d.linear_velocity.length(), d.angular_velocity.length(), d.quiet, with.keys()])
 
 func _biggest() -> String:
 	var b: Debris = null

@@ -24,7 +24,6 @@ var _done := false                      ## the player had it
 var _dust := 0.0
 var _front: MultiMeshInstance3D
 var _slabs: MultiMeshInstance3D
-var _crack: Decal
 var _loose: Array[Array] = []           ## [how far away, body], nearest first
 var _age := 0.0
 
@@ -49,7 +48,7 @@ func _ready() -> void:
 	add_child(_front)
 	_show(0.0)
 	_break_up()
-	_mark()
+	LandlordMark.leave(Game.home(), global_position, clampf(far * 0.42, 6.0, 15.0), STAY)
 	for b in Phys.around(self, global_position, far * 0.8, Layers.LOOSE, 128):
 		var d := b.global_position - global_position
 		if absf(d.y) < 2.5:
@@ -67,8 +66,6 @@ func _physics_process(dt: float) -> void:
 		_front.visible = false
 	if _slabs:
 		_slab_state()
-	if _crack:
-		_crack.albedo_mix = clampf((STAY + SINK - _age) / SINK, 0.0, 1.0)
 	if _age > STAY + SINK:
 		queue_free()
 
@@ -86,7 +83,7 @@ func _run(dt: float) -> void:
 			Fx.hit(global_position + Vector3(cos(a), 0, sin(a)) * r, Vector3.UP, 0.6 * k, &"asphalt")
 	while not _loose.is_empty() and _loose[0][0] < r:
 		_hop(_loose.pop_front()[1], k)
-	if _done or not is_instance_valid(by) or not is_instance_valid(by.target):
+	if _done or points <= 0.0 or not is_instance_valid(by) or not is_instance_valid(by.target):
 		return
 	var who: Node3D = by.target
 	var d := who.global_position - global_position
@@ -119,7 +116,7 @@ func _hop(b: Variant, k: float) -> void:
 
 func _show(k: float) -> void:
 	_front.set_instance_shader_parameter(&"radius", r)
-	_front.set_instance_shader_parameter(&"high", power * (0.7 + 1.5 * sqrt(1.0 - k)) + 0.05)
+	_front.set_instance_shader_parameter(&"high", minf(power, 1.7) * (0.7 + 1.5 * sqrt(1.0 - k)) + 0.05)
 	_front.set_instance_shader_parameter(&"fade", minf(k * 1.6, 1.0))
 
 
@@ -167,20 +164,6 @@ func _slab_state() -> void:
 	_slabs.set_instance_shader_parameter(&"age", _age)
 	_slabs.set_instance_shader_parameter(&"power", power)
 	_slabs.set_instance_shader_parameter(&"sink", clampf((_age - STAY) / SINK, 0.0, 1.0))
-
-
-## The cracked place in the middle.
-func _mark() -> void:
-	_crack = Decal.new()
-	_crack.texture_albedo = load("res://robots/landlord/models/crack.png")
-	_crack.texture_normal = load("res://robots/landlord/models/crack_normal.png")
-	var wide := clampf(far * 0.42, 6.0, 15.0)
-	_crack.size = Vector3(wide, 1.0, wide)
-	_crack.rotation.y = randf() * TAU
-	_crack.upper_fade = 0.2
-	_crack.distance_fade_enabled = true
-	_crack.distance_fade_begin = 90.0
-	add_child(_crack)
 
 
 ## The front: balls of dust all the way round, a thin second row behind them.
