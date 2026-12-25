@@ -93,8 +93,9 @@ func wall(at: Vector3, cols := 6, rows := 4, turn := 0.0) -> Node3D:
 	return w
 
 
-func robot(at: Vector3, face := Vector3.INF) -> RigidBody3D:
-	var r: RigidBody3D = (load("res://tests/gadgets/bench_robot.gd") as GDScript).new()
+## `at` is where its feet are; its node sits in its middle (r.center()).
+func robot(at: Vector3, face := Vector3.INF) -> Robot:
+	var r: Robot = (load("res://tests/gadgets/bench_robot.gd") as GDScript).new()
 	r.position = at
 	y.add_child(r)
 	if face.is_finite():

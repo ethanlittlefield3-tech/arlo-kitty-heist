@@ -3,21 +3,39 @@ extends Node3D
 ## Everything the exo carries that is not its fists: the tether, the gravity puck, the resonator,
 ## the magnet palm, and the grapple used as a wrecking ball (Haul). Put belt.tscn under the exo;
 ## it finds the rest by itself. Each gadget has its own button, so they chain.
+##
+## It is in the group `gadget_belt`, and says what was done with it, for the story and the tips.
+
+signal hauling(body: Node3D)
+signal threw(body: Node3D, speed: float)
+signal tethered(a: Node3D, b: Node3D)
+signal puck_thrown
+signal resonator_stuck
+signal palm_caught(body: Node3D)
+signal palm_threw(body: Node3D)
 
 var exo: Node3D
 var haul: Haul
 var tether: Tether
+var puck: GravityPuck
 
 
 func _ready() -> void:
+	add_to_group(&"gadget_belt")
 	exo = _find_exo()
 	haul = Haul.new()
 	haul.name = "Haul"
 	tether = Tether.new()
 	tether.name = "Tether"
-	for part: Node3D in [haul, tether]:
+	puck = GravityPuck.new()
+	puck.name = "Puck"
+	for part: Node3D in [haul, tether, puck]:
 		part.set(&"exo", exo)
 		add_child(part)
+	haul.took.connect(func(g: Grip) -> void: hauling.emit(g.body))
+	haul.threw.connect(func(body: Node3D, speed: float) -> void: threw.emit(body, speed))
+	tether.tied.connect(func(a: Node3D, b: Node3D) -> void: tethered.emit(a, b))
+	puck.thrown.connect(func() -> void: puck_thrown.emit())
 
 
 func _find_exo() -> Node3D:
@@ -30,6 +48,7 @@ func _find_exo() -> Node3D:
 
 
 func _physics_process(_delta: float) -> void:
+	GadgetKit.forget_ways()
 	if exo == null or exo.get(&"input_on") == false:
 		haul.wind = false
 		tether.let_go()
@@ -39,6 +58,9 @@ func _physics_process(_delta: float) -> void:
 			_pose(&"throw")
 	if Input.is_action_just_released(&"tether"):
 		tether.let_go()
+	if Input.is_action_just_pressed(&"puck") and _hand_free():
+		if puck.press():
+			_pose(&"throw")
 	haul.wind = haul.is_active() and Input.is_action_pressed(&"pile")
 	var wheel := int(Input.is_action_just_pressed(&"reel_in")) - int(Input.is_action_just_pressed(&"reel_out"))
 	if wheel != 0:
@@ -64,6 +86,7 @@ func _pose(called: StringName) -> void:
 func hud_state() -> Array[Dictionary]:
 	return [
 		{id = &"tether", ready = tether.ready01(), left = tether.left(), on = tether.open != null},
+		{id = &"puck", ready = puck.ready01(), left = 1, on = puck.state == GravityPuck.Is.PULL},
 	]
 
 
@@ -74,8 +97,9 @@ func aim_state() -> Dictionary:
 		return {what = &"", kg = 0.0, name = "", dist = 0.0}
 	var body: Node3D = hit.collider
 	var who := Phys.owner_of(body)
+	var robot := GadgetKit.robot_of(body)
 	var what := &""
-	if who and who.is_in_group(&"robots"):
+	if robot:
 		what = &"robot"
 	elif body is RigidBody3D:
 		what = &"loose"
@@ -85,6 +109,6 @@ func aim_state() -> Dictionary:
 	return {
 		what = what,
 		kg = kg if kg < 1e7 else 0.0,
-		name = str(who.get(&"hud_name")) if what == &"robot" and who.get(&"hud_name") != null else "",
+		name = str(robot.get(&"hud_name")) if robot and robot.get(&"hud_name") != null else "",
 		dist = GadgetKit.eye(exo).origin.distance_to(hit.position),
 	}
