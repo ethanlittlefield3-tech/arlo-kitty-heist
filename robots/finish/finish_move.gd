@@ -23,6 +23,7 @@ var _next := 0
 var _was_eye := Vector3.ZERO
 var _ghosts: Array[RobotPart] = []
 var _apart := 0.0
+var _lit := []                     ## the parts that flash with a blow
 
 
 # --- for the moves -------------------------------------------------------------------------
@@ -86,7 +87,8 @@ func stroke(at: Vector3, dir: Vector3, power: float) -> void:
 	Game.hitstop(0.045 + 0.04 * power)
 	exo.eye.push(Vector3(-0.08, 0.05, -0.9 * power), Vector3(-0.2, 0.3, -0.35) * (0.6 + power))
 	robot.set(&"_flash", 1.0)
-	for p in robot.parts:
+	_lit = robot.parts.duplicate()
+	for p: RobotPart in _lit:
 		p.set_flash(1.0)
 
 
@@ -107,6 +109,12 @@ func kill(at: Vector3, dir: Vector3, push := 6000.0) -> void:
 	for p: Variant in parts:
 		if is_instance_valid(p) and (p as RobotPart).loose:
 			(p as RobotPart).apply_central_impulse(dir * p.mass * push / 1500.0)
+	# Nobody fades the flash of the last blow on something that is dead, or that was torn out of it.
+	robot.set(&"_flash", 0.0)
+	for p: Variant in _lit:
+		if is_instance_valid(p):
+			(p as RobotPart).set_flash(0.0)
+	_lit.clear()
 
 
 ## The hands are free, and he goes off with this speed: from here on the suit has its own legs again.
@@ -240,7 +248,7 @@ func towards() -> Vector3:
 
 ## The point on a part's skin in the direction `way` (world) from its middle, in the part's space.
 static func skin(part: RobotPart, way: Vector3) -> Vector3:
-	var h := GadgetKit.half(part)
+	var h := HeldPiece.half_of(part)
 	var l := part.global_basis.inverse() * way
 	var k := INF
 	for i in 3:

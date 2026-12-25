@@ -21,7 +21,7 @@ var _hole := Vector3.ZERO            ## in the ball's skin, on the heart
 var _in := Vector3.FORWARD           ## the way in, on the heart
 var _core: HeartCore
 var _cords: RipCords
-var _scar: MeshInstance3D
+var _ball: BrokenBall
 var _jerk := 0
 
 
@@ -57,8 +57,13 @@ func _write() -> void:
 	key(&"look", 0.0, on(h, _hole))
 	var tip := func(back: float) -> Transform3D:
 		return Seen.hand(Seen.at(h) * _hole - _way() * back + _side * 0.04, _way())
-	key(&"right", 0.04, tip.bind(1.0))
-	key(&"right", BREAK - 0.06, tip.bind(0.8))
+	var hip := func(back: float, aside: float, low: float) -> Transform3D:
+		var goal := Seen.at(h) * _hole
+		var at := goal - _way() * back + _side * aside + Vector3.DOWN * low
+		return Seen.hand(at, (goal - at).normalized())
+	# From the hip, so that the pile does not stand in front of what it is going to break.
+	key(&"right", 0.04, hip.bind(0.85, 0.55, 0.5))
+	key(&"right", BREAK - 0.07, hip.bind(0.72, 0.36, 0.34))
 	key(&"right", BREAK, tip.bind(-0.1))
 	# Then it is set against the ball beside the hole, and pushes.
 	var brace := func() -> Transform3D:
@@ -103,14 +108,15 @@ func _break_open() -> void:
 	Fx.play(&"glass_break", at, 1.6, -_way())
 	_boss.house.jolt(0.35)
 	Game.slowmo(0.4, 0.1)
-	_scar = MeshInstance3D.new()
-	_scar.mesh = scar()
-	_scar.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
-	_boss.heart.add_child(_scar)
-	_scar.transform = Transform3D(Basis.looking_at(_in, Vector3.UP), _hole - _in * 0.03)
+	for c in _boss.heart.get_children():
+		if c is MeshInstance3D:
+			_ball = BrokenBall.open(c, (c as Node3D).transform.affine_inverse() * CENTER, BALL, _in)
+			break
+	_lay_bare()
 
 
-func _take_hold() -> void:
+## What burns in there can be seen now, and what it hangs on.
+func _lay_bare() -> void:
 	_core = HeartCore.new()
 	_core.freeze = true
 	_core.collision_layer = 0
@@ -127,6 +133,9 @@ func _take_hold() -> void:
 		_cords.add(func() -> Vector3: return Seen.at(_boss.heart) * root,
 			func() -> Vector3: return _core.global_transform * (off * 0.2 + Vector3.DOWN * 0.18) if is_instance_valid(_core) else Vector3.ZERO,
 			0.03 + 0.012 * (i % 2), 0.75 + 0.09 * i, Vector3(off.x, off.y - 0.8, 0.0))
+
+
+func _take_hold() -> void:
 	Fx.play(&"grapple_hit", _heart_at(), 1.4, _to)
 	Fx.play(&"kite_zap", _heart_at(), 0.9, _to)
 	Game.hitstop(0.04)
@@ -174,7 +183,12 @@ func _leave() -> void:
 func _draw(clock: float) -> void:
 	if is_instance_valid(_core) and clock < OUT:
 		var palm := exo.palm_l.global_transform
-		_core.global_transform = Transform3D(palm.basis.orthonormalized(), palm.origin - palm.basis.y.normalized() * HeartCore.R * 0.5)
+		var held := Transform3D(palm.basis.orthonormalized(), palm.origin - palm.basis.y.normalized() * HeartCore.R * 0.5)
+		# Until the fist has it, it hangs where it always hung.
+		var hung := Transform3D(Seen.at(_boss.heart).basis.orthonormalized(), _heart_at())
+		_core.global_transform = hung.interpolate_with(held, rise(HAND - 0.06, HAND + 0.04))
+	if is_instance_valid(_ball):
+		_ball.fire(_core.global_position if is_instance_valid(_core) else Vector3.ZERO, 1.4 if is_instance_valid(_core) and clock < OUT + 0.12 else 0.0)
 	var level := 1.0 + 0.5 * sin(clock * 9.0)
 	if clock > BREAK:
 		level = lerpf(1.6, 0.5, clampf((clock - BREAK) / (OUT - BREAK), 0.0, 1.0)) * (0.65 + 0.35 * sin(clock * 53.0)) + 1.6 * knock(BREAK, 10.0)
@@ -193,44 +207,3 @@ func stop() -> void:
 	if is_instance_valid(_core) and (exo.moves as RipMoves).holding() != _core:
 		_core.queue_free()
 
-
-# --- the hole ------------------------------------------------------------------------------
-
-static var _scar_mesh: ArrayMesh
-
-## A star of darkness with a glowing rim, facing +Z.
-static func scar() -> ArrayMesh:
-	if _scar_mesh != null:
-		return _scar_mesh
-	var points := PackedVector3Array()
-	var colors := PackedColorArray()
-	var rim: Array[Vector3] = []
-	var inner: Array[Vector3] = []
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 7
-	for i in 22:
-		var a := TAU * i / 22.0
-		var r := (0.62 if i % 2 == 0 else 0.36) * rng.randf_range(0.8, 1.15)
-		# It lies on the ball, not across it.
-		rim.append(Vector3(cos(a) * r, sin(a) * r, sqrt(maxf(BALL * BALL - r * r, 0.0)) - BALL))
-		inner.append(Vector3(cos(a) * r * 0.72, sin(a) * r * 0.72, sqrt(maxf(BALL * BALL - r * r * 0.5, 0.0)) - BALL + 0.004))
-	for i in rim.size():
-		var j := (i + 1) % rim.size()
-		for p: Vector3 in [Vector3(0, 0, 0.01), inner[j], inner[i]]:
-			points.append(p)
-			colors.append(Color(0.004, 0.006, 0.007))
-		for p: Vector3 in [inner[i], inner[j], rim[j], inner[i], rim[j], rim[i]]:
-			points.append(p)
-			colors.append(Color(0.02, 0.03, 0.033) if p == inner[i] or p == inner[j] else Color(0.012, 0.014, 0.016))
-	var arrays := []
-	arrays.resize(Mesh.ARRAY_MAX)
-	arrays[Mesh.ARRAY_VERTEX] = points
-	arrays[Mesh.ARRAY_COLOR] = colors
-	_scar_mesh = ArrayMesh.new()
-	_scar_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
-	var m := StandardMaterial3D.new()
-	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	m.vertex_color_use_as_albedo = true
-	m.cull_mode = BaseMaterial3D.CULL_DISABLED
-	_scar_mesh.surface_set_material(0, m)
-	return _scar_mesh
