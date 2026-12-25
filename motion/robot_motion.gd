@@ -9,7 +9,8 @@ extends RefCounted
 ## place and speed are never touched, so nothing here changes the rules.
 ##
 ## Every robot has one: `robot.motion`. What a kind does differently is in
-## `motion/kinds/<class name in snake_case>.gd`, which fills in `_setup`.
+## `motion/kinds/<class name in snake_case>.gd`, which fills in `_setup`. A kind without a file of
+## its own takes that of the class it extends (`vehicle.gd` for everything on tracks or wheels).
 
 # ------------------------------------------------------------ numbers of its kind
 
@@ -34,6 +35,12 @@ var body_most := 0.22        # metres, times the robot's size
 var body_tilt := 0.20        # radians
 ## Falls over when it dies. False: it comes apart where it is.
 var falls := true
+## It stands on tracks or wheels: it does not fall over like a tree, it is thrown up by what bursts
+## inside it and comes down on its belly.
+var rolls := false
+## Killed in the air it goes round and round on what is left of its lift. False: nothing holds it up
+## any more, it drops like a stone.
+var spins := true
 
 # ------------------------------------------------------------ how it is doing
 
@@ -46,6 +53,8 @@ var fall: RobotFall
 ## Where the legs carry the body to, in its own axes: metres and radians. `Gait` writes it.
 var carry := Vector3.ZERO
 var carry_turn := Vector3.ZERO
+## What the air does to its limbs when they hang loose, m/s² in its own axes.
+var wind := Vector3.ZERO
 ## Works out the legs from where the body is, without taking a step. `Gait` sets it. While the
 ## robot falls it is called instead of `_pose`, so the feet stay down and the knees fold.
 var legs := Callable()
@@ -55,8 +64,7 @@ const LOOKS: Array[String] = ["head", "eye", "skull"]
 const G := 9.8
 
 var _by := {}                      # RobotPart -> Joint
-var _looks: Array[Node3D] = []     # what the core is drawn with
-var _looks_at: Array[Transform3D] = []
+var _look: Node3D                  # holds what the core is drawn with, and is shifted by `body`
 var _pivot := Vector3.ZERO
 var _k := Vector4.ZERO             # the body's spring
 var _r := Vector3.ZERO             # the body: turned by, and how fast
@@ -80,7 +88,6 @@ var _pull := Vector3.ZERO          # what drags it: which way, with how much
 var _gaze := Vector3.INF
 var _gaze_w := 0.0
 var _gaze_ask := 0.0
-var _led := 0.0                    # 1: somebody else bends this robot
 var _near := true
 var _close := true
 var _rest := true                  # nothing has moved for a while
@@ -102,6 +109,10 @@ class Joint extends RefCounted:
 	var gaze := 0.0
 	## How far it hangs down when the power is gone, 0..1.
 	var hangs := 1.0
+	## A flap or a fork turns about this and nothing else, in the robot's axes. ZERO: every way.
+	var hinge := Vector3.ZERO
+	## Radians its kind wants it turned by, in the robot's axes: it gets there on its spring.
+	var aims := Vector3.ZERO
 	var hz := 3.0
 	var damp := 0.32
 	var arm := Vector3.ZERO        # from its joint to its middle, in its own space
@@ -127,6 +138,7 @@ class Joint extends RefCounted:
 class Bob extends RefCounted:
 	var node: Node3D
 	var part: RobotPart
+	var body := false              # it hangs on the body, which is drawn a little beside the core
 	var at := Transform3D.IDENTITY # on the part
 	var far := 1.0                 # from where it hangs to where its weight is
 	var end := Vector3.ZERO        # where its weight is, and was a tick ago
@@ -136,12 +148,18 @@ class Bob extends RefCounted:
 
 # ------------------------------------------------------------ making one
 
-## The one for this robot: its kind's own, or the plain one.
+## The one for this robot: its kind's own, that of what its kind is made from, or the plain one.
 static func of(r: Robot) -> RobotMotion:
+	var m: RobotMotion
 	var script := r.get_script() as Script
-	var called := String(script.get_global_name()).to_snake_case() if script else ""
-	var path := "res://motion/kinds/%s.gd" % called
-	var m: RobotMotion = (load(path) as GDScript).new() if called != "" and ResourceLoader.exists(path) else RobotMotion.new()
+	while script and m == null:
+		var called := String(script.get_global_name()).to_snake_case()
+		var path := "res://motion/kinds/%s.gd" % called
+		if called != "" and ResourceLoader.exists(path):
+			m = (load(path) as GDScript).new()
+		script = script.get_base_script()
+	if m == null:
+		m = RobotMotion.new()
 	m._take(r)
 	return m
 
@@ -171,15 +189,14 @@ func _take(r: Robot) -> void:
 			var h := Bob.new()
 			h.node = n
 			h.part = p
+			h.body = p == r.core
 			h.at = p.global_transform.affine_inverse() * (n as Node3D).global_transform
 			h.far = maxf(-(n as VisualInstance3D).get_aabb().position.y * 0.65, 0.2)
 			_bobs.append(h)
 	_pivot = r.core.center_of_mass
-	for c in r.core.get_children():
-		if c is Node3D and not c is CollisionShape3D and not c is RobotPart:
-			_looks.append(c)
-			_looks_at.append((c as Node3D).transform)
 	_setup()
+	if moves_body:
+		_take_look(r.core)
 	_k = spring(body_hz, body_damp)
 	_was_v = r.core.linear_velocity
 	r.hurt_taken.connect(_on_hurt)
@@ -190,6 +207,17 @@ func _take(r: Robot) -> void:
 		r.react.startled.connect(func(at: Vector3, power: float) -> void: flinch(at, (r.center() - at).normalized(), power * 0.35))
 
 
+## What the core is drawn with goes on a node of its own, so the body can be shifted while the
+## robot's own code goes on moving those pieces in the core's space.
+func _take_look(core: RobotPart) -> void:
+	_look = Node3D.new()
+	_look.name = "Look"
+	core.add_child(_look)
+	for c in core.get_children():
+		if c != _look and c is Node3D and not (c is CollisionObject3D or c is CollisionShape3D or c is Joint3D or c is AudioStreamPlayer3D):
+			c.reparent(_look, false)
+
+
 ## To fill in by a kind: its numbers, and what each part is like (`joint(id)`).
 func _setup() -> void:
 	pass
@@ -197,6 +225,12 @@ func _setup() -> void:
 
 ## To fill in by a kind: every tick, before anything is shifted.
 func _more(_dt: float) -> void:
+	pass
+
+
+## To fill in by a kind: every tick while it falls dead, when its parts have their goals. What its
+## own code moved stands still now: rotors run down here, arms flail, wings fold.
+func dying(_dt: float) -> void:
 	pass
 
 
@@ -354,8 +388,6 @@ func apply(dt: float) -> void:
 	_sag_ask = maxf(_sag_ask, clampf(robot.stun_left * 4.0, 0.0, 1.0))
 	_sag = move_toward(_sag, _sag_ask, dt * (6.0 if _sag_ask > _sag else 3.0))
 	_gaze_w = move_toward(_gaze_w, _gaze_ask, dt * 5.0)
-	var led: Variant = robot.get(&"lead")
-	_led = move_toward(_led, 1.0 if led is Callable and (led as Callable).is_valid() else 0.0, dt * 10.0)
 	_body(b, dt)
 	_parts(core, b, dt)
 	dangle(dt)
@@ -429,24 +461,21 @@ func _body(b: Basis, dt: float) -> void:
 	if _r.length_squared() > body_tilt * body_tilt:
 		_r = _r.limit_length(body_tilt)
 		_rv *= 0.6
-	var turn := _r * (1.0 - _led)
+	var turn := _r
 	if _shake > 0.01:
 		turn += Vector3(sin(_t * 57.0), 0.0, sin(_t * 49.0 + 1.0)) * 0.006 * _shake
 	var rot := _turned(turn)
-	body = Transform3D(rot, _pivot - rot * _pivot + _o * (1.0 - _led))
-	for i in _looks.size():
-		var c := _looks[i]
-		if is_instance_valid(c):
-			c.transform = body * _looks_at[i]
+	body = Transform3D(rot, _pivot - rot * _pivot + _o)
+	if is_instance_valid(_look):
+		_look.transform = body
 
 
 func _parts(core: RobotPart, b: Basis, dt: float) -> void:
 	var here := core.goal
 	var all := here * body * here.affine_inverse()
 	var mid := here * _pivot
-	var free := 1.0 - _led
 	# What everything on it feels: gravity, and that it stays behind.
-	var felt := Vector3.DOWN * G * b - _acc
+	var felt := Vector3.DOWN * G * b - _acc + wind
 	var gone := maxf(_rag, _sag * 0.42)
 	var gaze_at := (_gaze - mid) * b if _gaze.is_finite() and _gaze_w > 0.0 else Vector3.ZERO
 	for i in range(joints.size() - 1, -1, -1):
@@ -466,12 +495,12 @@ func _parts(core: RobotPart, b: Basis, dt: float) -> void:
 			g = g.interpolate_with(loose, smoothstep(0.0, 0.7, _rag))
 		if _near:
 			_swing(j, g, b, mid, felt, gone, gaze_at, dt)
-			var turn := j.r * free
+			var turn := j.r
 			if _shake > 0.01:
 				turn += Vector3(sin(_t * 61.0 + j.far * 9.0), sin(_t * 47.0), sin(_t * 53.0 + j.far * 5.0)) * 0.018 * _shake
 			if turn.length_squared() > 1e-7:
 				g.basis = _turned(b * turn) * g.basis
-			g.origin += b * j.o * free
+			g.origin += b * j.o
 		p.goal = g
 		j.d = g * posed.affine_inverse()
 
@@ -484,7 +513,8 @@ func dangle(dt: float) -> void:
 	for h in _bobs:
 		if not is_instance_valid(h.part) or h.part.loose or not is_instance_valid(h.node):
 			continue
-		var hook := h.part.goal * h.at
+		var hangs := h.part.goal * body if h.body else h.part.goal
+		var hook := hangs * h.at
 		var from := hook.origin
 		var down := -hook.basis.y.normalized()
 		if not h.set or h.end.distance_squared_to(from) > 25.0 * h.far * h.far + 4.0:
@@ -500,14 +530,14 @@ func dangle(dt: float) -> void:
 			way = down.slerp(way, 1.25 / angle)
 			h.was = from + way * h.far
 		h.end = from + way * h.far
-		var to := h.part.goal.basis.orthonormalized().inverse()
+		var to := hangs.basis.orthonormalized().inverse()
 		h.node.basis = Basis(Quaternion(to * down, to * way)) * h.at.basis
 
 
 ## One part on its spring, in the robot's own axes.
 func _swing(j: Joint, g: Transform3D, b: Basis, mid: Vector3, felt: Vector3, gone: float, gaze_at: Vector3, dt: float) -> void:
 	var arm := (g.basis * j.arm) * b
-	var to := Vector3.ZERO
+	var to := j.aims * (1.0 - gone)
 	var drag := -(_acc + _spin.cross((g.origin - mid) * b)).limit_length(60.0)
 	j.rv += arm.cross(drag) * (0.75 * j.swings / maxf(j.far * j.far, 0.2) * dt)
 	if gone > 0.01 and j.hangs > 0.0:
@@ -527,6 +557,9 @@ func _swing(j: Joint, g: Transform3D, b: Basis, mid: Vector3, felt: Vector3, gon
 	var d := j.r - to
 	j.r = to + d * k.x + j.rv * k.y
 	j.rv = d * k.z + j.rv * k.w
+	if j.hinge != Vector3.ZERO:
+		j.r = j.hinge * j.r.dot(j.hinge)
+		j.rv = j.hinge * j.rv.dot(j.hinge)
 	if j.r.length_squared() > most * most:
 		j.r = j.r.limit_length(most)      # against its stop: it bounces a little
 		j.rv *= -0.25

@@ -89,7 +89,7 @@ func eat(h: Hit, dir: Vector3) -> bool:
 	if not covers():
 		return false
 	var f := exo.eye.forward()
-	if (-dir).angle_to(f) > deg_to_rad(exo.tune.plate_arc):
+	if not _in_front(h, dir, f):
 		return false
 	var perfect := up_for <= exo.tune.perfect
 	var had := level()
@@ -103,6 +103,10 @@ func eat(h: Hit, dir: Vector3) -> bool:
 	exo.plate_stored.emit(level())
 	Fx.play(&"plate_catch", at, clampf(hard * (1.6 if perfect else 1.0), 0.3, 2.5), -dir)
 	if perfect:
+		# Its own blow throws it out of step: the moment for the pile.
+		var who := Phys.robot_of(h.by)
+		if who and who.has_method(&"open_up"):
+			who.call(&"open_up", 1.6, &"guard")
 		exo.pile.gift = exo.tune.gift
 		exo.pile_stage.emit(3)
 		Game.slowmo(0.35, 0.16)
@@ -111,6 +115,17 @@ func eat(h: Hit, dir: Vector3) -> bool:
 	if level() >= 1.0 and had < 1.0:
 		Fx.play(&"plate_full", at, 1.0, f)
 	return true
+
+## Does it come from where the plate is held? What comes up out of the street or down on the head has
+## no side of its own: there it counts who dealt it, so that looking at him is always enough.
+func _in_front(h: Hit, dir: Vector3, f: Vector3) -> bool:
+	var arc := deg_to_rad(exo.tune.plate_arc)
+	if (-dir).angle_to(f) <= arc:
+		return true
+	if absf(dir.y) < 0.75 * dir.length() or not h.by is Node3D or h.by == exo:
+		return false
+	var who: Vector3 = h.by.call(&"center") if h.by.has_method(&"center") else (h.by as Node3D).global_position
+	return (who - exo.eye.eye_now()).angle_to(f) <= arc
 
 ## Plate first into something at speed: the thing takes the ram, the plate keeps the shock.
 func _ram() -> void:

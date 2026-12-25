@@ -26,10 +26,10 @@ func clear() -> void:
 func read() -> void:
 	move = PadFeel.move()
 	turn = Vector2.ZERO
-	jump = _down(&"jump")
-	thrust = _down(&"thrust")
-	grapple = _down(&"grapple")
-	pile = _down(&"pile")
+	jump = Controls.down(&"jump")
+	thrust = Controls.down(&"thrust")
+	grapple = Controls.down(&"grapple")
+	pile = Controls.down(&"pile")
 	plate = _guard()
 
 ## Held, or for a player who would rather not hold (setting `plate_hold` off): pressed once for up
@@ -37,8 +37,8 @@ func read() -> void:
 func _guard() -> bool:
 	if Controls.setting(&"plate_hold", true):
 		_up = false
-		return _down(&"guard")
-	if Input.is_action_just_pressed(&"guard"):
+		return Controls.down(&"guard")
+	if Controls.tapped(&"guard"):
 		_up = not _up
 	return _up
 
@@ -51,7 +51,3 @@ func take(o: ExoInput) -> void:
 	grapple = o.grapple
 	pile = o.pile
 	plate = o.plate
-
-## A press shorter than a tick still counts as one tick of holding.
-func _down(action: StringName) -> bool:
-	return Input.is_action_pressed(action) or Input.is_action_just_pressed(action)

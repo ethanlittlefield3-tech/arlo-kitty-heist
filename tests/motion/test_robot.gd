@@ -9,7 +9,12 @@ func run() -> void:
 	await a_stunned_robot_sags_and_one_on_the_hook_hangs_like_a_rag()
 	await a_dead_walker_falls_over_before_it_comes_apart()
 	await a_dead_flyer_spins_out_of_the_sky()
+	await a_machine_on_tracks_holds_itself_on_its_springs()
+	await a_flap_turns_about_its_hinge_only()
+	await a_dead_machine_on_tracks_is_thrown_up_and_comes_down_on_its_belly()
 	await whatever_happens_nothing_flies_off_by_itself()
+	await its_own_code_goes_on_moving_what_is_drawn_on_its_body()
+	await a_dead_thing_in_the_air_that_nothing_holds_up_drops_like_a_stone()
 	await it_costs_next_to_nothing()
 
 var home: Node3D
@@ -86,7 +91,7 @@ func a_struck_arm_gives_way_and_comes_back() -> void:
 func what_only_hangs_there_swings() -> void:
 	await fresh()
 	var r := strider()
-	var lamp: Node3D = r.core.get_node("swing_lamp")
+	var lamp: Node3D = r.core.find_child("swing_lamp", true, false)
 	var off := func() -> float: return rad_to_deg((lamp.global_basis * Vector3.DOWN).angle_to(Vector3.DOWN))
 	await ticks(60)
 	less(off.call(), 4.0, "a lamp under a robot that stands hangs straight down (degrees)")
@@ -102,7 +107,7 @@ func what_only_hangs_there_swings() -> void:
 	most = 0.0
 	for i in 60:
 		await ticks(1)
-		most = maxf(most, (lamp.global_basis * Vector3.DOWN).angle_to(-r.core.global_basis.y))
+		most = maxf(most, (lamp.global_basis * Vector3.DOWN).angle_to(r.core.global_basis * r.motion.body.basis * Vector3.DOWN))
 	less(rad_to_deg(most), 75.0, "and however hard it is thrown about, it never turns up into the robot (degrees)")
 
 func a_stunned_robot_sags_and_one_on_the_hook_hangs_like_a_rag() -> void:
@@ -165,6 +170,126 @@ func a_dead_flyer_spins_out_of_the_sky() -> void:
 		low = minf(low, r.core.global_position.y)
 	more(turned, TAU, "it goes round at least once on its way down, radians")
 	less(low, 2.0, "and breaks up on the ground, not in the air, metres")
+
+func cart() -> MotionCart:
+	await fresh()
+	home = yard(false)
+	var r := MotionCart.new()
+	home.add_child(r)
+	r.weigh()
+	await ticks(40)
+	return r
+
+func a_machine_on_tracks_holds_itself_on_its_springs() -> void:
+	var r := await cart()
+	var m := r.motion as VehicleMotion
+	var nose := func() -> float: return rad_to_deg(asin(clampf(-r.core.global_basis.z.y, -1.0, 1.0)))
+	less(absf(nose.call()), 0.6, "a machine that stands stands level (degrees)")
+	r.drive = 7.0
+	await ticks(45)
+	more(nose.call(), 1.5, "when it pulls away its nose comes up (degrees)")
+	r.drive = -7.0
+	await ticks(35)
+	less(nose.call(), -1.0, "when it brakes its nose goes down (degrees)")
+	r.drive = 0.0
+	r.core.linear_velocity = Vector3.ZERO
+	for i in 60:
+		m.poise(0.16)
+		await ticks(1)
+	more(nose.call(), 7.0, "asked to rear up it does (degrees)")
+	await ticks(90)
+	less(absf(nose.call()), 1.0, "and lets itself down when nobody asks any more (degrees)")
+
+func a_flap_turns_about_its_hinge_only() -> void:
+	var r := await cart()
+	var flap := r.part(&"flap")
+	flap.take_hit(Hit.make(Hit.PILE, 40.0, flap.global_transform * Vector3(0, 0.9, -0.7), Vector3(1, 0, 0.6), null, null, 900.0))
+	var j := r.motion.joint(&"flap")
+	var most := 0.0
+	var off := 0.0
+	for i in 40:
+		await ticks(1)
+		most = maxf(most, absf(j.r.z))
+		off = maxf(off, Vector2(j.r.x, j.r.y).length())
+	more(rad_to_deg(most), 3.0, "a struck flap claps about its hinge (degrees)")
+	less(rad_to_deg(off), 0.1, "and turns no other way (degrees)")
+
+func a_dead_machine_on_tracks_is_thrown_up_and_comes_down_on_its_belly() -> void:
+	var r := await cart()
+	r.open = 1.2
+	await ticks(30)
+	var flap := r.part(&"flap")
+	var tilt := func() -> float: return rad_to_deg((r.core.global_basis.inverse() * flap.global_basis).get_euler().z)
+	var was: float = tilt.call()
+	r.core.take_hit(Hit.make(Hit.PILE, 9999.0, r.center() + Vector3(0, 0, -1), Vector3(0, 0, 1), null, null, 4000.0))
+	check(r.dead, "a machine on tracks is dead at once too")
+	var high := 0.0
+	var over := 0.0
+	var took := 0
+	await ticks(2)
+	if not flap.loose:
+		less(absf(tilt.call() - was), 25.0, "what it held stays where it held it, and sinks from there (degrees)")
+	for i in 240:
+		await ticks(1)
+		if not is_instance_valid(r) or r.motion.fall == null or r.motion.fall.phase == RobotFall.Phase.DONE:
+			break
+		took = i
+		high = maxf(high, r.core.global_position.y - r.tall)
+		over = maxf(over, rad_to_deg(r.core.global_basis.y.angle_to(Vector3.UP)))
+	more(high, 0.35, "what bursts inside it throws it up (metres)")
+	less(high, 1.6, "but not into the sky (metres)")
+	less(over, 50.0, "it comes down on its belly, not on its head (degrees)")
+	check(took > 30 and took < 150, "and comes apart soon after (%.1f s)" % (took / 60.0))
+
+func its_own_code_goes_on_moving_what_is_drawn_on_its_body() -> void:
+	await fresh()
+	var r := strider()
+	await ticks(30)
+	var lid := MeshInstance3D.new()
+	r.motion._look.add_child(lid)
+	var off := 0.0
+	var leaned := 0.0
+	for i in 40:
+		if i % 10 == 0:
+			r.motion.flinch(r.center(), Vector3(1, 0, 0.3), 1.5)
+		var at := Vector3(0, 1.0 + 0.02 * i, 0)
+		lid.position = at
+		await ticks(1)
+		off = maxf(off, lid.position.distance_to(at))
+		leaned = maxf(leaned, r.motion.body.basis.get_rotation_quaternion().get_angle())
+	near(off, 0.0, 0.0001, "a piece its own code moves stays where that code puts it (metres)")
+	more(rad_to_deg(leaned), 1.0, "while the body under it gives way to blows (degrees)")
+	var arm := r.motion.joint(&"arm_r")
+	arm.aims = Vector3(0.3, 0, 0)
+	await ticks(60)
+	near(arm.r.x, 0.3, 0.06, "a part its kind wants turned gets there on its spring (radians)")
+	arm.aims = Vector3.ZERO
+	await ticks(90)
+	near(arm.r.x, 0.0, 0.04, "and goes home when nobody wants it any more (radians)")
+
+func a_dead_thing_in_the_air_that_nothing_holds_up_drops_like_a_stone() -> void:
+	await fresh()
+	home = yard(false)
+	var r := MotionFlyer.new()
+	r.position = Vector3(0, 14, 0)
+	home.add_child(r)
+	r.react.walks = false
+	r.motion.spins = false
+	await ticks(30)
+	r.core.take_hit(Hit.make(Hit.CRUSH, 9999.0, r.center() + Vector3(0, 0, -1), Vector3(0, 0, 1)))
+	var took := 0
+	while is_instance_valid(r) and not r.core.loose and took < 330:
+		await ticks(1)
+		took += 1
+	less(took / 60.0, 1.9, "what nothing holds up drops like a stone (seconds from 14 metres)")
+	var core := r.core
+	var low := core.global_position.y
+	var high := 0.0
+	for i in 60:
+		await ticks(1)
+		low = minf(low, core.global_position.y)
+		high = maxf(high, core.global_position.y - low)
+	less(high, 0.8, "and the heavy middle of it does not bounce (metres)")
 
 func whatever_happens_nothing_flies_off_by_itself() -> void:
 	await fresh()

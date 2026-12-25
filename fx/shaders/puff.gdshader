@@ -9,8 +9,8 @@ uniform sampler2D heat_ramp : filter_linear, repeat_disable;
 uniform sampler2D depth_tex : hint_depth_texture, filter_nearest, repeat_disable;
 uniform vec3 sun_to = vec3(-0.82, 0.34, 0.46);     // towards the sun
 uniform vec3 sun_light = vec3(4.2, 3.0, 1.85);
-uniform vec3 sky_light = vec3(0.42, 0.5, 0.68);
-uniform vec3 street_light = vec3(0.34, 0.26, 0.19);
+uniform vec3 sky_light = vec3(0.60, 0.68, 0.86);
+uniform vec3 street_light = vec3(0.42, 0.33, 0.25);
 uniform float heat_light = 9.0;
 // How high the shade of the buildings reaches over every place of the block (fx/sunlight.gd).
 uniform sampler2D shade_map : filter_linear, repeat_disable, hint_default_black;
@@ -52,7 +52,7 @@ void vertex() {
 
 	// Light. A cloud lets some light through to its far side, so all six sides keep a little.
 	float shade_top = textureLod(shade_map, (VERTEX.xz - shade_box.xy) / shade_box.zw, 0.0).r;
-	float sun = smoothstep(shade_top - 1.5, shade_top + 2.5, VERTEX.y + size * 0.12);
+	float sun = smoothstep(shade_top - 0.5, shade_top + 2.0, VERTEX.y + size * 0.1);
 	vec3 l = vec3(dot(sun_to, pr), dot(sun_to, pu), dot(sun_to, f));
 	vec3 w = l * l;
 	vec3 plus = step(vec3(0.0), l);
@@ -67,6 +67,9 @@ void vertex() {
 		sky += blast_light[i].rgb * k * k;
 	}
 	near_fade = smoothstep(0.35, 1.0, dist / (size * 0.62 + 0.4));
+	if (near_fade < 0.01) {
+		VERTEX = mid;                 // nothing of it is seen: do not draw a full screen of it
+	}
 	soft = size * 0.16 + 0.05;
 }
 

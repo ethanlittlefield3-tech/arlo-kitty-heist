@@ -12,6 +12,10 @@ signal hurt_taken(hit: Hit)
 ## Just before a part lets go.
 signal part_broken(part: RobotPart)
 signal stunned(seconds: float)
+## Something threw it out of step: for a moment it can't guard itself (see "an opening" below).
+signal opened(why: StringName, seconds: float)
+## The opening is over: used by a heavy blow, or the time is up.
+signal closed_up(used: bool)
 ## A taut cable caught its legs, or it fell over something.
 signal tripped(at: Vector3, dir: Vector3, power: float)
 ## Anything that touches a part harder than its `touch_min`, before `_part_hit` deals with it.
@@ -33,6 +37,9 @@ var parts: Array[RobotPart] = []
 var target: Node3D
 ## Seconds it still does nothing.
 var stun_left := 0.0
+## Seconds its opening still lasts, and what made it: trip, down, stun, guard, jam, tied ...
+var open_left := 0.0
+var open_why := &""
 ## The grapple swings it: it goes limp.
 var is_hauled := false
 ## It is not steering itself (swung, thrown, falling): crashes hurt it and what it hits.
@@ -56,6 +63,12 @@ var _wave_at := -1              # physics frame of the last wave that reached it
 var _wave_by := 0
 var _wave_kind: StringName = &""
 var _wave_paid := 0.0           # what its hull lost by that one
+var _down_used := false         # it lies there, and its opening has been used
+var _was_open := false
+var _from_pile := false         # the stun that comes now is the piledriver's own
+var _sent_v := Vector3.ZERO     # how its body went into the step, and where its middle was
+var _sent_w := Vector3.ZERO
+var _sent_at := Vector3.ZERO
 
 
 func _init() -> void:
@@ -145,12 +158,15 @@ func _part_hurt(part: RobotPart, hit: Hit) -> float:
 	if hit.push > 0.0 and not again:
 		part.push(hit.dir * hit.push, hit.at)
 	if hit.stun > 0.0:
+		_from_pile = hit.kind == Hit.PILE
 		stun(hit.stun)
+		_from_pile = false
 	var share := part.weak_scale if part.weak else part.armor
 	if hit.radius > 2.0:
 		# A wide wave finds no weak spot, that takes aim; but it goes round most armour. Not round a
 		# shield: what lets next to nothing through does so here too.
 		share = 1.0 if part.weak else (part.armor if part.armor < 0.25 else maxf(part.armor, 0.8))
+	share = _in_the_opening(part, hit, share)
 	var lost := hit.amount * share
 	if hit.radius > 0.0:
 		var worst := lost
@@ -178,7 +194,82 @@ func _part_hurt(part: RobotPart, hit: Hit) -> float:
 		hit.broke = true
 		Fx.play(&"robot_part_off", part.global_position, size, hit.dir)
 		part.break_off(hit.dir * part.mass * 4.0)
+	if hit.in_opening:
+		_use_opening()
 	return lost
+
+
+# --- an opening ----------------------------------------------------------------------------
+# Mashing at closed armour does little. Something has to throw the robot out of step first: a trip,
+# a jam, a stun, its own blow caught on the plate. Then it stands open for a moment, and one heavy
+# blow goes through its armour wherever it lands. One blow for one opening.
+
+## What a heavy blow is worth in an opening, armour or not.
+const OPEN_HEAVY := 2.6
+## What a quick punch is worth on a closed robot. In an opening it finds no armour, no more.
+const SHUT_JAB := 0.5
+## From this many points on a blow of the pile is a heavy one, also when nobody marked it.
+const HEAVY_BLOW := 45.0
+## A stun shorter than this opens nothing.
+const OPENS_FROM := 0.35
+
+
+## It stands open for a moment: a heavy blow counts OPEN_HEAVY times now, wherever it lands.
+## Whatever throws a robot out of step calls this; `why` is one word for the display.
+func open_up(seconds: float, why: StringName) -> void:
+	if dead or seconds <= 0.0:
+		return
+	var was := is_open()
+	open_left = maxf(open_left, seconds)
+	if not was:
+		open_why = why
+		_say_open(why, seconds)
+
+
+func is_open() -> bool:
+	return not dead and (open_left > 0.0 or (is_down() and not _down_used))
+
+
+func _say_open(why: StringName, seconds: float) -> void:
+	_was_open = true
+	Fx.play(&"robot_stagger", center(), size)
+	opened.emit(why, seconds)
+
+
+## A blow of the pile, or a spike driven home: how much of it counts.
+func _in_the_opening(part: RobotPart, hit: Hit, share: float) -> float:
+	var punch := hit.kind == Hit.PILE and hit.via == hit.by
+	if not (punch or hit.kind == Hit.SPIKE) or not hit.by_player():
+		return share
+	if hit.heavy or hit.amount >= HEAVY_BLOW:
+		if not is_open():
+			return share
+		hit.in_opening = true
+		return maxf(OPEN_HEAVY, share * 1.3)
+	if not punch:
+		return share
+	return maxf(share, 1.0) if is_open() else share * SHUT_JAB
+
+
+## One opening, one heavy blow.
+func _use_opening() -> void:
+	open_left = 0.0
+	_down_used = is_down()
+	_was_open = false
+	Fx.play(&"robot_weak_hit", center(), 3.0)
+	Game.slowmo(0.3, 0.16)
+	closed_up.emit(true)
+
+
+func _mind_opening(dt: float) -> void:
+	open_left = maxf(open_left - dt, 0.0)
+	if not is_down():
+		_down_used = false
+	elif not _was_open and is_open():
+		_say_open(&"down", 1.0)
+	if _was_open and not is_open():
+		_was_open = false
+		closed_up.emit(false)
 
 
 ## A part was pulled harder than it can hold.
@@ -317,6 +408,8 @@ func stun(seconds: float) -> void:
 		Fx.play(&"robot_stagger", center(), size)
 	stun_left = maxf(stun_left, seconds)
 	stunned.emit(seconds)
+	if not _from_pile and seconds >= OPENS_FROM:       # or one ram would open it for the next
+		open_up(seconds, &"stun")
 
 
 ## A push in N s at a place in the world, for whoever holds the robot and not one part of it.
@@ -327,6 +420,16 @@ func push(impulse: Vector3, at := Vector3.INF) -> void:
 
 func push_mass() -> float:
 	return mass_total
+
+
+## How fast its body as a whole went past that place when the last step began.
+func carried_at(at: Vector3) -> Vector3:
+	return _sent_v + _sent_w.cross(at - _sent_at)
+
+
+## Thrown, lying there or on its way up again.
+func is_down() -> bool:
+	return flung or (react != null and react.feet.off())
 
 
 func velocity_at(at: Vector3) -> Vector3:
@@ -341,6 +444,7 @@ func shake(at: Vector3, power: float, delta: float) -> void:
 ## A taut cable caught its legs. `power` 0..1.
 func trip(at: Vector3, dir: Vector3, power: float) -> void:
 	tripped.emit(at, dir, power)
+	open_up(0.8 + power, &"trip")
 	stun(power * 1.5)
 
 
@@ -455,6 +559,7 @@ func _physics_process(dt: float) -> void:
 	if target != null and not is_instance_valid(target):
 		target = null
 	stun_left = maxf(stun_left - dt, 0.0)
+	_mind_opening(dt)
 	react.tick(dt)
 	if dead:
 		return
@@ -465,6 +570,9 @@ func _physics_process(dt: float) -> void:
 		return
 	react.drive(dt)
 	_feel(dt)
+	_sent_v = core.linear_velocity
+	_sent_w = core.angular_velocity
+	_sent_at = core.global_transform * core.center_of_mass
 	var next := _core_next(dt)
 	for p in parts:
 		if p.holder:

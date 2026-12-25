@@ -20,6 +20,6 @@ static func _cloth(kind: int) -> ArrayMesh:
 		var a0 := TAU * i / 16; var a1 := TAU * (i + 1) / 16; var m := Vector3(0, -h * 3.5 / rows, 0.012)
 		for q in [[a0, 0.44], [a1, 0.44], [a1, 0.30], [a0, 0.44], [a1, 0.30], [a0, 0.30]]:
 			var p: Vector3 = m + Vector3(cos(q[0]), sin(q[0]), 0) * float(q[1]); st.set_color(base); st.set_uv(Vector2(p.x / w + 0.5, -p.y / h)); st.set_normal(Vector3.BACK); st.add_vertex(p)
-	var mesh := st.commit(); var mt := ShaderMaterial.new(); mt.shader = load("res://city/life/cloth.gdshader"); mesh.surface_set_material(0, mt)
+	var mesh := st.commit(); var mt := ShaderMaterial.new(); mt.shader = load("res://city/life/cloth.gdshader"); CityWind.join(mt); mesh.surface_set_material(0, mt)
 	_mesh[kind] = mesh
 	return mesh

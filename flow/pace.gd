@@ -45,10 +45,10 @@ static func _made() -> int:
 		n += RenderingServer.get_rendering_info(k)
 	return n
 
-func _process(dt: float) -> void:
+func _process(_dt: float) -> void:
 	if not visible:
 		return
-	var real := dt / maxf(Engine.time_scale, 0.001)
+	var real := Game.real
 	if _times.size() < KEEP:
 		_times.append(real * 1000.0)
 	else:
