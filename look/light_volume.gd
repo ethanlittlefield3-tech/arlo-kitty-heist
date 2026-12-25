@@ -585,6 +585,8 @@ func next_job() -> Array:
 			settled = _sweep_round >= FIRST_MOST or Time.get_ticks_msec() - _began > FIRST_MS
 			for r in FIRST:
 				settled = settled and _queue[r].is_empty()
+			if settled:
+				print("Light: right after %.1f s (%d rounds over everything, %.0f blocks a millisecond of the card)" % [(Time.get_ticks_msec() - _began) / 1000.0, _sweep_round, _pace])
 	quiet = work.is_empty() and walls.is_empty()
 	return [walls, work]
 
