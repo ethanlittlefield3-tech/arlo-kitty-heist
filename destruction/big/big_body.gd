@@ -500,7 +500,8 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 		var theirs := state.get_contact_collider_velocity_at_position(i)
 		var own := absf(mine.dot(normal))
 		var v := absf((mine - theirs).dot(normal))
-		if now >= _next_spark and mass > 300.0:
+		# Any place where it touches, not always its first corner.
+		if mass > 300.0 and (now >= _next_spark or _skid and now + 5 == _next_spark and randf() < 0.5):
 			var along := (mine - theirs).slide(normal)
 			if along.length_squared() > SKID * SKID and _skids(normal, state.transform.basis):
 				_next_spark = now + 5
