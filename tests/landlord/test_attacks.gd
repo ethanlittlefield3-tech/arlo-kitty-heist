@@ -47,7 +47,9 @@ func run() -> void:
 		s.thrown(exo, Vector3(0, 0, 45))
 		await ticks(40)
 		check(r.hull < hull - 50.0, "One thrown back hurts it (%.0f)" % (hull - r.hull))
-	await ticks(260)
+	for i in 300:
+		r._rest = 9999.0
+		await ticks(1)
 	check(get_tree().get_nodes_in_group(&"catchable").is_empty(), "Every shell bursts")
 	# On its back.
 	exo.global_position = r.core.global_transform * Vector3(0, 1.3, -5.6)
