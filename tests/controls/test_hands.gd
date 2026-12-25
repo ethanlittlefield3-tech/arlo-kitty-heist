@@ -7,6 +7,7 @@ func run() -> void:
 	await _hook_and_throw()
 	await _tear()
 	await _finish()
+	await _press_once()
 
 func _guard() -> void:
 	await start()
@@ -210,3 +211,22 @@ func _finish() -> void:
 	await press(&"pile", 4)
 	await ticks(30)
 	check(moves.went.size() == 1 and exo.pile.state == PileDriver.State.READY, "and one click throws it once, without a blow after it")
+
+## For a player who would rather not hold a button down. Needs settings that remember something.
+func _press_once() -> void:
+	Settings.set_value(&"plate_hold", false)
+	if Controls.setting(&"plate_hold", true):
+		return
+	await start()
+	await press(&"guard")
+	await ticks(20)
+	check(exo.plate.up and exo.belt.palm.on, "plate_hold off: one press, and the guard stays up")
+	await press(&"guard")
+	await ticks(4)
+	check(not exo.plate.up and not exo.belt.palm.on, "one more press lets go")
+	await press(&"guard")
+	await ticks(4)
+	exo.respawn(Transform3D.IDENTITY)
+	await ticks(4)
+	check(not exo.plate.up, "a new start begins with the guard down")
+	Settings.set_value(&"plate_hold", true)

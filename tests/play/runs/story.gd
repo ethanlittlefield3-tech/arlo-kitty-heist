@@ -14,7 +14,7 @@ func play() -> void:
 		var ok := await _lap(lap)
 		numbers["lap%d" % (lap + 1)] = {
 			"nodes": int(Performance.get_monitor(Performance.OBJECT_NODE_COUNT)), "objects": int(Performance.get_monitor(Performance.OBJECT_COUNT)),
-			"orphans": int(Performance.get_monitor(Performance.OBJECT_ORPHAN_NODE_COUNT)), "memory_mb": int(OS.get_static_memory_usage() / 1048576.0)}
+			"orphans": _orphans(), "memory_mb": int(OS.get_static_memory_usage() / 1048576.0)}
 		if not ok or lap == laps - 1:
 			break
 		_age.clear()
@@ -29,6 +29,15 @@ func play() -> void:
 	if numbers.has("lap2"):
 		var last: Dictionary = numbers["lap%d" % laps]
 		result(last.orphans <= numbers.lap1.orphans + 20, "Starting over leaves nothing behind", {"nodes_more": last.nodes - numbers.lap1.nodes, "objects_more": last.objects - numbers.lap1.objects, "orphans": last.orphans})
+
+## Nodes outside the tree, without the rubble that waits to be used again.
+func _orphans() -> int:
+	var n := 0
+	for id in Node.get_orphan_node_ids():
+		var o := instance_from_id(id)
+		if not (o is Debris or o is Node and o.get_parent() != null):
+			n += 1
+	return n
 
 func _lap(lap: int) -> bool:
 	var mercy := float(Game.args.get("mercy", "20"))

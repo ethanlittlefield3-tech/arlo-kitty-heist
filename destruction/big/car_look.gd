@@ -2,7 +2,7 @@ class_name CarLook
 extends RefCounted
 ## Draws the cars: chunky, clean, front towards -Z, standing on y = 0. Each kind is made once.
 ## `of(kind)` -> {body: Mesh, wheel: Mesh, wheels: [Vector3], wheel_r, boxes: [[size, middle]],
-## mass, long, wide, high, fuel: Vector3}
+## mass, long, wide, high, fuel: Vector3, and what can be torn off: doors, hood, cabin, bay (see `CarParts`)}
 
 const KINDS: Array[StringName] = [&"sedan", &"hatch", &"pickup", &"van", &"truck", &"bus"]
 ## Street colours: mostly quiet, now and then a loud one.
@@ -143,7 +143,10 @@ static func _sedan() -> Dictionary:
 	_mirrors(s, 0.84, -0.62, 1.03)
 	return {"body": s.mesh(), "wheel": _wheel(0.35, 0.24), "wheels": _wheels_at(ax, 0.80, 0.35), "wheel_r": 0.35,
 		"boxes": [[Vector3(1.86, 0.72, 4.6), Vector3(0, 0.62, 0)], [Vector3(1.5, 0.5, 2.0), Vector3(0, 1.2, 0.4)]],
-		"mass": 1400.0, "long": 4.7, "wide": 1.86, "high": 1.47, "fuel": Vector3(0, 0.45, 1.5)}
+		"mass": 1400.0, "long": 4.7, "wide": 1.86, "high": 1.47, "fuel": Vector3(0, 0.45, 1.5),
+		"door": {"side": PackedVector2Array([Vector2(-0.60, 0.36), Vector2(0.37, 0.36), Vector2(0.37, 1.37), Vector2(-0.20, 1.37), Vector2(-0.60, 1.13)]), "belt": 0.95, "skin": w, "house": func(y: float) -> float: return lerpf(0.85, 0.66, clampf((y - 0.94) / 0.48, 0.0, 1.0)), "grip": Vector2(0.22, 0.86), "kg": 90.0},
+		"hood": {"z0": -2.12, "z1": -0.96, "half": 0.80, "y": [Vector2(-2.12, 0.735), Vector2(-1.95, 0.80), Vector2(-0.96, 0.937)], "kg": 60.0},
+		"cabin": {"z0": -0.95, "z1": 1.62, "half": 0.80, "floor": 0.34, "belt": 0.95, "roof": 1.375, "roof_z": Vector2(-0.12, 0.98), "roof_half": 0.64, "seats": [0.0, 0.95], "dash": -0.72}, "under": 0.79}
 
 
 static func _hatch() -> Dictionary:
@@ -164,7 +167,10 @@ static func _hatch() -> Dictionary:
 	_mirrors(s, 0.80, -0.75, 1.08)
 	return {"body": s.mesh(), "wheel": _wheel(0.34, 0.22), "wheels": _wheels_at(ax, 0.76, 0.34), "wheel_r": 0.34,
 		"boxes": [[Vector3(1.76, 0.76, 3.84), Vector3(0, 0.68, 0)], [Vector3(1.46, 0.54, 2.3), Vector3(0, 1.3, 0.45)]],
-		"mass": 1150.0, "long": 3.9, "wide": 1.76, "high": 1.6, "fuel": Vector3(0, 0.45, 1.2)}
+		"mass": 1150.0, "long": 3.9, "wide": 1.76, "high": 1.6, "fuel": Vector3(0, 0.45, 1.2),
+		"door": {"side": PackedVector2Array([Vector2(-0.70, 0.38), Vector2(0.30, 0.38), Vector2(0.30, 1.49), Vector2(-0.38, 1.49), Vector2(-0.70, 1.23)]), "belt": 0.99, "skin": w, "house": func(y: float) -> float: return lerpf(0.82, 0.67, clampf((y - 0.98) / 0.56, 0.0, 1.0)), "grip": Vector2(0.14, 0.92), "kg": 85.0},
+		"hood": {"z0": -1.76, "z1": -1.06, "half": 0.74, "y": [Vector2(-1.76, 0.80), Vector2(-1.66, 0.86), Vector2(-1.06, 0.978)], "kg": 50.0},
+		"cabin": {"z0": -1.05, "z1": 1.70, "half": 0.75, "floor": 0.36, "belt": 0.99, "roof": 1.495, "roof_z": Vector2(-0.35, 1.35), "roof_half": 0.65, "seats": [-0.05, 0.85], "dash": -0.82}, "under": 0.86}
 
 
 static func _pickup() -> Dictionary:
@@ -195,7 +201,10 @@ static func _pickup() -> Dictionary:
 	_mirrors(s, 0.93, -0.88, 1.24, Vector3(0.24, 0.22, 0.1))
 	return {"body": s.mesh(), "wheel": _wheel(0.43, 0.28), "wheels": _wheels_at(ax, 0.86, 0.43), "wheel_r": 0.43,
 		"boxes": [[Vector3(2.0, 0.76, 5.36), Vector3(0, 0.80, 0)], [Vector3(1.7, 0.66, 1.5), Vector3(0, 1.48, -0.15)]],
-		"mass": 2000.0, "long": 5.4, "wide": 2.0, "high": 1.86, "fuel": Vector3(0, 0.55, 1.4)}
+		"mass": 2000.0, "long": 5.4, "wide": 2.0, "high": 1.86, "fuel": Vector3(0, 0.55, 1.4),
+		"door": {"side": PackedVector2Array([Vector2(-0.82, 0.52), Vector2(0.46, 0.52), Vector2(0.46, 1.75), Vector2(-0.60, 1.75), Vector2(-0.82, 1.50)]), "belt": 1.12, "skin": w, "house": func(y: float) -> float: return lerpf(0.94, 0.78, clampf((y - 1.12) / 0.68, 0.0, 1.0)), "grip": Vector2(0.34, 1.0), "kg": 110.0},
+		"hood": {"z0": -2.52, "z1": -1.14, "half": 0.86, "y": [Vector2(-2.52, 1.022), Vector2(-2.3, 1.08), Vector2(-1.14, 1.132)], "kg": 70.0},
+		"cabin": {"z0": -1.12, "z1": 0.58, "half": 0.88, "floor": 0.50, "belt": 1.12, "roof": 1.755, "roof_z": Vector2(-0.55, 0.52), "roof_half": 0.76, "seats": [0.05], "dash": -0.90}, "under": 0.88}
 
 
 static func _van() -> Dictionary:
@@ -231,7 +240,9 @@ static func _van() -> Dictionary:
 	_mirrors(s, 0.99, -1.62, 1.42, Vector3(0.22, 0.32, 0.1))
 	return {"body": s.mesh(), "wheel": _wheel(0.38, 0.26), "wheels": _wheels_at(ax, 0.88, 0.38), "wheel_r": 0.38,
 		"boxes": [[Vector3(2.04, 0.94, 5.24), Vector3(0, 0.87, 0.04)], [Vector3(1.94, 1.0, 4.1), Vector3(0, 1.84, 0.6)]],
-		"mass": 2400.0, "long": 5.3, "wide": 2.04, "high": 2.46, "fuel": Vector3(0, 0.55, 1.4)}
+		"mass": 2400.0, "long": 5.3, "wide": 2.04, "high": 2.46, "fuel": Vector3(0, 0.55, 1.4),
+		"door": {"side": PackedVector2Array([Vector2(-0.70, 0.48), Vector2(0.52, 0.48), Vector2(0.52, 2.18), Vector2(-0.70, 2.18)]), "belt": 2.18, "skin": w, "house": w, "grip": Vector2(0.4, 1.05), "kg": 130.0},
+		"cabin": {"z0": -0.95, "z1": 2.5, "half": 0.90, "floor": 0.46, "belt": 2.2, "roof": 2.25, "roof_z": Vector2(-0.95, 2.5), "roof_half": 0.90, "seats": [], "dash": -9.0, "cargo": true}, "under": 0.94}
 
 
 static func _truck() -> Dictionary:
@@ -275,7 +286,9 @@ static func _truck() -> Dictionary:
 	var wheels := _wheels_at(ax, 1.0, 0.5)
 	return {"body": s.mesh(), "wheel": _wheel(0.5, 0.34), "wheels": wheels, "wheel_r": 0.5,
 		"boxes": [[Vector3(2.36, 2.1, 2.15), Vector3(0, 1.57, -2.65)], [Vector3(2.42, 2.9, 5.2), Vector3(0, 2.05, 1.25)]],
-		"mass": 5200.0, "long": 7.6, "wide": 2.42, "high": 3.5, "fuel": Vector3(0.9, 0.7, -0.6)}
+		"mass": 5200.0, "long": 7.6, "wide": 2.42, "high": 3.5, "fuel": Vector3(0.9, 0.7, -0.6),
+		"door": {"side": PackedVector2Array([Vector2(-3.05, 1.16), Vector2(-1.98, 1.16), Vector2(-1.98, 2.40), Vector2(-3.00, 2.40), Vector2(-3.05, 2.34)]), "belt": 1.55, "skin": w, "house": w, "grip": Vector2(-2.1, 1.4), "kg": 120.0},
+		"cabin": {"z0": -3.3, "z1": -1.68, "half": 1.04, "floor": 1.05, "belt": 1.55, "roof": 2.55, "roof_z": Vector2(-3.0, -1.68), "roof_half": 0.98, "seats": [-2.1], "dash": -3.05}, "under": -1.0}
 
 
 static func _bus() -> Dictionary:

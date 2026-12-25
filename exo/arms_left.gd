@@ -198,8 +198,10 @@ func _along_the_line(w: ArmPose) -> void:
 	else:
 		arm.hz = 7.5
 	if spin:
-		out = Vector3(-0.17, 0.06, -0.60) + way * Vector3(0.20, 0.16, 0.10)
-		pitch = clampf(pitch + 0.45, 0.3, 1.2)
+		# Winding it up: the arm goes round with it, low enough to look over.
+		out = Vector3(-0.27, -0.33, -0.74) + way * Vector3(0.17, 0.12, 0.10)
+		pitch = clampf(pitch + 0.12, 0.05, 0.42)
+		yaw = clampf(yaw, -0.6, 0.7)
 		arm.hz = 9.0
 	w.at = Vector3(-out.x, out.y, out.z)
 	w.turn = Vector3(pitch, yaw, 0.16 * pull)
@@ -224,7 +226,7 @@ func _along_the_line(w: ArmPose) -> void:
 		var heavy := clampf(float(h.get(&"tension")) * 1.3 + (0.5 if spin else 0.0), 0.0, 1.0)
 		if heavy > 0.05:
 			var to := w.at
-			rest.mix(ArmPose.make(Vector3(-to.x * 0.35 + 0.13, to.y - 0.12, to.z + 0.12), Vector3(pitch * 0.7, 0.42, -0.35), Vector3(0.0, 0.25, 0.0), 0.85, 0.0, 0.8), smoothstep(0.0, 0.6, heavy))
+			rest.mix(ArmPose.make(Vector3(clampf(0.30 - to.x * 0.25, 0.16, 0.34), minf(to.y - 0.06, -0.36), to.z + 0.10), Vector3(pitch * 0.5, 0.34, -0.25), Vector3(0.0, 0.25, 0.0), 0.85, 0.0, 0.8), smoothstep(0.0, 0.6, heavy))
 			a.r.shiver = arm.shiver
 			a.r.hz = arm.hz * 0.9
 

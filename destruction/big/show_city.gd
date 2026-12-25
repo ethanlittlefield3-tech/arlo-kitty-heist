@@ -17,11 +17,11 @@ func _ready() -> void:
 		"tower": Hit.deal(tower.body, Hit.make(Hit.SPIKE, 400.0, tower.global_transform * Vector3(-5, 3, -5), Vector3.LEFT))
 		"train":
 			train.call_now()
-			await get_tree().physics_frame
+			await train.coming
 			train.at = float(Game.args.get("from", "0"))
 		"wreck":
 			train.call_now()
-			await get_tree().physics_frame
+			await train.coming
 			train.at = float(Game.args.get("from", "300"))
 			for i in 4:
 				Wreck.blast(Vector3(44, 9, -30), 7.0, 900.0)
