@@ -2,6 +2,7 @@ shader_type spatial;
 // Tree crowns: clumps with a ragged edge, light coming through from behind.
 render_mode world_vertex_coords, cull_disabled, diffuse_burley, specular_disabled;
 #include "res://destruction/moving.gdshaderinc"
+#include "res://look/light.gdshaderinc"
 
 uniform sampler2DArray t_alb : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D t_grime : filter_linear_mipmap, repeat_enable;
@@ -23,4 +24,5 @@ void fragment() {
 	ROUGHNESS = 0.8;
 	BACKLIGHT = COLOR.rgb * 0.45;
 	if (!FRONT_FACING) NORMAL = -NORMAL;
+	LOOK_LIGHT;
 }
