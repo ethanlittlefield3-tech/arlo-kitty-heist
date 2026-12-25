@@ -173,6 +173,11 @@ func _build() -> void:
 		p.touch_min = 2500.0
 		p.hold_accel = 5000.0
 		p.hold_spin = 4000.0
+	# Everything it can bring into the fight later hangs on it from the start, unseen.
+	for n: Node3D in LandlordWave.ready_made() + LandlordShell.ready_made() + LandlordMark.ready_made():
+		n.name = "Ready"
+		n.visible = false
+		deck.add_child(n, true)
 	house = LandlordHouse.new()
 	house.name = "House"
 	add_child(house)

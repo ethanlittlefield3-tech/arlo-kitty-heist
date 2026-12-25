@@ -166,6 +166,23 @@ func _slab_state() -> void:
 	_slabs.set_instance_shader_parameter(&"sink", clampf((_age - STAY) / SINK, 0.0, 1.0))
 
 
+## The front and one slab, hidden: what hangs on the robot has its shaders made with it, and the
+## first slam in a fight is no hitch.
+static func ready_made() -> Array[MultiMeshInstance3D]:
+	var front := MultiMeshInstance3D.new()
+	front.multimesh = _puffs()
+	front.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var one := MultiMesh.new()
+	one.transform_format = MultiMesh.TRANSFORM_3D
+	one.use_custom_data = true
+	one.use_colors = true
+	one.mesh = _slab()
+	one.instance_count = 1
+	var slab := MultiMeshInstance3D.new()
+	slab.multimesh = one
+	return [front, slab]
+
+
 ## The front: balls of dust all the way round, a thin second row behind them.
 static func _puffs() -> MultiMesh:
 	if _front_mesh:
@@ -175,7 +192,7 @@ static func _puffs() -> MultiMesh:
 	var card := QuadMesh.new()
 	card.size = Vector2(2, 2)
 	var mat := ShaderMaterial.new()
-	mat.shader = load("res://robots/landlord/wave.gdshader")
+	mat.shader = preload("res://robots/landlord/wave.gdshader")
 	card.material = mat
 	var luck := RandomNumberGenerator.new()
 	luck.seed = 5
@@ -215,6 +232,6 @@ static func _slab() -> ArrayMesh:
 	t.generate_normals()
 	_slab_mesh = t.commit()
 	_slab_mat = ShaderMaterial.new()
-	_slab_mat.shader = load("res://robots/landlord/slab.gdshader")
+	_slab_mat.shader = preload("res://robots/landlord/slab.gdshader")
 	_slab_mesh.surface_set_material(0, _slab_mat)
 	return _slab_mesh
