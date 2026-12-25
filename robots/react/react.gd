@@ -58,6 +58,8 @@ var tips_at := 5.0
 var gets_up := 1.0
 ## It limps below this share of its hull. 0: never.
 var limps_at := 0.35
+## On tracks or wheels: it drives to `go_to` by itself, and nothing here pushes or turns it there.
+var drives := false
 
 # ------------------------------------------------------------ how it is doing
 
@@ -75,6 +77,8 @@ var looks_at := Vector3.INF
 var load_kg := 0.0
 ## Where it wanted to go in the last tick (m/s).
 var wants := Vector3.ZERO
+## Where a reaction sends it: to water, to something it throws. INF: nowhere, it goes where it wants.
+var go_to := Vector3.INF
 
 ## What it picks up and throws.
 var throws: RobotThrow
@@ -93,7 +97,6 @@ var _pressed := 0.0            # seconds against something that does not break
 var _v0 := Vector3.ZERO        # its speed before it thought
 var _w0 := Vector3.ZERO
 var _throw_wait := 0.0
-var _go_to := Vector3.INF      # where a reaction makes it walk
 var _water := Vector3.INF      # where it runs to when it burns
 var _smoke: RefCounted
 var _clings := 0.0             # kg that a puck on it has gathered
@@ -196,7 +199,7 @@ func tick(dt: float) -> void:
 			_notice(what)
 		_since[what] += dt
 	_more(dt)
-	_go_to = Vector3.INF
+	go_to = Vector3.INF
 	# Out cold, or swinging on the grapple: nothing it can do.
 	if robot.stun_left > 0.0 or robot.is_hauled or robot.flung or feet.off():
 		busy = feet.off()
@@ -243,15 +246,15 @@ func _steer(dt: float) -> void:
 		var most := maxf(top_speed * pace, Vector3(_v0.x, 0, _v0.z).length() - 14.0 * dt)
 		if flat.length() > most:
 			core.linear_velocity -= flat.normalized() * (flat.length() - most)
-	if _go_to.is_finite():
-		var to := _go_to - robot.center()
+	if go_to.is_finite() and not drives:
+		var to := go_to - robot.center()
 		to.y = 0.0
 		var goal := to.normalized() * top_speed * 0.8 * clampf(to.length() / 4.0, 0.3, 1.0)
 		# In place of what the robot just did to its speed: it brakes when it can not act.
 		var flat := Vector3(_v0.x, 0, _v0.z)
 		flat += (goal - flat).limit_length(20.0 * dt)
 		core.linear_velocity = Vector3(flat.x, core.linear_velocity.y, flat.z)
-	if _spin != 0.0:
+	if _spin != 0.0 and not drives:
 		core.angular_velocity.y = move_toward(_w0.y, _spin, 14.0 * dt)
 	if _lean != Vector3.ZERO:
 		core.angular_velocity += Vector3.UP.cross(_lean) * 5.0 * dt
@@ -557,7 +560,13 @@ func bumped(by: Node3D, part: RobotPart, v: Vector3, at: Vector3, into: Vector3)
 			feet.throw_off()
 	if stomp and by.has_method(&"bounce"):
 		by.call(&"bounce")
+	_run_down(part, speed, stomp)
 	run_down.emit(at, speed, stomp)
+
+
+## For its kind: what a body check or a stomp on that part does besides.
+func _run_down(_part: RobotPart, _speed: float, _stomp: bool) -> void:
+	pass
 
 
 # ------------------------------------------------------------ badly hurt, or on fire
@@ -588,7 +597,7 @@ func _run_for_water() -> bool:
 		_water = Mains.water_near(robot, robot.center(), 34.0, smash > 0.0)
 	if not _water.is_finite():
 		return false
-	_go_to = _water
+	go_to = _water
 	looks_at = _water
 	_turn_to(_water)
 	return true
@@ -614,7 +623,7 @@ func _think_of_throwing(dt: float) -> void:
 	with = &"throw"
 	var go := throws.tick(dt)
 	if go.is_finite():
-		_go_to = go
+		go_to = go
 		looks_at = go
 		_turn_to(go)
 	elif throws.busy():

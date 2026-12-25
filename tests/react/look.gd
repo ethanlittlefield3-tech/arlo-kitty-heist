@@ -81,3 +81,42 @@ func current() -> void:
 	knock(Vector3(57, 0, 20))
 	walker(Vector3(60.5, 0.1, 19))
 	await get_tree().physics_frame
+
+
+## Burning fuel: what a car leaves, and a trail.
+func fuel() -> void:
+	see(Vector3(49, 2.4, 12), Vector3(54, 0.6, 6))
+	FirePatch.start(Vector3(52.0, 0.5, 7.0), 2.2, 60.0)
+	for i in 5:
+		FirePatch.start(Vector3(55.0 + i * 0.4, 0.5, 9.0 - i * 2.4), 1.3, 60.0)
+	walker(Vector3(56, 0.1, 9.4), 300.0)
+	await get_tree().physics_frame
+
+
+## A burning Paver drives down the street.
+func paver_fire() -> void:
+	see(Vector3(43, 3.4, 12), Vector3(52, 1.2, 20))
+	var p := Game.spawn(&"paver", Vector3(51, 0.1, 26), Vector3.ZERO) as Paver
+	p.begin_nothing()
+	var goal := Node3D.new()
+	goal.position = Vector3(51, 0, -40)
+	add_child(goal)
+	p.set_target(goal)
+	for i in 30:
+		await get_tree().physics_frame
+	p.react.burn(30.0)
+	for i in 230:
+		await get_tree().physics_frame
+
+
+## A cable round its roller.
+func paver_cable() -> void:
+	see(Vector3(47.5, 1.9, 8), Vector3(53, 1.2, 13))
+	var p := Game.spawn(&"paver", Vector3(54, 0.1, 19), Vector3.ZERO) as Paver
+	p.begin_nothing()
+	for i in 30:
+		await get_tree().physics_frame
+	var w := (p.react as PaverReact).winder
+	for k in 2:
+		var l := w._laps(p.part(&"drum"), Paver.DRUM_R, -0.7 + k * 1.5)
+		l.multimesh.visible_instance_count = 14 - k * 8
