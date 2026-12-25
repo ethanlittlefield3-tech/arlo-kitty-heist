@@ -17,12 +17,16 @@ const G := 12.0
 
 const WIND_UP := 0.5           ## seconds it squats before it leaps
 const FAR := 7.5               ## it leaps from this far (m)
+const DECK := 11.0             ## from below at somebody on a deck that nothing leads up to
 const RING := 5.2              ## and runs round the player that far away until it is its turn
 const TOUCH := 1.15            ## metres from its middle to the player's: it bites
 const BITE := 9.0
 const AT_ONCE := 2             ## of all of them that squat or leap at the same time
 const APART := 1.15           ## seconds between two that begin
 const SPLAT := 7.5             ## m/s: thrown against something harder than that, it is done for
+const UP_THERE := 4.5          ## metres: who is that much higher stands on something it has to climb
+const LOOKS := 16              ## ways round him it looks for a wall that leads up to him
+const HOLE := 4.5              ## metres of open windows it runs across on its way up
 const THROWN := 30.0           ## points it hurts what it is thrown at with, at 20 m/s
 
 const ON := Layers.WORLD | Layers.LOOSE
@@ -59,6 +63,20 @@ var _was := Vector3.ZERO        # where it was a while ago
 var _onto := Vector3.UP         # the other side of a corner it is going round
 var _onto_left := 0.0
 var _look_at := 0.0             # when it looks how far it got
+var _up := {}                   # the wall that leads up to him: `at`, some metres over its head, and `n`
+var _up_best := {}              # the best of this round of looks
+var _looked := 0
+var _jump := Vector3.INF        # there it leaps at once
+var _wall := Vector3.ZERO       # the way the wall faces that it leaps at
+var _above := false             # he is up on something
+var _shun := Vector3.ZERO       # a wall that did not do, for so long
+var _shun_left := 0.0
+var _round := PackedVector3Array()   # out, up and back in again: past a ledge
+var _round_t := 0.0
+var _held_up := 0.0             # seconds something has kept it from going up
+var _slide := Vector3.ZERO      # along a wall that leads nowhere, for so long
+var _slide_left := 0.0
+var _hole := 0.0                # seconds it has run across an open window
 var _stray := 0.0               # seconds it runs somewhere else, because it got nowhere
 var _stray_to := Vector3.ZERO
 var _step := 0.0                # its legs: where in their step, how far, squatting, drawn in
@@ -129,6 +147,8 @@ func _go(to: int) -> void:
 	t = 0.0
 	_onto_left = 0.0
 	_look_at = 0.0
+	_round.clear()
+	_hole = 0.0
 
 
 ## Where it bites: the player's chest.
@@ -145,7 +165,9 @@ func _brain(dt: float) -> void:
 	if _n % 7 == 0:
 		_sees_ = Phys.ray(self, center() + normal * 0.3, prey(), Layers.WORLD).is_empty()
 	var to := prey() - center()
-	if _wait <= 0.0 and _sees_ and to.length() < FAR and to.length() > 1.4 and to.y < 5.0 and _my_turn():
+	# From a low roof or a deck that nothing leads up to it gets him from below.
+	var deck := _above and _up.is_empty() and _looked > LOOKS
+	if _wait <= 0.0 and _sees_ and to.length() < (DECK if deck else FAR) and to.length() > 1.4 and to.y < (DECK if deck else 5.0) and _my_turn():
 		_go(WIND)
 		winds.emit()
 
@@ -171,9 +193,20 @@ func _wants() -> Vector3:
 		return _stray_to
 	var at := center()
 	var goal := prey() - Vector3.UP * 1.0
+	_above = goal.y - at.y > UP_THERE
+	if _slide_left > 0.0 and normal.y > 0.6:
+		return _slide
+	if _above:
+		if absf(normal.y) <= 0.6:
+			return _up_the_wall(at)
+		_look_up(goal)
+		goal = _foot(at, goal)
+	else:
+		_up = {}
+		_looked = 0
 	var to := goal - at
 	var flat := Vector3(to.x, 0, to.z)
-	if normal.y > 0.6 and flat.length() < RING + 1.5 and absf(to.y) < 3.5 and _wait > -1.5:
+	if normal.y > 0.6 and flat.length() < RING + 1.5 and absf(to.y) < 3.5 and _wait > -1.5 and not _above:
 		# Round and round, until it may.
 		var out := flat.normalized()
 		return (out.cross(Vector3.UP) * _side + out * clampf((flat.length() - RING) * 0.5, -1.0, 1.0)).normalized()
@@ -189,9 +222,137 @@ func _wants() -> Vector3:
 	return to.normalized()
 
 
+## He is up on something. Round him, one way a tick: is there a wall that goes up to him with nothing
+## in its way? It looks some metres over its own head, where a house is closed also when it stands
+## open on the street. The nearest one is its way up.
+func _look_up(goal: Vector3) -> void:
+	if _looked % LOOKS == 0:
+		_up = _up_best
+		_up_best = {}
+	var out := Vector3.RIGHT.rotated(Vector3.UP, TAU * (_looked % LOOKS) / LOOKS)
+	_looked += 1
+	var at := center()
+	var high := minf(at.y + 5.0, goal.y - 0.4)
+	var middle := Vector3(goal.x, high, goal.z)
+	for r: float in [6.0, 13.0, 21.0, 30.0, 40.0]:
+		var from := middle + out * r
+		if not Phys.ray(self, from, Vector3(from.x, goal.y + 1.0, from.z), Layers.WORLD).is_empty():
+			continue                                # still under his roof
+		var wall := Phys.ray(self, from, middle, Layers.WORLD)
+		if wall.is_empty() or absf((wall.normal as Vector3).y) > 0.3 or _shun_left > 0.0 and _shun.distance_to(wall.position) < 5.0:
+			return
+		var n: Vector3 = wall.normal
+		var line: Vector3 = wall.position
+		var far := Vector2(line.x - at.x, line.z - at.z).length()
+		var free := false
+		for off: float in [0.25, 0.9, 1.9]:
+			var foot := line + n * off
+			free = Phys.ray(self, foot, Vector3(foot.x, goal.y + 0.5, foot.z), Layers.WORLD).is_empty()
+			if free:
+				break
+			far += 6.0                              # ledges to get round
+		if not free:
+			return
+		# One that ends below him leads to another roof, and from there it has to look again.
+		var top := Vector3(line.x, goal.y - 1.5, line.z) + n * 0.25
+		if Phys.ray(self, top, top - n * 1.2, Layers.WORLD).is_empty():
+			far += 25.0
+		if _up_best.is_empty() or far < _up_best.far:
+			_up_best = {at = wall.position, n = n, far = far}
+		return
+
+
+## The place on the street it runs to when he is up there: in front of that wall. Closed down here it
+## runs straight at it and up; else it leaps, over the shop windows. When nothing leads up to him it
+## prowls round the spot below him.
+func _foot(at: Vector3, goal: Vector3) -> Vector3:
+	if _up.is_empty():
+		var out := Vector3(at.x - goal.x, 0, at.z - goal.z)
+		out = out.normalized() if out.length() > 0.3 else Vector3.RIGHT
+		return Vector3(goal.x, at.y, goal.z) + out.rotated(Vector3.UP, 0.8 * _side) * 6.0
+	var wall: Vector3 = _up.at
+	var n: Vector3 = _up.n
+	if _before_the_wall(at) and firm and normal.y > 0.6:
+		var closed := Phys.ray(self, at, at - n * 6.5, Layers.WORLD)
+		if not closed.is_empty() and absf((wall - (closed.position as Vector3)).dot(n)) < 0.7:
+			return at - n * 8.0
+		if (at - wall).dot(n) > 3.0 and _arc_is_free(at, wall + n * 0.3):
+			_jump = wall
+		elif (at - wall).dot(n) < 4.6 and (at - wall).dot(n) > 3.6:
+			_shuns(wall)                            # not from here, whatever is in the way
+	return Vector3(wall.x, at.y, wall.z) + n * 4.0
+
+
+## The next ways up it looks for are others: this one did not do.
+func _shuns(wall: Vector3) -> void:
+	_shun = wall
+	_shun_left = 7.0
+	_up_best = {}
+	_up = {}
+	_looked = 1
+
+
+static func _arc_time(from: Vector3, to: Vector3) -> float:
+	return clampf(Vector2(to.x - from.x, to.z - from.z).length() / 7.0, 0.45, 0.8)
+
+
+## Nothing in the way of a leap from there to there.
+func _arc_is_free(from: Vector3, to: Vector3) -> bool:
+	var time := _arc_time(from, to)
+	var v := (to - from) / time + Vector3.UP * 0.5 * G * time
+	var was := from
+	for k in range(1, 5):
+		var s := time * k / 4.0
+		var on := from + v * s + Vector3.DOWN * 0.5 * G * s * s
+		if not Phys.ray(self, was, on, Layers.WORLD).is_empty():
+			return false
+		was = on
+	return true
+
+
+## It stands in front of the wall that leads up to him, near enough to go at it.
+func _before_the_wall(at: Vector3) -> bool:
+	if _up.is_empty():
+		return false
+	var off := at - (_up.at as Vector3)
+	off.y = 0.0
+	return off.dot(_up.n) > 0.1 and off.length() < 6.0
+
+
+## On the wall: up, and over to where it knows that nothing is in the way.
+func _up_the_wall(at: Vector3) -> Vector3:
+	var n := Vector3(normal.x, 0, normal.z).normalized()
+	if _up.is_empty() or n.dot(_up.n) < 0.8 or absf((at - (_up.at as Vector3)).dot(_up.n)) > 1.5:
+		return Vector3.UP
+	var along := Vector3.UP.cross(n)
+	return (Vector3.UP + along * clampf(((_up.at as Vector3) - at).dot(along) * 0.6, -1.0, 1.0)).normalized()
+
+
+## Nothing to climb: no room over its head (it is under a truck), or he is up there and this wall does
+## not lead to him and is too high to go over it. It runs along it.
+func _runs_along(at: Vector3, wall: Vector3) -> bool:
+	if normal.y < 0.6 or absf(wall.y) > 0.6:
+		return false
+	if Phys.ray(self, at, at + Vector3.UP * 1.3, ON).is_empty():
+		if not _above or _before_the_wall(at):
+			return false
+		var tall := false
+		for up: float in [1.7, 2.6, 3.6]:
+			tall = tall or not Phys.ray(self, at + Vector3.UP * up, at + Vector3.UP * up + _way * 2.2, Layers.WORLD).is_empty()
+		if not tall:
+			return false
+	var along := wall.cross(Vector3.UP).normalized()
+	_slide = along if along.dot(_way) + 0.2 * _side > 0.0 else -along
+	_slide = (_slide + wall * 0.15).normalized()
+	_slide_left = 0.45
+	return true
+
+
 ## That direction along what it stands on.
 func _along(want: Vector3) -> Vector3:
 	var flat := want - normal * want.dot(normal)
+	if _above and absf(normal.y) <= 0.6:
+		return flat.normalized() if flat.length() > 0.02 else _way
 	if normal.y < 0.6 and (want.dot(normal) < -0.15 or want.y > 0.15):
 		# What it wants is behind this wall or on top of it: up.
 		var up := (Vector3.UP - normal * normal.y).normalized()
@@ -266,9 +427,23 @@ func _sense(dt: float, looks := true) -> void:
 	if firm:
 		_high = (at - (under.position as Vector3)).dot(normal)
 		n = under.normal
+	_hole = _hole + dt if not firm and _goes_on_above(at) else 0.0
+	if _hole > 0.0:
+		holds = true
+		_high = RIDE
+		return
 	if looks:
 		var ahead := Phys.ray(self, at, at + _way * 1.3, ON)
-		if not ahead.is_empty() and (ahead.normal as Vector3).dot(normal) < 0.7:
+		var stops: bool = not ahead.is_empty() and (ahead.normal as Vector3).dot(normal) < 0.7
+		if absf(normal.y) < 0.4 and _way.y > 0.5:
+			# On its way up: does something jut out over it, or hold it by its back?
+			_held_up = _held_up + dt if t > 0.4 and core.linear_velocity.dot(_way) < 1.5 else 0.0
+			if stops and ahead.normal.y < -0.4 or _held_up > 0.12:
+				_held_up = 0.0
+				if not _past_a_ledge(at):
+					_lets_go()
+				return
+		if stops and ahead.normal.y > -0.4 and not _runs_along(at, ahead.normal):
 			_turn_corner(ahead.normal, at.distance_to(ahead.position))
 			return
 		if not firm:
@@ -279,6 +454,64 @@ func _sense(dt: float, looks := true) -> void:
 				_turn_corner(back.normal, 0.1)
 				return
 	normal = _bend(n, 1.0 - exp(-15.0 * dt))
+
+
+## Something juts out over it. Out from the wall, up past it, and back to the wall; or onto the roof,
+## when that was the last of it. False: it is a ceiling.
+func _past_a_ledge(at: Vector3) -> bool:
+	var n := Vector3(normal.x, 0, normal.z).normalized()
+	for out: float in [0.35, 0.7, 1.1, 1.6, 2.2]:
+		var from := at + n * out
+		if not Phys.ray(self, from - n * 0.28, from - n * 0.28 + Vector3.UP * 2.6, ON).is_empty():
+			continue
+		for up: float in [0.5, 0.9, 1.3, 1.7, 2.1]:
+			var beside := from + Vector3.UP * up
+			var on := Phys.ray(self, beside, beside - n * (out + 1.3), ON)
+			var in_ := out + 1.0                    # over the edge of the roof
+			if not on.is_empty():
+				in_ = (beside - (on.position as Vector3)).dot(n) - RIDE
+				if in_ < out - 0.25:
+					continue                        # the ledge itself
+			beside += Vector3.UP * 0.35
+			_round = PackedVector3Array([from, beside, beside - n * in_])
+			_round_t = 0.0
+			return true
+	return false
+
+
+func _go_round(dt: float) -> void:
+	_round_t += dt
+	var at := core.global_position
+	while _round.size() > 0 and at.distance_to(_round[0]) < 0.3:
+		_round.remove_at(0)
+	if _round.is_empty() or _round_t > 1.6:
+		_round.clear()
+		if Phys.ray(self, at, at - normal * REACH, ON).is_empty():
+			normal = Vector3.UP
+		return
+	core.gravity_scale = 0.0
+	core.linear_velocity = (_round[0] - at).normalized() * CLIMB * 1.25
+	_turn(Vector3.UP, dt)
+
+
+func _lets_go() -> void:
+	_shuns(core.global_position)
+	_stray = 0.8
+	_stray_to = (Vector3(normal.x, 0, normal.z).normalized() + Vector3(randf() - 0.5, 0, randf() - 0.5)).normalized()
+	core.gravity_scale = 1.0
+	core.linear_velocity = _stray_to * 3.0
+	_go(FALLS)
+
+
+## An open window: the wall goes on behind it, further up.
+func _goes_on_above(at: Vector3) -> bool:
+	if absf(normal.y) > 0.3 or _way.y < 0.7 or _hole * CLIMB > HOLE:
+		return false
+	for up: float in [1.5, 3.0, HOLE]:
+		var on := Phys.ray(self, at + _way * up, at + _way * up - normal * REACH, Layers.WORLD)
+		if not on.is_empty() and (on.normal as Vector3).dot(normal) > 0.8:
+			return true
+	return false
 
 
 func _turn_corner(to: Vector3, far: float) -> void:
@@ -319,7 +552,12 @@ func _turn(way: Vector3, dt: float, quick := 13.0) -> void:
 
 
 func _run(dt: float) -> void:
+	if not _round.is_empty():
+		_go_round(dt)
+		return
 	_sense(dt)
+	if doing != RUN or not _round.is_empty():
+		return
 	if not holds:
 		core.gravity_scale = 1.0
 		_air += dt
@@ -328,7 +566,12 @@ func _run(dt: float) -> void:
 		return
 	_air = 0.0
 	_stray -= dt
+	_slide_left -= dt
+	_shun_left -= dt
 	_way = _along(_wants())
+	if _jump.is_finite():
+		_leap_up(_jump)
+		return
 	var v := _way * (PACE if normal.y > 0.6 else CLIMB) * react.pace * (1.0 if can_act() else 0.0)
 	for c in _all:
 		if c != self and is_instance_valid(c) and not c.dead:
@@ -365,6 +608,7 @@ func _squat(dt: float) -> void:
 
 ## At where the player will be, in a bow.
 func _leap() -> void:
+	_wall = Vector3.ZERO
 	var from := core.global_position
 	var d := prey() + (Phys.velocity_at(target, prey()) * 0.22).limit_length(2.5) - from
 	var time := clampf(Vector2(d.x, d.z).length() / 12.5, 0.3, 0.62)
@@ -374,6 +618,22 @@ func _leap() -> void:
 	_go(LEAP)
 	Fx.play(&"crawler_leap", from, 0.5, core.linear_velocity.normalized())
 	leaps.emit(from + d)
+
+
+## Up at a wall, over the shop windows: from there on it runs.
+func _leap_up(at: Vector3) -> void:
+	_jump = Vector3.INF
+	_wall = _up.n
+	_shun = at                       # should it come to nothing, the next try is somewhere else
+	_shun_left = 7.0
+	var from := core.global_position
+	var d := at - from
+	var time := _arc_time(from, at)
+	core.gravity_scale = 1.0
+	core.linear_velocity = (d / time + Vector3.UP * 0.5 * G * time).limit_length(18.0)
+	_bit = false
+	_go(LEAP)
+	Fx.play(&"crawler_leap", from, 0.3, core.linear_velocity.normalized())
 
 
 func _fly(dt: float) -> void:
@@ -392,8 +652,12 @@ func _fly(dt: float) -> void:
 	var r := Phys.ray(self, core.global_position, core.global_position + v.normalized() * maxf(0.7, v.length() * dt * 1.5), ON)
 	if r.is_empty():
 		r = Phys.ray(self, core.global_position, core.global_position + Vector3.DOWN * 0.6, ON) if v.y < 0.0 else r
+	if r.is_empty() and _wall != Vector3.ZERO:
+		# Going up along it, it takes hold of the wall beside it.
+		r = Phys.ray(self, core.global_position, core.global_position - _wall * 0.9, Layers.WORLD)
 	if not r.is_empty():
 		normal = r.normal
+		_wall = Vector3.ZERO
 		_land()
 	elif t > 1.6:
 		_go(FALLS)

@@ -326,6 +326,7 @@ func out_of_step() -> void:
 	var blow := ram(h.core)
 	check(blow.in_opening and absf(h.hull - 260.0 * 0.45) < 5.0, "A full ram in that moment takes more than half of it, armour or not (hull %d of 260)" % h.hull)
 	check(not h.is_open(), "One blow for one opening")
+	await ticks(125)          # nothing opens it again before that
 	h.open_up(2.0, &"jam")
 	blow = ram(h.part(&"PodBL"))
 	check(blow.in_opening and h.dead, "The second one ends it")
