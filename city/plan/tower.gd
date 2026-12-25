@@ -150,6 +150,8 @@ static func make() -> CityPlan:
 				var key := Vector4i(i, l, 1, s); var low := Vector4i(i, l - 1, 1, s)
 				if l > 0 and f.wall.has(key) and f.wall.has(low): f.p.parts[f.wall[key]].on = PackedInt32Array([f.wall[low]]); f.p.parts[f.wall[key]].need = 1
 		stairwell(f, 2, l, 1)
+		var turn := Transform3D(Basis(Vector3.UP, PI), Vector3.ZERO)
+		f.p.add(stair_number(l + 1), f.side_xf(2, l, 1, CityFrame.S, -0.18, 1.9) * turn * Transform3D(Basis.IDENTITY, Vector3(-2.52, 0, 0)), CityPart.PROP, l, PackedInt32Array([f.wall[Vector4i(2, l, 1, CityFrame.S)]]))
 	# the house on the roof: the stairs come out here, and the shaft is open from here to the lobby
 	var on_top: Array[int] = []
 	for q in [[2, CityFrame.N, core], [3, CityFrame.N, core], [2, CityFrame.W, core], [3, CityFrame.E, core_door], [2, CityFrame.S, core_door], [3, CityFrame.S, core]]:
@@ -169,6 +171,25 @@ static func make() -> CityPlan:
 	f.p.insides.append(AABB(Vector3(-17, 0.2, -13.6), Vector3(34, H * STEP - 0.4, 27.2)))
 	return f.done()
 
+## A line of light down the middle of the stairs, a piece for each floor. Origin at its lower end.
+static func stair_light(h: float) -> StringName:
+	var id := StringName("tw_stair_light_%d" % roundi(h * 100))
+	if CityKit.has(id): return id
+	var m := CityMesher.new()
+	m.mat(&"metal", CityKit.DARK)
+	for y in [0.06, h - 0.06]: m.tube(Vector3(0, y - 0.09, 0), Vector3(0, y + 0.09, 0), 0.075, 0.075, 8)
+	m.mat(&"plaster", CityKit.LAMP, 2.4).tube(Vector3(0, 0.14, 0), Vector3(0, h - 0.14, 0), 0.05, 0.05, 8)
+	return CityKit.put(m.piece(id, &"glass", 9.0, 2.0, Vector3i(1, 4, 1), 60.0), &"none")
+
+## Which floor it is, in big figures beside the door.
+static func stair_number(n: int) -> StringName:
+	var id := StringName("tw_floor_%d" % n)
+	if CityKit.has(id): return id
+	var m := CityMesher.new()
+	m.mat(&"plaster", CityKit.SAFETY)
+	CityWords.write(m, str(n), Vector3.ZERO, 1.15, 0.2)
+	return CityKit.put(m.piece(id, &"plaster", 6.0, 3.0, Vector3i(1, 1, 1), 30.0), &"none")
+
 ## Two flights and a landing in one bay, from level l to l + 1.
 static func stairwell(f: CityFrame, i: int, l: int, k: int) -> void:
 	var h := f.h(l); var c := f.mid(i, k, f.ys[l])
@@ -178,6 +199,8 @@ static func stairwell(f: CityFrame, i: int, l: int, k: int) -> void:
 	var mid := f.p.add(land, Transform3D(Basis.IDENTITY, c + Vector3(0, h / 2, -2.55)), CityPart.STAIR, l, wall_n)
 	f.p.add(fl, Transform3D(Basis.IDENTITY, c + Vector3(-1.7, 0, 0.12)), CityPart.STAIR, l, PackedInt32Array([mid]))
 	f.p.add(fl, Transform3D(Basis(Vector3.UP, PI), c + Vector3(1.7, h / 2, 0.12)), CityPart.STAIR, l, PackedInt32Array([mid]))
+	var low := 1.0 if l == 0 else 0.0
+	f.p.add(stair_light(h - low), Transform3D(Basis.IDENTITY, c + Vector3(0, low, 0.12)), CityPart.PROP, l, PackedInt32Array([mid]))
 	if l + 1 <= f.levels():
 		var s_wall := Vector4i(i, l, k, CityFrame.S)
 		f.p.add(land, Transform3D(Basis.IDENTITY, c + Vector3(0, h, 2.7)), CityPart.STAIR, l + 1, PackedInt32Array([f.wall[s_wall]]) if f.wall.has(s_wall) else wall_n)

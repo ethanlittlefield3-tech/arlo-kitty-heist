@@ -12,6 +12,31 @@ func run() -> void:
 			if m and m.resource_name == &"foliage": continue              # cards are seen from both sides
 			if inside_out(p.mesh.surface_get_arrays(s)): bad.append(p.id)
 	check(bad.is_empty(), "Every piece shows its outside, none is inside out" + ("" if bad.is_empty() else ": %s" % [bad]))
+	var dark := dark_stairs()
+	check(dark.is_empty(), "Every flight of stairs inside a house has a lamp by it" + ("" if dark.is_empty() else ": %d in the dark, the first at %s" % [dark.size(), dark[0]]))
+
+## The flights of stairs in the houses that no lamp shines on: none within reach, or a wall between.
+static func dark_stairs() -> Array[Vector3]:
+	var out: Array[Vector3] = []
+	for plan in CityPlans.all():
+		if plan.insides.is_empty(): continue
+		var lamps: Array[Vector3] = []; var walls: Array[CityPart] = []; var flights: Array[Vector3] = []
+		for p in plan.parts:
+			for l in CityKit.piece(p.piece).lamps: lamps.append(p.xf * (l[0] as Vector3))
+			if p.role == CityPart.WALL or p.role == CityPart.CORE: walls.append(p)
+			if String(p.piece).begins_with("stairs_"): flights.append(p.xf * (CityKit.piece(p.piece).mesh.get_aabb().get_center() + Vector3.UP * 0.6))
+		for at in flights:
+			if not lamps.any(func(l: Vector3) -> bool: return l.distance_to(at) < 4.6 and not _wall_between(walls, at, l)): out.append(plan.xf * at)
+	return out
+
+static func _wall_between(walls: Array[CityPart], a: Vector3, b: Vector3) -> bool:
+	for p in walls:
+		if p.xf.origin.distance_squared_to(a) > 144.0: continue
+		var piece := CityKit.piece(p.piece)
+		for i in piece.box_size.size():
+			var t := (p.xf * piece.box_xf[i]).affine_inverse(); var s := piece.box_size[i]
+			if AABB(-s / 2, s).intersects_segment(t * a, t * b): return true
+	return false
 
 ## True when a closed body in it has its front faces on the inside.
 static func inside_out(a: Array) -> bool:
