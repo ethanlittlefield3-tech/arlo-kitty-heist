@@ -17,7 +17,7 @@
 global uniform sampler3D light_box : filter_linear, repeat_disable;
 global uniform sampler3D light_paint : filter_linear, repeat_disable;     // what stands in each metre: its color (root), 1
 global uniform float light_on;
-global uniform vec4 light_sun;
+global uniform vec4 light_sun;               // rgb: the sun's light. w: 1 = mirrors show the houses, 0 = the cheap way (lowest quality)
 global uniform vec4 light_from_sun;
 
 const vec3 LIGHT_CELLS = vec3(240.0, 80.0, 240.0);
@@ -72,9 +72,12 @@ void look_light(vec3 p, vec3 n, vec3 flat_n, vec3 eye, float off, float rough, o
 	light_place(p, flat_n, eye, off, at, air);
 	irr = vec4(light_from(at, n), here);
 	// what a surface mirrors: the sky only as far as some of it can be seen from here
-	vec3 r = reflect(eye, n);
 	float sky_seen = clamp(air.r / max(air.a, 0.02) * 2.2, 0.0, 1.0);
-	rad = vec4(light_from(at + r * 1.2, normalize(mix(r, n, rough * 0.5))), (1.0 - sky_seen) * here);
+	rad = vec4(irr.rgb, (1.0 - sky_seen) * here);
+	if (light_sun.w > 0.5) {
+		vec3 r = reflect(eye, n);
+		rad.rgb = light_from(at + r * 1.2, normalize(mix(r, n, rough * 0.5)));
+	}
 }
 
 // What a mirror shows along r, seen from `at`: the houses that stand there, a metre at a time, each side
@@ -136,7 +139,8 @@ void look_mirror(vec3 p, vec3 n, vec3 flat_n, vec3 eye, float off, float lift, o
 	vec4 air;
 	light_place(p, flat_n, eye, off, at, air);
 	irr = vec4(light_from(at, n), here);
-	rad = look_along(p - LIGHT_CORNER + flat_n * lift, reflect(eye, n));
+	if (light_sun.w > 0.5) rad = look_along(p - LIGHT_CORNER + flat_n * lift, reflect(eye, n));
+	else rad = vec4(irr.rgb, 1.0 - clamp(air.r / max(air.a, 0.02) * 2.2, 0.0, 1.0));
 	rad.a *= here;
 }
 

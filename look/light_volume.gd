@@ -13,8 +13,9 @@ extends Node
 ## frames, near the camera first. When nothing breaks it does nothing at all.
 ## It outlives a restart: the block that goes up again is the same one, so only the places that broke
 ## in the last play are asked again.
-## The card does all of the work (look/light/light.glsl). Without a card, or on the lowest quality,
-## the materials fall back to Godot's own light.
+## The card does all of the work (look/light/light.glsl). Without a card the materials fall back to
+## Godot's own light. The lowest quality gets it the cheap way: a third of the time after a hit, and no
+## houses in the mirrors; and it is the first thing to go when even that is too much (`wanted`).
 ##
 ##   LightVolume.begin(), LightVolume.rest()    the block goes up, and goes away (city/sky/sky.gd)
 ##   LightVolume.add_lamp(at, size, light)      a lamp that belongs to no building part (before it starts);
@@ -22,6 +23,7 @@ extends Node
 ##   LightVolume.lamp_out(number)               it was smashed, or is no longer there
 ##   await LightVolume.wait()                   until the first light has been worked out (behind a cover)
 ##   ... -- --light                             use it although no card is there (pictures in software)
+##   ... -- --volume=0                          do without it (to see what it costs)
 
 const CELLS := Vector3i(240, 80, 240)
 const CORNER := Vector3(-120.0, 0.0, -120.0)
@@ -43,6 +45,7 @@ const LEAN: Array[float] = [0.0, 0.2, 0.35, 0.5, 0.6, 0.7, 0.7, 0.7, 0.7, 0.7, 0
 const FIRST := 3                                ## Rounds over everything before the cover lifts,
 const FIRST_MOST := 6                           ## and so many when the card has them done within
 const FIRST_MS := 1000                          ## a second.
+const SHARE: Array[float] = [0.35, 0.8, 1.0]    ## How much of `budget` a quality level gives it.
 ## The colors the surfaces have on average (city/textures, linear), by number.
 const SURFACE: Array[Color] = [
 	Color(0.34, 0.34, 0.33), Color(0.28, 0.29, 0.30), Color(0.63, 0.61, 0.55), Color(0.20, 0.09, 0.07), Color(0.46, 0.38, 0.27),
@@ -56,6 +59,7 @@ const SURFACE: Array[Color] = [
 static var now: LightVolume
 static var _lasting: LightVolume        # the one that outlives restarts
 static var _more_lamps: Array[Array] = []
+static var _too_much := false           # the lowest quality could not carry it: not again in this run of the game
 
 var settled := false
 var quiet := true                       ## Nothing left to do.
@@ -109,6 +113,8 @@ var _per_frame := 10                    # blocks a frame during play
 var _pace := 0.0                        # blocks the card does in a millisecond, as measured
 var _measure := true
 var _began := 0                         # when the first round began
+var _sun_is := Color(4.2, 2.02, 0.68)
+var _held_was := 0                      # how often the processor had been held back when this quality began
 
 static func add_lamp(at: Vector3, size: Vector3, light: Color) -> int:
 	_more_lamps.append([at, size, light])
@@ -175,12 +181,22 @@ func _let_go() -> void:
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
+	on = str(Game.args.get("volume", "1")) != "0"
 	Wreck.changed.connect(_on_changed)
+	Quality.changed.connect(_on_level)
 	_start.call_deferred()              # the buildings go up in this same frame
 
-## The lowest quality does without it. A machine with no card would only stand still for it.
+## On the lowest quality it goes when the picture is already as coarse as it gets, or when the laptop
+## got too little power there twice: nothing else is left to take away.
 func wanted() -> bool:
-	return on and Quality.level != Quality.LOW
+	_held_was = mini(_held_was, Quality.held)      # that count begins again with every loading
+	if Quality.level == Quality.LOW and (Quality.held >= _held_was + 2 or Quality.scale < 0.55):
+		_too_much = true
+	return on and not (_too_much and Quality.level == Quality.LOW)
+
+func _on_level(_level: int) -> void:
+	_held_was = Quality.held
+	_tell()
 
 func _show(much: float) -> void:
 	if much != shown:
@@ -487,10 +503,20 @@ func _world() -> PackedByteArray:
 	if sun:
 		var l := sun.light_color.srgb_to_linear() * sun.light_energy
 		c = Color(l.r, l.g, l.b)
-	RenderingServer.global_shader_parameter_set(&"light_sun", Vector4(c.r, c.g, c.b, 1.0))
+	_sun_is = c
+	_tell()
 	RenderingServer.global_shader_parameter_set(&"light_from_sun", Vector4(from.x, from.y, from.z, 0.0))
 	return PackedFloat32Array([from.x, from.y, from.z, 0.0, c.r, c.g, c.b, 0.0, sky.r, sky.g, sky.b, lamps,
 		ground.r, ground.g, ground.b, bounce, least.r, least.g, least.b, 0.0]).to_byte_array()
+
+## What the materials have to know: the sun, and whether they may take the trouble with mirrors.
+func _tell() -> void:
+	RenderingServer.global_shader_parameter_set(&"light_sun", Vector4(_sun_is.r, _sun_is.g, _sun_is.b, 0.0 if Quality.level == Quality.LOW else 1.0))
+	_share()
+
+func _share() -> void:
+	if _pace > 0.0:
+		_per_frame = clampi(int(_pace * budget * SHARE[Quality.level]), 3, 64)
 
 func _push(step := 0, rays := 0, turn := Quaternion.IDENTITY, seed_ := 0) -> PackedByteArray:
 	var p := PackedByteArray()
@@ -764,6 +790,6 @@ func _look_at_clock() -> void:
 			var ms := (_rd.get_captured_timestamp_gpu_time(i) - _rd.get_captured_timestamp_gpu_time(from)) / 1000000.0
 			if ms > 0.01:
 				_pace = n / ms if _pace == 0.0 else lerpf(_pace, n / ms, 0.2)
-				_per_frame = clampi(int(_pace * budget), 3, 64)
+				_share()
 				_batch = clampi(int(_pace * 14.0), 40, 1500)
 			return
