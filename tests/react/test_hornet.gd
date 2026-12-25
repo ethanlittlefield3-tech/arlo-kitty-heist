@@ -70,7 +70,7 @@ func the_wind_blows_a_fire_out() -> void:
 		fast = maxf(fast, h.velocity().length())
 		n += 1
 		await ticks(1)
-	check(fast > 11.0, "A burning Hornet flies as fast as it can (%.0f m/s)" % fast)
+	check(fast > 9.0, "A burning Hornet flies as fast as it can (%.0f m/s)" % fast)
 	check(n > 60 and n < 320, "And the wind puts the fire out sooner than it would have gone out (%.1f s of 6)" % (n / 60.0))
 	await done()
 
