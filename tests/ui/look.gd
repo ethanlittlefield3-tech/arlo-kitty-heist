@@ -4,12 +4,14 @@ extends Node3D
 ##   bash tests/ui/look.sh /tmp/out hud title pause settings end panel challenges
 ## --what=hud,title  --out=folder  --back=picture.png  --pad (controller buttons)
 ## --set=hud_size:1.4,helmet:false  (settings for these pictures only)
+## --crop=1200,700,600,300  (only this part of the title's wall is drawn, and kept: it is slow without a card)
 
 class Suit extends "res://core/standins/dummy_exo.gd":
 	var s := {hull = 0.74, speed = 12.0, thrust = 2.4, thrust_max = 3, jumps = 1,
 		plate = {up = true, charge = 0.62}, driver = {ready = 1.0, charge = 0.35, spikes = 0},
 		gadgets = [{id = &"tether", ready = 1.0, left = 3, on = true}, {id = &"puck", ready = 0.55, left = 1, on = false},
-			{id = &"resonator", ready = 1.0, left = 2, on = false}, {id = &"magnet", ready = 1.0, left = 0, on = false}]}
+			{id = &"resonator", ready = 1.0, left = 2, on = false}, {id = &"magnet", ready = 1.0, left = 0, on = false},
+			{id = &"charges", ready = 0.4, left = 2, most = 3, on = false}]}
 	func hud_state() -> Dictionary:
 		return s
 
@@ -45,22 +47,40 @@ func _ready() -> void:
 		_back.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
 		l.add_child(_back)
 		add_child(l)
-	for w: String in str(a.get("what", "hud")).split(","):
+	if a.has("crop"):
+		var part: Rect2 = str_to_var("Rect2(%s)" % a.crop)
+		Menu.wall._wall.draw.disconnect(Menu.wall._draw_wall)
+		Menu.wall._wall.draw.connect(func() -> void: Menu.wall._wall.draw_rect(part, Color.WHITE))
+	await _frames(48)                    # the engine draws its first pictures whatever `_pass` says
+	var pages := str(a.get("what", "hud")).split(",")
+	for w: String in pages:
 		await call(StringName("_" + w))
 		await RenderingServer.frame_post_draw
-		get_viewport().get_texture().get_image().save_png("%s/%s.png" % [out, w])
+		var got := get_viewport().get_texture().get_image()
+		if a.has("crop"):
+			got = got.get_region(Rect2i(str_to_var("Rect2(%s)" % a.crop)))
+		got.save_png("%s/%s.png" % [out, w])
 		print("LOOK ", w)
+		if w == pages[-1]:
+			break
 		get_viewport().scaling_3d_scale = 0.25
 		Menu.close()
 		Hud.finish()
 		for r in Game.robots():
 			r.free()
-		await _frames(24)
+		await _pass(24)
 	get_tree().quit()
 
 func _frames(n: int) -> void:
 	for i in n:
 		await get_tree().process_frame
+
+## The same without drawing any of them, for pages that only have to come to rest: much faster without a card.
+func _pass(n: int) -> void:
+	RenderingServer.render_loop_enabled = false
+	await _frames(n)
+	RenderingServer.render_loop_enabled = true
+	await _frames(2)
 
 func _robots() -> void:
 	var some := [["BULWARK", Vector3(-9, 0, -20), 0.62], ["HORNET", Vector3(13, 9, -34), 1.0], ["PAVER", Vector3(-40, 0, 6), 1.0], ["KITES", Vector3(30, 16, 24), 0.4]]
@@ -180,29 +200,75 @@ func _settings() -> void:
 	Menu.title()
 	Menu.wall.open(true)
 	Menu.go(func() -> MenuPage: return MenuSettings.new(int(Game.args.get("group", "-1"))))
-	await _frames(50)
+	await _pass(80)
 
 func _manual() -> void:
 	Menu.title()
 	Menu.wall.open(true)
 	Menu.go(func() -> MenuPage: return MenuManual.new())
-	await _frames(50)
+	await _pass(80)
 
+## --best=58.4 seconds on the swing line
 func _challenges() -> void:
+	Bests.file = "user://challenges_look.cfg"
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(Bests.file))
+	if Game.args.has("best"):
+		Bests.keep(ChallengeList.find(&"swing"), float(Game.args.best))
 	Menu.title()
 	Menu.wall.open(true)
 	Menu.go(func() -> MenuPage: return MenuChallenges.new())
-	await _frames(40)
+	await _pass(80)
 
+## --count=9 ways, --new=3 of them never done before, --after=60 frames.
 func _end() -> void:
-	Menu.end_card(true, {seconds = 612.0, robots = 14, deaths = 2, ways_all = 30, ways = ["Dropped a building on it",
-		"Nailed it: a driven rail spike", "Swung something into it", "Gave its own hits back", "Beat it with its own arm", "Put it in front of the train", "Pulled out its supports"]})
-	await _frames(120)
+	var a: Dictionary = Game.args
+	WaysBook.file = "user://ways_look.txt"
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(WaysBook.file))
+	var ids: Array = [&"building", &"spike", &"swing", &"rebound", &"arm", &"train", &"supports", &"jab", &"car"]
+	ids += Ways.WAYS.keys().filter(func(w: StringName) -> bool: return not w in ids)
+	ids = ids.slice(0, int(a.get("count", "7")))
+	for w: StringName in ids:
+		WaysBook.add(w)
+	WaysBook.begin()
+	for i in int(a.get("new", "2")):
+		WaysBook.fresh[ids[(i * 3 + 2) % ids.size()]] = true
+	Menu.end_card(true, {seconds = 612.0, robots = 14, deaths = 2, ways_all = Ways.WAYS.size(), ways = ids.map(func(w: StringName) -> String: return Ways.WAYS[w])})
+	await _pass(int(a.get("after", "150")))
 
+## From the end card back up the wall for another round: a strip of pictures, --at=3,7,11,18,26 (frames).
+func _up() -> void:
+	await _end()
+	Menu.again()
+	var was := 0
+	for f: String in str(Game.args.get("at", "3,7,11,18,26")).split(","):
+		RenderingServer.render_loop_enabled = false
+		await _frames(int(f) - was - 1)
+		RenderingServer.render_loop_enabled = true
+		await _frames(1)
+		was = int(f)
+		await RenderingServer.frame_post_draw
+		get_viewport().get_texture().get_image().save_jpg("%s/up_%02d.jpg" % [str(Game.args.get("out", "/tmp/ui")), was], 0.9)
+
+## --grade=0 to 3
 func _medal() -> void:
-	Menu.end_card(true, {challenge = &"swing", title = "Swing line", score = "0:58.4", medal = 2, new_best = true, best = "0:58.4", next = "Gold 0:52.0",
+	var grade := int(Game.args.get("grade", "2"))
+	Menu.end_card(true, {challenge = &"swing", title = "Swing line", score = "0:58.4", medal = grade, new_best = grade > 1, best = "0:55.1",
+		next = ["Bronze 2:05.0", "Silver 1:10.0", "Gold 0:52.0", ""][grade],
 		seconds = 58.4, robots = 0, deaths = 1, ways = [], ways_all = 0, lines = [["Top speed", "41 m/s"], ["Rings", "16 of 16"]]})
-	await _frames(60)
+	await _pass(int(Game.args.get("after", "90")))
+
+## --paused: over the game instead of on the wall
+func _ways() -> void:
+	WaysBook.file = "user://ways_look.txt"
+	for w: StringName in [&"jab", &"spike", &"swing", &"rebound", &"arm", &"train", &"supports", &"building", &"wheel", &"fire"]:
+		WaysBook.add(w)
+	if Game.args.has("paused"):
+		Menu.pause()
+	else:
+		Menu.title()
+		Menu.wall.open(true)
+	Menu.go(func() -> MenuPage: return MenuWays.new())
+	await _pass(80)
 
 func _panel() -> void:
 	Menu.sandbox()

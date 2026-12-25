@@ -4,14 +4,15 @@ extends CanvasLayer
 ## built, the letters fall out when it stands, the menu is written on it, and it breaks when there is
 ## something to play. It outlives the scene, so it also hides the moment when the block is built again.
 ##
-##   stand()        there at once, uncut                 come_down()    drops into place like a gate
+##   stand()        there at once, uncut                 come_down()    drops into place like a gate, uncut or
+##   go_up()        from the end card up to the name                    (END) at the end card, half of it gone
 ##   saw_to(0.6)    the saw goes on to this part         open()         the letters fall out
 ##   walk(depth)    looks at the menu's page that deep   ram(at)        cracks run from here
 ##   give()         breaks, as soon as the game behind it runs smoothly
 ##
 ## The wall, its shader, the dust and the pieces are the effects thread's.
 
-signal landed                        ## it has come down
+signal landed                        ## it has come down, or the eye is up at the name
 signal split                         ## the cracks have run through
 signal gave_way                      ## it is gone
 
@@ -23,6 +24,7 @@ const FALL := 0.24                   ## seconds it takes to come down
 const RUN := 0.26                    ## seconds the cracks take
 const LETTER := 0.55                 ## seconds until a letter that came loose is down
 const PATIENCE := 1.6                ## breaks after this long, smooth or not
+const END := 1                       ## the page of the end card: half of the wall has broken away beside it
 
 var up := false                      ## it stands (or falls) between us and the game
 var words := ""                      ## a small line on it, while the block is built
@@ -43,6 +45,7 @@ var _fallen := PackedFloat32Array([-1.0, -1.0, -1.0, -1.0, -1.0, -1.0])
 var _light := 0.0
 var _opened := false
 var _coming := -1.0                  # seconds since it began to come down
+var _rising := false                 # the eye is on its way up to the name
 var _cracked := 0.0
 var _hit := HOME
 var _burst := -1.0
@@ -91,7 +94,7 @@ func _ready() -> void:
 static func warm_list() -> Array:
 	var flat := CanvasLayer.new()
 	flat.layer = -99
-	for path: String in ["wall", "dust"]:
+	for path: String in ["wall", "dust", "pegs", "medal"]:
 		var c := Control.new()
 		var m := ShaderMaterial.new()
 		m.shader = load("res://ui/menu/%s.gdshader" % path)
@@ -124,17 +127,35 @@ func stand() -> void:
 	_light = 0.0
 	_opened = false
 	_fallen.fill(-1.0)
+	_rising = false
 	_eye = HOME
 	_eye_to = HOME
 	_wall.position = Vector2.ZERO
 	_dust.visible = false
+	_mat.set_shader_parameter(&"gap_at", -10.0)
 	_wall.queue_redraw()
 	_send()
 
-func come_down() -> void:
+## `depth` is the page one looks at: 0 the name, uncut, END the end card.
+func come_down(depth := 0) -> void:
 	stand()
+	if depth > 0:
+		open(true)
+		walk(depth)
+		_eye = _eye_to
+		_mat.set_shader_parameter(&"gap_at", float(END))
 	_coming = 0.0
 	_place_gate()
+
+## From the end card: back up to the name, which nobody has cut out yet, and the light goes.
+func go_up() -> void:
+	_cut = 0.0
+	_cut_to = 0.0
+	_saw = 0.0
+	_opened = false
+	_fallen.fill(-1.0)
+	_rising = true
+	walk(0)
 
 func coming() -> bool:
 	return _coming >= 0.0
@@ -181,6 +202,15 @@ func ram(at: Vector2) -> void:
 	Sfx.play(&"wall_crack")
 	_wall.queue_redraw()
 
+## A smaller blow, 0 to 1: it shakes and holds.
+func knock(power: float) -> void:
+	if up:
+		_jolt = maxf(_jolt, power)
+
+## How far the eye has moved to the side by the mouse, -1 to 1: what shines on the wall follows it.
+func glance() -> Vector2:
+	return (_nudge / Vector2(26.0, 17.0)).limit_length(1.0) if up else Vector2.ZERO
+
 ## Something may soon hit it there: a thread works out the pieces meanwhile.
 func expect(at: Vector2) -> void:
 	_finish()
@@ -216,12 +246,16 @@ func _process(dt: float) -> void:
 	var late := dt > 0.055
 	dt = minf(dt, 0.05)
 	_t += dt
-	_eye = _eye.lerp(_eye_to, 1.0 - exp(-dt * 9.0))
+	_eye = _eye.lerp(_eye_to, 1.0 - exp(-dt * (13.0 if _rising else 9.0)))
 	var mouse := (_wall.get_local_mouse_position() / _wall.size - Vector2(0.5, 0.5)).clampf(-0.5, 0.5) if not Controls.pad else Vector2.ZERO
 	_nudge = _nudge.lerp(mouse * Vector2(38.0, 20.0) + Vector2(sin(_t * 0.31), sin(_t * 0.23 + 1.0)) * 7.0, 1.0 - exp(-dt * 3.0))
 	_jolt = maxf(_jolt - dt * 2.6, 0.0)
 	if _coming >= 0.0:
 		_come_on(dt)
+	if _rising and _eye.distance_to(HOME) < 8.0:
+		_rising = false
+		_mat.set_shader_parameter(&"gap_at", -10.0)
+		landed.emit()
 	_saw_on(dt)
 	_open_on(dt)
 	_give_on(dt, late)
@@ -262,7 +296,10 @@ func _saw_on(dt: float) -> void:
 	_sparks = _sparks.filter(func(s: Dictionary) -> bool: return s.t < s.life)
 
 func _open_on(dt: float) -> void:
-	if not _opened or _cut < 1.0:
+	if not _opened:
+		_light = move_toward(_light, 0.0, dt * 3.0)
+		return
+	if _cut < 1.0:
 		return
 	for i in 6:
 		if _fallen[i] <= -1.0:

@@ -86,6 +86,35 @@ func _story() -> void:
 	Menu.play(&"story")
 	await _frames(150)
 
+## From the first fight straight to the ending, the card after it, and back up the wall for another round.
+func _ending() -> void:
+	Game.args["from"] = "fight1"
+	Menu.play(&"story")
+	await _frames(24)
+	var game := get_tree().current_scene
+	for id: StringName in [&"building", &"spike", &"car", &"train", &"swing", &"finish", &"arm"]:
+		game.ways.add(id)
+	game.game.over.emit(true)
+	var n := 0
+	while not Menu.wall.coming() and n < 1500:
+		await _frames(5)
+		n += 5
+	print("REAL the ending took ", n, " frames")
+	for step: int in [2, 5, 24, 60, 90]:
+		await _frames(step)
+		await _keep("ending")
+	Menu.again()
+	for step: int in [4, 4, 5, 20]:
+		await _frames(step)
+		await _keep("ending")
+
+var _kept := 0
+
+func _keep(name_: String) -> void:
+	await RenderingServer.frame_post_draw
+	get_viewport().get_texture().get_image().save_jpg("%s/%s_%02d.jpg" % [_out, name_, _kept], 0.9)
+	_kept += 1
+
 func _pause() -> void:
 	await _press(&"menu")
 	await _frames(20)

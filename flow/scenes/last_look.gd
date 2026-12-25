@@ -9,6 +9,10 @@ const SLOWS := 3.0             ## seconds in which it has gone two thirds of the
 const NEAR := Vector3(0.95, 2.40, 3.1)
 const OVER := Vector3(2.6, 3.4, 12.0)
 const HIGH := Vector3(6.5, 23.0, 27.0)
+## The card with the numbers is written on a wall that is broken open on its right (ui/menu/wall.gd): the
+## view turns this far to the left (radians), so that what there is to see stands in the hole.
+const ASIDE := 0.50
+const TURNS := 1.1             ## seconds that takes
 
 var scenes: Scenes
 var body: Node3D
@@ -18,6 +22,7 @@ var _path: Array[Vector3] = []
 var _to := Vector3.ZERO
 var _t := 0.0
 var _alone := false
+var _card := 0.0               ## seconds since the card came
 var _helmet: Node3D
 
 func _init() -> void:
@@ -100,7 +105,7 @@ func view(t: float) -> Transform3D:
 
 func show_at(t: float) -> void:
 	_t = t
-	scenes.cam.global_transform = view(t)
+	scenes.cam.global_transform = view(t).rotated_local(Vector3.UP, ASIDE * smoothstep(0.0, TURNS, _card))
 	if _helmet:
 		# Its head is still up at the sky, comes down to the wreck, and then looks round a little.
 		_helmet.rotation = Vector3(lerpf(0.34, -0.03, smoothstep(0.9, 2.6, t)), 0.16 * sin(maxf(t - 3.0, 0.0) * 0.45), 0)
@@ -112,4 +117,5 @@ func go_on(from: float) -> void:
 
 func _process(dt: float) -> void:
 	if _alone:
+		_card += minf(dt, 0.1)
 		show_at(_t + minf(dt, 0.1))

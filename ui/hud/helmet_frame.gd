@@ -18,7 +18,7 @@ const STEEL := Color("#5E5A54")
 const SIDE := 0.052              ## how much of the picture the pillars take, and the rim at the top
 const TOP := 0.038
 const CORNER := Vector2(0.17, 0.30)
-const CONSOLE := Vector2(0.79, 0.185)      ## half its width, and how high it stands, for a display of size 1
+const CONSOLE := Vector2(0.88, 0.185)      ## half its width, and how high it stands, for a display of size 1
 
 var paint := ShaderMaterial.new()
 var oil := ShaderMaterial.new()
