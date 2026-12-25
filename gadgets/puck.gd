@@ -26,6 +26,8 @@ const LOOK := 4                ## ticks between two looks round for what is new
 const DRAG := 1.5              ## 1/s, how soon a lump that slides along the street comes to rest
 const JERK := 18.0             ## m/s², the most that what it pulls pulls the thing it sits on
 const ALONG := 2.0             ## seconds a thing that you threw takes its lump along for nothing
+const STUCK := 4.0             ## 1/s, how soon it pulls harder at what hangs on something and does not come,
+const HARDER := 6.0            ## and how much harder at most: so many times as hard again
 const GRASP := 0.6             ## seconds it has to have held a robot to daze it
 const DAZED := 2.0             ## seconds that one stands open when it lets go
 const WAVE_SLOW := 30.0        ## m/s, a lump thrown by a plate that had hardly anything in it
@@ -76,6 +78,8 @@ class Caught:
 	var plain := false         ## a push on it is a push on this one body
 	var alone := false         ## a robot, or as heavy as one: it is no part of the lump
 	var there := false         ## it moves in this tick
+	var stays := 0.0           ## seconds it has hung where it is, though it is pulled
+	var drift := Vector3.ZERO  ## where it goes, a swing to and fro left out
 	var a := Vector3.ZERO      ## how it is pulled in this tick, m/s²
 	var free := Vector3.ZERO   ## and what carries it
 
@@ -307,6 +311,11 @@ func wave_comes() -> void:
 	_spare = 20
 
 
+## The wave that is coming goes round this one: it is in the lump, and is thrown by it.
+func spares(b: Node) -> bool:
+	return _spared.any(func(c: Caught) -> bool: return is_same(c.heart, b))
+
+
 func _spare_no_more() -> void:
 	for c in _spared:
 		if is_instance_valid(c.heart):
@@ -453,7 +462,12 @@ func _pull(delta: float) -> void:
 		var dir := to / far
 		var fade := clampf(1.25 - far / REACH, 0.0, 1.0)
 		# Flat out from afar, then slower and slower into the lump.
-		var want := dir * minf(24.0, 3.2 * maxf(far - c.size * 0.7, 0.0)) * lerpf(1.0, 0.62, c.heft)
+		# What hangs on something (a bomb on its rack) swings, but does not come: it is pulled harder
+		# and harder.
+		var short := maxf(far - c.size * 0.7, 0.0)
+		c.drift = c.drift.lerp(rel, 0.08)
+		c.stays = maxf(c.stays + (delta if short > 0.2 and c.drift.length_squared() < 0.4 else -2.0 * delta), 0.0)
+		var want := dir * minf(24.0, 3.2 * (1.0 + minf(c.stays * STUCK, HARDER)) * short) * lerpf(1.0, 0.62, c.heft)
 		var round_ := _axis.cross(dir)
 		if round_.length_squared() > 0.0025:
 			var swirl := lerpf(3.0, 7.5, clampf(far / 7.0, 0.0, 1.0))

@@ -7,6 +7,9 @@ extends Node3D
 ## The thing stays a real body the whole time: it knocks into walls, loses speed, drags what is
 ## tied to it. The hook's head has small jets, which is why it can also lift.
 ##
+## A robot of some weight that is in step will not be swung: the exo's grapple only holds on to it. Out
+## of step it hangs here like anything else, until it finds its feet and tears itself loose.
+##
 ## The exo's grapple calls begin(grip) when the hook bites and release() when the button is let go,
 ## and adds pull_on_exo (newtons) to the exo.
 
@@ -15,6 +18,8 @@ signal threw(body: Node3D, speed: float)
 signal dropped
 
 enum Is { FREE, YANK, HOLD, SPIN, SEND }
+
+const SEEN := 0.7                     ## seconds before it tears itself loose in which you see it coming
 
 var exo: Node3D
 var grip: Grip
@@ -40,6 +45,8 @@ var _whole := false                   ## a robot hangs on it, not a single body
 var _seated := false                  ## its robot still holds it
 var _arm := 0.0                       ## from its middle to where the hook sits
 var _turn := 1.0
+var _left := INF                      ## seconds until the robot on it tears itself loose
+var _ridden: Grip                     ## the robot that the exo's own hook sits in, and that holds out
 var _t := 0.0
 var _sent := 0.0
 var _swept := 0.0
@@ -59,6 +66,7 @@ func is_active() -> bool:
 func begin(g: Grip) -> void:
 	if is_active():
 		_let_go()
+	_ride(null)
 	grip = g
 	_weigh()
 	length = clampf(3.4 + _size * 1.7, 4.6, 12.0)
@@ -124,9 +132,10 @@ func reel(by: float) -> void:
 	length = clampf(length + by, 3.0 + _size, 16.0)
 
 
-## What hangs on it now: how heavy, how big, how far the hook sits from its middle.
+## What hangs on it now: how heavy, how big, for how long, how far the hook sits from its middle.
 func _weigh() -> void:
 	_whole = grip.is_robot()
+	_left = grip.swings_for()
 	_kg = maxf(grip.mass(), 1.0)
 	_heft = GadgetKit.heft(_kg)
 	_size = GadgetKit.radius(grip.body)
@@ -205,6 +214,7 @@ func _physics_process(delta: float) -> void:
 	pull_on_exo = Vector3.ZERO
 	if state == Is.FREE:
 		tension = move_toward(tension, 0.0, delta * 4.0)
+		_ride(_held_robot())
 		return
 	if not grip.alive():
 		# It broke in the air: swing the biggest piece that is left.
@@ -227,6 +237,9 @@ func _physics_process(delta: float) -> void:
 		state = Is.YANK
 		_t = 0.0
 	cable.only_drawn = _whole or _seated
+	if _has_had_enough(delta):
+		_tear_loose()
+		return
 	_t += delta
 	GadgetKit.way(grip.body, &"swing", 0.1)
 	var pivot := _pivot()
@@ -282,6 +295,45 @@ func _physics_process(delta: float) -> void:
 	cable.bow_most = lerpf(0.15, 0.0, clampf(tension / 0.3, 0.0, 1.0))
 	if _loop:
 		_loop.level = clampf(speed / 34.0, 0.0, 1.0)
+
+
+## The robot on the cable finds its feet again. The way in does not count, so that one caught from far
+## off can be swung as long as one from close by, and one that is on its way out is let go.
+func _has_had_enough(delta: float) -> bool:
+	if _left == INF or not state in [Is.HOLD, Is.SPIN]:
+		return false
+	if grip.swings_for() == INF:
+		_left = INF                   # beaten: it is a wreck on a cable now
+		return false
+	_left -= delta
+	if _left < SEEN:
+		cable.shake = maxf(cable.shake, lerpf(0.6, 0.15, _left / SEEN))
+	return _left <= 0.0
+
+
+func _tear_loose() -> void:
+	var away := (_middle() - _pivot()).normalized()
+	_shove(away * maxf(8.0 - _speed().dot(away), 0.0) + Vector3.UP * 3.0)
+	Fx.play(&"tether_snap", grip.pos(), 1.4, away)
+	drop()
+
+
+## The robot that the exo's own hook sits in, when it does.
+func _held_robot() -> Grip:
+	var hook := exo.get(&"grapple") as ExoGrapple
+	var g := hook.grip as Grip if hook and hook.holding() else null
+	return g if g and g.is_robot() else null
+
+
+## A robot is told when somebody hangs on it, and when he is gone: it may want to shake him off.
+func _ride(g: Grip) -> void:
+	if g == _ridden:
+		return
+	if _ridden and _ridden.body:
+		GadgetKit.tell(_ridden.body, exo, &"grapple", false)
+	_ridden = g
+	if g:
+		GadgetKit.tell(g.body, exo, &"grapple", true)
 
 
 ## Where you look, but never so low that it is dragged along the street.
