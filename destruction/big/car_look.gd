@@ -2,7 +2,8 @@ class_name CarLook
 extends RefCounted
 ## Draws the cars: chunky, clean, front towards -Z, standing on y = 0. Each kind is made once.
 ## `of(kind)` -> {body: Mesh, wheel: Mesh, wheels: [Vector3], wheel_r, boxes: [[size, middle]],
-## mass, long, wide, high, fuel: Vector3, and what can be torn off: doors, hood, cabin, bay (see `CarParts`)}
+## mass, long, wide, high, fuel: Vector3, and what can be torn off: door, hood, panels,
+## and what is behind them: cabin, bay, hold (see `CarParts`)}
 
 const KINDS: Array[StringName] = [&"sedan", &"hatch", &"pickup", &"van", &"truck", &"bus"]
 ## Street colours: mostly quiet, now and then a loud one.
@@ -301,6 +302,7 @@ static func _pickup() -> Dictionary:
 		"mass": 2000.0, "long": 5.4, "wide": 2.0, "high": 1.86, "fuel": Vector3(0, 0.55, 1.4),
 		"door": {"side": door, "belt": 1.12, "skin": w, "house": func(y: float) -> float: return lerpf(0.94, 0.78, clampf((y - 1.12) / 0.68, 0.0, 1.0)), "grip": Vector2(0.34, 1.0), "kg": 110.0},
 		"hood": {"z0": -2.52, "z1": -1.14, "half": 0.86, "y": [Vector2(-2.52, 1.022), Vector2(-2.3, 1.08), Vector2(-1.14, 1.132)], "kg": 70.0},
+		"panels": [{"id": &"tailgate", "box": AABB(Vector3(-0.60, 0.635, 2.56), Vector3(1.20, 0.49, 0.16)), "out": Vector3(0, 0, 1), "face": 2.68, "at": Vector3(0, 1.0, 2.68), "kg": 45.0}],
 		"cabin": {"z0": -1.12, "z1": 0.58, "half": 0.88, "floor": 0.50, "belt": 1.12, "roof": 1.755, "roof_z": Vector2(-0.55, 0.52), "roof_half": 0.76, "seats": [0.05], "dash": -0.90}, "under": 0.88}
 
 
@@ -391,6 +393,8 @@ static func _truck() -> Dictionary:
 		"boxes": [[Vector3(2.36, 2.1, 2.15), Vector3(0, 1.57, -2.65)], [Vector3(2.42, 2.9, 5.2), Vector3(0, 2.05, 1.25)]],
 		"mass": 5200.0, "long": 7.6, "wide": 2.42, "high": 3.5, "fuel": Vector3(0.9, 0.7, -0.6),
 		"door": {"side": PackedVector2Array([Vector2(-3.05, 1.16), Vector2(-1.98, 1.16), Vector2(-1.98, 2.40), Vector2(-3.00, 2.40), Vector2(-3.05, 2.34)]), "belt": 1.55, "skin": w, "house": w, "grip": Vector2(-2.1, 1.4), "kg": 120.0},
+		"panels": [{"id": &"rollerdoor", "box": AABB(Vector3(-1.09, 1.10, 3.74), Vector3(2.18, 2.30, 0.18)), "out": Vector3(0, 0, 1), "face": 3.85, "at": Vector3(0, 1.45, 3.88), "kg": 160.0, "room": true}],
+		"hold": {"z0": -1.30, "z1": 3.80, "half": 1.15, "low": 1.04, "top": 3.42},
 		"cabin": {"z0": -3.3, "z1": -1.68, "half": 1.04, "floor": 1.05, "belt": 1.55, "roof": 2.55, "roof_z": Vector2(-3.0, -1.68), "roof_half": 0.98, "seats": [-2.1], "dash": -3.05}, "under": -1.0}
 
 
@@ -414,7 +418,8 @@ static func _bus() -> Dictionary:
 			s.box(Vector3(0.05, 1.14, 0.12), Vector3(x * 1.247, 1.98, z), Basis.IDENTITY, 0.0)
 	# Doors on the right side, a stripe, vents on the roof, the line's number.
 	s.paint(BigShape.TRIM, INK)
-	for z: float in [-4.45, 0.35]:
+	# (The front one ahead of the wheel.)
+	for z: float in [-5.0, 0.35]:
 		s.box(Vector3(0.03, 2.05, 0.03), Vector3(1.262, 1.5, z), Basis.IDENTITY, 0.0).box(Vector3(0.03, 2.05, 0.03), Vector3(1.262, 1.5, z + 1.1), Basis.IDENTITY, 0.0)
 	s.paint(BigShape.PAINT, Color(0.92, 0.90, 0.84))
 	for x: float in [-1.0, 1.0]:
@@ -430,4 +435,8 @@ static func _bus() -> Dictionary:
 	_mirrors(s, 1.2, -5.15, 2.2, Vector3(0.2, 0.5, 0.12))
 	return {"body": s.mesh(), "wheel": _wheel(0.5, 0.32), "wheels": _wheels_at(ax, 1.08, 0.5), "wheel_r": 0.5,
 		"boxes": [[Vector3(2.5, 2.66, 10.5), Vector3(0, 1.75, 0)]],
-		"mass": 9000.0, "long": 10.6, "wide": 2.5, "high": 3.3, "fuel": Vector3(0, 0.6, 3.6)}
+		"mass": 9000.0, "long": 10.6, "wide": 2.5, "high": 3.3, "fuel": Vector3(0, 0.6, 3.6),
+		"panels": [
+			{"id": &"busdoor_front", "box": AABB(Vector3(1.10, 0.52, -4.98), Vector3(0.25, 2.0, 1.06)), "out": Vector3(1, 0, 0), "face": 1.25, "at": Vector3(1.27, 1.3, -4.45), "kg": 110.0, "room": true, "pane": 1.42},
+			{"id": &"busdoor_middle", "box": AABB(Vector3(1.10, 0.52, 0.37), Vector3(0.25, 2.0, 1.06)), "out": Vector3(1, 0, 0), "face": 1.25, "at": Vector3(1.27, 1.3, 0.90), "kg": 110.0, "room": true, "pane": 1.42}],
+		"hold": {"z0": -5.0, "z1": 5.0, "half": 1.17, "low": 1.08, "top": 2.98, "seats": [-2.9, -2.0, -1.1, -0.2, 2.0, 2.9, 3.8, 4.6]}}
