@@ -9,6 +9,7 @@ func run() -> void:
 	await _rocket()
 	await _a_little_early()
 	await _flick()
+	await _through_the_lump()
 	await all_done()
 
 
@@ -150,3 +151,42 @@ func _flick() -> void:
 		first = belt.tether.open.a if belt.tether.open.a else belt.tether.open.dart_a.to
 	check(first != null and first.body == d, "Pressed in the middle of a flick, it goes where you look now, not where you looked a picture ago")
 	await all_done()
+
+
+## The puck has gathered a heap, the plate has eaten a blow: let go behind the heap, all of it flies.
+func _through_the_lump() -> void:
+	await start()
+	var list: Array[RigidBody3D] = []
+	for i in 8:
+		var a := TAU * i / 8.0
+		list.append(crate(Vector3(cos(a) * 4.0, 0.4, -9.0 + sin(a) * 4.0), 120.0, 0.7))
+	var r := (load("res://tests/gadgets/bench_robot.gd") as GDScript).new() as Robot
+	r.position = Vector3(3.0, 0.1, -27.0)
+	place.add_child(r)
+	await ticks(20)
+	look(Vector3(0, 0.2, -9.0))
+	await click(&"puck")
+	await ticks(75)
+	var had := belt.puck.held
+	check(had >= 6, "The puck has a heap (%d of 8)" % had)
+	exo.plate.stored = exo.tune.plate_full * 0.7
+	look(GadgetKit.middle(r))
+	# Short: the plate only, the palm behind it has no time to take the heap apart.
+	press(&"guard")
+	await ticks(5)
+	press(&"guard", false)
+	var eye := exo.eye.eye_now()
+	var way := (GadgetKit.middle(r) - eye).normalized()
+	var hull := r.hull
+	await ticks(6)
+	var good := 0
+	var slow := INF
+	for b in list:
+		var v := b.linear_velocity
+		if v.normalized().angle_to(way) < 0.3 and v.length() > 20.0:
+			good += 1
+			slow = minf(slow, v.length())
+	check(good >= 6, "The wave takes the whole heap along to where you look (%d of 8, the slowest %.0f m/s)" % [good, slow])
+	check(belt.puck.state == GravityPuck.Is.REST, "and the puck is spent")
+	await ticks(50)
+	check(not is_instance_valid(r) or r.dead or r.hull < hull - 60.0, "It goes into the robot behind (%.0f of %.0f points left)" % [r.hull if is_instance_valid(r) else 0.0, hull])

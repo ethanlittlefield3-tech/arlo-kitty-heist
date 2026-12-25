@@ -6,6 +6,9 @@ extends Node3D
 ## whole lump flies apart, and so do you when you stand close (that is a jump, if you mean it).
 ##
 ## It pulls by real forces, so what it holds still crashes, drags cables and breaks things.
+##
+## The plate's wave goes through the lump too: let a stored blow go behind a heap that the puck has
+## gathered, and the whole heap flies to where you look.
 
 signal thrown
 
@@ -20,6 +23,8 @@ const COOL := 1.4              ## seconds until the next one
 const LUMP := 3.0              ## inside this the things calm down and pack together
 const BLOW := 15.0             ## metres the flip reaches
 const LOOK := 4                ## ticks between two looks round for what is new
+const WAVE_SLOW := 30.0        ## m/s, a lump thrown by a plate that had hardly anything in it
+const WAVE_FAST := 54.0        ## and by a full one
 
 var exo: Node3D
 var state := Is.READY
@@ -35,6 +40,8 @@ var _axis := Vector3.UP
 var _caught := {}              ## robots that were told
 var _lump: Array[Caught] = []  ## what it pulls
 var _look := 0                 ## ticks until it looks round again
+var _spared: Array[Caught] = []  ## the plate's wave goes round these
+var _spare := 0                ## for so many ticks more
 var _base := Vector3.ZERO      ## how fast its host went a tick ago
 var _view: Node3D
 var _spin: Node3D
@@ -220,7 +227,67 @@ func _kick_exo() -> void:
 	exo.call(&"kick", dv)
 
 
+## Between here and the plate's wave: near enough, and in front of it.
+func _in_the_wave() -> bool:
+	if state != Is.PULL:
+		return false
+	var plate: Object = exo.get(&"plate")
+	var eye := GadgetKit.eye(exo)
+	var to := at - eye.origin
+	return to.length() < lerpf(7.0, 17.0, plate.call(&"level")) + LUMP and (to.length() < LUMP or (-eye.basis.z).angle_to(to) < 0.66)
+
+
+## The plate comes down. When it lets a blow go through the lump, that must not smash what it throws.
+func wave_comes() -> void:
+	if not _in_the_wave():
+		return
+	for c in _lump:
+		if c.who == null and c.same() and c.heart is PhysicsBody3D:
+			(c.heart as PhysicsBody3D).add_collision_exception_with(exo)
+			_spared.append(c)
+	_spare = 20
+
+
+func _spare_no_more() -> void:
+	for c in _spared:
+		if is_instance_valid(c.heart):
+			(c.heart as PhysicsBody3D).remove_collision_exception_with(exo)
+	_spared.clear()
+
+
+## The wave of the plate, `power` 0..1: all that is in the lump goes to what is under the crosshair,
+## drawing together on the way, and the puck is spent.
+func blown(_from: Vector3, _way: Vector3, power: float) -> void:
+	if _spared.is_empty() or state != Is.PULL:
+		return
+	var skip: Array[RID] = []
+	for c in _lump:
+		if c.rid.is_valid():
+			skip.append(c.rid)
+	var v := GadgetKit.throw_at(exo, at, lerpf(WAVE_SLOW, WAVE_FAST, power), skip)
+	Fx.play(&"puck_push", at, clampf(1.0 + held * 0.05, 1.0, 2.5), v)
+	for c in _lump:
+		if not c.same():
+			continue
+		var off := GadgetKit.middle(c.body) - at
+		if off.length() > LUMP + c.size + 1.0:
+			continue
+		var to := (v - off * 1.5) * lerpf(1.0, 0.7, c.heft)
+		if c.kg > GadgetKit.SWING_MAX:
+			to *= clampf(GadgetKit.SWING_MAX / c.kg, 0.12, 1.0)
+		GadgetKit.way(c.body, &"puck", 2.5)
+		GadgetKit.shove(c.body, to - GadgetKit.speed(c.body))
+	if _field:
+		_field.burst(GadgetModels.PUSH, BLOW * 0.7)
+		_field = null
+	_finish()
+
+
 func _physics_process(delta: float) -> void:
+	if _spare > 0:
+		_spare -= 1
+		if _spare == 0:
+			_spare_no_more()
 	match state:
 		Is.REST:
 			_rest -= delta
