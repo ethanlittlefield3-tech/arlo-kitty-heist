@@ -4,6 +4,7 @@ shader_type spatial;
 render_mode world_vertex_coords, cull_disabled, specular_disabled;
 #include "res://destruction/moving.gdshaderinc"
 #include "res://city/life/wind.gdshaderinc"
+#include "res://look/light.gdshaderinc"
 
 uniform sampler2D leaves : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
 
@@ -24,4 +25,5 @@ void fragment() {
 	BACKLIGHT = COLOR.rgb * (0.55 * COLOR.a);
 	ROUGHNESS = 0.8;
 	if (!FRONT_FACING) NORMAL = -NORMAL;
+	LOOK_LIGHT;
 }

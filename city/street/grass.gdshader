@@ -3,6 +3,7 @@ shader_type spatial;
 // from a bang and lie down under the exo's feet. Far away they shrink into the lawn's own picture.
 render_mode world_vertex_coords, cull_disabled, specular_disabled, diffuse_burley;
 #include "res://city/life/wind.gdshaderinc"
+#include "res://look/light.gdshaderinc"
 
 uniform vec3 who = vec3(0.0, -100.0, 0.0);      // the exo's feet
 uniform float ground = 0.14;
@@ -28,4 +29,5 @@ void fragment() {
 	ALBEDO = tone;
 	BACKLIGHT = tone * 0.6;
 	ROUGHNESS = 0.9;
+	LOOK_LIGHT;
 }

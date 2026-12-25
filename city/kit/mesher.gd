@@ -34,6 +34,7 @@ var lamps: Array[Array] = []        # what glows: [middle, size, color, surface,
 var _paint := Color(0, 0, 0, 0)     # what it looks like from afar, by area (a = the area so far)
 var shade: Array[Transform3D] = []  # the blocks a shadow shows: a unit cube, put in its place
 var hand: Array[Transform3D] = []   # the same, given by hand with `sun`: then only these count
+var panes := []                     # windows and railings: the sun sees one sheet of each with the bars cut out
 var odd := false                    # has cut-out or round shapes that must cast with the mesh itself
 var sun_thin := 0.16                # blocks thinner and smaller than this throw no shadow
 var sun_area := 0.35
@@ -137,6 +138,12 @@ func sun(c: Vector3, s: Vector3, turn := Basis.IDENTITY) -> CityMesher:
 func sun_bar(p0: Vector3, p1: Vector3, w: float) -> CityMesher:
 	var y := (p1 - p0).normalized(); var x := y.cross(Vector3.BACK if absf(y.z) < 0.9 else Vector3.RIGHT).normalized()
 	return sun((p0 + p1) * 0.5, Vector3(w, (p1 - p0).length(), w), Basis(x, y, x.cross(y)))
+
+## A window or a railing, for the sun: `nx` by `ny` panes with bars `wide` between them and round
+## them. `ny` below 0: one bar across, at that share of the height.
+func sun_bars(c: Vector3, w: float, h: float, nx: int, ny: float, wide: float) -> CityMesher:
+	panes.append([xf * Transform3D(Basis.from_scale(Vector3(w, h, 1.0)), c), Color(nx, ny, wide / w, wide / h)])
+	return self
 
 ## The sun sees the solid boxes.
 func sun_solid() -> CityMesher:
@@ -296,8 +303,7 @@ func mesh() -> ArrayMesh:
 func piece(id: StringName, stuff: StringName, mass: float, hp: float, cut := Vector3i.ONE, seen := 0.0, loose := false) -> CityPiece:
 	var p := CityPiece.new()
 	p.id = id; p.mesh = mesh(); p.stuff = stuff; p.mass = mass; p.hp = hp; p.cut = cut; p.seen = seen; p.loose = loose
-	p.box_xf = box_xf; p.box_size = box_size
-	p.lamps = lamps
+	p.box_xf = box_xf; p.box_size = box_size; p.panes = panes; p.lamps = lamps
 	if _paint.a > 0.0: p.paint = Color(_paint.r / _paint.a, _paint.g / _paint.a, _paint.b / _paint.a)
 	if not hand.is_empty(): p.shade = hand
 	elif stuff == &"glass": p.shadow = &"none"
