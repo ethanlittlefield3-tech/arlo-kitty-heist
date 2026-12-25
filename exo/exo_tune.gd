@@ -98,7 +98,7 @@ extends Resource
 @export var third := 70.0
 @export var third_leap := 4.0
 ## Seconds a robot stands open after the third.
-@export var stagger := 1.4
+@export var stagger := 1.8
 @export var ram_low := 45.0
 @export var ram_high := 140.0
 @export var spike_drive := 260.0

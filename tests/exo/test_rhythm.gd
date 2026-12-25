@@ -26,6 +26,7 @@ func run() -> void:
 	await _a_little_early_and_too_late()
 	await _into_thin_air()
 	await _it_opens_a_robot()
+	await _time_enough()
 	await _what_pays()
 	await _it_closes_the_gap()
 	await _through_a_wall()
@@ -175,6 +176,28 @@ func _it_opens_a_robot() -> void:
 	check(r.took.size() == 3 and r.took[2].in_opening and not r.is_open(), "a third into an opening uses it up")
 
 ## Ten seconds of each on the same closed robot.
+## The pile needs a second to be full again, a person a moment to see it, the leap a moment to land.
+func _time_enough() -> void:
+	await _with_robot()
+	var how := [0.0]
+	r.opened.connect(func(why: StringName, seconds: float) -> void: how[0] = seconds if why == &"stagger" else how[0])
+	await _quick_two()
+	await _on_the_beat()
+	await _click(6)
+	var needs := exo.tune.charge_time + 0.26 + 0.6
+	check(how[0] >= needs, "it stands open long enough to fill the pile and ram it (%.2f s, that takes %.2f)" % [how[0], needs])
+	await _with_robot(Vector3(0, 1.55, -9.0))
+	want.pile = true
+	await ticks(64)
+	r.open_up(0.1, &"trip")
+	await ticks(2)
+	want.pile = false
+	var flew := 0
+	while r.took.is_empty() and flew < 60:
+		await ticks(1)
+		flew += 1
+	check(flew > 7 and r.took.size() > 0 and r.took[0].in_opening, "let go while it stands open, the ram still counts when it lands (%d ticks later)" % flew)
+
 func _what_pays() -> void:
 	var out := {}
 	for way: StringName in [&"mash", &"hold", &"rhythm"]:

@@ -174,6 +174,10 @@ func _let_go(leap: float) -> void:
 	else:
 		_goal = _aim.collider
 		_goal_at = _goal.global_transform.affine_inverse() * (_aim.position as Vector3)
+		# Let go in time counts: a robot that is open now does not shut before the blow lands.
+		var r := Phys.robot_of(_goal)
+		if r and r.has_method(&"is_open") and r.call(&"is_open"):
+			r.call(&"open_up", 0.6, r.get(&"open_why"))
 		if not exo.grapple.holds(_goal):
 			exo.grapple.let_go(&"ram")           # the cable would hold it back
 		_go(State.LUNGE)

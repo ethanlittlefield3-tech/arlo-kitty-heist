@@ -20,6 +20,12 @@ func run() -> void:
 
 # --- what is there ------------------------------------------------------------
 
+## The suit's own paint, or the light thread's in its place.
+func _painted(m: Material) -> bool:
+	if m is ShaderMaterial:
+		return m.get_shader_parameter(&"t_color") != null
+	return m is StandardMaterial3D and m.albedo_texture != null
+
 func _what_is_seen() -> void:
 	await start()
 	var s: ExoSuit = exo.suit
@@ -29,7 +35,7 @@ func _what_is_seen() -> void:
 		"the legs are there to be seen, and throw a shadow too")
 	check(s.hips.cast_shadow == ONLY and s.lap.is_visible_in_tree() and s.lap.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF,
 		"so are the hips, but looking down the pilot sees a narrower waist, that does not hide the legs")
-	check(s.lap.mesh.get_aabb().size.x < 0.85 and s.lap.mesh.get_aabb().size.z < 0.42 and _picture(s.lap.mesh.surface_get_material(0)) != null,
+	check(s.lap.mesh.get_aabb().size.x < 0.85 and s.lap.mesh.get_aabb().size.z < 0.42 and _painted(s.lap.mesh.surface_get_material(0)),
 		"in the suit's own paint")
 
 # --- on the ground --------------------------------------------------------------
@@ -297,7 +303,3 @@ func _drawn_nearer(m: Material) -> bool:
 	if m is ShaderMaterial:
 		return float(m.get_shader_parameter(&"nearer")) < 0.9
 	return (m as StandardMaterial3D).use_z_clip_scale
-
-## The colors painted on it, whichever of the two paints it has (see ExoSuit._lit).
-func _picture(m: Material) -> Texture2D:
-	return m.get_shader_parameter(&"t_color") if m is ShaderMaterial else (m as StandardMaterial3D).albedo_texture
