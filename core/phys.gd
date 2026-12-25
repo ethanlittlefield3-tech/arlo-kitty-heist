@@ -18,7 +18,7 @@ static func owner_of(n: Object) -> Node:
 
 ## The robot that `n` is a part of. null for anything else, also for a part that was torn off.
 static func robot_of(n: Variant) -> Node3D:
-	if not is_instance_valid(n) or not n is Node or n.get(&"loose") == true:
+	if not is_instance_valid(n) or not n is Node or n.get(&"loose") == true or n.get(&"for_itself") == true:
 		return null
 	var at := n as Node
 	while at:
