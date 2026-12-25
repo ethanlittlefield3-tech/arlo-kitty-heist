@@ -115,10 +115,12 @@ func _turn(dt: float) -> void:
 		_wheels[i].rotate_object_local(Vector3.UP, _spin * dt * (1.0 if i == 0 else -1.0))
 
 func _throw(from: Vector3, v: Vector3) -> void:
-	# The oldest go first: the yard is not to fill up with barrels.
+	# The oldest go first: the yard is not to fill up with barrels. One close to the exo may be in
+	# its hand.
 	barrels = barrels.filter(func(b: Variant) -> bool: return is_instance_valid(b))
 	if barrels.size() >= 7:
-		barrels.pop_front().queue_free()
+		var old := barrels.find_custom(func(b: Node3D) -> bool: return b.global_position.distance_to(Game.exo.global_position) > 5.0)
+		barrels.pop_at(maxi(old, 0)).queue_free()
 	var b := CityThings.put(&"barrel", Transform3D(Basis(Vector3.RIGHT, PI * 0.5), from), Game.home())
 	b.global_basis = Basis.looking_at(v.normalized(), Vector3.UP) * Basis(Vector3.RIGHT, PI * 0.5)
 	b.add_collision_exception_with(self)
