@@ -77,3 +77,30 @@ func run() -> void:
 	over.sleeping = false
 	await ticks(100)
 	check(under.parts[0].hp < 40.0, "A van dropped on a car crushes it (%.0f left)" % under.parts[0].hp)
+	await _rolled(y)
+
+
+## Under a roller a car becomes a plate that can be picked up and thrown.
+func _rolled(y: Node3D) -> void:
+	for kind: StringName in [&"sedan", &"bus"]:
+		var c := BigCar.park(kind, Transform3D(Basis(Vector3.UP, 0.7), Vector3(40, 0, 40)))
+		y.add_child(c)
+		await ticks(5)
+		var t0 := Time.get_ticks_usec()
+		c.flatten(c.global_transform * Vector3(0, 1, -3), c.global_basis.z, y.get(&"exo"))
+		var ms := (Time.get_ticks_usec() - t0) / 1000.0
+		for i in 60:
+			c.flatten(c.global_transform * Vector3(0, 1, 0), c.global_basis.z, y.get(&"exo"))
+			Hit.deal(c, Hit.make(Hit.CRUSH, 60.0, c.global_position + Vector3.UP, Vector3.DOWN))
+			await ticks(1)
+		check(c._flat == 1.0 and c.state == BigCar.FINE, "%s: a roller presses it flat, and it does not blow up (%.1f ms)" % [kind, ms])
+		var r := Phys.ray(y, c.global_position + Vector3.UP * 5.0, c.global_position + Vector3.DOWN, Layers.LOOSE)
+		check(r.get("collider") == c and r.position.y < 0.6, "%s: what lies there is low (%.2f m)" % [kind, r.get("position", Vector3.INF).y])
+		check(c.rip_spots().is_empty(), "%s: there is nothing left to tear off" % kind)
+		Phys.push(c, Vector3(0, 9, 12) * c.mass, c.global_transform * c.center_of_mass)
+		await ticks(20)
+		check(c.global_position.y > 1.0, "%s: it still flies when it is thrown" % kind)
+		await ticks(200)
+		check(c.global_position.y > -0.5 and c.global_position.y < 3.0, "%s: and it lands again (%.1f)" % [kind, c.global_position.y])
+		c.queue_free()
+		await ticks(2)

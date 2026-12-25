@@ -100,7 +100,7 @@ func tick(dt: float, s: Dictionary) -> void:
 		var mine: Dictionary = _g[id]
 		mine.pop += dt
 		mine.press += dt
-		if Input.is_action_just_pressed(id):
+		if Controls.tapped(id):
 			mine.press = 0.0
 		busy = busy or mine.pop < 0.4 or mine.press < 0.25
 	var key := "%.3f %.2f %d %s %s %.2f %s %s %s" % [shown, thrust, thrust_max, _g, size, k(), Controls.pad, still, on]

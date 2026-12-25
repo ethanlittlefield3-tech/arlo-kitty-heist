@@ -33,7 +33,7 @@ func _ready() -> void:
 		if t.passed + t.failed == 0:
 			print("FAIL  %s checked nothing" % f)
 			bad += 1
-		Engine.time_scale = 1.0
+		Game.full_speed()
 		t.queue_free()
 		Game.arena = null
 		await get_tree().physics_frame

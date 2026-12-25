@@ -6,11 +6,12 @@ render_mode diffuse_burley, specular_schlick_ggx;
 
 uniform sampler2D mask : filter_linear_mipmap_anisotropic, repeat_disable, hint_default_white;
 uniform sampler2D grime : filter_linear_mipmap, repeat_enable, hint_default_white;
-uniform vec3 paint[8] : source_color = {
-	vec3(0.125, 0.133, 0.150), vec3(0.262, 0.275, 0.290), vec3(0.62, 0.61, 0.60), vec3(0.055, 0.055, 0.060),
-	vec3(0.36, 0.13, 0.075), vec3(0.17, 0.155, 0.165), vec3(0.78, 0.76, 0.70), vec3(0.03, 0.10, 0.11) };
-uniform vec3 glow_color : source_color = vec3(0.435, 0.953, 1.0);
-uniform float glow_energy = 5.0;
+// Linear colours of the eight paint slots (Godot takes no default values for uniform arrays).
+const vec3 PAINT[8] = vec3[](
+	vec3(0.0144, 0.0160, 0.0194), vec3(0.0561, 0.0615, 0.0685), vec3(0.342, 0.331, 0.319), vec3(0.0044, 0.0044, 0.0051),
+	vec3(0.107, 0.0153, 0.0068), vec3(0.0245, 0.0209, 0.0233), vec3(0.571, 0.539, 0.448), vec3(0.0023, 0.0100, 0.0115));
+uniform vec3 glow_color : source_color = vec3(0.12, 0.80, 1.0);
+uniform float glow_energy = 2.4;
 uniform float grime_scale = 5.0;
 uniform float wear = 1.0;
 
@@ -28,7 +29,7 @@ void fragment() {
 	int slot = int(v_code.r * 7.0 + 0.5);
 	vec3 m = texture(mask, UV).rgb;
 	vec3 g = texture(grime, UV * grime_scale).rgb;
-	vec3 base = paint[slot];
+	vec3 base = PAINT[slot];
 	float metal = slot == 2 ? 0.9 : (slot == 3 || slot == 5 ? 0.0 : 0.25);
 	float rough = slot == 2 ? 0.34 : (slot == 3 ? 0.78 : (slot == 5 ? 0.85 : 0.46));
 	base *= 0.82 + 0.36 * g.r;

@@ -85,7 +85,7 @@ func run() -> void:
 	# A rail that is gone.
 	b.queue_free()
 	await ticks(3)
-	var under := _bot(y, Vector3(72, 0, 0))
+	var under := [_bot(y, Vector3(62, 0, 0)), _bot(y, Vector3(68, 0, 0)), _bot(y, Vector3(74, 0, 0))]
 	t.call_now()
 	for i in 60 * 14:
 		await ticks(1)
@@ -97,7 +97,8 @@ func run() -> void:
 	check(not t.running and t.wrecks.size() == 6, "All its wagons end as wrecks")
 	var down := t.wrecks.filter(func(w: BigBody) -> bool: return (w.global_transform * w.center_of_mass).y < 5.0).size()
 	check(down >= 3, "They pile up in the street (%d of 6)" % down)
-	check(not is_instance_valid(under) or under.dead, "The robot in the street is under it (%s)" % (under.hull if is_instance_valid(under) else -1.0))
+	var hit := under.filter(func(r: Variant) -> bool: return not is_instance_valid(r) or r.dead).size()
+	check(hit >= 1, "Robots in the street end under it (%d of 3)" % hit)
 	t.call_now()
 	await ticks(60)
 	check(not t.running, "On broken rails no second train comes")

@@ -13,6 +13,7 @@ var puppet: RobotPuppet
 var t := 0.0
 var long := 0.8                    ## seconds until the hands are free
 var over := false
+var strings := true                ## the robot hangs on the puppet's strings meanwhile; else it does as it likes
 
 const REACH := 0.09                ## seconds a hand takes to get to its first key
 
@@ -21,6 +22,8 @@ var _beats: Array[Array] = []      ## [time, Callable], in order
 var _next := 0
 var _was_eye := Vector3.ZERO
 var _ghosts: Array[RobotPart] = []
+var _apart := 0.0
+var _lit := []                     ## the parts that flash with a blow
 
 
 # --- for the moves -------------------------------------------------------------------------
@@ -84,7 +87,8 @@ func stroke(at: Vector3, dir: Vector3, power: float) -> void:
 	Game.hitstop(0.045 + 0.04 * power)
 	exo.eye.push(Vector3(-0.08, 0.05, -0.9 * power), Vector3(-0.2, 0.3, -0.35) * (0.6 + power))
 	robot.set(&"_flash", 1.0)
-	for p in robot.parts:
+	_lit = robot.parts.duplicate()
+	for p: RobotPart in _lit:
 		p.set_flash(1.0)
 
 
@@ -105,6 +109,18 @@ func kill(at: Vector3, dir: Vector3, push := 6000.0) -> void:
 	for p: Variant in parts:
 		if is_instance_valid(p) and (p as RobotPart).loose:
 			(p as RobotPart).apply_central_impulse(dir * p.mass * push / 1500.0)
+	# Nobody fades the flash of the last blow on something that is dead, or that was torn out of it.
+	robot.set(&"_flash", 0.0)
+	for p: Variant in _lit:
+		if is_instance_valid(p):
+			(p as RobotPart).set_flash(0.0)
+	_lit.clear()
+
+
+## The hands are free, and he goes off with this speed: from here on the suit has its own legs again.
+func leave(speed: Vector3) -> void:
+	stop()
+	exo.velocity = speed
 
 
 # --- the clock -----------------------------------------------------------------------------
@@ -113,12 +129,13 @@ func start(an_exo: Exo, a_robot: Robot) -> void:
 	exo = an_exo
 	robot = a_robot
 	puppet = RobotPuppet.new()
-	puppet.take(robot)
 	for p in robot.parts:
 		p.add_collision_exception_with(exo)
 		_ghosts.append(p)
 	_was_eye = exo.eye.eye_now()
 	_write()
+	if strings:
+		puppet.take(robot)
 	for list: Array in _keys.values():
 		list.sort_custom(func(a: Array, b: Array) -> bool: return a[0] < b[0])
 	_beats.sort_custom(func(a: Array, b: Array) -> bool: return a[0] < b[0])
@@ -171,6 +188,12 @@ func lead_hands() -> void:
 	var r: Variant = now(&"right", clock)
 	if r != null:
 		exo.arms.lead_r(r, smoothstep(0.0, REACH, clock - float(_keys[&"right"][0][0])), 1.0, false)
+	_draw(clock)
+
+
+## What a move draws by itself, every frame.
+func _draw(_clock: float) -> void:
+	pass
 
 
 ## Everything back in its place. Safe to call at any time.
@@ -179,10 +202,22 @@ func stop() -> void:
 		return
 	over = true
 	puppet.give_back()
+	if _apart > 0.0:
+		exo.get_tree().create_timer(_apart, false, true).timeout.connect(_solid)
+	else:
+		_solid()
+
+
+func _solid() -> void:
 	for p: Variant in _ghosts:
-		if is_instance_valid(p):
+		if is_instance_valid(p) and is_instance_valid(exo):
 			(p as RobotPart).remove_collision_exception_with(exo)
 	_ghosts.clear()
+
+
+## Its parts let him through for this long after the move.
+func keep_apart(seconds: float) -> void:
+	_apart = seconds
 
 
 ## Turns the eye a little towards what matters. The mouse always wins.
@@ -213,7 +248,7 @@ func towards() -> Vector3:
 
 ## The point on a part's skin in the direction `way` (world) from its middle, in the part's space.
 static func skin(part: RobotPart, way: Vector3) -> Vector3:
-	var h := GadgetKit.half(part)
+	var h := HeldPiece.half_of(part)
 	var l := part.global_basis.inverse() * way
 	var k := INF
 	for i in 3:

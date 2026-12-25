@@ -9,6 +9,7 @@ enum Kind {
 	PLATE,  ## flat: a door, a hatch. The fist has its edge, it stands in front like a shield
 	CLUB,   ## long: an arm, a rotor, a pipe. The fist is round it, the long end up
 	LUMP,   ## anything else: it hangs on the open palm, which is a magnet
+	RAM,    ## long and thick, like a chimney: it lies under his arm, the hand flat on top of it
 }
 
 const SHIELD := 120.0              ## points it stops before it is used up
@@ -33,7 +34,15 @@ const POSE := {
 		up = [Vector3(-0.20, -0.32, -0.58), Vector3(1.0, 0.05, 0.0), Vector3(0.0, 0.95, -0.30), 0.0],
 		back = [Vector3(-0.60, -0.02, -0.38), Vector3(0.9, 0.2, 0.3), Vector3(-0.1, 0.95, 0.2), 0.0],
 	},
+	Kind.RAM: {
+		low = [Vector3(-0.38, -0.42, -0.95), Vector3(0.93, -0.35, 0.09), Vector3(0.10, 0.0, -1.0), 0.0],
+		up = [Vector3(-0.38, -0.36, -0.95), Vector3(0.78, -0.10, 0.62), Vector3(0.62, 0.0, -0.78), 0.0],
+		back = [Vector3(-0.44, -0.06, -0.30), Vector3(0.93, -0.35, 0.05), Vector3(0.05, 0.02, -1.0), 0.0],
+	},
 }
+## Longer and thicker than this (half of it, in metres) is no club any more.
+const RAM_LONG := 1.4
+const RAM_THICK := 0.28
 
 var body: RigidBody3D
 var kind := Kind.LUMP
@@ -50,6 +59,7 @@ var palm := Transform3D.IDENTITY
 var up := 0.0                      ## 0 hangs low, 1 held up in front
 var back := 0.0                    ## 1: drawn back for the throw
 var fresh := 1.0                   ## 1 as it comes off, 0 when it has settled in the hand
+var settle := SETTLE               ## seconds that takes: what is long and heavy comes round slowly
 
 var _from := Transform3D.IDENTITY  ## the palm as it came off: in the eye's space
 var _palm := Transform3D.IDENTITY  ## and on the body
@@ -63,12 +73,13 @@ func take(b: RigidBody3D, on_it: Transform3D, cam: Transform3D) -> void:
 	body = b
 	kg = b.mass
 	heft = clampf(sqrt(kg / 900.0), 0.0, 1.0)
-	half = GadgetKit.half(b)
+	half = half_of(b)
 	_palm = on_it.orthonormalized()
 	_from = (cam.affine_inverse() * b.global_transform * _palm).orthonormalized()
 	var com := b.center_of_mass if b.center_of_mass_mode == RigidBody3D.CENTER_OF_MASS_MODE_CUSTOM else Vector3.ZERO
-	palm = _lie(com, b.global_basis.inverse() * cam.basis.y)
-	var mid := _bounds().get_center()
+	palm = _lie(com, b.global_basis.inverse() * cam.basis)
+	settle = 0.5 if kind == Kind.RAM else SETTLE
+	var mid := box_round(body).get_center()
 	var tall := palm.basis.x.abs().dot(half)
 	if kind == Kind.PLATE:
 		window = _see_through(palm.basis, mid)
@@ -89,15 +100,24 @@ func take(b: RigidBody3D, on_it: Transform3D, cam: Transform3D) -> void:
 
 
 ## How the palm lies on it once it has settled: the thumb is X, the back of the hand Y.
-func _lie(com: Vector3, sky: Vector3) -> Transform3D:
+func _lie(com: Vector3, eye: Basis) -> Transform3D:
 	var axes := [0, 1, 2]
 	axes.sort_custom(func(i: int, j: int) -> bool: return half[i] < half[j])
 	var thin: int = axes[0]
 	var mid: int = axes[1]
 	var long: int = axes[2]
 	kind = Kind.PLATE if half[thin] < half[mid] * 0.42 and half[long] < half[mid] * 2.2 else (Kind.CLUB if half[long] > half[mid] * 1.5 else Kind.LUMP)
+	if kind == Kind.CLUB and half[long] > RAM_LONG and half[thin] > RAM_THICK:
+		kind = Kind.RAM
 	var off := _palm.origin - com
+	var sky := eye.y
 	match kind:
+		Kind.RAM:
+			# Its upper end comes down forwards; the side that faced him is on top then. He has it a
+			# little behind its middle.
+			var ahead := _unit(long, 1.0 if (sky - eye.z)[long] >= 0.0 else -1.0)
+			var top := _nearest(sky * 0.6 + eye.z, [thin, mid])
+			return Transform3D(Basis(top.cross(-ahead), top, -ahead), com - ahead * half[long] * 0.12 + top * absf(top.dot(half)) * 0.96)
 		Kind.CLUB:
 			# Where the hand already is, only never quite at the end. The rest of it is thumb side.
 			var at := clampf(off[long], -half[long] * 0.8, half[long] * 0.8)
@@ -140,26 +160,37 @@ func _in_the_way(from: Vector3, to: Vector3) -> bool:
 	return false
 
 
-## The box round all its shapes, in its own space.
-func _bounds() -> AABB:
+## The box round all shapes of a body, in its own space.
+static func box_round(b: CollisionObject3D) -> AABB:
 	var all := AABB()
-	for id in body.get_shape_owners():
-		for i in body.shape_owner_get_shape_count(id):
-			var box := body.shape_owner_get_transform(id) * _box_of(body.shape_owner_get_shape(id, i))
+	for id in b.get_shape_owners():
+		for i in b.shape_owner_get_shape_count(id):
+			var box := b.shape_owner_get_transform(id) * _box_of(b.shape_owner_get_shape(id, i))
 			all = box if all.size == Vector3.ZERO else all.merge(box)
-	return all
+	return all if all.size != Vector3.ZERO else AABB(Vector3.ONE * -0.4, Vector3.ONE * 0.8)
 
 
-func _box_of(s: Shape3D) -> AABB:
+## Half its length along each of its own axes.
+static func half_of(b: Node3D) -> Vector3:
+	return box_round(b as CollisionObject3D).size * 0.5 if b is CollisionObject3D else GadgetKit.half(b)
+
+
+static func _box_of(s: Shape3D) -> AABB:
 	if s is BoxShape3D:
 		return AABB((s as BoxShape3D).size * -0.5, (s as BoxShape3D).size)
+	if s is CylinderShape3D or s is CapsuleShape3D:
+		var r: float = s.get(&"radius")
+		var h: float = s.get(&"height")
+		return AABB(Vector3(-r, -h * 0.5, -r), Vector3(r * 2.0, h, r * 2.0))
+	if s is SphereShape3D:
+		return AABB(Vector3.ONE * -(s as SphereShape3D).radius, Vector3.ONE * (s as SphereShape3D).radius * 2.0)
 	if s is ConvexPolygonShape3D:
 		var points := (s as ConvexPolygonShape3D).points
 		var box := AABB(points[0], Vector3.ZERO)
 		for q in points:
 			box = box.expand(q)
 		return box
-	return AABB(-half, half * 2.0)
+	return AABB(Vector3.ONE * -0.4, Vector3.ONE * 0.8)
 
 
 static func _unit(axis: int, much: float) -> Vector3:
@@ -179,7 +210,7 @@ static func _nearest(way: Vector3, axes: Array) -> Vector3:
 
 ## Every frame: where the palm has to be, in the eye's space.
 func want(turn_rate: Vector2, dt: float) -> Transform3D:
-	fresh = move_toward(fresh, 0.0, dt / SETTLE)
+	fresh = move_toward(fresh, 0.0, dt / settle)
 	_lag.goal = Vector3(-turn_rate.x, turn_rate.y, 0.0) * -0.022 * (0.3 + heft)
 	_lag.step(dt)
 	_turn.goal = Vector3(turn_rate.y, turn_rate.x, turn_rate.x * 0.7) * -0.04 * (0.3 + heft)
@@ -221,6 +252,9 @@ func pose() -> Transform3D:
 			a.origin += Vector3(-0.9, -0.25, 0.0) * thick * (1.0 - up)
 		Kind.LUMP:
 			a.origin += Vector3(-0.4, -0.5, 0.0) * thick
+		Kind.RAM:
+			# However thick it is, its upper side stays as far under his eye.
+			a.origin += Vector3(-0.62, -0.13, 0.0) * absf(palm.basis.y.dot(half))
 	return a
 
 
@@ -237,6 +271,16 @@ func _mix(i: int) -> float:
 func flat(eye: Basis) -> Basis:
 	var on_edge := Basis(eye.z, eye.x, eye.y)       # thumb, back of the hand, wrist
 	return (on_edge * palm.basis.inverse()).orthonormalized()
+
+
+## A long one leaves it like a spear, along `way`.
+func spear(way: Vector3) -> Basis:
+	return (Basis.looking_at(way, Vector3.UP) * palm.basis.inverse()).orthonormalized()
+
+
+## How far it reaches from its middle to its end.
+func reach() -> float:
+	return half[half.max_axis_index()]
 
 
 ## Does it stand in the way of a blow that travels along `dir`, for someone who looks along `look`?

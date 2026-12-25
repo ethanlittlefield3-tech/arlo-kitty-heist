@@ -78,14 +78,14 @@ The city writes plans (`CityPlan`, data only), destruction makes them live (`Bre
 - `Fx.play(cue, at, power, dir)` is picture, sound and shake in one. `Fx.loop(cue, node)` for what goes on. `Fx.hit`, `Fx.thud` pick by surface.
 - `Game.spawn(&"bulwark", at)` puts any robot in. `Game.robots()`, `Game.exo`, `Game.city`, `Game.stage` and signals `robot_spawned`, `robot_died`, `stage_changed`.
 - `Game.hitstop(seconds)`, `Game.slowmo(scale, seconds)`: **the only way to touch `Engine.time_scale`**.
-- `Controls.key(&"tether")` is the button's name for the device in hand.
+- `Controls.key(&"tether")` is the button's name for the device in hand. The game reads buttons with `Controls.down(a)` and `Controls.tapped(a)`, not from `Input`: a press made in a menu is not the game's.
 
 ## Buttons: two hands and three gadgets
 | Press | Keyboard and mouse | Controller | What it does |
 | --- | --- | --- | --- |
 | move, look | WASD, mouse | sticks | |
 | `jump` | Space | A | again in the air; off a wall |
-| `thrust` | Shift | LB | a burst the way you move |
+| `thrust` | Shift | LB | a dash the way you move, three quick ones |
 | `pile` | left mouse | RT | right hand: hit, hold for a ram. Something in the left hand or on the hook: throw it |
 | `grapple` (hold) | right mouse | LT | a wall pulls you to it, a loose thing comes to you and swings |
 | `guard` (hold) | F, side button | RB | left hand: the plate goes up; what flies at you is caught; what is loose or torn (a barrel, a car door, the arm of a reeling robot) comes into the hand. Let go: it gives everything back |
