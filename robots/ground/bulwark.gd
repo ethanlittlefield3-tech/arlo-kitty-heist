@@ -548,6 +548,11 @@ func _run_over(fast: float) -> void:
 			GadgetKit.shove(b, (_way * (fast * 1.15) + Vector3.UP * 2.5) * clampf(4200.0 / maxf(kg, 1.0), 0.15, 1.0))
 			if kg > 300.0:
 				_blow(b, 70.0, Hit.CRUSH, _way + Vector3.UP * 0.25, 0.0)      # last: it may not outlive it
+	if _own_mess > 0.0:
+		# What it breaks out of a ceiling hangs on there, jammed, just where its head goes through.
+		for b in _before_it(Vector3(4.6, 2.0, 3.4), Vector3(0, 2.8, -2.4)):
+			if b is Debris and (b as Debris).kg < 900.0 and not Wreck.is_kept(b):
+				Wreck.retire(b)
 
 
 ## Rubble before the shield goes to both sides, like snow before a plough.
