@@ -23,6 +23,7 @@ func run() -> void:
 		far = maxf(far, absf((c.rope.b_point() - c.rope.a_point()).z))
 	check(far > 8.0 and not c.rope.cut, "A shove makes the load swing (%.0f m)" % far)
 
+	await _winch(y)
 	c.motor = false
 	var under := c.hung.global_transform * c.hung.center_of_mass
 	var bot := Game.spawn(&"no_such_robot", Vector3(under.x, 0, under.z))
@@ -69,3 +70,28 @@ func run() -> void:
 	var ties: Array[BigPart] = other.top.parts.filter(func(p: BigPart) -> bool: return p.tag == &"ties")
 	var wire := other.top._cut(ties[0], Hit.make(Hit.TEAR, 10.0, other.position + Vector3.UP * 60.0, Vector3.DOWN)) if ties else null
 	check(wire != null and wire.get_shape_owners().size() > 0, "A wire that comes off has a shape to land on")
+
+
+## Pulled down harder than its brake holds, the crane pays out cable, loudly, and winds it up again.
+func _winch(y: Node3D) -> void:
+	var c := BigCrane.from(CityPlans.get_plan(&"crane"))
+	c.position += Vector3(200, 0, 0)
+	c.motor = false
+	y.add_child(c)
+	await ticks(60)
+	check(c.rope._sound == null, "The winch is quiet while the load hangs still")
+	var home := c.rope.length
+	for i in 40:
+		Phys.push(c.hung, Vector3.DOWN * c.hung.mass * 0.6, c.rope.b_point())
+		await ticks(1)
+	check(c.rope.length > home + 1.0 and not c.rope.cut, "Pulled hard, cable runs out (%.1f m)" % (c.rope.length - home))
+	check(c.rope._sound != null, "And you hear the winch")
+	for i in 1500:
+		await ticks(1)
+		if c.rope.length <= home + 0.01:
+			break
+	await ticks(30)
+	near(c.rope.length, home, 0.05, "It winds the load up again")
+	check(c.rope._sound == null, "Then the winch is quiet")
+	c.queue_free()
+	await ticks(2)

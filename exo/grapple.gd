@@ -10,6 +10,8 @@ enum State { READY, FLYING, HELD, HAULING, BACK }
 const MASK := Layers.WORLD | Layers.LOOSE | Layers.ROBOTS | Layers.SHOTS
 const EDGE := 3.4                    ## metres: a wall that ends this close over the hook is climbed
 const ARMS := 2.35                   ## so high over the feet the arms are sure to get an edge
+const FROM := 14.0                   ## metres from the hook at which the way over the edge begins
+const FULL := 6.0                    ## and where it counts in full
 
 var exo: Exo
 var state := State.READY
@@ -37,7 +39,7 @@ var _face := Vector3.ZERO            ## the hooked surface's normal, in its body
 var _on: Node3D
 var _thrown := false                 ## what hung on the cable is on its way, or let go
 var _lift := Vector3.ZERO            ## it holds on this far from the hook: over it is an edge
-var _held := Vector3.ZERO            ## the part of that which counted a tick ago: none in a swing
+var _held := Vector3.ZERO            ## the part of that which counted a tick ago
 
 func holding() -> bool:
 	return state == State.HELD
@@ -216,8 +218,8 @@ func _bite() -> void:
 	_face = _on.global_basis.inverse() * (can_hit.normal as Vector3) if _on != null else Vector3.ZERO
 	reeling = 1.0
 	_lift = _edge_over(at, can_hit.normal)
-	_held = _lift
-	at += _lift
+	_held = _up_to_the_edge(at)
+	at += _held
 	rope = exo.chest().distance_to(at)
 	var n := (at - exo.chest()).normalized()
 	var v := exo.velocity - (grip.vel() as Vector3)
@@ -273,7 +275,7 @@ func _follow_haul() -> void:
 func _pull(dt: float) -> void:
 	_t += dt
 	hook_at = grip.pos()
-	var a := hook_at + _lift * reeling
+	var a := hook_at + _up_to_the_edge(hook_at)
 	var av: Vector3 = grip.vel()
 	var to := a - exo.chest()
 	var dist := maxf(to.length(), 0.01)
@@ -350,6 +352,13 @@ func _edge_over(at: Vector3, normal: Vector3) -> Vector3:
 		return Vector3.UP * maxf(top.position.y - at.y + 0.45 + exo.tune.height * 0.6 - ARMS, 0.0) - way * back
 	return Vector3.ZERO
 
+## How much of that counts now: nothing in a swing or from far away, where a hook under an edge pulls
+## like any other, all of it for somebody who looks at the hook and has nearly arrived.
+func _up_to_the_edge(at: Vector3) -> Vector3:
+	if _lift == Vector3.ZERO:
+		return _lift
+	return _lift * (reeling * (1.0 - smoothstep(FULL, FROM, exo.chest().distance_to(at))))
+
 ## The hooked surface's normal now (it may be a robot that turns).
 func facing() -> Vector3:
 	return (_on.global_basis * _face).normalized() if is_instance_valid(_on) else Vector3.ZERO
@@ -369,12 +378,13 @@ func constrain(dt: float) -> void:
 		taut = move_toward(taut, 0.0, dt * 5.0)
 		return
 	var c := exo.chest()
-	var a := (grip.pos() as Vector3) + _lift * reeling
+	var h: Vector3 = grip.pos()
+	var a := h + _up_to_the_edge(h)
 	var av: Vector3 = grip.vel()
 	var dist := c.distance_to(a)
 	if _lift != Vector3.ZERO:
-		rope += dist - c.distance_to((grip.pos() as Vector3) + _held)     # looking away from the edge is no pull
-		_held = _lift * reeling
+		rope += dist - c.distance_to(h + _held)      # the point moves, and that alone is no pull
+		_held = a - h
 	rope = clampf(minf(rope, dist), exo.tune.hang, exo.tune.hook_range * 1.2)
 	if not exo.on_foot and exo.velocity.y < 4.0:
 		# Close to the street: wind in a little, so a swing clears the ground instead of dragging.

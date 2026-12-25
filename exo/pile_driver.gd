@@ -289,8 +289,7 @@ func _go_through(f: Vector3, points: float) -> void:
 	exo.velocity = out * maxf(tune.through * lerpf(0.7, 1.0, power) * lerpf(1.0, 1.25, maxf(out.y, 0.0)), _came.dot(f))
 	exo.through = 0.35
 	exo.air_jumps = tune.air_jumps
-	exo.charges = minf(tune.charges, exo.charges + 1.0)
-	exo.thrust_changed.emit(exo.charges)
+	exo.give_dash()
 	if not exo.on_foot or f.y > 0.2:
 		exo._leave_floor()
 
