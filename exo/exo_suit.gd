@@ -19,6 +19,8 @@ const HEAD := 2.0                        ## the helmet's joint over the ground
 const STAND := 0.25                      ## half as wide as it stands
 const APART := 2.2                       ## metres along the sun's rays, see `aside`
 const WAIST := "res://exo/model/exo_lap" ## made by exo/model/src/lap.py
+const LIT := "res://look/look_paint.gd"  ## gives a paint the light of the place it is in
+const NEARER := 0.42                     ## how near the pilot's own arms are drawn (`ExoArms.paint`)
 
 enum Go { STAND, WALK, SKID, AIR }
 
@@ -129,8 +131,12 @@ static func _waist() -> Mesh:
 	paint.ao_texture = orm
 	paint.roughness_texture = orm
 	paint.metallic_texture = orm
-	m.surface_set_material(0, paint)
+	m.surface_set_material(0, _lit(paint))
 	return m
+
+## In the light of the place it is in, where there is a paint for that (look/look_paint.gd).
+static func _lit(m: Material) -> Material:
+	return (load(LIT) as GDScript).call(&"like", m) if ResourceLoader.exists(LIT) else m
 
 ## Chest, back and shoulders in one piece: nothing of it moves by itself.
 func _chest(s: Node3D) -> Mesh:
@@ -144,7 +150,7 @@ func _chest(s: Node3D) -> Mesh:
 		any = true
 	if not any:
 		return null
-	st.set_material(SuitModel.paint("suit"))
+	st.set_material(_lit(SuitModel.paint("suit")))
 	return st.commit()
 
 # --- what others may ask ----------------------------------------------------------
@@ -598,9 +604,17 @@ func _show_as(all: bool) -> void:
 	for arm: ExoArm in [exo.arms.l, exo.arms.r]:
 		_no_shadow(arm.upper)
 		arm.upper.visible = not all          # the one from the shoulder is the one to be seen
-		LookPaint.set_near(arm.skin, not all)  # nor may the arms be drawn through the chest
+		_draw_nearer(arm.skin, not all)      # nor may the arms be drawn through the chest
 	if all:
 		aside = Vector3.ZERO
+
+## The arms are drawn nearer to the eye than they are, so that they never go into a wall. A plain
+## material and the paint that stands in the light volume (look/paint_near) each have their own way.
+static func _draw_nearer(m: Material, on: bool) -> void:
+	if m is ShaderMaterial:
+		m.set_shader_parameter(&"nearer", NEARER if on else 1.0)
+	elif m is StandardMaterial3D:
+		m.use_z_clip_scale = on
 
 func _no_shadow(n: Node) -> void:
 	if n is GeometryInstance3D:

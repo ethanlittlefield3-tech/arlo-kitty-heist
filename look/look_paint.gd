@@ -25,19 +25,6 @@ static func near(m: Material, nearer := NEARER) -> Material:
 		(out as ShaderMaterial).set_shader_parameter(&"nearer", nearer)
 	return out
 
-## Drawn nearer than it is (what the pilot holds before the eye), or where it really stands.
-static func set_near(m: Material, on: bool, nearer := NEARER) -> void:
-	if m is ShaderMaterial:
-		(m as ShaderMaterial).set_shader_parameter(&"nearer", nearer if on else 1.0)
-	elif m is BaseMaterial3D:
-		(m as BaseMaterial3D).use_z_clip_scale = on
-
-static func is_near(m: Material) -> bool:
-	if m is ShaderMaterial:
-		var v: Variant = (m as ShaderMaterial).get_shader_parameter(&"nearer")
-		return v != null and float(v) < 1.0
-	return m is BaseMaterial3D and (m as BaseMaterial3D).use_z_clip_scale
-
 static func glow(m: Material, tint: Color, energy: float) -> void:
 	if m is ShaderMaterial:
 		m.set_shader_parameter(&"glow", tint)

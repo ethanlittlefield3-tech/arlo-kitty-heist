@@ -16,7 +16,7 @@ A press that comes a little early still counts as soon as it can be done: a jump
 | `cam: Camera3D`, `eye.forward()`, `eye.eye_now()` | the eye |
 | `hand_l`, `hand_r`, `palm_l: Marker3D` | where the cable leaves, the tip of the pile, the left palm |
 | `aim(range, mask) -> Dictionary` | the ray hit under the crosshair, with `distance`; empty when nothing |
-| `add_impulse(j)` / `kick(dv)` | N s over 450 kg / m/s straight |
+| `add_impulse(j)` / `kick(dv)` | N s over 450 kg / m/s straight. `Phys.mass(exo)` is INF on purpose (it stands on its own feet, and a robot that runs into it feels a wall): a push that you scale by weight takes `exo.tune.mass`, or it comes out at the most you allow |
 | `take_hit(h) -> float` | what got through: 0 when the plate ate it |
 | `respawn(to: Transform3D)`, `input_on`, `no_harm`, `alive`, `hull` (0 to 100) | |
 | `put(to: Transform3D)` | puts the suit somewhere else in one piece. Never set `global_position` alone: the eye would glide there |
@@ -56,6 +56,9 @@ A press that comes a little early still counts as soon as it can be done: a jump
 | Plate ram | plate up, over 13 m/s | `slam` 1.6 a m/s |
 
 Speed counts: from 8 to 30 m/s every blow of the pile grows to twice its harm and push.
+
+## What carries it
+What the suit stands on, climbs or hangs on takes it along, up to `tune.carry` (32 m/s). What spins or shoots off faster leaves it behind: the hook slips out, the climb ends without it. Whoever moves the suit with a thing's speed himself must keep to that too.
 
 ## Its own body
 `exo.suit` (`ExoSuit`, `exo/exo_suit.gd`) is made by the exo itself and only follows it: legs that walk on whatever ground there is, and a shadow that is the whole suit. The pilot sees the legs and the waist when looking down; hips, chest, head and upper arms are only a shadow for that eye.
