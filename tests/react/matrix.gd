@@ -4,6 +4,8 @@ extends GadgetReal
 ##   godot --headless --fixed-fps 60 res://tests/react/matrix.tscn -- --things=car,barrel --moves=jab,puck
 
 const MOVES := [&"jab", &"ram", &"drive", &"hook", &"car", &"palm", &"plate", &"tie_car", &"tie_wall", &"puck", &"flip", &"fork", &"burst"]
+## What the street does to a robot, and the player who drops on its head.
+const STREET_DOES := [&"stomp", &"fire", &"water", &"current"]
 const LOOSE := [&"barrel", &"fuel_barrel", &"gas", &"pump", &"container_red", &"skip", &"generator", &"crate", &"pipe", &"beams", &"iron_ball", &"drum", &"barrier", &"brick_block", &"bricks", &"plank"]
 const STREET := [&"hydrant", &"cabinet", &"lamp", &"globe", &"signal", &"tree", &"kiosk", &"bench", &"planter", &"hoard", &"sign", &"shelter", &"bollard", &"cone", &"meter", &"bin", &"board", &"fence"]
 const HOUSE := [&"wall", &"column", &"glass", &"floor"]
@@ -34,7 +36,7 @@ func run() -> void:
 	if moves.is_empty():
 		moves = MOVES
 	for t: StringName in things:
-		for m: StringName in moves:
+		for m: StringName in moves + (STREET_DOES if moves == MOVES and (t == &"walker" or Game.ROBOTS.has(t)) else []):
 			var said := await one(t, m)
 			print("MATRIX | %-13s | %-8s | %s" % [t, m, said if said != "" else "NOTHING"])
 	get_tree().quit()
@@ -243,6 +245,19 @@ func one(what: StringName, move: StringName) -> String:
 		&"fork":
 			await click(&"resonator")
 			await ticks(200)
+		&"stomp":
+			exo.global_position = _now() + Vector3.UP * 12.0
+			exo.velocity = Vector3.ZERO
+			var r := node as Robot
+			for i in 70:
+				# It may fly on: he steers after it.
+				if is_instance_valid(r) and not r.dead:
+					exo.velocity.x = (r.center().x - exo.global_position.x) * 8.0
+					exo.velocity.z = (r.center().z - exo.global_position.z) * 8.0
+				await ticks(1)
+		&"fire": (node as Robot).react.burn(6.0, exo)
+		&"water": (node as Robot).react.soak()
+		&"current": Elements.shock(node as Robot, 60.0, exo)
 		&"burst":
 			want.move = Vector2(0, 1)
 			await ticks(20)
