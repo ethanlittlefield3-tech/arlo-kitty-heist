@@ -1,0 +1,103 @@
+extends Node
+## Is anything still made while somebody plays? Starts the real game, then does each thing for the
+## first time and says how many shaders had to be made for it at that moment (each one is a
+## hitch) and how long the first picture of it took. Needs a picture, drawn in software here:
+##   bash tests/speed/late.sh            (about a minute)
+##   --only=landlord,spike               --cold (without the warming up, to compare)
+
+var rows: Array[Array] = []
+var _cam: Camera3D
+
+func _ready() -> void:
+	name = "Late"
+	_go.call_deferred()
+
+func _go() -> void:
+	get_parent().remove_child(self)
+	get_tree_root().add_child(self)
+	Game.next_mode = &"title"
+	get_tree().change_scene_to_file("res://flow/main.tscn")
+	var t0 := Time.get_ticks_msec()
+	var main: Node = null
+	var n := 0
+	while true:
+		var t1 := Time.get_ticks_msec()
+		await get_tree().process_frame
+		n += 1
+		if Game.args.has("tell"):
+			print("  picture %d behind the cover took %d ms; %s" % [n, Time.get_ticks_msec() - t1, _all()])
+		main = get_tree().current_scene
+		if main and n > 6 and not main.get_children().any(func(c: Node) -> bool: return c is CanvasLayer and c.layer == 90):
+			break                       # the cover is gone
+		if Time.get_ticks_msec() - t0 > 200000:
+			print("FAIL  the game never came out from behind its cover")
+			get_tree().quit(1)
+			return
+	print("ready after %.1f s; behind the cover: %s" % [Time.get_ticks_msec() / 1000.0, _all()])
+	if not is_instance_valid(Game.exo):
+		await _try("start", func() -> void: main.call(&"_play", &"free"))
+	var exo := Game.exo
+	exo.set(&"no_harm", true)
+	var front := func(d: float, up := 0.0) -> Vector3: return exo.global_position - exo.global_basis.z * d + Vector3.UP * up
+	for k: StringName in Game.ROBOTS:
+		if ResourceLoader.exists(Game.ROBOTS[k]):
+			var r: Array = []
+			await _try(String(k), func() -> void: r.append(Game.spawn(k, front.call(24.0, 1.0))))
+			r[0].queue_free()
+			await _frames(1)
+	for a: StringName in [&"pile", &"plate", &"grapple", &"tether", &"puck", &"resonator", &"palm", &"thrust", &"jump"]:
+		await _try("button " + String(a), func() -> void: Input.action_press(a), 6)
+		Input.action_release(a)
+		await _frames(2)
+	await _try("something breaks", func() -> void: Wreck.blast(front.call(3.0), 7.0, 500.0), 6)
+	await _try("a car goes up", func() -> void: _car(), 6)
+	for c: StringName in [&"driver_hit", &"thrust_burst", &"wall_break", &"glass_break", &"collapse", &"blast", &"tank_burst", &"robot_die", &"rocket_blast", &"crush_ring", &"car_blast"]:
+		await _try("effect " + String(c), func() -> void: Fx.play(c, front.call(8.0, 2.0), 1.5), 3)
+	await _try("pause", func() -> void: Menu.call(&"pause"), 2)
+	var all := 0
+	for r in rows:
+		all += r[1]
+	print("%s  Nothing is made while somebody plays (%d shaders made late)" % ["PASS" if all == 0 else "FAIL", all])
+	get_tree().quit(0 if all == 0 else 1)
+
+func get_tree_root() -> Node:
+	return (Engine.get_main_loop() as SceneTree).root
+
+func _car() -> void:
+	for b in get_tree().get_nodes_in_group(&"loose"):
+		if b.has_method(&"take_hit") and b is RigidBody3D and b.mass > 700.0:
+			b.global_position = Game.exo.global_position - Game.exo.global_basis.z * 10.0 + Vector3.UP
+			b.call(&"take_hit", Hit.make(Hit.BLAST, 400.0, b.global_position, Vector3.UP))
+			return
+
+func _try(what: String, does: Callable, frames := 3) -> void:
+	var only := str(Game.args.get("only", ""))
+	if only != "" and what != "start":
+		var on := false
+		for o in only.split(","):
+			on = on or what.contains(o)
+		if not on:
+			return
+	var before := Pace.made_late()
+	var was := _parts()
+	var t := Time.get_ticks_usec()
+	does.call()
+	var made := (Time.get_ticks_usec() - t) / 1000.0
+	await _frames(frames)
+	var n := Pace.made_late() - before
+	var now := _parts()
+	rows.append([what, n])
+	print("%-24s %3d shaders made while drawing, %3d before it, %5.1f ms to bring it in" % [what, n, now - was, made])
+
+func _parts() -> int:
+	return RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_PIPELINE_COMPILATIONS_SURFACE) + RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_PIPELINE_COMPILATIONS_MESH) + RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_PIPELINE_COMPILATIONS_CANVAS)
+
+func _all() -> String:
+	return "canvas %d, mesh %d, surface %d, draw %d, background %d" % [
+		RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_PIPELINE_COMPILATIONS_CANVAS), RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_PIPELINE_COMPILATIONS_MESH),
+		RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_PIPELINE_COMPILATIONS_SURFACE), RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_PIPELINE_COMPILATIONS_DRAW),
+		RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_PIPELINE_COMPILATIONS_SPECIALIZATION)]
+
+func _frames(n: int) -> void:
+	for i in n:
+		await get_tree().process_frame
