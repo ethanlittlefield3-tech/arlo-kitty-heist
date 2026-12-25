@@ -59,6 +59,7 @@ var grapple: ExoGrapple
 var pile: PileDriver
 var plate: ReboundPlate
 var body: BodyBlow               ## going through windows and walls
+var sounds: SuitSounds             ## wind, servos, the alarm
 var hands: Hands                 ## which job each hand has: guard, tear, throw, finish, hit
 var belt: Node3D                 ## the gadgets: tether, puck, resonator, palm, and the wrecking ball
 var moves: Node3D                ## tearing parts off, throwing them, and finishing moves
@@ -173,6 +174,10 @@ func _ready() -> void:
 	body.name = "Body"
 	body.exo = self
 	add_child(body)
+	sounds = SuitSounds.new()
+	sounds.name = "Sounds"
+	sounds.exo = self
+	add_child(sounds)
 	if ResourceLoader.exists(BELT):
 		belt = (load(BELT) as PackedScene).instantiate() as Node3D
 		add_child(belt)
@@ -189,6 +194,7 @@ func _ready() -> void:
 	arms.name = "Arms"
 	arms.exo = self
 	cam.add_child(arms)
+	RailSpike.warm(self)
 	_take_turn()
 	feet_was = global_position
 	feet_now = global_position
@@ -396,6 +402,7 @@ func _physics_process(dt: float) -> void:
 	feet_was = feet_now
 	feet_now = global_position
 	_remember_safe(dt)
+	sounds.tick(dt)
 	_was.move = inp.move
 	_was.jump = inp.jump
 	_was.thrust = inp.thrust
@@ -565,6 +572,12 @@ func _leave_floor() -> void:
 	_coyote = 0.0
 	_no_snap = 0.12
 	floor_snap_length = 0.0
+
+## Thrown up off something it came down on (a head, a car): the way on is open again.
+func bounce(up := 7.0) -> void:
+	velocity.y = maxf(velocity.y, up)
+	air_jumps = tune.air_jumps
+	_leave_floor()
 
 func _right() -> Vector3:
 	return Vector3(cos(eye.yaw), 0.0, -sin(eye.yaw))
@@ -779,13 +792,16 @@ func stride() -> float:
 func skidding() -> bool:
 	return on_foot and Vector2(velocity.x, velocity.z).length() > tune.run * 1.25
 
-## What it runs into gets pushed by 450 kg.
+## What it runs into gets pushed by 450 kg. A robot answers for itself (robots/react).
 func _shove(before: Vector3) -> void:
 	var parted := false
 	for i in get_slide_collision_count():
 		var c := get_slide_collision(i)
 		var thing := c.get_collider()
 		if not thing is RigidBody3D:
+			continue
+		if thing is RobotPart and through <= 0.0 and not thing.loose and thing.robot and thing.robot.react:
+			thing.robot.react.bumped(self, thing, before, c.get_position(), -c.get_normal())
 			continue
 		if through > 0.0 and thing.mass <= THROUGH_KG and not thing.freeze and c.get_normal().y < 0.7:
 			_part(thing, before)
@@ -877,7 +893,10 @@ func blast(at: Vector3, radius: float, push: float, damage: float, kind: StringN
 	var told := {}
 	var paid := {}
 	var count := 0
-	for r in get_world_3d().direct_space_state.intersect_shape(q, 64):
+	var found := get_world_3d().direct_space_state.intersect_shape(q, 64)
+	# The nearest first: a robot of many parts takes the wave once, where it is nearest.
+	found.sort_custom(func(a: Dictionary, c: Dictionary) -> bool: return _far_from(at, a.collider) < _far_from(at, c.collider))
+	for r in found:
 		var b: Object = r.collider
 		if b == null or told.has(b):
 			continue
@@ -900,9 +919,11 @@ func blast(at: Vector3, radius: float, push: float, damage: float, kind: StringN
 			continue
 		var target := struck(b)
 		if target != null and damage > 0.0:
-			if paid.has(target):
+			var whole := Phys.robot_of(b)
+			var who: Node = whole if whole else target
+			if paid.has(who):
 				continue
-			paid[target] = true
+			paid[who] = true
 			var h := Hit.new()
 			h.kind = kind
 			h.amount = damage * near01
@@ -918,6 +939,9 @@ func blast(at: Vector3, radius: float, push: float, damage: float, kind: StringN
 			b.apply_impulse((way + Vector3.UP * 0.25).normalized() * dv * b.mass, Vector3(randf() - 0.5, randf() - 0.5, randf() - 0.5) * 0.3)
 			count += 1
 	return count
+
+static func _far_from(at: Vector3, b: Object) -> float:
+	return at.distance_squared_to(mid_of(b) if b is RigidBody3D else (b as Node3D).global_position) if b is Node3D else INF
 
 ## Up into the air, light things higher than a head, a car to the chest.
 func _pop(b: RigidBody3D, way: Vector3, near01: float) -> void:

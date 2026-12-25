@@ -6,14 +6,15 @@ extends Node
 ##
 ##   Freezes.took("dent", from)   a big thing that may have been it. `from` is
 ##                                Time.get_ticks_usec() before it began; under 1 ms it is not kept.
+##   Freezes.say("...")           a line of its own, at once.
 ##
 ## How a picture is cut up:
 ##   scripts   every _physics_process of the picture's ticks; `wreck` is Wreck's share of it
 ##   physics   Jolt, and what waited for it
 ##   process   every _process
 ##   drawing   making the picture and waiting for the card; `card` is the card's own time
-## `processor at 25%`: the same little sum took four times as long as at its best in this play.
-## Windows slows a laptop down when nobody touches its keys or mouse, and a gamepad is no touch.
+## `processor at 8%`: it runs at 8 percent of its best in this play (Quality.cpu). A laptop on a
+## weak charger does that for seconds at a time when card and processor ask for too much.
 ## Command line: --freezes=30 writes from 30 ms on (and also runs without a window).
 
 const FILE := "user://logs/freezes.txt"
@@ -24,6 +25,7 @@ const KINDS := ["canvas", "mesh", "surface", "draw", "background"]
 static var _big := PackedStringArray()
 static var _late := PackedStringArray()     # what will show in the next picture
 static var _on := false
+static var _one: Freezes
 
 var over := 60.0                ## A picture longer than this (ms) is a freeze.
 
@@ -44,9 +46,6 @@ var _n := 0
 var _written := 0
 var _some := PackedFloat32Array()   # the pictures of these ten seconds, in ms
 var _next := 0.0
-var _sum_at := 0.0
-var _sum_best := INF
-var _sum_now := 0.0
 var _keys_at := 0.0             # last key or mouse, last gamepad (seconds of this play)
 var _pad_at := -1.0
 
@@ -75,6 +74,10 @@ static func note(what: String) -> void:
 	if _on and _late.size() < 24:
 		_late.append(what)
 
+static func say(what: String) -> void:
+	if _on and is_instance_valid(_one):
+		_one._line("%7.2f s  -- %s" % [_one._secs(), what])
+
 static func took(what: String, from: int) -> void:
 	if _on and _big.size() < 24:
 		var us := Time.get_ticks_usec() - from
@@ -88,6 +91,8 @@ func _ready() -> void:
 	elif Game.headless:
 		return
 	_on = true
+	_one = self
+	_began = Time.get_ticks_msec()
 	_open()
 	add_child(Mark.at(-(1 << 24), _tick_begins, _process_begins))
 	add_child(Mark.at(Wreck.process_physics_priority - 1, _wreck_begins, Callable()))
@@ -95,7 +100,6 @@ func _ready() -> void:
 	add_child(Mark.at(1 << 24, _tick_ends, _process_ends))
 	RenderingServer.viewport_set_measure_render_time(get_tree().root.get_viewport_rid(), true)
 	_was = _counts()
-	_began = Time.get_ticks_msec()
 	_next = 10.0
 
 func _tick_begins() -> void:
@@ -146,23 +150,12 @@ func _process_ends() -> void:
 	_ticks = 0
 	_longest = 0
 	var secs := _secs()
-	if secs >= _sum_at:
-		_sum_at = secs + 0.5
-		_do_a_sum()
 	if secs >= _next:
 		_sum_up(secs)
 		_next = secs + 10.0
 
 func _secs() -> float:
 	return (Time.get_ticks_msec() - _began) / 1000.0
-
-func _do_a_sum() -> void:
-	var from := Time.get_ticks_usec()
-	var x := 0
-	for i in 2000:
-		x += i ^ x
-	_sum_now = Time.get_ticks_usec() - from
-	_sum_best = minf(_sum_best, maxf(_sum_now, 1.0))
 
 func _input(e: InputEvent) -> void:
 	if e is InputEventJoypadButton or (e is InputEventJoypadMotion and absf((e as InputEventJoypadMotion).axis_value) > 0.3):
@@ -172,7 +165,7 @@ func _input(e: InputEvent) -> void:
 
 ## How fast the processor is now, and what the player holds.
 func _machine() -> String:
-	var out := "processor at %d%%, last key or mouse %.0f s ago" % [roundi(100.0 * _sum_best / maxf(_sum_now, 1.0)), _secs() - _keys_at]
+	var out := "processor at %d%%, last key or mouse %.0f s ago" % [roundi(100.0 * Quality.cpu), _secs() - _keys_at]
 	if _pad_at >= 0.0:
 		out += ", last gamepad %.0f s ago" % (_secs() - _pad_at)
 	return out
@@ -210,20 +203,19 @@ func _write(ms: float, is_new: PackedInt64Array) -> void:
 		where = ", exo at (%d, %d, %d)" % [at.x, at.y, at.z]
 	else:
 		where = ", loading"
-	_say("%7.2f s  %4.0f ms: scripts %.0f (wreck %.0f, %d ticks, longest %.0f), physics %.0f, process %.0f, drawing %.0f (card %.1f, getting ready %.1f)" % [
+	_line("%7.2f s  %4.0f ms: scripts %.0f (wreck %.0f, %d ticks, longest %.0f), physics %.0f, process %.0f, drawing %.0f (card %.1f, getting ready %.1f)" % [
 		_secs(), ms, _scripts / 1000.0, _wreck / 1000.0, _ticks, _longest / 1000.0, _physics / 1000.0, _process_us / 1000.0, draw,
 		RenderingServer.viewport_get_measured_render_time_gpu(vp), RenderingServer.viewport_get_measured_render_time_cpu(vp) + RenderingServer.get_frame_setup_time_cpu()])
-	_do_a_sum()
-	_say("           " + _machine())
+	_line("           " + _machine())
 	if not made.is_empty():
-		_say("           new: " + ", ".join(made))
+		_line("           new: " + ", ".join(made))
 	if not _big.is_empty():
-		_say("           big (ms): " + ", ".join(_big))
-	_say("           in play: %d loose, %d moving, %d robots, %d draws, %.2f M triangles, stage %s%s%s" % [
+		_line("           big (ms): " + ", ".join(_big))
+	_line("           in play: %d loose, %d moving, %d robots, %d draws, %.2f M triangles, stage %s%s%s" % [
 		Wreck.live.size(), Wreck._awake, Game.robots().size(), Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME),
 		Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME) / 1e6, Game.stage, where, "" if get_window().has_focus() else ", window not in front"])
 	if _written == MOST:
-		_say("           (that is enough of them: no more in this play)")
+		_line("           (that is enough of them: no more in this play)")
 
 func _sum_up(secs: float) -> void:
 	if _some.is_empty():
@@ -234,11 +226,11 @@ func _sum_up(secs: float) -> void:
 	for t in s:
 		if t > 33.4:
 			over33 += 1
-	_say("%7.2f s  -- the last %d pictures: usual %.1f ms, 1 in 100 %.1f, worst %.0f; %d of them over 33 ms; card %.1f ms, %s" % [secs, s.size(), s[s.size() / 2], s[int((s.size() - 1) * 0.99)], s[-1], over33,
+	_line("%7.2f s  -- the last %d pictures: usual %.1f ms, 1 in 100 %.1f, worst %.0f; %d of them over 33 ms; card %.1f ms, %s" % [secs, s.size(), s[s.size() / 2], s[int((s.size() - 1) * 0.99)], s[-1], over33,
 		RenderingServer.viewport_get_measured_render_time_gpu(get_tree().root.get_viewport_rid()), _machine()])
 	_some.clear()
 
-func _say(line: String) -> void:
+func _line(line: String) -> void:
 	if _file:
 		_file.store_line(line)
 		_file.flush()
@@ -252,7 +244,7 @@ func _open() -> void:
 		return
 	for p in plays.slice(maxi(0, plays.size() - KEEP + 1)):
 		_file.store_string("=== " + p)
-	_say("=== %s, version %s, %s, %s, screen %s, quality %s, words: %s" % [Time.get_datetime_string_from_system(false, true), _version(),
+	_line("=== %s, version %s, %s, %s, screen %s, quality %s, words: %s" % [Time.get_datetime_string_from_system(false, true), _version(),
 		OS.get_name(), RenderingServer.get_video_adapter_name(), get_window().size, Quality.title(), " ".join(OS.get_cmdline_user_args())])
 
 func _version() -> String:
