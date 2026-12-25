@@ -1,0 +1,273 @@
+class_name FinishMove
+extends RefCounted
+## One way to end a robot by hand, less than a second long. A move is written as keys on a clock:
+## where the eye is, where it is drawn to look, where each hand is, how the robot is bent, and what
+## happens at which beat. The player keeps looking around: only the suit is led.
+##
+## Keys hold a value or a function that answers one, so they can stay on a part that moves.
+
+var title: StringName = &""
+var exo: Exo
+var robot: Robot
+var puppet: RobotPuppet
+var t := 0.0
+var long := 0.8                    ## seconds until the hands are free
+var over := false
+
+var _keys := {}                    ## track -> array of [time, value or Callable]
+var _beats: Array[Array] = []      ## [time, Callable], in order
+var _next := 0
+var _was_eye := Vector3.ZERO
+var _ghosts: Array[RobotPart] = []
+
+
+# --- for the moves -------------------------------------------------------------------------
+
+## Set the keys here.
+func _write() -> void:
+	pass
+
+
+## A key on a track: `eye` (Vector3), `look` (Vector3), `left` and `right` (Transform3D),
+## `grip` (0 open, 1 closed), or what a move makes up for itself.
+func key(track: StringName, when: float, what: Variant) -> void:
+	if not _keys.has(track):
+		_keys[track] = []
+	_keys[track].append([when, what])
+
+
+func beat(when: float, what: Callable) -> void:
+	_beats.append([when, what])
+
+
+## The value of a track right now, eased from key to key; null when it has none.
+func now(track: StringName) -> Variant:
+	var list: Array = _keys.get(track, [])
+	if list.is_empty() or t < float(list[0][0]) - 0.0001 and list[0][0] > 0.0:
+		return null
+	var a: Array = list[0]
+	var b: Array = list[-1]
+	for k: Array in list:
+		if k[0] <= t:
+			a = k
+		else:
+			b = k
+			break
+	var from: Variant = _of(a[1])
+	if b[0] <= a[0]:
+		return from
+	var k01 := smoothstep(0.0, 1.0, clampf((t - float(a[0])) / (float(b[0]) - float(a[0])), 0.0, 1.0))
+	var to: Variant = _of(b[1])
+	if from is Transform3D:
+		return (from as Transform3D).interpolate_with(to, k01)
+	return lerp(from, to, k01)
+
+
+static func _of(v: Variant) -> Variant:
+	return (v as Callable).call() if v is Callable else v
+
+
+## A place on a part, in the world; follows it.
+func on(part: RobotPart, local: Vector3) -> Callable:
+	return func() -> Vector3:
+		return part.global_transform * local if is_instance_valid(part) else robot.center()
+
+
+## A hand laid on a place: the fingers point along `ahead`, the back of the hand towards `back`.
+static func hand(at: Vector3, ahead: Vector3, back := Vector3.UP) -> Transform3D:
+	if absf(ahead.normalized().dot(back.normalized())) > 0.98:
+		back = Vector3.RIGHT if absf(ahead.normalized().x) < 0.9 else Vector3.UP
+	return Transform3D(Basis.looking_at(ahead, back), at)
+
+
+## The pile strikes: the picture, the sound, the jolt. What it does to the robot says the move.
+func stroke(at: Vector3, dir: Vector3, power: float) -> void:
+	if exo.arms.has_method(&"strike"):
+		exo.arms.call(&"strike", 0.62)
+	Fx.play(&"driver_fire", at - dir * 0.8, 0.6 + power, dir)
+	Fx.play(&"driver_hit", at, 0.7 + power, -dir)
+	Fx.play(&"robot_weak_hit", at, 0.8 + power, -dir)
+	Game.hitstop(0.045 + 0.04 * power)
+	exo.eye.push(Vector3(-0.08, 0.05, -0.9 * power), Vector3(-0.2, 0.3, -0.35) * (0.6 + power))
+	robot.set(&"_flash", 1.0)
+	for p in robot.parts:
+		p.set_flash(1.0)
+
+
+func glow(level: float) -> void:
+	for p in robot.parts:
+		p.set_glow(level)
+
+
+## The end of it, by the hand of the player. `dir` is the way its pieces go.
+func kill(at: Vector3, dir: Vector3, push := 6000.0) -> void:
+	puppet.give_back()
+	robot.set_meta(&"by", exo)
+	robot.set_meta(&"way", &"finish")
+	var h := Hit.make(Hit.PILE, robot.max_hull, at, dir, exo, exo, push, 0.0)
+	h.speed = 20.0
+	var parts := robot.parts.duplicate()
+	robot.die(h)
+	for p: Variant in parts:
+		if is_instance_valid(p) and (p as RobotPart).loose:
+			(p as RobotPart).apply_central_impulse(dir * p.mass * push / 1500.0)
+
+
+# --- the clock -----------------------------------------------------------------------------
+
+func start(an_exo: Exo, a_robot: Robot) -> void:
+	exo = an_exo
+	robot = a_robot
+	puppet = RobotPuppet.new()
+	puppet.take(robot)
+	for p in robot.parts:
+		p.add_collision_exception_with(exo)
+		_ghosts.append(p)
+	_was_eye = exo.eye.eye_now()
+	_write()
+	for list: Array in _keys.values():
+		list.sort_custom(func(a: Array, b: Array) -> bool: return a[0] < b[0])
+	_beats.sort_custom(func(a: Array, b: Array) -> bool: return a[0] < b[0])
+
+
+## One tick. The body goes where the keys say; false when the move is over.
+func step(dt: float) -> bool:
+	t += dt
+	if not is_instance_valid(robot) or (robot.dead and _next < _beats.size()):
+		stop()
+		return false
+	while _next < _beats.size() and t >= float(_beats[_next][0]):
+		_next += 1
+		(_beats[_next - 1][1] as Callable).call()
+		if over:
+			return false
+	_bend(dt)
+	puppet.step(dt)
+	_lead_body(dt)
+	_lead_hands()
+	if t >= long:
+		stop()
+		return false
+	return true
+
+
+## How the robot is bent this tick: `puppet.lean`, `puppet.bend(...)`.
+func _bend(_dt: float) -> void:
+	pass
+
+
+func _lead_body(dt: float) -> void:
+	var eye: Variant = now(&"eye")
+	if eye != null:
+		exo.velocity = ((eye as Vector3 - exo.eye.eye_now()) / dt).limit_length(26.0)
+		exo.move_and_slide()
+	var look: Variant = now(&"look")
+	if look != null:
+		Steer.toward(exo, look, dt)
+
+
+func _lead_hands() -> void:
+	var grip: Variant = now(&"grip")
+	var l: Variant = now(&"left")
+	if l != null and exo.arms.has_method(&"lead_l"):
+		exo.arms.call(&"lead_l", l, 1.0, grip if grip != null else 1.0, false)
+	var r: Variant = now(&"right")
+	if r != null and exo.arms.has_method(&"lead_r"):
+		exo.arms.call(&"lead_r", r, 1.0, 1.0, false)
+
+
+## Everything back in its place. Safe to call at any time.
+func stop() -> void:
+	if over:
+		return
+	over = true
+	puppet.give_back()
+	for p: Variant in _ghosts:
+		if is_instance_valid(p):
+			(p as RobotPart).remove_collision_exception_with(exo)
+	_ghosts.clear()
+
+
+## Turns the eye a little towards what matters. The mouse always wins.
+class Steer:
+	static func toward(exo: Exo, at: Vector3, dt: float, most := 2.6) -> void:
+		var d := (at - exo.eye.eye_now()).normalized()
+		if exo.eye.has_method(&"steer"):
+			exo.eye.call(&"steer", d, 1.0)
+			return
+		if exo.eye.turn_rate.length() > most * 1.3:
+			return
+		var yaw := atan2(-d.x, -d.z)
+		var pitch := clampf(asin(clampf(d.y, -1.0, 1.0)), -1.2, 1.2)
+		var off := Vector2(wrapf(yaw - exo.eye.yaw, -PI, PI), pitch - exo.eye.pitch)
+		var go := (off * 9.0).limit_length(most) * dt
+		exo.eye.yaw = wrapf(exo.eye.yaw + go.x, -PI, PI)
+		exo.eye.pitch = clampf(exo.eye.pitch + go.y, -1.5, 1.5)
+
+
+# --- the shape of a robot, for moves that fit any of them ----------------------------------
+
+## Flat, from the robot to the exo.
+func towards() -> Vector3:
+	var d := exo.eye.eye_now() - robot.center()
+	d.y = 0.0
+	return d.normalized() if d.length() > 0.05 else -exo.facing()
+
+
+## The point on a part's skin in the direction `way` (world) from its middle, in the part's space.
+static func skin(part: RobotPart, way: Vector3) -> Vector3:
+	var h := GadgetKit.half(part)
+	var l := part.global_basis.inverse() * way
+	var k := INF
+	for i in 3:
+		if absf(l[i]) > 0.001:
+			k = minf(k, h[i] / absf(l[i]))
+	return part.center_of_mass + l * (k if k < INF else 0.0)
+
+
+## The open weak spot that faces `way` most, or null.
+func weak_spot(way: Vector3) -> RobotPart:
+	var best: RobotPart = null
+	var most := 0.1
+	for p in robot.parts:
+		if not p.weak or p == robot.core:
+			continue
+		var d := ((p.global_transform * p.center_of_mass) - robot.center()).normalized().dot(way)
+		if d > most:
+			most = d
+			best = p
+	return best
+
+
+## What sits on top of it: a head, a turret, or the core itself.
+func top_part() -> RobotPart:
+	var best := robot.core
+	var high := -INF
+	for p in robot.parts:
+		var y := (p.global_transform * p.center_of_mass).y
+		var off := (p.global_position - robot.center()) * Vector3(1, 0, 1)
+		if y > high and off.length() < 1.2:
+			high = y
+			best = p
+	return best
+
+
+## A knock that dies away: 0 before `when`, 1 at once, gone after a third of a second.
+func knock(when: float, fade := 9.0) -> float:
+	var x := t - when
+	return 0.0 if x < 0.0 else exp(-x * fade)
+
+
+## 0 before `from`, 1 after `to`, soft in between.
+func rise(from: float, to: float) -> float:
+	return smoothstep(from, to, t)
+
+
+## Everything that hangs on the core is thrown about by a blow, the far ends most.
+func rattle(axis: Vector3, much: float) -> void:
+	for p in robot.parts:
+		if p.holder == null or p.weak:
+			continue
+		var wild := 0.6 + 0.4 * sin(float(p.get_instance_id() % 97))
+		var a := (p.global_basis.inverse() * axis).normalized()
+		puppet.bend(p, Transform3D(Basis(a, much * wild), Vector3.ZERO))
