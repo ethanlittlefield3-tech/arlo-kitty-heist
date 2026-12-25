@@ -49,8 +49,13 @@ class Kite extends RobotPart:
 	var grown := 1.0
 	## Seconds it only drifts.
 	var daze := 0.0
-	## The player's grapple has it, other people's cables are on it, the puck pulls it.
-	var on_hook := false
+	## The player has it: 1 on the grapple, 2 in the palm. Other people's cables are on it, the
+	## puck pulls it.
+	var hands := 0
+	var on_hook: bool:
+		get: return hands != 0
+	## It is on its way out of the palm: something stronger has the chain now.
+	var slips := false
 	var ropes := 0
 	var in_puck := false
 	## Newtons somebody pulls it with, smoothed; `tug` collects the N s of this tick.
@@ -83,7 +88,7 @@ class Kite extends RobotPart:
 
 	## Its own weight, not the swarm's: the rest comes along on the cable.
 	func push_mass() -> float:
-		return INF if freeze else mass
+		return INF if freeze or slips else mass
 
 	func held() -> bool:
 		return on_hook or ropes > 0 or in_puck
@@ -129,6 +134,7 @@ var _puck: GravityPuck
 ## Just let go by the grapple: for a moment it still drags the rest behind it.
 var _flung: Kite
 var _flung_time := 0.0
+var _let_fly := false
 var _heat := 0.0
 var _heat_to := 0.0
 var _touch_wait := 0.0
@@ -486,15 +492,23 @@ func _held(k: Kite, on: bool) -> void:
 			_pull_out(k)
 
 
+const HANDS: Dictionary[StringName, int] = {&"grapple": 1, &"palm": 2}
+
+
 ## The grapple, the puck and the palm take hold of a robot, and say of which part.
-func _hooked(p: RobotPart, by: Node, kind: StringName) -> void:
+func _hooked(p: RobotPart, _by: Node, kind: StringName) -> void:
 	var k := p as Kite
-	if k == null or not k.alive:
-		return
-	if kind != &"grapple" and kind != &"palm":
-		return  # `tethered`, `_look_for_puck` and `_shaken` see to those
-	k.on_hook = true
+	if k == null or not k.alive or not HANDS.has(kind):
+		return  # `tethered`, `_look_for_puck` and `_shaken` see to the rest
+	k.hands |= HANDS[kind]
+	_let_fly = false
+	# What the player holds is moved by the robot's core, and there is only one of those: the hand
+	# that came last has the chain.
 	core = k
+	for o: Variant in kites:
+		if is_instance_valid(o) and o != k:
+			o.set_meta(&"no_palm", true)
+			o.slips = o.on_hook
 	# The grapple is stronger than all of them: where this one goes, the chain goes.
 	k.set_meta(&"rope_mass", k.mass * 9.0)
 	_held(k, true)
@@ -502,25 +516,50 @@ func _hooked(p: RobotPart, by: Node, kind: StringName) -> void:
 
 func _unhooked(p: RobotPart, _by: Node, kind: StringName) -> void:
 	var k := p as Kite
-	if k and (kind == &"grapple" or kind == &"palm"):
-		k.on_hook = false
+	if k and HANDS.has(kind):
+		k.hands &= ~HANDS[kind]
+		k.slips = false
+		for o: Variant in kites:
+			if is_instance_valid(o) and o.on_hook:
+				# From one hand to the other, or only one of two let go.
+				if o != k:
+					k.remove_meta(&"rope_mass")
+				return
+		_out_of_hand()
 		_flung = k
 		_flung_time = 1.9
-		if is_instance_valid(_first):
-			core = _first
-		var v: Vector3 = PhysicsServer3D.body_get_state(k.get_rid(), PhysicsServer3D.BODY_STATE_LINEAR_VELOCITY)
-		if v.length() > 14.0:
-			# Thrown: the chain goes after it. The ones next to it are helpless, the others pull up.
-			for o: Variant in kites:
-				if not is_instance_valid(o) or o.freeze:
-					continue
-				var far := absi(o.place - k.place)
-				o.daze = maxf(o.daze, 1.8 if far == 0 else (1.4 if far == 1 else 0.4))
-				if far > 0:
-					o.push((v - o.linear_velocity) * o.mass * pow(0.93, far))
-				if far > 1:
-					o.brake = 1.4
-					o.brakes = 1.7
+		if kind == &"palm":
+			_let_fly = true  # the palm opens first and throws then: until `_move` this is the core
+		else:
+			_thrown(k)
+
+
+## Out of the player's hands. If it was thrown the chain goes after it: the ones next to it are
+## helpless, the others pull up.
+func _thrown(k: Kite) -> void:
+	_let_fly = false
+	if is_instance_valid(_first):
+		core = _first
+	var v: Vector3 = PhysicsServer3D.body_get_state(k.get_rid(), PhysicsServer3D.BODY_STATE_LINEAR_VELOCITY)
+	if v.length() < 14.0:
+		return
+	for o: Variant in kites:
+		if not is_instance_valid(o) or o.freeze:
+			continue
+		var far := absi(o.place - k.place)
+		o.daze = maxf(o.daze, 1.8 if far == 0 else (1.4 if far == 1 else 0.4))
+		if far > 0:
+			o.push((v - o.linear_velocity) * o.mass * pow(0.93, far))
+		if far > 1:
+			o.brake = 1.4
+			o.brakes = 1.7
+
+
+func _out_of_hand() -> void:
+	for o: Variant in kites:
+		if is_instance_valid(o):
+			o.remove_meta(&"no_palm")
+			o.slips = false
 
 
 ## It flew into a cable that somebody strung across its way.
@@ -1200,6 +1239,8 @@ func _follow_trail(speed: float) -> void:
 func _move(dt: float) -> void:
 	if _live.is_empty():
 		return
+	if _let_fly and is_instance_valid(_flung):
+		_thrown(_flung)
 	_look_for_puck()
 	if _puck:
 		_feel_puck(dt)
@@ -1513,6 +1554,12 @@ func _kite_dies(k: Kite, hit: Hit) -> void:
 	Fx.play(&"kite_zap", k.global_position, 1.0)
 	k.set_scorch(0.85)
 	k.set_glow(0.0)
+	if k.on_hook:
+		# The player goes on swinging a dead weight, and the others are their own masters again.
+		k.hands = 0
+		k.remove_meta(&"rope_mass")
+		_out_of_hand()
+		hauled(false)
 	var was_leader := k == _first
 	if was_leader and not _live.is_empty():
 		_first = _live[0]
@@ -1626,3 +1673,14 @@ func center() -> Vector3:
 func stun(seconds: float) -> void:
 	for k in _live:
 		k.stun(seconds)
+
+
+func hauled(on: bool) -> void:
+	# One hand let go, and the other still has the chain.
+	if on or not kites.any(func(k: Variant) -> bool: return is_instance_valid(k) and k.on_hook):
+		super(on)
+
+
+## The base lets a dead flyer fall and break up where it lands. These have come down one by one.
+func _wrecked(_at: Vector3, _speed: float) -> void:
+	pass

@@ -27,6 +27,7 @@ func run() -> void:
 	get_tree().physics_frame.connect(_measure)
 	await _pull_one()
 	await _grapple()
+	await _palm()
 	await _into_a_wall()
 	await _dead_weight()
 	await _on_a_block()
@@ -126,6 +127,59 @@ func _grapple() -> void:
 	await ticks(210)
 	check(k.dead or k.living().size() < 7, "Thrown at a wall, kites die (%d of 7 left)" % (0 if k.dead else k.living().size()))
 	check(is_instance_valid(wall_), "The wall is still there")
+	await done()
+
+
+## Which of the seven the palm has.
+func in_palm() -> Array:
+	return k.kites.filter(func(q: Variant) -> bool: return is_instance_valid(q) and belt.palm.has(q))
+
+
+func _palm() -> void:
+	await fly(Vector3(0, 8, -13), 40)
+	Input.action_press(&"palm")
+	var most := 0
+	for i in 240:
+		if most == 0:
+			look(k.center())
+		await ticks(1)
+		most = maxi(most, in_palm().size())
+	check(most == 1, "The magnet palm catches one kite out of the air, never two of a chain (%d)" % most)
+	var q: Kites.Kite = in_palm()[0] if in_palm() else k.kites[3]
+	check(q.on_hook and q.global_position.distance_to(exo.global_position + Vector3.UP * 2.0) < 5.5, "It hangs in front of the hand (%.1f m)" % q.global_position.distance_to(exo.global_position + Vector3.UP * 2.0))
+	check(on_a_leash(q) and k.mode != Kites.Doing.RING and k.mode != Kites.Doing.TRAWL, "And the others pull at it")
+	# The grapple takes another one while the hand still holds this one.
+	var o: Kites.Kite = k.kites[(q.place + 3) % 7]
+	belt.haul.begin(Grip.on(o, o.global_position))
+	await ticks(6)
+	check(o.on_hook and not q.on_hook and not belt.palm.has(q) and k.is_hauled, "Hooked elsewhere, it slips out of the hand: one hand has the chain")
+	await ticks(60)
+	check(o.global_position.distance_to(exo.global_position) < 9.0, "And the grapple brings the other one in (%.1f m)" % o.global_position.distance_to(exo.global_position))
+	belt.haul.drop()
+	await ticks(2)
+	check(not k.is_hauled and not k.living().any(func(p: Kites.Kite) -> bool: return p.on_hook or p.has_meta(&"no_palm")), "Let go, nobody holds them any more")
+	Input.action_release(&"palm")
+	await done()
+	# Caught once more, and thrown.
+	await fly(Vector3(0, 8, -13), 40)
+	Input.action_press(&"palm")
+	for i in 240:
+		if in_palm():
+			break
+		look(k.center())
+		await ticks(1)
+	await ticks(70)
+	q = in_palm()[0] if in_palm() else k.kites[3]
+	look(Vector3(30, 14, 0))
+	await ticks(20)
+	Input.action_release(&"palm")
+	await ticks(8)
+	check(q.linear_velocity.x > 15.0, "Let go, the palm throws that one where you look (%.0f m/s)" % q.linear_velocity.length())
+	await ticks(20)
+	var slow := INF
+	for p in k.living():
+		slow = minf(slow, p.linear_velocity.x)
+	check(slow > 5.0 and k.core == k.living()[0], "And the chain flies after it (the slowest at %.0f m/s)" % slow)
 	await done()
 
 
