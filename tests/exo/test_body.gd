@@ -249,11 +249,11 @@ func _other_eyes() -> void:
 	check(s.visible and s.upper.all(func(m: MeshInstance3D) -> bool: return m.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_ON), "a scene that asks for it sees the whole suit")
 	check(s.aside == Vector3.ZERO, "in its true place")
 	check(not s.lap.visible and s.hips.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_ON and not exo.arms.l.upper.visible, "with the waist and the arms it really has")
-	check(not exo.arms.l.skin.use_z_clip_scale, "and the arms are not drawn through the chest")
+	check(not LookPaint.is_near(exo.arms.l.skin), "and the arms are not drawn through the chest")
 	exo.cam.make_current()
 	await ticks(3)
 	check(s.visible and s.upper.all(func(m: MeshInstance3D) -> bool: return m.cast_shadow == ONLY), "back inside, head and chest are a shadow again")
-	check(s.lap.visible and exo.arms.l.upper.visible and exo.arms.l.skin.use_z_clip_scale, "and the pilot's own view is as it was")
+	check(s.lap.visible and exo.arms.l.upper.visible and LookPaint.is_near(exo.arms.l.skin), "and the pilot's own view is as it was")
 
 func _on_a_moving_floor() -> void:
 	await start()

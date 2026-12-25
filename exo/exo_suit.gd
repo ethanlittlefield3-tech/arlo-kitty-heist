@@ -598,7 +598,7 @@ func _show_as(all: bool) -> void:
 	for arm: ExoArm in [exo.arms.l, exo.arms.r]:
 		_no_shadow(arm.upper)
 		arm.upper.visible = not all          # the one from the shoulder is the one to be seen
-		arm.skin.use_z_clip_scale = not all  # nor may the arms be drawn through the chest
+		LookPaint.set_near(arm.skin, not all)  # nor may the arms be drawn through the chest
 	if all:
 		aside = Vector3.ZERO
 
