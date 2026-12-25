@@ -24,6 +24,11 @@ robot counts for the player.
 - `car.rip_off(id, by) -> RigidBody3D`: the loose piece, exactly where it was, with the car's dents, colour and scorch.
   Meta `rip_way`: `cardoor` (all doors and the tailgate), `hood` or `wheel`. Null when it is gone already. About 5 ms, once.
 
+## A car under a roller
+- `car.flatten(from, way, by)`: `from` the middle of the roller, `way` where it drives. Pressed flat from that end within
+  0.3 s, wheels out to the sides, no fire. What stays is the same `BigCar` with one box 0.34 m high: hook it, tie it,
+  catch it, throw it. Calling it again does nothing. A car that burns already is left to its bang.
+
 ## Bodies made of parts (`BigBody`, `BigPart`)
 - `take_hit(hit)`, `shake(at, power, delta)`, `rip(at, toward)`, `push(impulse, at)`, `velocity_at(at)`.
 - `part_near(at)`, `part_info(shape)`: what is there and how much it can still take.

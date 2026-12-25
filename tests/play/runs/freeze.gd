@@ -62,7 +62,7 @@ func _new_looks() -> Array[String]:
 
 func play() -> void:
 	_every = maxi(1, int(Game.args.get("every", "1")))
-	RenderingServer.render_loop_enabled = true
+	draw(true)
 	Quality.changed.connect(func(l: int) -> void: _changes.append("level %d" % l))
 	for k: String in MONITORS:
 		numbers["compiled_%s_at_start" % k] = int(Performance.get_monitor(MONITORS[k]))
@@ -82,7 +82,7 @@ func play() -> void:
 
 func _process(_dt: float) -> void:
 	var now := Time.get_ticks_usec()
-	var drawn := RenderingServer.render_loop_enabled       # of the frame that just ended
+	var drawn := drawing       # of the frame that just ended
 	if _last > 0 and not _done and time > 1.0 and drawn:
 		_frames += 1
 		var ms := (now - _last) / 1000.0
@@ -109,5 +109,5 @@ func _process(_dt: float) -> void:
 		_changes.clear()
 	_tick += 1
 	if _every > 1 and bot.on:
-		RenderingServer.render_loop_enabled = _tick % _every == 0
+		draw(_tick % _every == 0)
 	_last = Time.get_ticks_usec()

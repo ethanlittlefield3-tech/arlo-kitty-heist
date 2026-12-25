@@ -73,7 +73,7 @@ func run() -> void:
 	exo.charges = 0.0
 	await get_tree().process_frame
 	await get_tree().process_frame
-	check(exo.charges >= 3.0, "Endless thrust fills up at once")
+	check(exo.charges >= 3.0, "Endless dashes: they fill up at once")
 	f._on_pick(&"thrust", false)
 	Game.headless = false             # time only bends where there is a picture
 	f._on_pick(&"slow", true)

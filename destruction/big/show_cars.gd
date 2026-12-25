@@ -1,6 +1,7 @@
 extends Node3D
 ## A look at every car, for scripts/shot.sh: new, and with --rip everything that comes off held
 ## beside it (--dent: after a blow). --burnt: the back row has blown up.
+## --flat: a roller went over the back row, and is on its way over the front one.
 func _ready() -> void:
 	var y: Node3D = (load("res://core/standins/yard.gd") as GDScript).new()
 	y.set(&"with_exo", false)
@@ -32,6 +33,18 @@ func _ready() -> void:
 					b.global_transform = Transform3D(b.global_basis * turn, b.global_position + car.global_basis * ((s.out as Vector3) * 1.0))
 				car.freeze = true
 		x += (3.0 + 0.55 * i) * (1.7 if rip else 1.0)
+	if Game.args.has("flat"):
+		var back := get_tree().get_nodes_in_group(&"car").filter(func(n: Node3D) -> bool: return n.position.z > 4.0)
+		var front := get_tree().get_nodes_in_group(&"car").filter(func(n: Node3D) -> bool: return n.position.z < 4.0)
+		await get_tree().physics_frame
+		for c: BigCar in back:
+			c.flatten(c.global_transform * Vector3(0, 1, -3), c.global_basis.z)
+		for i in 40:
+			await get_tree().physics_frame
+		for c: BigCar in front:
+			c.flatten(c.global_transform * Vector3(0, 1, -3), c.global_basis.z)
+			c.set_physics_process(false)
+			c._whole.set_instance_shader_parameter(&"roll", Vector4(c._way.x, c._way.y, c._way.z, 0.2))
 	if Game.args.has("burnt"):
 		await get_tree().physics_frame
 		for c: BigCar in get_tree().get_nodes_in_group(&"car"):

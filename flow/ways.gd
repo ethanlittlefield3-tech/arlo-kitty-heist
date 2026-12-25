@@ -35,6 +35,8 @@ const WAYS := {
 	&"catch": "Caught something and threw it back",
 	&"arm": "Beat it with its own arm",
 	&"cardoor": "Threw a car door at it",
+	&"hood": "Threw a hood at it",
+	&"wheel": "Bowled it over with a wheel",
 	&"torn": "Threw a piece of one robot at another",
 	&"rotor": "Sawed it with a rotor",
 	&"finish": "Finished it by hand",

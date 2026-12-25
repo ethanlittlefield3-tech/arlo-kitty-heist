@@ -70,6 +70,16 @@ Other calls on breakable bodies: `shake(at, power, delta)`, `rip(at, toward) -> 
 `Phys.push(body, impulse, at)`, `Phys.pull(body, force, at, dt)`, `Phys.mass(body)`, `Phys.movable(body)`, `Phys.velocity_at(body, at)`, `Phys.surface(body)`, `Phys.ray(...)`, `Phys.around(...)`. They work on a wall, a car, a robot and the exo alike. A body that is not a plain RigidBody3D answers with its own `push(impulse, at)`, `push_mass()`, `velocity_at(at)`.
 **Robots are RigidBody3D that drive themselves with forces**, so a tether, a puck and a swung car act on them as on anything else.
 
+## Openings and how hard it is (the owner's words: medium, and not spammy)
+Mashing must not win. A robot in step is closed: a quick punch on its armour counts half of the little that armour lets through, a full ram its share. Something has to throw it out of step first; then it is **open** for a moment, and one heavy blow counts 2.6 times, wherever it lands, armour or not. One heavy blow for one opening.
+- `Robot.open_up(seconds, why)`: whoever throws it out of step calls this (`trip`, `stun` over 0.35 s and lying on the ground do it by themselves; a blow of its own caught on the plate at the last moment does too). `why` is one word: trip, down, stun, guard, jam, tied, blind.
+- `Robot.is_open()`, signals `opened(why, seconds)` and `closed_up(used)`: for the mark at the crosshair, the light, the sound. A person has to see an opening at a glance, without a word.
+- `Hit.heavy = true` marks a blow somebody took time for (a full ram, a driven spike, the timed third punch). `hit.in_opening` comes back true when it landed in an opening: then it may look and sound enormous.
+- Every robot has at least two openings of its own, each from something the player does to it (Bulwark: its shield pulled aside, its slam caught; Paver: throat plugged, roller tied; Hive Truck: door held shut; Hornet: rotor jammed, its rocket sent back; Balloonist: shaken; Magpie: its load tied down; Kites: line tangled). An opening lasts 1.2 to 2.5 s.
+- Things thrown at a robot, falling buildings and the train do what they always did, opening or not.
+
+What a robot does to the exo (100 points, repairs after 5 s, back in the fight 1.7 s after going down): a light hit 8 to 12, an ordinary blow 15 to 22, a big one 35 to 45 and seen coming at least 0.7 s ahead, never two big ones within 1.5 s from one robot. At most two robots attack at the same moment. Somebody who stands still in front of one robot goes down in 25 to 40 s.
+
 ## Buildings
 The city writes plans (`CityPlan`, data only), destruction makes them live (`Breakable.build(plan)`). The rule: a part stands while enough of what carries it stands.
 
@@ -78,14 +88,14 @@ The city writes plans (`CityPlan`, data only), destruction makes them live (`Bre
 - `Fx.play(cue, at, power, dir)` is picture, sound and shake in one. `Fx.loop(cue, node)` for what goes on. `Fx.hit`, `Fx.thud` pick by surface.
 - `Game.spawn(&"bulwark", at)` puts any robot in. `Game.robots()`, `Game.exo`, `Game.city`, `Game.stage` and signals `robot_spawned`, `robot_died`, `stage_changed`.
 - `Game.hitstop(seconds)`, `Game.slowmo(scale, seconds)`: **the only way to touch `Engine.time_scale`**.
-- `Controls.key(&"tether")` is the button's name for the device in hand.
+- `Controls.key(&"tether")` is the button's name for the device in hand. The game reads buttons with `Controls.down(a)` and `Controls.tapped(a)`, not from `Input`: a press made in a menu is not the game's.
 
 ## Buttons: two hands and three gadgets
 | Press | Keyboard and mouse | Controller | What it does |
 | --- | --- | --- | --- |
 | move, look | WASD, mouse | sticks | |
 | `jump` | Space | A | again in the air; off a wall |
-| `thrust` | Shift | LB | a burst the way you move |
+| `thrust` | Shift | LB | a dash the way you move, three quick ones |
 | `pile` | left mouse | RT | right hand: hit, hold for a ram. Something in the left hand or on the hook: throw it |
 | `grapple` (hold) | right mouse | LT | a wall pulls you to it, a loose thing comes to you and swings |
 | `guard` (hold) | F, side button | RB | left hand: the plate goes up; what flies at you is caught; what is loose or torn (a barrel, a car door, the arm of a reeling robot) comes into the hand. Let go: it gives everything back |

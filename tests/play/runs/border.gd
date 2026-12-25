@@ -73,6 +73,8 @@ func _throw() -> void:
 		for b: Variant in get_tree().get_nodes_in_group(&"loose"):
 			if not is_instance_valid(b) or not b is RigidBody3D or b.mass < 300.0 or b.mass > 9000.0 or tried > 12 * (1 + [15.0, 40.0, 80.0, 150.0].find(speed)):
 				continue
+			if _size(b).length() > 20.0:           # it would start inside the field
+				continue
 			var way := Vector3.FORWARD.rotated(Vector3.UP, TAU * float(tried % 4) / 4.0)
 			var side := way.cross(Vector3.UP)
 			b.global_transform = Transform3D(b.global_basis, way * (edge - 25.0) + Vector3.UP * 25.0 + side * (tried % 7 - 3) * 14.0)
@@ -90,5 +92,14 @@ func _throw() -> void:
 			tried += 1
 			if far > 4.0:
 				out += 1
-				note("a thrown thing leaves the block", way * edge, "%s at %.0f m/s" % [path_of(b), speed])
+				note("a thrown thing leaves the block", way * edge, "%s of %.0f kg at %.0f m/s, %s m" % [path_of(b), b.mass, speed, _size(b).snappedf(0.1)])
 	result(out == 0 and tried > 10, "Nothing thrown leaves the block", {"tried": tried, "got_out": out})
+
+## How big its shapes are together, in its own axes.
+func _size(b: RigidBody3D) -> Vector3:
+	var box := AABB()
+	for c: Node in b.get_children():
+		if c is CollisionShape3D and c.shape:
+			var one: AABB = c.transform * c.shape.get_debug_mesh().get_aabb()
+			box = one if box.size == Vector3.ZERO else box.merge(one)
+	return box.size
