@@ -71,5 +71,5 @@ Not built: a free-standing breakable wall made while playing (`Breakable.wall`).
 
 ## 8. Keeping it fast
 - Never `set_instance_*`, `get_instance_*`, `surface_get_arrays` or `get_image` in play: each waits until the graphics card has finished every picture. Whole buffers, once a picture (`tests/destruction/test_cost.gd` looks for it).
-- A collapse has 6 ms of scripts in its worst tick here (a fast laptop core: about half). Work that can wait asks `Wreck.may()`; blows take turns, hardest first, 1.8 ms a tick; the look of torn edges 0.3 ms.
+- Aim: no tick of a collapse with more than 6 ms of scripts on the cloud machine. Measured there on December 25, three runs of 600 ticks each: Halden 10 of 1,800 ticks over it (worst 8.6 ms), the Exchange 23 (worst 10.7 ms). One run says little: measure old and new by turns, three times. Work that can wait asks `Wreck.may()`; blows take turns, hardest first, 1.8 ms a tick; the look of torn edges 0.3 ms.
 - Measure: `godot --headless --path . --fixed-fps 60 res://destruction/test/drop.tscn -- --house=halden --side=1 --rows=4 --secs=10 --top=4` (scripts and physics per tick; the yardstick line says whether two runs can be compared). Pictures of a fall: `destruction/test/show.tscn`; what a shot-up building costs the card: `ruin.tscn`; how pieces are cut: `cuts.tscn`.
