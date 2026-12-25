@@ -87,6 +87,14 @@ var feet: RobotFeet
 
 const ORDER: Array[StringName] = [&"rubble", &"cable", &"fork", &"puck", &"spike", &"palm"]
 
+## What leaves it open for one heavy blow (`Robot.open_up`): for how long, and the word for it.
+const BARE := {
+	&"cable": [1.7, &"tied"], &"rubble": [1.8, &"down"], &"fork": [1.4, &"jam"], &"spike": [1.4, &"jam"], &"puck": [1.4, &"jam"],
+	&"fire": [1.3, &"blind"], &"water": [1.4, &"jam"], &"stomp": [1.4, &"trip"], &"check": [1.2, &"trip"], &"fright": [1.5, &"blind"],
+}
+## Seconds from one of these openings to the next.
+const SHUT_FOR := 4.0
+
 var _since := {}               # what holds it -> seconds
 var _beat := 0.0               # seconds into the heave under way
 var _spin := 0.0               # rad/s it turns with, after something on its back
@@ -101,6 +109,8 @@ var _water := Vector3.INF      # where it runs to when it burns
 var _smoke: RefCounted
 var _clings := 0.0             # kg that a puck on it has gathered
 var _checked := -9.0           # when the player last ran into it
+var _bared := -9.0             # when it last stood open because of what is here
+var _phase := float(get_instance_id() % 628) * 0.01   # not all of them limp in step
 
 
 ## The one for this robot: its kind's own, or the plain one.
@@ -135,6 +145,7 @@ func _notice(_what: StringName) -> void:
 
 
 func _caught_fire() -> void:
+	_bare(&"fire")
 	noticed.emit(&"fire")
 	_notice(&"fire")
 
@@ -147,6 +158,27 @@ func _own_way(_what: StringName, _seconds: float, _dt: float) -> bool:
 ## Every tick, whatever holds it: more of its own.
 func _more(_dt: float) -> void:
 	pass
+
+
+## What it does while it burns. True: it has no time for anything else.
+func _flee_fire(_dt: float) -> bool:
+	return walks and _run_for_water()
+
+
+## The player comes down on that part, or runs into it, and it gives way under him: a push, no blow.
+func _gives_way(_part: RobotPart) -> bool:
+	return false
+
+
+## He came down on that part and stays on it. False: he is thrown up again.
+func _carries_him(_part: RobotPart) -> bool:
+	return false
+
+
+## Calls something that only this robot can do, if it can.
+func _call(what: StringName, args: Array = []) -> void:
+	if robot.has_method(what):
+		robot.callv(what, args)
 
 
 # ------------------------------------------------------------ for the robots
@@ -214,7 +246,7 @@ func tick(dt: float) -> void:
 		if _own_way(what, _since[what], dt) or _deal_with(what, _since[what], dt):
 			with = what
 			break
-	if with == &"" and fire > 0.8 and walks and _run_for_water():
+	if with == &"" and fire > 0.8 and _flee_fire(dt):
 		with = &"fire"
 	if with == &"" and lifts > 0.0:
 		_think_of_throwing(dt)
@@ -223,6 +255,8 @@ func tick(dt: float) -> void:
 	busy = with != &""
 	if with != was:
 		_beat = 0.0
+	elif busy and with in ORDER and (_beat > 0.0 or _spin != 0.0):
+		_bare(with)
 	if looks_at.is_finite():
 		_motion(&"look", [looks_at, 1.0])
 	if walks and smash > 0.0 and not robot.flung and _n % 2 == 0:
@@ -317,6 +351,16 @@ func _gather(dt: float, every: float, lean: Vector3) -> bool:
 		return false
 	_beat -= every
 	return before < every
+
+
+## Busy with its own body it cannot guard itself: one heavy blow goes through now. That is what every
+## gadget is good for, also where it does no harm by itself. Not all the time: each such opening is
+## followed by a few seconds in which it only heaves.
+func _bare(what: StringName) -> void:
+	if not BARE.has(what) or _t - _bared < SHUT_FOR:
+		return
+	_bared = _t
+	robot.open_up(BARE[what][0], BARE[what][1])
 
 
 func _motion(call: StringName, args: Array) -> void:
@@ -441,8 +485,8 @@ func _drop_fork(_at: Vector3) -> void:
 
 func _spikes() -> Array[RailSpike]:
 	var out: Array[RailSpike] = []
-	var exo := Game.exo as Exo
-	if is_instance_valid(exo) and exo.pile:
+	var exo := Elements.player() as Exo
+	if exo and exo.pile:
 		for s in exo.pile.spikes:
 			if is_instance_valid(s) and s.set_in and Phys.robot_of(s.on) == robot:
 				out.append(s)
@@ -530,7 +574,8 @@ func _lean_from_palm(_dt: float) -> bool:
 ## body. Walking he only leans on it. At speed it is a body check: small ones go flying, middle
 ## ones stagger, on big ones it rings. Out of the air onto its head it is a stomp.
 func bumped(by: Node3D, part: RobotPart, v: Vector3, at: Vector3, into: Vector3) -> void:
-	var speed := (v - part.velocity_at(at)).dot(into)
+	# What counts is how fast HE goes at it: whoever stands still and is run into has checked nobody.
+	var speed := minf((v - part.velocity_at(at)).dot(into), v.dot(into))
 	if speed <= 0.2 or robot.dead:
 		return
 	var kg := robot.mass_total
@@ -540,6 +585,9 @@ func bumped(by: Node3D, part: RobotPart, v: Vector3, at: Vector3, into: Vector3)
 	# With the plate first it has had its blow already (ReboundPlate._ram).
 	var plate: Object = by.get(&"plate")
 	var bashed: bool = plate != null and plate.get(&"last_eat") is float and float(plate.get(&"last_eat")) < 0.35
+	if _gives_way(part):
+		_run_down(part, speed, stomp)
+		return
 	if speed < (8.0 if stomp else 12.0) or _t - _checked < 0.7 or bashed:
 		part.push(into * minf(speed, 1.2) * both, at)
 		return
@@ -558,13 +606,16 @@ func bumped(by: Node3D, part: RobotPart, v: Vector3, at: Vector3, into: Vector3)
 		GadgetKit.shove(robot.core, (flat + Vector3.UP * 0.4) * speed * 0.7 * small)
 		if walks:
 			feet.throw_off()
-	if stomp and by.has_method(&"bounce"):
+	if stomp and by.has_method(&"bounce") and not _carries_him(part):
 		by.call(&"bounce")
+	if stomp or kg < 2500.0:
+		_bare(&"stomp" if stomp else &"check")
 	_run_down(part, speed, stomp)
 	run_down.emit(at, speed, stomp)
 
 
-## For its kind: what a body check or a stomp on that part does besides.
+## For its kind: what a body check or a stomp on that part does besides. For a part that gives way
+## this is all that happens, at any speed.
 func _run_down(_part: RobotPart, _speed: float, _stomp: bool) -> void:
 	pass
 
@@ -584,8 +635,8 @@ func _ache() -> void:
 	_smoke.set(&"level", clampf(1.2 - left / limps_at, 0.2, 1.0))
 	if walks:
 		# Each other step is shorter.
-		pace = minf(pace, 0.62 + 0.28 * absf(sin(_t * 3.6 + _n % 7)))
-		_motion(&"limp", [1.0 - left / limps_at])
+		pace = minf(pace, 0.62 + 0.28 * absf(sin(_t * 3.6 + _phase)))
+		_motion(&"sag", [0.3 * (1.0 - left / limps_at)])
 
 
 ## It burns: it runs for water, or knocks a hydrant over to get at some. That is a robot that has

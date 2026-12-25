@@ -37,7 +37,8 @@ var _t := 0.0
 var _n := 0
 var _half := Vector3.ONE       # half its size, in its core's space
 var _mid := Vector3.ZERO       # middle of that box
-var _flames: RefCounted
+var _flames: Array[Array] = []   # a loop of flames, the part it burns on, that part's box
+var _dice := RandomNumberGenerator.new()
 var _fire_by: Node
 var _near_fire := 0.0          # seconds a car has stood in its flames
 var _sore := {}                # who hit it -> points, soon forgotten
@@ -52,6 +53,7 @@ var _crackle := 0.0            # seconds the current still runs over it
 
 func _ready() -> void:
 	_n = randi() % 60
+	_dice.seed = get_instance_id()
 	_measure()
 	robot.touched.connect(_on_touched)
 	robot.hurt_taken.connect(_on_hurt)
@@ -107,11 +109,61 @@ func burn(seconds := BURNS, by: Node = null) -> void:
 	if robot.dead or fireproof or wet > 0.0:
 		return
 	if fire <= 0.0:
-		_flames = Fx.loop(&"robot_burn", robot.core, _mid)
+		_set_alight()
 		_caught_fire()
 	fire = maxf(fire, seconds)
 	if by:
 		_fire_by = by
+
+
+## Flames on its body and, when it is a big one, on its heaviest parts too.
+func _set_alight() -> void:
+	var size := _half.length()
+	var on: Array[RobotPart] = [robot.core]
+	if size > 1.3:
+		var rest := robot.parts.filter(func(p: RobotPart) -> bool: return p != robot.core)
+		rest.sort_custom(func(a: RobotPart, b: RobotPart) -> bool: return a.mass > b.mass)
+		# (Not the second one: that is most often the first one's twin on the other side.)
+		for i in [0, 2]:
+			if i < rest.size() and on.size() < (2 if size < 2.6 else 3):
+				on.append(rest[i])
+	for p in on:
+		var l := Fx.loop(&"fire" if size > 1.6 else &"robot_burn", p)
+		_flames.append([l, p, _shape_of(p)])
+		if p != robot.core:
+			l.level = 1.0 if size < 2.6 else 1.6
+			if is_instance_valid(l.sound):
+				l.sound.call(&"stop")      # one fire, one sound
+				l.sound = null
+	_flicker()
+
+
+## Ten times a second the flames come up somewhere else on it: on top, or out of one of its sides.
+## Inside a body nobody would see them, and in one place it would look like a torch.
+func _flicker() -> void:
+	for f in _flames:
+		if not is_instance_valid(f[1]):
+			continue
+		var box: AABB = f[2]
+		var h := box.size * 0.5
+		var at := Vector3(_dice.randf_range(-0.9, 0.9), _dice.randf_range(-0.5, 0.7), _dice.randf_range(-0.9, 0.9))
+		if _dice.randf() < 0.35:
+			at.y = 1.0
+		elif _dice.randf() * (h.x + h.z) < h.z:
+			at.x = signf(at.x) * 0.95
+		else:
+			at.z = signf(at.z) * 0.95
+		f[0].offset = box.get_center() + at * h
+		f[0].was = Vector3.INF             # it did not fly there
+
+
+static func _shape_of(p: RobotPart) -> AABB:
+	var box := AABB()
+	for id in p.get_shape_owners():
+		for i in p.shape_owner_get_shape_count(id):
+			var s := p.shape_owner_get_transform(id) * _box_of(p.shape_owner_get_shape(id, i))
+			box = s if box.size == Vector3.ZERO else box.merge(s)
+	return box
 
 
 ## Called once each time it starts to burn.
@@ -127,9 +179,9 @@ func soak(seconds := WETS) -> void:
 
 func _put_out() -> void:
 	fire = 0.0
-	if _flames:
-		_flames.call(&"stop")
-		_flames = null
+	for f in _flames:
+		f[0].stop()
+	_flames.clear()
 
 
 func _burning(dt: float) -> void:
@@ -144,6 +196,8 @@ func _burning(dt: float) -> void:
 		_put_out()
 		robot.die(Hit.make(&"burn", 1.0, robot.center(), Vector3.UP, by))
 		return
+	if _n % 6 == 0:
+		_flicker()
 	if _n % 20 != 0 or fire < 1.5:
 		return
 	# What it runs past catches it, each time for a little less.
@@ -201,7 +255,7 @@ func _on_touched(_part: RobotPart, other: Node3D, _impulse: float, at: Vector3, 
 		return
 	var charge := Mains.touch(other)
 	if charge > 0.0:
-		Elements.shock(robot, charge, Game.exo, at)
+		Elements.shock(robot, charge, Elements.player(), at)
 	var p := other as RobotPart
 	if p == null or p.loose or p.robot == null or p.robot == robot or p.robot.dead:
 		return
@@ -222,7 +276,7 @@ func _into_the_field(at: Vector3, speed: float) -> void:
 	_shocked = _t
 	var by: Node = robot.get_meta(&"by") if robot.has_meta(&"by") and is_instance_valid(robot.get_meta(&"by")) else null
 	if by == null and (robot.is_hauled or robot.is_hooked()):
-		by = Game.exo
+		by = Elements.player()
 	Elements.shock(robot, clampf(45.0 + speed * 3.0, 45.0, 110.0), by, at)
 
 
@@ -250,7 +304,7 @@ func _nurse_grudge(dt: float) -> void:
 	if _grudge_left > 0.0 and is_instance_valid(grudge) and not grudge.dead:
 		return
 	if robot.target == null or not is_instance_valid(robot.target) or robot.target == grudge:
-		robot.set_target(_before if is_instance_valid(_before) else Game.exo)
+		robot.set_target(_before if is_instance_valid(_before) else Elements.player())
 	grudge = null
 
 
@@ -306,5 +360,5 @@ func _feel(dt: float) -> void:
 
 
 func _exit_tree() -> void:
-	if _flames:
-		_flames.call(&"stop")
+	for f in _flames:
+		f[0].stop()
