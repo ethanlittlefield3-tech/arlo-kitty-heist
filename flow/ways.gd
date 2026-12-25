@@ -27,6 +27,10 @@ const WAYS := {
 	&"door": "Blocked its door",
 	&"supports": "Pulled out its supports",
 	&"shock": "Its own cables got it",
+	&"puck": "Crushed it in a gravity well",
+	&"winch": "Reeled it into something",
+	&"hum": "Threw a humming slab at it",
+	&"catch": "Caught something and threw it back",
 }
 
 var used := {}            # id -> how often
@@ -68,7 +72,7 @@ func name_of(robot: Node3D, hit: Hit) -> StringName:
 		Hit.CRUSH:
 			if not is_instance_valid(via):
 				return &"building"
-			if Phys.owner_of(via).is_in_group(&"robots"):
+			if Phys.robot_of(via):
 				return &"robot"
 			if via.is_in_group(&"car"):
 				return &"car"
