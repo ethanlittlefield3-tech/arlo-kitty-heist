@@ -9,6 +9,7 @@ instance uniform vec3 paint : source_color, instance_index(2) = vec3(1.0);   // 
 instance uniform float scorch : instance_index(1) = 0.0;                       // 0 new .. 1 burnt out
 instance uniform float lights : instance_index(3) = 0.0;                       // LIGHT parts: 0 off, 1 on, more flashes
 instance uniform float seed : instance_index(4) = 0.0;
+instance uniform float gloss : instance_index(5) = 0.0;                        // 1 = a car: polished, not worked steel
 
 varying vec3 own;
 varying vec3 own_n;
@@ -35,6 +36,27 @@ void vertex() {
 	own_n = NORMAL;
 	kind = UV2.x;
 	glow = UV2.y;
+	// Panels are pressed a little round: a flat one would mirror one single spot of the sky.
+	if (gloss > 0.5 && (kind < 0.5 || abs(kind - 3.0) < 0.5)) {
+		NORMAL = normalize(NORMAL + vec3(clamp(VERTEX.x * 0.22, -0.3, 0.3), 0.0, clamp(VERTEX.z * 0.10, -0.3, 0.3)));
+	}
+}
+
+// White cracks in glass that took a blow: the borders between random cells.
+float cracks(vec3 p) {
+	vec3 i = floor(p);
+	vec3 f = fract(p);
+	float a = 9.0;
+	float b = 9.0;
+	for (int x = -1; x <= 1; x++) {
+		for (int y = -1; y <= 1; y++) {
+			vec3 c = vec3(0.0, float(x), float(y));
+			vec3 q = i + c;
+			float d = distance(f.yz, c.yz + vec2(hash(vec3(1.7, q.yz)), hash(vec3(5.3, q.yz))));
+			if (d < a) { b = a; a = d; } else if (d < b) { b = d; }
+		}
+	}
+	return smoothstep(0.10, 0.02, b - a);
 }
 
 void fragment() {
@@ -46,7 +68,23 @@ void fragment() {
 	float metal = 0.0;
 	float wear = COLOR.a;
 	int k = int(kind + 0.5);
-	if (k == 0) {
+	// A dent wears the paint by less than an edge, which has 1 from the start.
+	float hurt = wear < 0.95 ? smoothstep(0.1, 0.65, wear) : 0.0;
+	if (k == 0 && gloss > 0.5) {
+		col *= paint;
+		float bright = dot(col, vec3(0.3, 0.5, 0.2));
+		// Dark colours are metallic, white is not.
+		metal = 0.45 * smoothstep(0.7, 0.2, bright);
+		rough = 0.30;
+		CLEARCOAT = (1.0 - scorch) * (1.0 - hurt * 0.7);
+		CLEARCOAT_ROUGHNESS = 0.03;
+		// Scraped: primer in long scratches where something hit it.
+		float scratch = smoothstep(0.62, 0.70, noise(vec3(p.x * 40.0, p.y * 60.0, p.z * 5.0)) * 0.55 + broad * 0.15 + hurt * 0.38);
+		scratch *= smoothstep(0.02, 0.2, hurt);
+		col = mix(col * (1.0 - 0.35 * hurt), vec3(0.42, 0.40, 0.38), scratch * 0.85);
+		rough = mix(rough + 0.25 * hurt, 0.55, scratch);
+		metal = mix(metal, 0.5, scratch);
+	} else if (k == 0) {
 		col *= paint;
 		rough = 0.28 + 0.18 * broad;
 		CLEARCOAT = 0.5 * (1.0 - scorch);
@@ -64,11 +102,20 @@ void fragment() {
 	} else if (k == 2) {
 		rough = 0.92;
 	} else if (k == 3) {
-		rough = 0.06 + 0.05 * broad;
+		rough = 0.04 + 0.04 * broad;
 		metal = 0.0;
-		SPECULAR = 0.8;
+		SPECULAR = 1.0;
+		if (hurt > 0.02) {
+			float white = max(cracks(p * 9.0), cracks(p * 26.0) * 0.6) * smoothstep(0.02, 0.4, hurt);
+			col = mix(col, vec3(0.72, 0.76, 0.78), white * 0.8 + hurt * 0.12);
+			rough = mix(rough, 0.7, white);
+		}
 	} else if (k == 4) {
-		rough = 0.2;
+		// A lens: fine flutes that fade out where they would shimmer.
+		float flute = own.x * 90.0;
+		col *= 0.78 + 0.22 * sin(flute) * smoothstep(1.6, 0.6, fwidth(flute));
+		rough = 0.08;
+		SPECULAR = 0.8;
 		EMISSION = COLOR.rgb * glow * lights * (1.0 - scorch);
 	} else if (k == 5) {
 		rough = 0.9;
@@ -76,12 +123,19 @@ void fragment() {
 	} else if (k == 6) {
 		rough = 0.8;
 		col *= 0.75 + 0.35 * noise(vec3(p.x * 14.0, p.y * 14.0, p.z * 1.3));
+	} else if (k == 8) {
+		rough = 0.16 + 0.1 * broad + 0.4 * hurt;
+		metal = 1.0;
 	} else {
 		rough = 0.55;
 		col *= 0.9 + 0.15 * broad;
 	}
 	// Street dust: low down and on what faces up.
 	float dust = smoothstep(1.0, 0.15, own.y) * (k == 7 || k == 2 ? 0.10 : 0.26) + max(own_n.y, 0.0) * 0.08;
+	if (gloss > 0.5) {
+		// A soft band along the sills, and a breath of it on the roof.
+		dust = smoothstep(0.75, 0.25, own.y) * (k == 7 || k == 2 || k == 8 ? 0.05 : 0.30) + max(own_n.y, 0.0) * 0.03;
+	}
 	dust *= 0.5 + 0.7 * broad;
 	if (k != 4) {
 		col = mix(col, vec3(0.36, 0.30, 0.24), clamp(dust, 0.0, 0.6));
