@@ -120,7 +120,8 @@ func _grapple() -> void:
 	check(top > 15.0, "The whole chain can be wound up on the grapple (%.0f m/s)" % top)
 	belt.haul.release()
 	Input.action_release(&"pile")
-	await ticks(150)
+	# Up to a second and a half until it swings past the aim, then 30 m to go.
+	await ticks(210)
 	check(k.dead or k.living().size() < 7, "Thrown at a wall, kites die (%d of 7 left)" % (0 if k.dead else k.living().size()))
 	check(is_instance_valid(wall_), "The wall is still there")
 	await done()
