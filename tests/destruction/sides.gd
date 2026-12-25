@@ -58,7 +58,9 @@ func run() -> void:
 				all += 1
 				if ms > 16.0: slow += 1
 				most = maxi(most, Wreck._awake)
-		for i in 60 * 11:
+		for i in 60 * 20:
+			if i > 60 * 8 and Wreck._awake < 12:
+				break
 			var t := Time.get_ticks_usec()
 			await get_tree().physics_frame
 			var ms := (Time.get_ticks_usec() - t) / 1000.0
