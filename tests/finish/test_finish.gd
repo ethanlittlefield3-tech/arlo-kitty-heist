@@ -60,6 +60,10 @@ func from_each_side() -> void:
 			continue
 		check(last[0].by == exo and r.get_meta(&"way", &"") == &"finish", "and he gets the credit, as a way of its own")
 		await until(func() -> bool: return not moves.busy(), 30)
+		if side[0] == "above":
+			check(exo.velocity.y > 7.0, "He jumps off what is left (%.1f m/s up)" % exo.velocity.y)
+		if side[0] == "front":
+			check(exo.velocity.z > 2.0, "It throws him a step back (%.1f m/s)" % exo.velocity.z)
 		await ticks(3)
 		check(not moves.busy(), "and his hands are free")
 	check(ways.size() == 3, "Three sides, three ways (%s)" % ", ".join(ways.keys()))

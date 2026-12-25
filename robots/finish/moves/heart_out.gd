@@ -114,4 +114,4 @@ func _loose_heart() -> RigidBody3D:
 
 func _fall() -> void:
 	kill(Seen.at(robot.core) * _back, (-_to - Vector3.UP * 0.1).normalized(), 2500.0)
-	exo.velocity = _to * 2.0
+	leave(_to * 2.0)

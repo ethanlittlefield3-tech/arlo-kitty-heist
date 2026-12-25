@@ -113,3 +113,18 @@ func take_leftdoor(f: Node) -> void:
 
 func take_vandoor(f: Node) -> void:
 	_piece(f, &"van", &"door_r")
+
+## The Landlord on its knees, its heart open, and he stands on its deck.
+func take_landlord(f: Node) -> void:
+	var r := load("res://robots/landlord/landlord.tscn").instantiate() as Landlord
+	f.lead = 2.6
+	f.exo.position = Vector3(3.6, 13.0, 0.9)
+	f.yard.add_child(r)
+	f.at(-2.5, func() -> void:
+		r.kneel()
+		r.hull = r.max_hull * 0.12)
+	f.at(-0.7, func() -> void:
+		f.exo.global_position = r.core.global_transform * Vector3(4.2, 1.15, 0.9)
+		f.exo.velocity = Vector3.ZERO)
+	f.at(-0.1, func() -> void: f.look(r.heart.global_transform * Vector3(0, 1.0, 0)))
+	f.press(&"pile", 0.0, 0.05)

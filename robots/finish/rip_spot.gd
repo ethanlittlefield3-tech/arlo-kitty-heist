@@ -139,6 +139,11 @@ func velocity() -> Vector3:
 	return (on as RobotPart).robot.velocity()
 
 
+## What flies this fast is for the palm, not for the hand that tears.
+func too_fast() -> bool:
+	return velocity().length() > 16.0
+
+
 ## A hand has closed on it: it cannot get away now.
 func grab() -> void:
 	(on as RobotPart).robot.stun(0.75)
