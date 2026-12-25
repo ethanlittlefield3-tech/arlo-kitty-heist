@@ -19,7 +19,9 @@ const LETTERS := {
 static func width(text: String, h: float, wide := 1.0) -> float: return (text.length() * 5.6 - 1.6) * h / 6.0 * wide
 
 ## Text in the x-y plane, front towards +z, centred on `at`. `thick`: stroke in letter heights; `deep`: how far it stands out.
-static func write(m: CityMesher, text: String, at: Vector3, h: float, thick := 0.16, deep := 0.0, wide := 1.0) -> void:
+## `edge` paints the sides and gives it a back, for letters that stand free.
+static func write(m: CityMesher, text: String, at: Vector3, h: float, thick := 0.16, deep := 0.0, wide := 1.0, edge := Color(0, 0, 0, 0)) -> void:
+	var front := [m._layer, m._col, m._glow]
 	var u := h / 6.0; var x0 := at.x - width(text, h, wide) / 2; var t := thick * h / 2
 	for ch in text.to_upper():
 		for l in LETTERS.get(ch, []):
@@ -29,7 +31,9 @@ static func write(m: CityMesher, text: String, at: Vector3, h: float, thick := 0
 			m.quad(q[0], q[1], q[2], q[3])
 			if deep > 0.0:
 				var k := Vector3(0, 0, -deep)
+				if edge.a > 0.0: m.mat(&"metal", edge); m.quad(q[1] + k, q[0] + k, q[3] + k, q[2] + k)
 				for i in 4: m.quad(q[(i + 1) % 4], q[i], q[i] + k, q[(i + 1) % 4] + k)
+				m._layer = front[0]; m._col = front[1]; m._glow = front[2]
 		x0 += 5.6 * u * wide
 
 static func _rect(m: CityMesher, x0: float, y0: float, x1: float, y1: float, z: float) -> void:

@@ -37,7 +37,7 @@ func _line_in_one_storey() -> void:
 	await ticks(90)
 	check(belt.tether.links.size() == 1, "A line between two pillars of one storey holds (%d)" % belt.tether.links.size())
 	var r := (load("res://tests/gadgets/bench_robot.gd") as GDScript).new() as Robot
-	r.position = Vector3(0, 0.1, -11.0)
+	r.position = Vector3(3.5, 0.1, -11.0)
 	place.add_child(r)
 	await ticks(20)
 	r.set(&"walk", Vector3(0, 0, -5.0))
