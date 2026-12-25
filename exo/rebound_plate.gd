@@ -103,6 +103,10 @@ func eat(h: Hit, dir: Vector3) -> bool:
 	exo.plate_stored.emit(level())
 	Fx.play(&"plate_catch", at, clampf(hard * (1.6 if perfect else 1.0), 0.3, 2.5), -dir)
 	if perfect:
+		# Its own blow throws it out of step: the moment for the pile.
+		var who := Phys.robot_of(h.by)
+		if who and who.has_method(&"open_up"):
+			who.call(&"open_up", 1.6, &"guard")
 		exo.pile.gift = exo.tune.gift
 		exo.pile_stage.emit(3)
 		Game.slowmo(0.35, 0.16)
