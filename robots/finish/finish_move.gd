@@ -14,6 +14,8 @@ var t := 0.0
 var long := 0.8                    ## seconds until the hands are free
 var over := false
 
+const REACH := 0.09                ## seconds a hand takes to get to its first key
+
 var _keys := {}                    ## track -> array of [time, value or Callable]
 var _beats: Array[Array] = []      ## [time, Callable], in order
 var _next := 0
@@ -29,7 +31,7 @@ func _write() -> void:
 
 
 ## A key on a track: `eye` (Vector3), `look` (Vector3), `left` and `right` (Transform3D),
-## `grip` (0 open, 1 closed), or what a move makes up for itself.
+## `grip` (0 open, 1 closed), or what a move makes up for itself. A key of null lets go of the track.
 func key(track: StringName, when: float, what: Variant) -> void:
 	if not _keys.has(track):
 		_keys[track] = []
@@ -41,22 +43,22 @@ func beat(when: float, what: Callable) -> void:
 
 
 ## The value of a track right now, eased from key to key; null when it has none.
-func now(track: StringName) -> Variant:
+func now(track: StringName, clock := t) -> Variant:
 	var list: Array = _keys.get(track, [])
-	if list.is_empty() or t < float(list[0][0]) - 0.0001 and list[0][0] > 0.0:
+	if list.is_empty() or clock < float(list[0][0]) - 0.0001 and list[0][0] > 0.0:
 		return null
 	var a: Array = list[0]
 	var b: Array = list[-1]
 	for k: Array in list:
-		if k[0] <= t:
+		if k[0] <= clock:
 			a = k
 		else:
 			b = k
 			break
 	var from: Variant = _of(a[1])
-	if b[0] <= a[0]:
+	if from == null or b[0] <= a[0] or b[1] == null:
 		return from
-	var k01 := smoothstep(0.0, 1.0, clampf((t - float(a[0])) / (float(b[0]) - float(a[0])), 0.0, 1.0))
+	var k01 := smoothstep(0.0, 1.0, clampf((clock - float(a[0])) / (float(b[0]) - float(a[0])), 0.0, 1.0))
 	var to: Variant = _of(b[1])
 	if from is Transform3D:
 		return (from as Transform3D).interpolate_with(to, k01)
@@ -70,20 +72,12 @@ static func _of(v: Variant) -> Variant:
 ## A place on a part, in the world; follows it.
 func on(part: RobotPart, local: Vector3) -> Callable:
 	return func() -> Vector3:
-		return part.global_transform * local if is_instance_valid(part) else robot.center()
-
-
-## A hand laid on a place: the fingers point along `ahead`, the back of the hand towards `back`.
-static func hand(at: Vector3, ahead: Vector3, back := Vector3.UP) -> Transform3D:
-	if absf(ahead.normalized().dot(back.normalized())) > 0.98:
-		back = Vector3.RIGHT if absf(ahead.normalized().x) < 0.9 else Vector3.UP
-	return Transform3D(Basis.looking_at(ahead, back), at)
+		return Seen.at(part) * local if is_instance_valid(part) else robot.center()
 
 
 ## The pile strikes: the picture, the sound, the jolt. What it does to the robot says the move.
 func stroke(at: Vector3, dir: Vector3, power: float) -> void:
-	if exo.arms.has_method(&"strike"):
-		exo.arms.call(&"strike", 0.62)
+	exo.arms.strike(0.75 + 0.6 * power, 0.4 + 0.6 * power)
 	Fx.play(&"driver_fire", at - dir * 0.8, 0.6 + power, dir)
 	Fx.play(&"driver_hit", at, 0.7 + power, -dir)
 	Fx.play(&"robot_weak_hit", at, 0.8 + power, -dir)
@@ -144,7 +138,6 @@ func step(dt: float) -> bool:
 	_bend(dt)
 	puppet.step(dt)
 	_lead_body(dt)
-	_lead_hands()
 	if t >= long:
 		stop()
 		return false
@@ -166,14 +159,18 @@ func _lead_body(dt: float) -> void:
 		Steer.toward(exo, look, dt)
 
 
-func _lead_hands() -> void:
-	var grip: Variant = now(&"grip")
-	var l: Variant = now(&"left")
-	if l != null and exo.arms.has_method(&"lead_l"):
-		exo.arms.call(&"lead_l", l, 1.0, grip if grip != null else 1.0, false)
-	var r: Variant = now(&"right")
-	if r != null and exo.arms.has_method(&"lead_r"):
-		exo.arms.call(&"lead_r", r, 1.0, 1.0, false)
+## Every frame: both hands to where the keys say. They reach out, they are not there at once.
+func lead_hands() -> void:
+	if over or not is_instance_valid(robot):
+		return
+	var clock := t - (1.0 - Engine.get_physics_interpolation_fraction()) / Engine.physics_ticks_per_second
+	var grip: Variant = now(&"grip", clock)
+	var l: Variant = now(&"left", clock)
+	if l != null:
+		exo.arms.lead_l(l, smoothstep(0.0, REACH, clock), grip if grip != null else 1.0, false)
+	var r: Variant = now(&"right", clock)
+	if r != null:
+		exo.arms.lead_r(r, smoothstep(0.0, REACH, clock - float(_keys[&"right"][0][0])), 1.0, false)
 
 
 ## Everything back in its place. Safe to call at any time.

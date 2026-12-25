@@ -27,6 +27,8 @@ var box_rid: Array[RID] = []
 var bounds := AABB()           ## Of the boxes, in the piece's space.
 var cut := Vector3i.ONE
 var seen := 0.0
+var shade: Array[Transform3D] = []           ## The blocks the sun sees of it (CityShade).
+var casts := true                            ## Or it casts with its own mesh.
 
 var n := 1                                   ## Number of chunks (1: it never breaks up).
 var mid := PackedVector3Array()              ## Middle of each chunk, in the piece's space.
@@ -56,6 +58,12 @@ static func from_kit(piece: Object) -> WreckPiece:
 	var s: Variant = piece.get(&"seen")
 	w.seen = float(s) if s != null else 0.0
 	w.box_size = piece.get(&"box_size")
+	var sun: Variant = piece.get(&"shadow")
+	if sun != null:
+		w.casts = sun == &"own"
+		if sun == &"box":
+			for t: Transform3D in piece.get(&"shade"):
+				w.shade.append(t)
 	for t: Transform3D in piece.get(&"box_xf"):
 		w.box_xf.append(t)
 	w._seed = absi(hash(w.id)) % 100000 + 1
@@ -72,13 +80,18 @@ static func from_kit(piece: Object) -> WreckPiece:
 		w.box_rid.append(r)
 	return w
 
-## Reads the mesh (main thread only: it may have to come back from the graphics card).
+## Takes the mesh's points (main thread only). A mesh that brings them along (meta `surfaces`: an
+## Array with the arrays of each surface) need not be asked: asking makes the picture wait until
+## the graphics card has sent them back.
 func read() -> void:
 	if mesh == null:
 		return
+	var had: Array = mesh.get_meta(&"surfaces", [])
 	for s in mesh.get_surface_count():
-		_surf.append(mesh.surface_get_arrays(s))
+		_surf.append(had[s] if s < had.size() else mesh.surface_get_arrays(s))
 		_mats.append(mesh.surface_get_material(s))
+	if not had.is_empty():
+		mesh.remove_meta(&"surfaces")
 
 ## Does the cutting. Safe to run on a worker thread after `read()`.
 func cut_up() -> void:
