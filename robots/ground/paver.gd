@@ -302,6 +302,8 @@ func _begin(what: int) -> void:
 	t = 0.0
 	power = 4.0
 	parked = what in [WAVE, DAZED, JAM, SET]
+	if what in [PROWL, DAZED, JAM, SET]:
+		attack_over()
 	acted.emit(NAMES[what])
 
 
@@ -363,13 +365,13 @@ func _prowl(dt: float) -> void:
 	var same_floor := absf(high) < 7.0
 	if high > 5.0 and has(&"drum"):
 		_bring_down(to, dt)
-	elif d < 12.0 and absf(b) < 0.7 and _wave_wait < 3.0:
+	elif d < 12.0 and absf(b) < 0.7 and _wave_wait < 3.0 and may_attack(d < 8.0):
 		_begin(WAVE)
-	elif _charge_wait <= 0.0 and d > 13.0 and d < 48.0 and absf(b) < 0.5 and has(&"drum") and _sees(to):
+	elif _charge_wait <= 0.0 and d > 13.0 and d < 48.0 and absf(b) < 0.5 and has(&"drum") and _sees(to) and may_attack():
 		_begin(CHARGE)
-	elif _lay_wait <= 0.0 and d > 7.0 and d < 34.0 and same_floor and has(&"mould") and not _under_a_roof(0.0) and _room_for_ring(to):
+	elif _lay_wait <= 0.0 and d > 7.0 and d < 34.0 and same_floor and has(&"mould") and not _under_a_roof(0.0) and _room_for_ring(to) and may_attack():
 		_begin_lay(to)
-	elif _wave_wait <= 0.0 and d < 30.0 and absf(b) < 0.25 and has(&"drum") and _sees(to):
+	elif _wave_wait <= 0.0 and d < 30.0 and absf(b) < 0.25 and has(&"drum") and _sees(to) and may_attack():
 		_begin(WAVE)
 	elif d > 11.0:
 		drive_to(to, HURRY if d > 32.0 else WALK, dt)
@@ -388,7 +390,7 @@ func _crawl(to: Vector3, dt: float) -> void:
 		_dig = randf_range(4.0, 5.5)
 		_drop(1.8)
 		return
-	if _wave_wait <= 0.0 and absf(b) < 0.4 and far(to) < 30.0 and has(&"drum") and _sees(to):
+	if _wave_wait <= 0.0 and absf(b) < 0.4 and far(to) < 30.0 and has(&"drum") and _sees(to) and may_attack(far(to) < 8.0):
 		_begin(WAVE)
 		return
 	stop()

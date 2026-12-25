@@ -41,6 +41,10 @@ static func done(robot: Node) -> void:
 	_turns.erase(robot)
 
 
+static func has(robot: Node) -> bool:
+	return _turns.has(robot)
+
+
 ## How many are at it now.
 static func busy() -> int:
 	_tidy(Engine.get_physics_frames())

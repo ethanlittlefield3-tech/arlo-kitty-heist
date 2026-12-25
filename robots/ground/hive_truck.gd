@@ -266,6 +266,8 @@ func _begin(what: int) -> void:
 	_burnout = 0.0
 	_step_to(BRAKES)
 	parked = what in [UNLOAD, DAZED, JAM]
+	if what not in [RAM, SWING]:
+		attack_over()
 	if what != JAM:
 		swell = 0.0
 	else:
@@ -337,7 +339,7 @@ func _roam(dt: float) -> void:
 	if _unload_wait <= 0.0 and d > 9.0 and d < 46.0 and _to_let_out() > 0 and door_held() != &"wall" and absf(pace_now) < 10.0 and _tail_room():
 		_begin(UNLOAD)
 		return
-	if _ram_wait <= 0.0 and level and d > 12.0 and d < 44.0 and has(&"plow") and absf(b) < 0.3 and _sees(to):
+	if _ram_wait <= 0.0 and level and d > 12.0 and d < 44.0 and has(&"plow") and absf(b) < 0.3 and _sees(to) and may_attack():
 		_begin(RAM)
 		return
 	# It brings its nose round for that when it is far enough off.
@@ -350,7 +352,7 @@ func _roam(dt: float) -> void:
 		handbrake = false
 		_mind_being_stuck(dt)
 		return
-	if level and d < 8.0 and absf(pace_now) > 6.0 and absf(b) > 0.8 and absf(b) < 2.3:
+	if level and d < 8.0 and absf(pace_now) > 6.0 and absf(b) > 0.8 and absf(b) < 2.3 and may_attack(true):
 		_begin(SWING)
 		return
 	_goal_left -= dt

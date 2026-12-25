@@ -429,8 +429,9 @@ func can_act() -> bool:
 
 ## Ask this right before an attack begins: two robots at most attack at the same moment, on the ground
 ## and in the air together (`RobotTurns`). False: keep moving, and ask again. Not while it stands open.
-func may_attack() -> bool:
-	return not is_open() and RobotTurns.ask(self)
+## `close`: somebody has walked right up to it, and gets an answer whoever else is at it.
+func may_attack(close := false) -> bool:
+	return not is_open() and (RobotTurns.ask(self) or close)
 
 
 ## The attack is over, or came to nothing: the next one may.

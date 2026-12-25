@@ -251,6 +251,7 @@ func _begin(what: int) -> void:
 
 ## Back to walking, whatever it was doing.
 func _stroll(rest_ := 1.5) -> void:
+	attack_over()
 	if doing == CHARGE or doing == WIND:
 		_charge_wait = randf_range(7.0, 10.0)
 	doing = WALK
@@ -335,26 +336,28 @@ func _choose(to: Vector3, d: float, high: float) -> bool:
 	var b := absf(bearing(to))
 	if high > 4.5:
 		if _prey.is_finite() and _charge_wait <= 3.0 and far(_prey) > 8.0 and far(_prey) < 30.0 and absf(bearing(_prey)) < 0.3:
-			_begin(WIND)
-			return true
+			return _go_for(WIND)
 		if _shell_wait <= 0.0 and d < 60.0 and b < 0.7 and _sky_over_it():
-			_begin(SHELL)
-			return true
+			return _go_for(SHELL)
 		return false
 	if d < 5.8 and b < 0.8:
-		_begin(SLAM if _slam_wait <= 0.0 else BASH)
-		return true
+		return _go_for(SLAM if _slam_wait <= 0.0 else BASH, true)
 	if _slam_wait <= 0.0 and d < 9.5 and b < 0.7:
-		_begin(SLAM)
-		return true
+		return _go_for(SLAM)
 	if _charge_wait <= 0.0 and d > 8.0 and d < 38.0 and b < 0.3:
 		_prey = Vector3.INF
-		_begin(WIND)
-		return true
+		return _go_for(WIND)
 	if _shell_wait <= 0.0 and d > 14.0 and d < 65.0 and b < 0.7 and _sky_over_it():
-		_begin(SHELL)
-		return true
+		return _go_for(SHELL)
 	return false
+
+
+## Begins it, if it is its turn.
+func _go_for(what: int, close := false) -> bool:
+	if not may_attack(close):
+		return false
+	_begin(what)
+	return true
 
 
 ## The shield goes first: it walks the way it looks, and stands still while it turns round.
