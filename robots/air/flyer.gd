@@ -33,6 +33,9 @@ var steers_itself := false
 var control := 1.0
 ## It can see the player. Looked up a few times a second.
 var sight := false
+## Seconds that it stays where it is while it is out cold, instead of sinking to the street: free
+## play's robots that are asleep.
+var dozes := 0.0
 ## What the brain wants: metres a second, and the way its front should point.
 var want_vel := Vector3.ZERO
 var want_dir := Vector3.FORWARD
@@ -213,12 +216,18 @@ func _move(dt: float) -> void:
 		control = move_toward(control, 0.0 if is_hauled else 1.0, dt * (9.0 if is_hauled else 1.0))
 		flung = is_hauled or control < 0.6
 	var want := want_vel * react.pace
+	dozes = maxf(dozes - dt, 0.0)
 	if stun_left > 0.0 and not is_hauled:
-		want = _reel()
+		want = _reel() if out_cold() else Vector3.ZERO
 	var a := (want - core.linear_velocity) * gain
 	var flat := Vector3(a.x, 0.0, a.z).limit_length(agility)
 	_thrust(Vector3(flat.x, clampf(a.y, -climb, climb), flat.z), dt)
 	_turn(dt)
+
+
+## It cannot hold itself up there: stunned, and not just asleep.
+func out_cold() -> bool:
+	return stun_left > 0.0 and dozes <= 0.0
 
 
 ## Out cold it sinks until it nearly touches the street and staggers about there: low enough for
