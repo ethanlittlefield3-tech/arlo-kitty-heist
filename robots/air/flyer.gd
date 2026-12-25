@@ -144,6 +144,20 @@ func clear(a: Vector3, b: Vector3) -> bool:
 	return Phys.ray(self, a, b, Layers.WORLD).is_empty()
 
 
+## The same for its eyes: a pane of glass hides nobody, and the first shot takes it out.
+func sees(a: Vector3, b: Vector3) -> bool:
+	var from := a
+	for n in 6:
+		var r := Phys.ray(self, from, b, Layers.WORLD)
+		if r.is_empty():
+			return true
+		var w := r.collider as BreakBody
+		if w == null or w.house == null or int(r.shape) >= w.el.size() or w.house.role[w.el[r.shape] >> 6] != Breakable.GLASS:
+			return false
+		from = (r.position as Vector3) + (b - a).normalized() * 0.15
+	return false
+
+
 ## No house within `free` metres of a place: it can be there.
 func fits(at: Vector3, free: float) -> bool:
 	var q := _fly_ball(free)
@@ -187,7 +201,7 @@ func _physics_process(dt: float) -> void:
 		_fly_eye -= dt
 		if _fly_eye <= 0.0 and is_instance_valid(core):
 			_fly_eye = 0.15
-			sight = is_instance_valid(target) and clear(core.global_position, aim_point())
+			sight = is_instance_valid(target) and sees(core.global_position, aim_point())
 	super(dt)
 
 

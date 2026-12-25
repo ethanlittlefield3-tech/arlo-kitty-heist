@@ -297,9 +297,10 @@ def both(ob, axis="X"):
 
 def ring_of(ob, n, start=0.0):
     """n copies round the Z axis, joined."""
+    name = ob.name  # gone with the object
     obs = [copy(ob, rot=(0, 0, start + 360.0 * i / n)) for i in range(n)]
     drop(ob)
-    return join(obs, ob.name if ob.name in bpy.data.objects else "ring")
+    return join(obs, name)
 
 
 def drop(ob):
@@ -469,7 +470,9 @@ def finish(name, out_dir=None, size=1024, samples=24, ao=0.6, edge=0.025, bake=T
         ob.select_set(True)
         ob.data.color_attributes.active_color_index = 0
     bpy.ops.export_scene.gltf(filepath=os.path.join(out_dir, name + ".glb"), export_format="GLB", use_selection=True,
-                              export_apply=True, export_yup=True, export_vertex_color="ACTIVE",
+                              # By name and nothing else: "ACTIVE" puts a plain white one in front, and Godot reads only the first.
+                              export_vertex_color="NAME", export_vertex_color_name="Col", export_all_vertex_colors=False,
+                              export_apply=True, export_yup=True,
                               export_animations=False, export_materials="EXPORT", export_tangents=False)
     t = tris()
     print("EXPORTED", name, sum(t.values()), "tris", t)

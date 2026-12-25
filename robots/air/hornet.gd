@@ -452,6 +452,8 @@ func _pick_spot() -> void:
 		_side = -_side
 	_ring = randf_range(20.0, 27.0)
 	_high = randf_range(9.0, 15.0) if not limping() else randf_range(6.0, 8.0)
+	if not clear(p, p + Vector3.UP * 25.0) and _window(p, now):
+		return
 	var best := Vector3.INF
 	for k in 4:
 		var a := now + _side * randf_range(0.35, 0.75) * (1.0 + k * 0.5)
@@ -467,6 +469,18 @@ func _pick_spot() -> void:
 		if k == 1:
 			_side = -_side
 	_spot = best if best != Vector3.INF else p + Vector3(cos(now) * _ring, maxf(p.y + _high, 16.0) - p.y, sin(now) * _ring)
+
+
+## The player is under a roof: down to the windows, and in the one it sees them through.
+func _window(p: Vector3, now: float) -> bool:
+	for k in 14:
+		var a := now + _side * 0.32 * k * (1.0 if k % 2 == 0 else -1.0)
+		var r := randf_range(12.0, 26.0)
+		var at := Vector3(p.x + cos(a) * r, p.y + randf_range(0.2, 2.2), p.z + sin(a) * r)
+		if at.y > ground_at(at) + 2.6 and fits(at, reach + 0.8) and sees(at, p) and clear(core.global_position, at):
+			_spot = at
+			return true
+	return false
 
 
 ## A place the player does not see, not far off. INF when there is none.
