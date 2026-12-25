@@ -42,7 +42,7 @@ void sky() {
 	vec2 w = vec2(az * 3.0, y * 1.55);
 	float body = soft(w + 0.21) + 0.30 * soft(vec2(az * 9.0, y * 4.6) + 0.5) - 0.15;
 	float rise = smoothstep(0.02, 0.07, y) * (1.0 - smoothstep(0.10, 0.34, y));
-	float heap = smoothstep(0.50, 0.60, body * (0.55 + 0.62 * rise));
+	float heap = smoothstep(0.47, 0.68, body * (0.55 + 0.62 * rise));
 	float to_sun = sign(fract(az_sun - az + 0.5) - 0.5);
 	float body2 = soft(w + 0.21 + vec2(to_sun * 0.012, 0.016)) + 0.30 * soft(vec2(az * 9.0, y * 4.6) + 0.5 + vec2(to_sun * 0.036, 0.045)) - 0.15;
 	float edge = clamp((body - body2) * 6.0 + 0.42, 0.0, 1.0);

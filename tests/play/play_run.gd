@@ -60,7 +60,9 @@ func _ready() -> void:
 		finish()
 		return
 	numbers.load_ms = Time.get_ticks_msec() - t0
-	RenderingServer.render_loop_enabled = Game.headless or title == "tour"
+	if not Game.headless and RenderingServer.get_current_rendering_method() != "forward_plus":
+		note("the pictures are not drawn the way the game is (%s): install mesa-vulkan-drivers" % RenderingServer.get_current_rendering_method())
+	RenderingServer.render_loop_enabled = Game.headless
 	clock.clear()
 	time = 0.0
 	await play()
