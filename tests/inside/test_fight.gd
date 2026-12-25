@@ -216,6 +216,32 @@ func _acts() -> void:
 		if ins.body[jet]: far = maxf(far, ins.body[jet].global_position.distance_to(from))
 	check(far > 3.0, "A fire extinguisher that is hit flies about (%.1f m)" % far)
 	check(ins.body[jet] == null or (ins.body[jet].burn == 0.0 and ins.body[jet].get_child_count() <= kids), "and falls silent when it is empty")
+	# a loudspeaker, an arcade machine, a fuse box: each does its own thing to a robot beside it
+	var loud := await _broken_beside(&"speaker", 2.6)
+	check(loud.any(func(h: Hit) -> bool: return h.kind == Hit.BLAST and h.push > 1500.0 and h.stun >= 0.9), "A loudspeaker that breaks throws a robot back and stuns it (%d hits)" % loud.size())
+	for id: StringName in [&"arcade", &"fusebox"]:
+		var bites := await _broken_beside(id, 2.4)
+		check(bites.any(func(h: Hit) -> bool: return h.kind == Hit.SHOCK), "%s that breaks shocks a robot" % ("An arcade machine" if id == &"arcade" else "A fuse box"))
+	# the car wash: soap first, then current
+	var wash: Transform3D = CityFrame.made[&"garage"].p.xf
+	exo.respawn(Transform3D(Basis.IDENTITY, wash * Vector3(-4.0, 4.8, 9.0))); await ticks(10)
+	var bot: Robot = (load("res://robots/ground/paver.tscn") as PackedScene).instantiate(); bot.transform = wash * Transform3D(Basis.IDENTITY, Vector3(1.0, 4.7, 11.4)); place.add_child(bot); await ticks(2)
+	var drum := near_(&"garage", Vector3(0.7, 5.0, 8.6), [&"drum"])[0]
+	ins.give_body(drum).take_hit(Hit.make(Hit.PILE, 900.0, mid(drum), Vector3.FORWARD, exo)); await ticks(2)
+	check(bot.react.wet > 0.0, "A drum of soap makes the robot beside it wet")
+	bot.queue_free(); await ticks(2)
+
+## Breaks the first thing of a kind with a robot `off` metres in front of it. Answers what the robot took.
+func _broken_beside(id: StringName, off: float) -> Array[Hit]:
+	var i := -1
+	for j in ins._bits_from: if ins.kind[j].id == id and ins.state[j] != CityInside.GONE: i = j; break
+	var x := ins.at[i]; var foe: RigidBody3D = DUMMY.new(); place.add_child(foe); foe.freeze = true
+	foe.global_position = Vector3(x.origin.x, x.origin.y - (1.7 if ins.kind[i].hold == InsideKind.WALL else 0.0), x.origin.z) + x.basis.z * off
+	exo.respawn(Transform3D(Basis.IDENTITY, x.origin + x.basis.z * 9.0 + Vector3.UP * 0.3)); await ticks(3)
+	var took: Array[Hit] = []; foe.connect(&"hurt_taken", func(h: Hit) -> void: took.append(h))
+	ins.give_body(i).take_hit(Hit.make(Hit.PILE, 900.0, mid(i), Vector3.FORWARD, exo)); await ticks(4)
+	foe.queue_free(); await ticks(1)
+	return took
 
 func _settles() -> void:
 	await ticks(60 * 9)
