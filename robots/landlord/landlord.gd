@@ -687,6 +687,8 @@ func _land(l: LandlordLeg, power: float) -> void:
 	_step_no += 1
 	_bounce_v -= 0.75 * power
 	Fx.play(&"landlord_step", l.at, power)
+	if power <= 1.0:
+		LandlordMark.leave(Game.home(), l.at, 4.6, 6.0)
 	var box := Transform3D(Basis(Vector3.UP, l.yaw), l.at + Vector3.UP * 1.0)
 	_crush(Vector3(3.0, 2.6, 3.4), box, 500.0 * power, Vector3.DOWN * 12.0)
 	# Loose things that were not flattened are thrown out sideways.
