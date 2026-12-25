@@ -12,6 +12,8 @@ instance uniform float shake = 0.0;
 instance uniform float coil = 0.0;
 instance uniform float heat = 0.0;
 instance uniform float flow = 0.0;
+instance uniform vec3 flow_tint : source_color = vec3(1.0, 0.45, 0.12);
+instance uniform float fray = 0.0;
 
 uniform vec3 steel : source_color = vec3(0.16, 0.165, 0.18);
 uniform vec3 glow : source_color = vec3(1.0, 0.42, 0.1);
@@ -49,6 +51,9 @@ void vertex() {
 	// Never thinner than about a pixel, so a far cable does not flicker.
 	float dist = length(here - CAMERA_POSITION_WORLD);
 	float r = max(radius, dist * 0.00075);
+	// Worn through: thin in the middle, with strands standing off.
+	float worn = fray * exp(-pow((t - 0.5) * span / 0.35, 2.0));
+	r *= 1.0 - worn * 0.65 + worn * 0.9 * step(0.8, fract(sin(floor(UV.x * 6.0) * 41.7) * 437.5));
 	VERTEX = here + n * r;
 	NORMAL = n;
 }
@@ -61,5 +66,5 @@ void fragment() {
 	ALBEDO = steel * mix(0.45, 1.25, strand);
 	METALLIC = 0.75;
 	ROUGHNESS = 0.42;
-	EMISSION = glow * ((1.0 - strand) * (0.5 + heat * 5.0) + pulse * 5.0);
+	EMISSION = glow * (1.0 - strand) * (0.5 + heat * 5.0) + flow_tint * pulse * 5.0;
 }
