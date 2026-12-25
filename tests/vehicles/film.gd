@@ -7,6 +7,8 @@ extends Node3D
 ## --cam=side|front|back|top|low|eyes, or --cam=x,y,z with --look=x,y,z (from the robot, its own axes;
 ## --still leaves the camera where the robot was at time 0). --exo=x,y,z where the player stands,
 ## --run makes him run round it, --tour through the streets of the city. --size=640x360 --cols=4 --hull=300.
+## --city --real --stand: the real exo stands still and takes it. Tells every hit and when it goes down.
+## --seed=3 plays the same again.
 
 const CAMS := {
 	&"side": [Vector3(15, 4.5, -3), Vector3(0, 1.4, -1)],
@@ -28,6 +30,8 @@ var _far := 0.0
 
 func _ready() -> void:
 	a = Game.args
+	if a.has("seed"):
+		seed(int(a.seed))
 	if a.has("city"):
 		add_child((load("res://city/city.tscn") as PackedScene).instantiate())
 		exo = (load("res://exo/exo.tscn") as PackedScene).instantiate() if a.has("real") else (load("res://core/standins/dummy_exo.gd") as GDScript).new()
@@ -45,7 +49,14 @@ func _ready() -> void:
 		stand = _v(a.exo)
 	exo.global_position = stand
 	if &"no_harm" in exo:
-		exo.set(&"no_harm", true)
+		exo.set(&"no_harm", not a.has("stand"))
+	if a.has("stand"):
+		exo.connect(&"hurt", func(h: Hit) -> void:
+			_took += 1
+			print("          %5.2f takes %3.0f %s while it does %s, %.0f left" % [clock, h.amount, h.kind, bot.call(&"act_name") if is_instance_valid(bot) else &"-", exo.get(&"hull")]))
+		exo.connect(&"died", func() -> void:
+			print("DOWN after %.1f s and %d hits" % [clock, _took])
+			_took = -1)
 	var from := stand + Vector3(0, 0, -30)
 	if a.has("city"):
 		from = (Game.city.call(&"spawn_point", StringName(str(a.get("from_point", "ground_1")))) as Transform3D).origin
@@ -86,6 +97,7 @@ func _physics_process(dt: float) -> void:
 		exo.global_position = Vector3(mid.x + cos(t) * 9.0, exo.global_position.y, mid.z + sin(t) * 9.0)
 	if a.has("tour"):
 		_walk(dt)
+	_mind_held()
 	if was < 0.0 and clock >= 0.0 and is_instance_valid(bot):
 		_at0 = Transform3D(Basis(Vector3.UP, bot.core.global_rotation.y), bot.core.global_position)
 		if a.has("do"):
@@ -96,6 +108,7 @@ var _stop := 0
 var _legs := PackedVector3Array()
 var _held := 0
 var _ticks := 0
+var _took := 0
 
 ## From one place of the city to the next, at 7 m/s.
 func _walk(dt: float) -> void:
@@ -117,7 +130,10 @@ func _walk(dt: float) -> void:
 	exo.global_position.y = (r.position as Vector3).y if not r.is_empty() else p.y
 	if &"velocity" in exo:
 		exo.set(&"velocity", Vector3.ZERO)
-	# How much of its time it stands there although it wants to go.
+
+
+## How much of its time it stands there although it wants to go.
+func _mind_held() -> void:
 	if is_instance_valid(bot) and not bot.dead and bot.stun_left <= 0.0 and not bot.parked:
 		_ticks += 1
 		if absf(bot.gas) > 1.0 and absf(bot.pace_now) < 0.5 or bot.react.busy:
@@ -174,12 +190,12 @@ func _tell() -> void:
 	for i in int(float(a.get("secs", "60")) * 60.0):
 		await get_tree().physics_frame
 		if i % int(a.get("each", "60")) == 0:
-			if not is_instance_valid(bot) or bot.dead:
+			if not is_instance_valid(bot) or bot.dead or _took < 0:
 				print("gone")
 				break
 			var p := bot.core.global_position
 			print("%6.1f %-8s at %6.1f %5.1f %6.1f  %4.1f m/s  turn %5.2f  far %5.1f  hull %4.0f  stun %.1f  feet %d  up %.2f  press %.1f stuck %.1f %s" % [clock, bot.call(&"act_name"), p.x, p.y, p.z, bot.pace_now, bot.wheel, bot.far(exo.global_position), bot.hull, bot.stun_left, bot.stands_on, bot.core.global_basis.y.y, bot.react.pressed(), bot._stuck, bot.react.with])
-	if a.has("tour"):
+	if a.has("tour") or a.has("stand"):
 		print("held up %.0f%% of the time, loose %d, slabs %s" % [100.0 * _held / maxf(_ticks, 1.0), Wreck.live.size(), bot.get(&"walls").slabs.size() if is_instance_valid(bot) and bot.get(&"walls") else 0])
 
 

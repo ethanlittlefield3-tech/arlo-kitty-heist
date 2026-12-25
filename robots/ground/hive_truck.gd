@@ -28,6 +28,7 @@ const AT := {
 const WHEEL_R := 0.78
 const AXLES: Array[float] = [-3.3, 1.5, 3.3]
 const RAMP := 2.39                    ## Radians the door falls: its edge lies on the street then.
+const DOOR := Vector2(1.2, 2.35)      ## Half its width, and its length.
 const CRUISE := 12.0
 const FAST := 17.0
 const MOST := 5                       ## Crawlers of its own that run about at once.
@@ -62,7 +63,6 @@ var _side := 1.0
 var _goal := Vector3.INF
 var _goal_left := 0.0
 var _lines_up := 0.0
-var _hit_wait := 0.0
 var _fell_to := 0.0
 var _was_fast := 0.0
 var _nest_hurt := 99.0
@@ -284,6 +284,8 @@ func _calm_down() -> void:
 	_door_to = 0.0
 	_door_speed = 1.0
 	_goal_left = 0.0
+	if doing == DAZED:
+		_from_the_wall()
 	_begin(ROAM)
 
 
@@ -324,6 +326,9 @@ func _roam(dt: float) -> void:
 		if _unload_wait <= 0.0 and _to_let_out() > 0:
 			_begin(UNLOAD)
 		return
+	if _backs > 0.0:
+		drive_to(to, CRUISE, dt)
+		return
 	if _unload_wait <= 0.0 and d > 9.0 and d < 46.0 and _to_let_out() > 0 and door_held() != &"wall" and absf(pace_now) < 10.0 and _tail_room():
 		_begin(UNLOAD)
 		return
@@ -362,10 +367,10 @@ func _pick_goal(to: Vector3) -> void:
 	var best := INF
 	for i in 12:
 		var a := randf() * TAU
-		var p := to + Vector3(cos(a), 0, sin(a)) * randf_range(20.0, 38.0)
+		var p := to + Vector3(cos(a), 0, sin(a)) * randf_range(20.0, 32.0)
 		if not map.is_open(p):
 			continue
-		var s := absf(bearing(p)) * 8.0 + absf(far(p) - 34.0) * 0.5 + randf() * 8.0
+		var s := absf(bearing(p)) * 8.0 + absf(far(p) - 28.0) * 0.5 + randf() * 8.0
 		if map.clear(p, to):
 			s -= 14.0
 		if s < best:
@@ -407,8 +412,8 @@ func _ram(_dt: float) -> void:
 		_crash()
 		return
 	var past := absf(b) > 1.4 and t > 1.2
-	if t > 3.8 or past or (t > 2.2 and pace_now < 2.0):
-		_ram_wait = randf_range(5.0, 8.0)
+	if t > 6.0 or past or (t > 2.2 and pace_now < 2.0):
+		_ram_wait = randf_range(3.5, 5.5)
 		if past and far(to) < 9.0 and pace_now > 7.0:
 			_begin(SWING)
 		elif past and _to_let_out() > 0 and _unload_wait < 6.0:
@@ -479,8 +484,8 @@ func _topple(side: float) -> void:
 	_fell_to = 0.0
 
 
-func _on_stunned(_seconds: float) -> void:
-	if doing in [RAM, SWING, UNLOAD]:
+func _on_stunned(seconds: float) -> void:
+	if doing in [RAM, SWING, UNLOAD] and seconds >= SHRUGS:
 		_unload_wait = maxf(_unload_wait, 3.0)
 		_begin(DAZED)
 
@@ -604,7 +609,7 @@ func _slap() -> void:
 			continue
 		var dir := (back + Vector3.UP * 0.5).normalized()
 		if b.is_in_group(&"player"):
-			Hit.deal(b, Hit.make(Hit.SLAM, 14.0, b.global_position, dir, self, part(&"door"), 3600.0))
+			strike(b, 16.0, b.global_position, dir, 3600.0, part(&"door"))
 		elif Phys.movable(b) and b is RigidBody3D:
 			GadgetKit.shove(b, dir * minf(6.0, 4000.0 / maxf(Phys.mass(b), 1.0)))
 
@@ -725,8 +730,7 @@ func _on_part_off(p: RobotPart) -> void:
 
 
 ## The plow throws up what it meets; a wheel or a flank at speed hurts too.
-func _run_over(dt: float) -> void:
-	_hit_wait -= dt
+func _run_over() -> void:
 	if pace_now < 5.0 or _n % 2 == 1:
 		return
 	var s := BoxShape3D.new()
@@ -747,10 +751,13 @@ func _run_over(dt: float) -> void:
 		var aside := core.global_basis.x * signf((core.global_transform.affine_inverse() * b.global_position).x + 0.01)
 		if b.is_in_group(&"player"):
 			# Who flies in over its nose is not under it.
-			if _hit_wait <= 0.0 and b.global_position.y < q.transform.origin.y - 0.2:
-				_hit_wait = 1.0
-				Hit.deal(b, Hit.make(Hit.SLAM, 6.0 + pace_now * 1.5, b.global_position, (way + Vector3.UP * 0.6 + aside * 0.4).normalized(), self, part(&"plow") if has(&"plow") else core, 450.0 * (6.0 + pace_now * 0.7)))
-				Fx.play(&"robot_step", b.global_position, 1.6, -way)
+			if b.global_position.y < q.transform.origin.y - 0.2:
+				# A ram is seen coming: that one is meant to hurt. Brushed by one that only drives past: less.
+				var points := remap(clampf(pace_now, 6.0, FAST), 6.0, FAST, 18.0, 38.0) if doing == RAM else clampf(6.0 + pace_now, 11.0, 18.0)
+				if strike(b, points, b.global_position, (way + Vector3.UP * 0.6 + aside * 0.4).normalized(), 450.0 * (6.0 + pace_now * 0.7), part(&"plow") if has(&"plow") else core):
+					Fx.play(&"robot_step", b.global_position, 1.6, -way)
+					if doing == RAM:
+						_hit_wait = ONE_RUN
 		elif bot and Phys.mass(b) < 4000.0:
 			Hit.deal(b, Hit.make(Hit.CRUSH, 20.0 + pace_now * 5.0, b.global_position, (way + Vector3.UP * 0.5 + aside * 0.6).normalized(), self, self, Phys.mass(b) * 8.0, 1.0))
 		elif b is BigCar:
@@ -772,9 +779,8 @@ func _sweep() -> void:
 	if signf(l.x) != side:
 		return
 	var goes := core.global_basis.x * side
-	_hit_wait = 1.0
 	var v := absf(core.angular_velocity.y) * l.z
-	Hit.deal(target, Hit.make(Hit.SLAM, 8.0 + v * 2.0, target.global_position + Vector3.UP, (goes + Vector3.UP * 0.45).normalized(), self, core, 450.0 * (4.0 + v)))
+	strike(target, clampf(8.0 + v * 2.0, 12.0, 20.0), target.global_position + Vector3.UP, (goes + Vector3.UP * 0.45).normalized(), 450.0 * (4.0 + v), core)
 	Fx.play(&"robot_step", target.global_position + Vector3.UP, 1.4, goes)
 
 
@@ -810,7 +816,7 @@ func _move(dt: float) -> void:
 	for f in feet:
 		f.radius = WHEEL_R + 0.12 * jacks
 	super(dt)
-	_run_over(dt)
+	_run_over()
 	_sweep()
 
 
@@ -850,7 +856,7 @@ func _pose(dt: float) -> void:
 		box.set_instance_shader_parameter(&"swell", maxf(swell, 0.07 + 0.05 * sin(Engine.get_physics_frames() * 0.03)))
 		box.set_instance_shader_parameter(&"heat", smoothstep(0.25, 1.0, swell))
 		if has(&"door"):
-			part(&"door").goal = h.goal * Transform3D(Basis(Vector3.RIGHT, RAMP * _fall(door)), part(&"door").rest.origin)
+			part(&"door").goal = h.goal * Transform3D(Basis(Vector3.RIGHT, _door_turns(h.goal)), part(&"door").rest.origin)
 	for id: StringName in [&"jack_l", &"jack_r"]:
 		if has(id):
 			var j := part(id)
@@ -886,6 +892,18 @@ func _process(dt: float) -> void:
 	if not stalled and not dead and is_instance_valid(_fan):
 		_fan_at = fposmod(_fan_at + dt * (9.0 + absf(pace_now) + _burnout * 14.0), TAU)
 		_fan.set_instance_shader_parameter(&"turn", _fan_at)
+
+
+## Radians the door hangs down. It stops where its lower corner meets the street, also when the truck
+## sags on its springs or leans over.
+func _door_turns(box: Transform3D) -> float:
+	var a := RAMP * _fall(door)
+	if door < 0.6 or feet[4].at == Vector3.ZERO:
+		return a
+	var b := box.basis
+	var hinge := box * part(&"door").rest.origin
+	var high := hinge.y - DOOR.x * absf(b.x.y) - (feet[4].at.y + feet[5].at.y) * 0.5
+	return clampf(atan2(b.z.y, b.y.y) + acos(clampf(-high / DOOR.y, -1.0, 1.0)), minf(a, 1.7), a)
 
 
 ## The door falls: slow at first, then all at once.
