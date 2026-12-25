@@ -7,6 +7,7 @@ extends Control
 ##   four corners round a thing  it can come to you
 ##   a wedge, solid or hollow    a blow reaches, or only a ram does; it shoots in with the blow
 ##   an arrow up                 there is something in your hand or on the hook: it will fly
+##   an arrow down into a bowl   and that goes down the open mouth you look at
 ##   four wedges round the point a robot at its end: finish it
 ##   a claw round a part         it can be torn off
 ##   three flames under it       the dashes that are left: for a second after each dash, and
@@ -26,11 +27,11 @@ const ENOUGH := 3              ## uses until a button is known
 const DASH_SHOWS := 1.0        ## seconds the flames stay after a dash or a press for one
 const BUTTON := {
 	&"go": &"grapple", &"bring": &"grapple", &"take": &"guard", Hands.TEAR: &"guard",
-	Hands.THROW: &"pile", Hands.FINISH: &"pile", Hands.HIT: &"pile", &"ram": &"pile", &"open": &"pile",
+	Hands.THROW: &"pile", &"into": &"pile", Hands.FINISH: &"pile", Hands.HIT: &"pile", &"ram": &"pile", &"open": &"pile",
 }
 const PRESS := {
 	&"go": KeyIcon.HOLD, &"bring": KeyIcon.HOLD, &"take": KeyIcon.HOLD, Hands.TEAR: KeyIcon.TAP,
-	Hands.THROW: KeyIcon.TAP, Hands.FINISH: KeyIcon.TAP, Hands.HIT: KeyIcon.TAP, &"ram": KeyIcon.LET_GO,
+	Hands.THROW: KeyIcon.TAP, &"into": KeyIcon.TAP, Hands.FINISH: KeyIcon.TAP, Hands.HIT: KeyIcon.TAP, &"ram": KeyIcon.LET_GO,
 	&"open": KeyIcon.HOLD,
 }
 
@@ -47,6 +48,7 @@ var _since := {}               ## sign -> seconds it has been there
 var _used := {}                ## sign -> times
 var _t := 0.0
 var _hook := Vector2.ZERO
+var _bowl := Vector2.ZERO      ## where the bowl was last, while it fades
 var _hook_r := 12.0
 var _snap := 0.0               ## the wedge shoots in when the blow goes off
 var _back := 0.0               ## how far the wedge is drawn back for the third punch, 0 to 1
@@ -82,6 +84,8 @@ func _take(exo: Node3D) -> void:
 	if not is_instance_valid(exo) or exo.get(&"hands") == null:
 		return
 	(exo.get(&"hands") as Hands).took.connect(func(_hand: StringName, job: StringName) -> void:
+		if job == Hands.THROW and (exo.get(&"hands") as Hands).mark.into:
+			count(&"into")
 		if job != Hands.HIT:
 			count(job))
 	exo.connect(&"pile_hit", func(h: Hit) -> void: count(&"open" if h.in_opening else Hands.HIT))
@@ -167,13 +171,15 @@ func _process(dt: float) -> void:
 	if m.left == &"take" and (m.hook != &"bring" or hook_out):
 		on[&"take"] = true
 	if m.right != &"":
-		on[m.right] = true
+		on[&"into" if m.into else m.right] = true
+	if m.into:
+		on.erase(&"go")
 	if open.big() > 0.3:
 		# Now only one thing counts, and nothing else is in its way.
 		for k: StringName in [&"go", &"bring", &"take"]:
 			on.erase(k)
 		on[&"open"] = true
-	for k: StringName in [&"go", &"bring", &"take", Hands.TEAR, Hands.THROW, Hands.FINISH, Hands.HIT, &"ram", &"open"]:
+	for k: StringName in [&"go", &"bring", &"take", Hands.TEAR, Hands.THROW, &"into", Hands.FINISH, Hands.HIT, &"ram", &"open"]:
 		var there: bool = on.has(k)
 		_show[k] = move_toward(float(_show.get(k, 0.0)), 1.0 if there else 0.0, real * (11.0 if there else 8.0))
 		_since[k] = float(_since.get(k, 0.0)) + real if there else 0.0
@@ -236,7 +242,7 @@ func _span(at: Vector3, metres: float) -> float:
 func button_for() -> StringName:
 	if quiet:
 		return &""
-	for k: StringName in [Hands.FINISH, &"open", Hands.TEAR, Hands.THROW, Hands.HIT, &"bring", &"take", &"go", &"ram"]:
+	for k: StringName in [Hands.FINISH, &"open", Hands.TEAR, &"into", Hands.THROW, Hands.HIT, &"bring", &"take", &"go", &"ram"]:
 		if not knows(k) and float(_since.get(k, 0.0)) >= (0.05 if k == &"open" else 0.3):
 			return k
 	return &""
@@ -289,6 +295,9 @@ func _draw() -> void:
 		var haul: Object = _exo.get(&"belt").get(&"haul") if is_instance_valid(_exo.get(&"belt")) else null
 		var fast := clampf(float(haul.get(&"speed")) / 34.0, 0.0, 1.0) if haul and haul.call(&"is_active") else 0.0
 		_arrow(c + Vector2(22.0 * u, 0.0), (10.0 + fast * 7.0) * u, HOT, a, u)
+	a = _much(&"into")
+	if a > 0.0:
+		_drop(_place((_exo.get(&"hands") as Hands).mark.right_at, c) if (_exo.get(&"hands") as Hands).mark.into else _bowl, a, u)
 	a = _much(Hands.FINISH)
 	if a > 0.0:
 		for i in 4:
@@ -392,6 +401,26 @@ func _arrow(c: Vector2, r: float, tint: Color, a: float, u: float) -> void:
 	draw_polyline(l, Color(INK, INK.a * a), 5.6 * u, true)
 	draw_line(stem[0], stem[1], Color(tint, a), 3.0 * u, true)
 	draw_polyline(l, Color(tint, a), 3.0 * u, true)
+
+
+## An arrow that drops into a bowl, over and over: what you hold goes in there.
+func _drop(c: Vector2, a: float, u: float) -> void:
+	_bowl = c
+	var r := 21.0 * u
+	var l := PackedVector2Array()
+	for i in 15:
+		l.append(c + Vector2.from_angle(lerpf(-0.12, PI + 0.12, i / 14.0)) * Vector2(r, r * 0.78))
+	draw_polyline(l, Color(INK, INK.a * a), 6.4 * u, true)
+	draw_polyline(l, Color(PAPER, a), 3.0 * u, true)
+	var k := fposmod(_t * 1.5, 1.0)
+	var falls := 1.0 - (1.0 - minf(k * 1.6, 1.0)) ** 2.0
+	var tip := c + Vector2(0.0, lerpf(-24.0, 6.0, falls)) * u
+	var there := a * clampf(k * 6.0, 0.0, 1.0) * clampf((1.0 - k) * 4.0, 0.0, 1.0)
+	var head := PackedVector2Array([tip + Vector2(-8.0, -8.0) * u, tip, tip + Vector2(8.0, -8.0) * u])
+	draw_line(tip, tip + Vector2(0.0, -21.0 * u), Color(INK, INK.a * there), 6.4 * u, true)
+	draw_polyline(head, Color(INK, INK.a * there), 6.4 * u, true)
+	draw_line(tip, tip + Vector2(0.0, -21.0 * u), Color(HOT, there), 3.6 * u, true)
+	draw_polyline(head, Color(HOT, there), 3.6 * u, true)
 
 
 func _claw(c: Vector2, r: float, a: float, u: float) -> void:

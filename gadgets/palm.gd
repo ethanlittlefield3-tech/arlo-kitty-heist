@@ -613,7 +613,7 @@ func _throw(h: Held) -> void:
 	# A rocket flies straight, a stone does not.
 	var heart := GadgetKit.heart(h.body) as RigidBody3D
 	var falls := heart.gravity_scale if heart and not h.shot else 0.0
-	var v := GadgetKit.throw_at(exo, from, fast, skip, GadgetKit.gravity() * falls) + ve * 0.25
+	var v := GadgetKit.throw_at(exo, from, fast, skip, GadgetKit.gravity() * falls, h.body) + ve * 0.25
 	GadgetKit.mine(h.body, exo)
 	if h.way != &"":
 		GadgetKit.way(h.body, h.way, 3.0)

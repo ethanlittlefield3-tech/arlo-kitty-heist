@@ -528,7 +528,7 @@ func _let_fly() -> void:
 	var skip: Array[RID] = [piece.get_rid()]
 	# What speed he has the way he looks goes into it; what he has to the side does not spoil his aim.
 	var fast := lerpf(FAST, SLOW, held.heft) + maxf(exo.velocity.dot(f), 0.0) * 0.6
-	var v := _aim(from, fast, skip)
+	var v := _aim(from, fast, skip, piece)
 	var spin := exo.eye.basis_now() * (Vector3(2, 16, 0) if held.kind == HeldPiece.Kind.PLATE else Vector3(-11, 3, 0))
 	var lies := piece.global_basis
 	if held.kind == HeldPiece.Kind.PLATE:
@@ -556,8 +556,11 @@ func _let_fly() -> void:
 
 
 ## The speed that takes it to what he looks at. A robot or a loose thing that runs is led all the way.
-func _aim(from: Vector3, fast: float, skip: Array[RID]) -> Vector3:
+func _aim(from: Vector3, fast: float, skip: Array[RID], piece: Node3D) -> Vector3:
 	var hit := GadgetKit.pick(exo, 160.0, Layers.WORLD | Layers.LOOSE | Layers.ROBOTS, 1.3, skip)
+	var down := DropIn.aim(exo, hit, from, piece, GadgetKit.gravity(), skip)
+	if down != Vector3.INF:
+		return down                          # into an open mouth
 	if hit.is_empty() or not GadgetKit.moves(hit.collider):
 		return GadgetKit.throw_at(exo, from, fast, skip)
 	var runs := GadgetKit.speed(hit.collider)

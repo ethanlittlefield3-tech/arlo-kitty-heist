@@ -38,6 +38,8 @@ The guard stops what comes from where you look. What comes up out of the street 
 
 A throw goes to what is under the crosshair (`GadgetKit.throw_at`), whatever the thing leans on. What hangs behind the wall you look at flies on, away from you.
 
+**A hole to throw things into** (`controls/drop_in.gd`): a robot that has one answers `mouth(on, thing) -> {at, wide}`: where it has to come down (in the world), and how many metres round that the eye may be; `{}` while it is shut, when `on` (the part under the crosshair) is rather meant itself, or when `thing` does not fit in. The mark, the arc of the throw and the little steering on its way follow from that, off the hook, out of the hand and out of the fist. The Paver's throat is the pattern (`robots/ground/paver.gd`).
+
 **A new move for a hand**: answer `offer(hand)` as `robots/finish/hands.gd` does: `{what, body, at, name}` or `{}`; then `go(offer)` gets the press and `busy()` says how long both hands are taken.
 
 ## What the player sees
@@ -50,6 +52,7 @@ A throw goes to what is under the crosshair (`GadgetKit.throw_at`), whatever the
 | solid wedge, right | a blow reaches. Orange: a blow you just caught makes the next one a full ram |
 | hollow wedge | a robot that only a ram gets to |
 | arrow | something hangs on the hook or is in the hand: it will fly |
+| arrow falling into a bowl | what you hold goes down the open mouth you look at: one click, it sails over the edge and drops in |
 | four wedges round the point | a robot at its end: finish it |
 | claw on a part | it can be torn off |
 | four thick orange arcs | a robot stands open (INTERFACES, "Openings"). Big, round the point: a ram gets there, now, with everything. Small, on the robot or at the rim where it is: it is open, get there |
