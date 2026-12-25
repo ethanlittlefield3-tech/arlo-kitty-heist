@@ -39,6 +39,11 @@ func run() -> void:
 	await a_torn_off_power_box_shocks_the_first_robot_it_is_thrown_into()
 	await the_stump_of_a_power_box_shocks_every_robot_that_stands_in_the_same_water()
 	await a_robot_that_runs_a_street_lamp_over_gets_a_small_shock()
+	await fuel_burns_on_where_a_car_went_up_and_sets_a_robot_alight()
+	await burning_fuel_hurts_the_player_who_stays_in_it()
+	await burning_fuel_sets_a_car_alight()
+	await water_puts_burning_fuel_out()
+	await fuel_burns_on_the_street_and_not_in_the_air()
 
 
 func a_hydrant_that_is_knocked_off_lets_its_water_out() -> void:
@@ -162,4 +167,75 @@ func a_robot_that_runs_a_street_lamp_over_gets_a_small_shock() -> void:
 	check(took >= 0, "A robot runs a street lamp over (after %d ticks)" % took)
 	await ticks(4)
 	check(r.hull < before - 10.0 and r.hull > before - 60.0, "The lamp gives it a small shock (%.0f points)" % (before - r.hull))
+	await done()
+
+
+func fuel_burns_on_where_a_car_went_up_and_sets_a_robot_alight() -> void:
+	await set_up()
+	await street([])
+	check(FirePatch.all.is_empty(), "Nothing burns on the street before")
+	Wreck.blast(Vector3(8, 0.8, -14), 6.0, 180.0, 8000.0, exo)
+	await ticks(30)
+	check(FirePatch.all.size() == 1, "Where a car went up its fuel burns on")
+	var r := walker(Vector3(8, 0, -14), 1200.0)
+	await ticks(30)
+	check(r.react.fire > 0.0, "A robot that walks into it burns")
+	Wreck.blast(Vector3(-8, 0.8, -14), 3.0, 42.0, 2000.0, exo)
+	await ticks(5)
+	check(FirePatch.all.size() == 1, "A shell has no fuel in it")
+	await ticks(600)
+	check(FirePatch.all.is_empty(), "After a while it burns out")
+	await done()
+
+
+func burning_fuel_hurts_the_player_who_stays_in_it() -> void:
+	var c := GadgetReal.new()
+	add_child(c)
+	await c.set_up()
+	var e := c.exo
+	await ticks(20)
+	var hull: float = e.hull
+	FirePatch.start(e.global_position, 2.0)
+	await ticks(100)
+	var lost: float = hull - e.hull
+	check(lost >= 4.0 and lost <= 20.0, "Burning fuel hurts the player who stands in it, a little at a time (%.0f)" % lost)
+	await c.done()
+	c.queue_free()
+
+
+func burning_fuel_sets_a_car_alight() -> void:
+	await set_up()
+	await street([])
+	var car := BigCar.make(BigCar.SEDAN, Transform3D(Basis.IDENTITY, Vector3(6, 0.1, -14)), y) if BigCar.has_method(&"make") else null
+	if car == null:
+		await done()
+		return
+	await ticks(20)
+	FirePatch.start(car.global_position, 2.0)
+	var n := await until(func() -> bool: return car.state != BigCar.FINE, 300)
+	check(n > 60, "A car that stands in burning fuel burns after a while (%.1f s)" % (n / 60.0))
+	await done()
+
+
+func water_puts_burning_fuel_out() -> void:
+	await set_up()
+	await street([[&"hydrant", 6.0, -14.0]])
+	FirePatch.start(Vector3(8, 0.2, -14), 1.6)
+	await ticks(20)
+	check(FirePatch.all.size() == 1, "It burns")
+	await knock(0)
+	await ticks(120)
+	check(FirePatch.all.is_empty(), "Water puts burning fuel out")
+	check(FirePatch.start(Vector3(6.5, 0.2, -13)) == null, "In a pool nothing catches fire")
+	await done()
+
+
+func fuel_burns_on_the_street_and_not_in_the_air() -> void:
+	await set_up()
+	await street([])
+	check(FirePatch.start(Vector3(8, 9.0, -14)) == null, "What blows up high in the air leaves nothing burning there")
+	for i in 20:
+		FirePatch.start(Vector3(-30 + i * 3.0, 0.2, -20), 1.4)
+	await ticks(3)
+	check(FirePatch.all.size() <= FirePatch.MOST, "There are never more than %d fires" % FirePatch.MOST)
 	await done()

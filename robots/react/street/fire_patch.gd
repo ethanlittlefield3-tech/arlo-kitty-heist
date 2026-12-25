@@ -119,10 +119,11 @@ func _physics_process(dt: float) -> void:
 		_look_round(dt * EVERY)
 
 
-## Is somebody whose lowest place is there in it? `more` is how wide he is himself.
-func reaches(low: Vector3, more := 0.0) -> bool:
+## Is somebody whose lowest place is there in it? `more` is how wide he is himself, `high` how far
+## over the street he may be: a robot on legs carries its body well above it.
+func reaches(low: Vector3, more := 0.0, high := 1.3) -> bool:
 	var d := low - global_position
-	return d.y > -0.8 and d.y < 1.3 and Vector2(d.x, d.z).length() < wide + more
+	return d.y > -0.8 and d.y < high and Vector2(d.x, d.z).length() < wide + more
 
 
 func _look_round(dt: float) -> void:
@@ -133,7 +134,7 @@ func _look_round(dt: float) -> void:
 	var who: Node = by if is_instance_valid(by) else null
 	for n in get_tree().get_nodes_in_group(&"robots"):
 		var r := n as Robot
-		if r and r != from and r.react and not r.dead and r.react.walks and r.react.fire <= 0.0 and reaches(r.react.foot(), r.react.reach() * 0.6):
+		if r and r != from and r.react and not r.dead and r.react.walks and r.react.fire <= 0.0 and reaches(r.react.foot(), r.react.reach() * 0.6, 2.4):
 			r.react.burn(5.0, who)
 	var exo := Game.exo as Exo
 	if is_instance_valid(exo) and exo.alive and _n % (EVERY * 3) == 0 and reaches(exo.global_position, -0.2):

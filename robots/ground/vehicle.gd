@@ -232,7 +232,7 @@ func _move(dt: float) -> void:
 	var v := core.linear_velocity + Vector3.DOWN * G * dt
 	var w := core.angular_velocity
 	var inv := _light()
-	var awake := can_act() and not flung and not is_hauled
+	var awake := stun_left <= 0.0 and not flung and not is_hauled and (can_act() or called_to().is_finite())
 	if not awake:
 		handbrake = false
 	elif not parked and called_to().is_finite():
