@@ -44,7 +44,7 @@ func _ready() -> void:
 		add_child(scenes)
 	if Fx.has_method(&"warm_up"):
 		await Fx.call(&"warm_up")
-	await _frames(1)
+	await Quality.settle()               # picks how rich the picture is, only the first time
 	Menu.connect(&"start", _on_start)
 	Menu.connect(&"resume", _on_resume)
 	Menu.connect(&"restart", func() -> void: _again(mode))
