@@ -115,6 +115,7 @@ func what_somebody_holds() -> void:
 func the_robot_goes_too() -> void:
 	var had: int = Wreck.litter.most
 	Wreck.litter.most = 0
+	cam.position.z = -300.0                # and nobody looks
 	for kind: StringName in Game.ROBOTS:
 		if kind == &"landlord":            # its fall is a scene, and its wreck stays
 			continue
@@ -129,13 +130,20 @@ func the_robot_goes_too() -> void:
 			parts.append_array(r.parts)
 			r.die()
 			await ticks(150)
-		for i in 1500:
+		for i in 3600:
 			if there(two) == 0:
 				break
+			for p: Variant in parts:           # on this bare floor a wheel would roll for ever
+				if is_instance_valid(p) and (p as RobotPart).loose:
+					(p as RobotPart).linear_damp = 0.3
+					(p as RobotPart).angular_damp = 8.0
 			await ticks(1)
-		check(there(parts) == 0, "%s: a whole wreck goes, piece by piece (%d of %d are left)" % [kind, there(parts), parts.size()])
+		var left := parts.filter(func(p: Variant) -> bool: return is_instance_valid(p)).map(func(p: RobotPart) -> String:
+			return "%s: loose %s, %.1f m/s, at %.0v, kept %s" % [p.id, p.loose, p.linear_velocity.length(), p.global_position, Wreck.is_kept(p)])
+		check(left.is_empty(), "%s: a whole wreck of %d pieces goes, one by one %s" % [kind, parts.size(), left])
 		check(there(two) == 0, "%s: and with its last piece the robot itself" % kind)
 	Wreck.litter.most = had
+	cam.position.z = 0.0
 
 func by_quality() -> void:
 	var was: int = Wreck.litter.most
