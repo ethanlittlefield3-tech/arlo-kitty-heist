@@ -10,9 +10,11 @@ extends Node3D
 ## meshes, materials or nodes, and put the script's path in LISTS.
 ## `bash tests/speed/late.sh` says whether something was forgotten.
 
-const LISTS: Array[String] = ["res://gadgets/kit.gd", "res://destruction/big/big_things.gd", "res://robots/common/robot.gd", "res://robots/finish/hands.gd", "res://city/inside/inside.gd", "res://fx/fx.gd"]
+const LISTS: Array[String] = ["res://gadgets/kit.gd", "res://destruction/big/big_things.gd", "res://robots/common/robot.gd", "res://robots/finish/hands.gd", "res://city/inside/inside.gd", "res://fx/fx.gd",
+	"res://ui/hud.gd", "res://ui/menu/wall.gd"]
 const EXO := "res://exo/exo.tscn"
 const HIGH_UP := Vector3(0, 90, 0)      ## Above the roofs, in the sun, nothing in between.
+const PICTURES := 4                     ## Sparks and smoke are only seen some pictures after they begin.
 
 static var _kept: Array[Resource] = []  # what is held is not read again
 static var _paints := {}                # and a shader lives only as long as a material that uses it
@@ -25,17 +27,15 @@ static func up(under: Node) -> void:
 	w.queue_free()
 	await under.get_tree().process_frame
 
+## Everything it reads: `Loading.ask` for it early, and it is there when its turn comes.
+static func paths() -> Array:
+	return [EXO] + Game.ROBOTS.values() + LISTS
+
 func _all() -> void:
-	var paths: Array[String] = [EXO]
-	for k: StringName in Game.ROBOTS:
-		paths.append(Game.ROBOTS[k])
-	paths = paths.filter(func(p: String) -> bool: return ResourceLoader.exists(p))
-	for p in paths:
-		ResourceLoader.load_threaded_request(p)
 	var things: Array = []
-	for p in paths:
-		var s := ResourceLoader.load_threaded_get(p) as PackedScene
-		if s:
+	for p: String in paths():
+		var s := await Loading.have(p)
+		if s is PackedScene:
 			_kept.append(s)
 			things.append(s)
 	for p in LISTS:
@@ -64,6 +64,8 @@ func _all() -> void:
 	flat.layer = -100
 	flat.add_child(Flat.new())
 	add_child(flat)
+	# All of them side by side in the same few pictures: one after the other would be fifty.
+	var all: Array[Node] = []
 	for t: Variant in things:
 		var n := _node(t)
 		if n == null:
@@ -72,10 +74,14 @@ func _all() -> void:
 		if n is Node3D:
 			(n as Node3D).global_position = HIGH_UP + Vector3(0, -8, -26)
 		cam.make_current()
-		for i in 2:
-			await get_tree().process_frame
-		_keep(n)
-		n.queue_free()
+		all.append(n)
+		Loading.go_on()
+	for i in PICTURES:
+		await get_tree().process_frame
+	for n in all:
+		if is_instance_valid(n):
+			_keep(n)
+			n.queue_free()
 	await get_tree().process_frame
 	if shown and is_instance_valid(city):
 		city.show()

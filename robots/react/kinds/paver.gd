@@ -73,7 +73,7 @@ func _on_arrived(link: Tether.Link, mine: Grip, other: Grip, _metres: float) -> 
 		belt.tether.snap(link, at)
 	var ahead := -robot.core.global_basis.z
 	if not other.is_fixed():
-		var h := Hit.make(Hit.CRUSH, 260.0, other.pos(), Vector3.DOWN + ahead * 0.3, Game.exo, robot)
+		var h := Hit.make(Hit.CRUSH, 260.0, other.pos(), Vector3.DOWN + ahead * 0.3, Elements.player(), robot)
 		Hit.deal(other.body, h)
 		if kg < JAMS:
 			_motion(&"flinch", [at, -ahead, 0.3])
@@ -84,7 +84,7 @@ func _on_arrived(link: Tether.Link, mine: Grip, other: Grip, _metres: float) -> 
 
 
 func _against(other: Grip, dir: Vector3) -> Hit:
-	var h := Hit.make(Hit.SLAM, smash, other.pos(), dir, Game.exo, robot, robot.mass_total * 4.0)
+	var h := Hit.make(Hit.SLAM, smash, other.pos(), dir, Elements.player(), robot, robot.mass_total * 4.0)
 	h.shape = other.shape
 	h.radius = 1.2
 	return h

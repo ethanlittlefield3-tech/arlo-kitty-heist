@@ -99,13 +99,13 @@ func _look_round() -> void:
 			continue
 		_last[r] = _t
 		_flash(r.center())
-		Elements.shock(r, POINTS if near else POINTS * 0.7, Game.exo, at)
+		Elements.shock(r, POINTS if near else POINTS * 0.7, Elements.player(), at)
 		if near:
 			var out := r.center() - at
 			out.y = 0.0
 			r.core.push((out.normalized() + Vector3.UP * 0.3) * r.mass_total * 3.5)
-	var exo := Game.exo as Exo
-	if is_instance_valid(exo) and exo.alive and _may(exo):
+	var exo := Elements.player() as Exo
+	if exo and exo.alive and _may(exo):
 		var near := exo.chest().distance_to(at) < 2.6
 		if near or (pool and exo.is_on_floor() and pool.wets(exo.global_position)):
 			_last[exo] = _t

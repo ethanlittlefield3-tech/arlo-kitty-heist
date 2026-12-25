@@ -343,7 +343,7 @@ def pile_hit(i):
         (gone(dense(big(pick(ROCK, i), ((0.33, 2), (0.6, 0), (1.0, -3))), 9), 0.55, 0.03), 1),
         (gone(dense(rec("cannon_02", 0.55), 7), 0.5, 0.04), 0),
         (knock(t, 250, uni(80, 88), 0.024, 0.30), 2),
-        (rec(pick(RING, i), 0.52), -8, 0.003),
+        (gone(rec(pick(RING, i), 0.52), 0.55), -12, 0.003),
         # the stop
         (gone(dense(rec(pick(IRON, i + 2), 0.60), 7), 0.4, 0.01), -3, 0.074),
         (knock(0.4, 170, 62, 0.02, 0.2), -2, 0.074),
@@ -361,7 +361,7 @@ def pile_ram(i):
         (boom(i, t, 1.8, 0.6), 1),
         (gone(dense(rec("slam_02", 0.34), 9), 0.9, 0.05), 0),
         (gone(dense(cutout("metal_12", 0.30, 1.23, 0.34, 0.001), 8), 1.2, 0.05), 0),
-        (rec(pick(["gong_02", "gong_01"], i), 0.30), -7),
+        (gone(rec(pick(["gong_02", "gong_01"], i), 0.30), 1.0), -13),
         (knock(t, 120, 42, 0.10, 0.9), 0),
         (whoosh(0.5, 2600, 900, 200, 0.8, 0.05, 1.2), -8, 0.01),
     )
@@ -397,7 +397,7 @@ def spike_set(i):
     """A rail spike goes in and stays: the ring is held by what it stands in."""
     t = 1.1
     y = mix((gone(dense(rec(pick(CLANG, i), 0.8), 6), 0.5, 0.01), 0), (gone(dense(rec(pick(IRON, i), 0.85), 7), 0.4, 0.02), 0), (slap(t, 1400, 13000, 0.06), -2), (knock(t, 250, 88, 0.016, 0.18), 0),
-            (gone(big(pick(ROCK, i), ((0.5, 0), (0.9, 0))), 0.4), -2), (norm(struck(t, "bar", uni(510, 590), "steel", 12000, 14, 0.6, 0.03)), -7), (norm(struck(t, "bar", uni(1750, 2050), "steel", 14000, 5, 0.4)), -15),
+            (gone(big(pick(ROCK, i), ((0.5, 0), (0.9, 0))), 0.4), -2), (gone(norm(struck(t, "bar", uni(510, 590), "steel", 12000, 14, 0.6, 0.03)), 0.7), -10), (norm(struck(t, "bar", uni(1750, 2050), "steel", 14000, 5, 0.4)), -16),
             (rain(0.8, STONE, env(0.8, (0, 0), (0.1, 26), (0.8, 0)), (0.6, 1.3)), -10, 0.05))
     return drive(close(y, t), 6)
 

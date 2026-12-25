@@ -9,3 +9,4 @@ shader = ExtResource("1")
 shader_parameter/mask = ExtResource("2")
 shader_parameter/grime = ExtResource("3")
 shader_parameter/splash_color = Color(0.6, 0.58, 0.54, 1)
+shader_parameter/glow_energy = 5.0

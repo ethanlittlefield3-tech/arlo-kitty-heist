@@ -44,8 +44,8 @@ static func tree(name: StringName) -> MeshInstance3D:
 
 static var _children := {}
 
-## The painted suit. For the arms in front of the eye take a copy with `use_z_clip_scale`, so they
-## never go into a wall; what stands in the world uses this one.
+## The painted suit. For the arms in front of the eye take `LookPaint.near(hull())`, so they never go
+## into a wall; what stands in the world uses `LookPaint.like(hull())`: both are lit by their place.
 static func hull() -> StandardMaterial3D:
 	if _hull == null:
 		_hull = StandardMaterial3D.new()
@@ -105,7 +105,7 @@ static func _collect(n: Node, over: StringName) -> void:
 		var m: Mesh = n.mesh
 		for i in m.get_surface_count():
 			var was := m.surface_get_material(i)
-			m.surface_set_material(i, light() if was != null and was.resource_name.begins_with("light") else hull())
+			m.surface_set_material(i, light() if was != null and was.resource_name.begins_with("light") else LookPaint.like(hull()))
 		_meshes[me] = m
 		_places[me] = n.transform
 		if over != &"":

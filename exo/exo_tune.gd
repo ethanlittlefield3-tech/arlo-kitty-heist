@@ -27,6 +27,9 @@ extends Resource
 @export var terminal := 58.0
 ## Nothing, no blast and no falling house, throws the suit faster than this.
 @export var top := 80.0
+## What it stands on, climbs or hangs on takes it along up to this speed. What spins or shoots off
+## faster leaves it behind.
+@export var carry := 32.0
 @export var air_accel := 26.0
 @export var jump := 9.8
 @export var double_jump := 11.2
@@ -83,6 +86,19 @@ extends Resource
 @export var reach := 3.7
 @export var lunge := 9.5
 @export var jab_damage := 20.0
+## Two quick punches that land, and `beat` seconds after the second the moment for the heavy third
+## opens, for `beat_window` seconds. A press up to `beat_early` too soon still counts. A tap before
+## that is mashing: weak punches until the button rests for `mash_rest`.
+@export var beat := 0.32
+@export var beat_window := 0.34
+@export var beat_early := 0.12
+@export var mash_rest := 0.5
+@export var mash_damage := 12.0
+@export var row_keep := 0.9
+@export var third := 70.0
+@export var third_leap := 4.0
+## Seconds a robot stands open after the third.
+@export var stagger := 1.8
 @export var ram_low := 45.0
 @export var ram_high := 140.0
 @export var spike_drive := 260.0

@@ -38,6 +38,7 @@ const CHOKES := 240.0                  ## Kilograms in its throat that stop it: 
 const LEAST := 40.0                    ## Lighter bits it grinds up and never feels.
 const BITE := 1.3                      ## Metres round: what is larger lies on top and keeps the flaps open.
 const LINE := 8                        ## Slabs in a wave.
+const SLIDES := 0.18                   ## How well its belly holds on the street once a track is gone.
 
 var doing := PROWL
 ## Seconds in what it does now.
@@ -75,12 +76,17 @@ var _least_lift := 0.0
 var _held_open := 0.0
 var _prey := Vector3.INF
 var _look_wait := 0.0
+var _bare := 0.0                       # the side whose track went last: -1 left, 1 right
+var _dig := 0.0                        # seconds until it digs itself in, with a track gone
+var _haul := 0.0
+var _kick := 0.0                       # seconds the roller is still thrown up
 # What turns on it. Metres each belt and the roller have run, now and a tick ago.
 var _belts: Array[MultiMeshInstance3D] = []
 var _sprockets: Array[MultiMeshInstance3D] = []
 var _rollers: Array[MultiMeshInstance3D] = []
 var _mixers: MultiMeshInstance3D
-var _ember: OmniLight3D                # light out of its throat on the open flaps: you see it from below
+var _ember: SpotLight3D                # light out of its throat on the open flaps: you see it from below
+var _smokes: Array[Object] = []
 var _ran := Vector4.ZERO               # left belt, right belt, roller, shafts
 var _ran_was := Vector4.ZERO
 var _drum_pace := 0.0
@@ -110,6 +116,7 @@ func _init() -> void:
 	grinds = 2600.0
 	grinds_round = 1.8
 	belly = AABB(Vector3(-2.35, -1.9, -5.4), Vector3(4.7, 1.0, 8.7))
+	vents = [Vector3(-1.1, 1.2, 2.2), Vector3(1.1, 1.2, 2.2), Vector3(-1.0, 1.0, -0.6), Vector3(1.0, 1.0, -0.6)]
 
 
 func _build() -> void:
@@ -182,7 +189,7 @@ func _hang_in() -> void:
 		var belt_ := _look.many(&"shoe", links, true, load(BELT))
 		# The shoes are laid out by the graphics card: this is where they can be.
 		belt_.multimesh.custom_aabb = AABB(Vector3(-0.55, -1.0, -3.1), Vector3(1.1, 2.0, 6.2))
-		_dirt(belt_, 1.0, true)
+		VehicleLook.dirt(belt_, 1.0, true)
 		tr.add_child(belt_)
 		_belts.append(belt_)
 		var ends: Array[Transform3D] = [_at(0, 0, -2.1), _at(0, 0, 2.1)]
@@ -190,19 +197,22 @@ func _hang_in() -> void:
 		var small: Array[Transform3D] = [_at(0, -0.53, 1.3), _at(0, -0.53, 0.4), _at(0, -0.53, -0.5), _at(0, -0.53, -1.4)]
 		_rollers.append(_look.many(&"roller", small))
 		for m: MultiMeshInstance3D in [_sprockets.back(), _rollers.back()]:
-			_dirt(m, 1.1, true)
+			VehicleLook.dirt(m, 1.1, true)
 			tr.add_child(m)
 	# One lies the other way round, so they turn towards each other.
 	var two: Array[Transform3D] = [
 		Transform3D(Basis(Vector3.UP, PI * 0.5), Vector3(-0.4, 0.13, 0.03)),
 		Transform3D(Basis(Vector3.UP, -PI * 0.5), Vector3(0.4, 0.13, 0.03))]
 	_mixers = _look.many(&"mixer", two)
-	_dirt(_mixers, 1.2, true)
+	VehicleLook.dirt(_mixers, 1.2, true)
 	part(&"throat").add_child(_mixers)
-	_ember = OmniLight3D.new()
-	_ember.position = Vector3(0, 0.45, 0)
-	_ember.omni_range = 4.0
-	_ember.omni_attenuation = 1.3
+	# Up out of the throat, onto the flaps: a light without a shadow would shine through its belly too.
+	_ember = SpotLight3D.new()
+	_ember.transform = Transform3D(Basis(Vector3.RIGHT, PI * 0.5), Vector3(0, -0.5, 0))
+	_ember.spot_range = 5.0
+	_ember.spot_angle = 62.0
+	_ember.spot_angle_attenuation = 0.5
+	_ember.spot_attenuation = 0.7
 	_ember.light_specular = 0.2
 	_ember.shadow_enabled = false
 	_ember.distance_fade_enabled = true
@@ -212,17 +222,24 @@ func _hang_in() -> void:
 	part(&"throat").add_child(_ember)
 	for c in part(&"drum").get_children():
 		if c is GeometryInstance3D:
-			_dirt(c, 1.25, true)
+			VehicleLook.dirt(c, 1.25, true)
+	# What hangs there swings by itself (motion kit).
+	for x: float in [-1.0, 1.0]:
+		_hang(&"swing_chain", Vector3(x * 1.72, 0.72, 3.28))
+		_hang(&"swing_hose", Vector3(x * 2.2, 0.62, -0.75))
+
+
+func _hang(id: StringName, at: Vector3) -> void:
+	var m := MeshInstance3D.new()
+	m.name = String(id)
+	m.mesh = _look.mesh(id)
+	m.position = at
+	VehicleLook.dirt(m, 1.6, true)
+	core.add_child(m, true)
 
 
 func _at(x: float, y: float, z: float) -> Transform3D:
 	return Transform3D(Basis.IDENTITY, Vector3(x, y, z))
-
-
-## How high over the street a piece is decides how much it is splashed with concrete.
-func _dirt(g: GeometryInstance3D, high: float, even := false) -> void:
-	g.set_instance_shader_parameter(&"stands", high)
-	g.set_instance_shader_parameter(&"even", 1.0 if even else 0.0)
 
 
 func _add(id: StringName, kg: float, on: StringName, shapes: Array, color := VehicleLook.DARK, lit := false) -> RobotPart:
@@ -231,7 +248,7 @@ func _add(id: StringName, kg: float, on: StringName, shapes: Array, color := Veh
 	var p := add_part(id, kg, h, Transform3D(Basis.IDENTITY, rest), _look.of(id, shapes, color, lit), shapes)
 	for c in p.get_children():
 		if c is GeometryInstance3D:
-			_dirt(c, AT[id].y)
+			VehicleLook.dirt(c, AT[id].y)
 	return p
 
 
@@ -244,7 +261,13 @@ func _ready() -> void:
 func _ready_robot() -> void:
 	PaverWalls.warm()
 	stunned.connect(_on_stunned)
+	part_broken.connect(_on_part_off)
 	_hum = Fx.loop(&"paver_loop", core, Vector3(0, 0.8, 1.5))
+	for id: StringName in [&"stack_l", &"stack_r"]:
+		var l: Object = Fx.loop(&"smoke", part(id), Vector3(0, 0.95, 0))
+		if l:
+			l.set(&"level", 0.0)
+			_smokes.append(l)
 
 
 func _tune_react() -> void:
@@ -277,7 +300,7 @@ func _begin(what: int) -> void:
 	doing = what
 	t = 0.0
 	power = 4.0
-	parked = what in [WAVE, JAM, SET]
+	parked = what in [WAVE, DAZED, JAM, SET]
 	acted.emit(NAMES[what])
 
 
@@ -286,6 +309,11 @@ func _calm_down() -> void:
 	_lift_speed = 1.6
 	_end_cast()
 	_begin(PROWL)
+
+
+func _collect() -> void:
+	if doing == DAZED:
+		_calm_down()
 
 
 # ------------------------------------------------------------ what it thinks
@@ -301,7 +329,10 @@ func _brain(dt: float) -> void:
 		LAY: _lay(dt)
 		WAVE: _wave(dt)
 		CHARGE: _charge(dt)
-		DAZED: _calm_down()
+		DAZED:
+			stop()
+			if reels <= 0.0:
+				_calm_down()
 		JAM:
 			stop()
 			sway.rev(1.0)
@@ -318,6 +349,9 @@ func _prowl(dt: float) -> void:
 	var b := bearing(to)
 	if not is_instance_valid(target) or idle:
 		stop()
+		return
+	if feet_left() < feet.size():
+		_crawl(to, dt)
 		return
 	var high := to.y - (core.global_position.y - 1.9)
 	var same_floor := absf(high) < 7.0
@@ -336,6 +370,106 @@ func _prowl(dt: float) -> void:
 	else:
 		gas = 0.0
 		turn = clampf(b * 2.0, -1.0, 1.0)
+
+
+## A track is gone: it comes round on the other one, ploughing the street with its bare side. Both
+## are gone: it hauls itself along with its roller. Every few seconds it digs itself in, and there it
+## stands open.
+func _crawl(to: Vector3, dt: float) -> void:
+	var b := bearing(to)
+	_dig -= dt
+	if _dig <= 0.0:
+		_dig = randf_range(4.0, 5.5)
+		_drop(1.8)
+		return
+	if _wave_wait <= 0.0 and absf(b) < 0.4 and far(to) < 30.0 and has(&"drum") and _sees(to):
+		_begin(WAVE)
+		return
+	stop()
+	if feet_left() > 0:
+		_plough(b, 2.6 if far(to) > 9.0 else 0.0, dt)
+		return
+	if not has(&"drum"):
+		return
+	# Up with the roller, down with it, and pull.
+	_haul += dt
+	if _haul < 0.55:
+		_lift_to = 0.5
+		_lift_speed = 2.2
+		return
+	_lift_to = -0.12
+	_lift_speed = 7.0
+	if lift < _least_lift + 0.03 and _haul < 2.0:
+		_haul = 2.0
+		var at := part(&"drum").global_position + Vector3.DOWN * 0.9
+		Fx.play(&"robot_step", at, 2.4, Vector3.UP)
+		Fx.hit(at, Vector3.UP, 1.6, &"asphalt")
+		_shock(at, 2.6, 12.0)
+		core.push((ahead() * 3.4 + Vector3.UP * 1.6) * core.mass)
+		core.angular_velocity += Vector3.UP * clampf(b, -0.7, 0.7) * 1.3
+	elif _haul > 2.7:
+		_haul = 0.0
+
+
+## In jerks: its one track pulls, its roller keeps it from going round in circles, and the bare side
+## ploughs through the asphalt.
+func _plough(b: float, speed: float, dt: float) -> void:
+	var jerk := clampf(0.5 + 0.8 * sin(t * 5.0), 0.0, 1.0)
+	gas = speed * jerk
+	sway.rev(0.5 + 0.5 * jerk)
+	if stands_on == 0:
+		return
+	var v := core.linear_velocity
+	core.push((ahead() * gas - Vector3(v.x, 0, v.z)).limit_length(16.0 * dt) * core.mass)
+	core.angular_velocity.y = move_toward(core.angular_velocity.y, clampf(b * 1.6, -0.6, 0.6) * jerk, 5.0 * dt)
+	if jerk > 0.6 and _n % 9 == 0 and (absf(pace_now) > 0.5 or absf(core.angular_velocity.y) > 0.2):
+		Fx.play(&"spark" if _n % 2 == 0 else &"robot_step", core.global_transform * Vector3(1.3 * _bare, -1.5, randf_range(-1.0, 2.2)), 0.7, (core.global_basis.z + Vector3.UP * 0.7).normalized())
+
+
+## The corner without a track falls on the street and digs itself in.
+func _drop(seconds: float) -> void:
+	stop()
+	var at := core.global_transform * Vector3(1.6 * _bare, -1.4, -0.8)
+	Fx.play(&"robot_step", at, 1.8, Vector3.UP)
+	Fx.play(&"metal_groan", at, 1.2, Vector3.UP)
+	core.push(Vector3.DOWN * core.mass * 1.2, at)
+	open_up(seconds, &"trip")
+
+
+func _sinks_to() -> float:
+	return _bare if _bare != 0.0 else super()
+
+
+## What it was doing is over. Its hopper flies open, and its own blow throws the roller up again.
+func _out_of_step(why: StringName) -> void:
+	if why == &"jam" or doing in [JAM, SET]:
+		return
+	_end_cast()
+	if doing != DAZED:
+		_begin(DAZED)
+	_lift_to = 0.0
+	_lift_speed = 1.3
+	if why == &"guard":
+		_kick = 0.16
+
+
+func _on_part_off(p: RobotPart) -> void:
+	for l in _smokes:
+		if l.get(&"on") == p:
+			# It comes out of the stump now.
+			l.set(&"on", core)
+			l.set(&"offset", p.rest.origin + Vector3.DOWN * 0.7)
+	if dead or not p.id in [&"track_l", &"track_r"]:
+		return
+	_bare = signf(p.rest.origin.x)
+	_dig = randf_range(4.5, 6.0)
+	# Steel on asphalt: it slides on its belly and on its roller, or it would lie there for good.
+	var ice := PhysicsMaterial.new()
+	ice.friction = SLIDES
+	for q: RobotPart in [core, part(&"fork"), part(&"drum"), part(&"mould")]:
+		if q and q != p:
+			q.physics_material_override = ice
+	_drop.call_deferred(2.4)
 
 
 ## The player is up in a building: it goes for what holds that building up.
@@ -529,6 +663,8 @@ func _slam(to: Vector3) -> void:
 	Fx.play(&"robot_step", from, 3.0, Vector3.UP)
 	Fx.hit(from, Vector3.UP, 3.0, &"asphalt")
 	_shock(from, 4.6, 22.0)
+	if is_open():
+		return      # Somebody caught it on a plate: nothing of it goes into the street.
 	var way := to - core.global_position
 	way.y = 0.0
 	way = react.spoil(way.normalized() if way.length() > 0.5 else ahead())
@@ -625,7 +761,7 @@ func _crash() -> void:
 	core.angular_velocity -= core.global_basis.x * 1.6
 	hull = maxf(hull - 40.0, 1.0)
 	_begin(DAZED)
-	stun(3.3)
+	stun(OPEN_MOST)
 
 
 func _on_stunned(_seconds: float) -> void:
@@ -700,6 +836,7 @@ func choke(at: Vector3, kg: float) -> void:
 		_end_cast()
 		_jam_left = JAM_TIME
 		_begin(JAM)
+		open_up(JAM_TIME, &"jam")
 
 
 func _mind_throat() -> void:
@@ -724,11 +861,28 @@ func _mind_throat() -> void:
 		var at := b.global_position
 		if b is Debris:
 			Wreck.retire(b)
+		elif b is InsideThing:
+			# Out of a room: it goes back to the rooms, which use it again.
+			if (b as InsideThing).gone:
+				continue
+			(b as InsideThing).inside.crumble(b, Vector3.DOWN, 1.0, self)
 		else:
 			b.queue_free()
 		choke(at, kg)
 		if doing == JAM:
 			return
+
+
+## Where a throw goes that is meant for the open hopper (controls/drop_in.gd): over the roller and
+## down its throat. Not when he looks at a thing that he rather means, or throws what does not fit in.
+func mouth(on: Node3D, thing: Node3D) -> Dictionary:
+	if dead or doing == JAM or flaps < 0.45 or not has(&"throat") or Phys.mass(thing) > 1600.0 or GadgetKit.radius(thing) > BITE:
+		return {}
+	var id := (on as RobotPart).id if on is RobotPart else &""
+	if id in [&"head", &"stack_l", &"stack_r", &"track_l", &"track_r", &"mould"]:
+		return {}
+	# From the street its roller hides the throat: then only its upper edge will do.
+	return {"at": part(&"throat").global_transform.orthonormalized() * Vector3(0, 0.7, 0), "wide": 1.3 if id == &"drum" else 1.7}
 
 
 ## The hopper bursts from inside.
@@ -743,7 +897,7 @@ func _burst() -> void:
 			p.break_off((p.global_basis.y * 6.0 + p.global_basis.x * (-5.0 if id == &"wing_l" else 5.0)) * p.mass)
 	core.push(Vector3.DOWN * core.mass * 2.5)
 	_begin(DAZED)
-	stun(3.6)
+	stun(OPEN_MOST)
 	var h := Hit.make(Hit.BLAST, 460.0, at, Vector3.UP, Game.exo, self)
 	if gutted:
 		h.amount = max_hull
@@ -794,7 +948,10 @@ func _move(dt: float) -> void:
 
 func _pose(dt: float) -> void:
 	ease_feet(dt)
-	lift = move_toward(lift, _lift_to, _lift_speed * dt)
+	_kick -= dt
+	# With a track gone it lies on its roller, and that gives way: the bare side comes down.
+	var low := maxf(_lift_to, 0.13) if feet_left() == 3 and doing != WAVE else _lift_to
+	lift = move_toward(lift, 0.6, 8.0 * dt) if _kick > 0.0 else move_toward(lift, low, _lift_speed * dt)
 	var open := 0.0
 	match doing:
 		LAY: open = 0.8
@@ -802,7 +959,7 @@ func _pose(dt: float) -> void:
 		DAZED: open = 1.35
 		JAM: open = 0.7 + 0.3 * sin(t * 31.0 + _jam_left * 40.0)
 	_held_open -= dt
-	if stun_left > 0.0 or gutted or _held_open > 0.0 or feet_left() == 0:
+	if stun_left > 0.0 or reels > 0.0 or gutted or _held_open > 0.0 or feet_left() == 0:
 		open = 1.35
 	flaps = move_toward(flaps, open, dt * (7.0 if open > flaps else 2.6))
 	var bare := flaps > 0.35 or not has(&"wing_l") or not has(&"wing_r")
@@ -872,8 +1029,11 @@ func _turn_on(dt: float) -> void:
 	if _ember:
 		var shines := clampf(flaps * 1.4 - 0.3, 0.0, 1.0) * glow * (0.0 if dead else 1.0)
 		_ember.visible = shines > 0.02
-		_ember.light_energy = shines * 3.0
+		_ember.light_energy = shines * 9.0
 		_ember.light_color = Color(0.435, 0.953, 1.0).lerp(Color(1.0, 0.42, 0.12), clampf(_hot * 1.6, 0.0, 1.0))
+	for l in _smokes:
+		# Black out of the stacks whenever it works hard.
+		l.set(&"level", 0.0 if dead or sway == null else clampf(sway.revs * 1.1 - 0.35, 0.0, 0.8))
 	var hot := clampf(1.0 - _jam_left / JAM_TIME, 0.0, 1.0) if doing == JAM else maxf(_hot - dt * 0.35, 0.0)
 	if hot != _hot:
 		_hot = hot

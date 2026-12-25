@@ -30,7 +30,7 @@ func shout(text: String, small: String, seconds: float, quiet := false) -> void:
 	_for = seconds
 	_t = 0.0
 	visible = true
-	hud.rim.jolt(Vector2(0, 150.0))
+	hud.helmet.jolt(Vector2(0, 150.0))
 	for h in _halves:
 		h.visible = false
 		h.queue_redraw()

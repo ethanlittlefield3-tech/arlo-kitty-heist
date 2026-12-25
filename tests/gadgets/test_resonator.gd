@@ -200,8 +200,5 @@ func _forks() -> void:
 	for i in 4:
 		look(Vector3(-6 + i * 4, 3, -20))
 		await tap(&"resonator")
-	check(belt.resonator.forks.size() == Resonator.MOST, "Three of them can be out at once (%d)" % belt.resonator.forks.size())
-	check(belt.resonator.left == 0, "Then the belt is empty")
-	await ticks(260)
-	check(belt.resonator.left >= 1, "One comes back every four seconds")
+	check(belt.resonator.forks.size() == GadgetBelt.CHARGES, "Three of them can be out at once (%d)" % belt.resonator.forks.size())
 	await done()

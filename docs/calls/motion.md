@@ -6,8 +6,9 @@ The robot's own code says what it does; this lays on top how heavy it is while i
 - The body leans and stays behind when it starts, stops and turns, breathes while it stands, dips when a foot comes down.
 - What hangs on it (arms, head, mast, barrels) swings after it. A struck part gives way, what holds it a little less, the rest rattles.
 - Lamps, chains, hoses and straps swing: any mesh on a part named `swing_...`, with its origin where it hangs and hanging down from there.
+- Thrown out of step (`Robot.open_up`) it is seen to stand open for as long as that lasts: it rears back and reels with its limbs out, its armour springs off the body and rattles, its own lights flare in beats. In the last quarter of a second all of it shuts, with a clap. A heavy blow through the opening throws it back. A stunned one hangs its head instead, with its armour off too. The mark for the player's eye is `controls/open_mark.gd`, not this.
 - Stunned it sags and its head sinks. Swung on the grapple or thrown it hangs like a rag, its legs let go of the ground.
-- Dead it falls first and comes apart then (`RobotFall`): on legs the knees fold, it tips over the way it was hit and crushes what it lands on; one on tracks or wheels is thrown up by what bursts inside it and comes down on its belly; in the air it spins out. What a robot held up when it died sinks from there. `dead` and `died` are at once, nobody waits for it. A robot with its own `_die` is left alone; it can still ask for this with `motion.go_down(hit)`.
+- Dead it falls first and comes apart then (`RobotFall`): on legs the knees fold, it tips over the way it was hit and crushes what it lands on; one on tracks or wheels is thrown up by what bursts inside it and comes down on its belly; in the air it spins out, or drops like a stone when nothing holds it up any more (`spins = false`). The heavy middle of it hits like a stone, what hung on it flies. What a robot held up when it died sinks from there. `dead` and `died` are at once, nobody waits for it. A robot with its own `_die` is left alone; it can still ask for this with `motion.go_down(hit)`.
 
 Parts whose id has `leg`, `thigh`, `shin`, `foot`, `track`, `wheel`, `hip`, `knee`, `toe` or `ankle` in it are taken for what it stands on and stay exactly where `_pose` puts them. An id with `head` or `eye` on the core is what `look` turns.
 
@@ -23,7 +24,11 @@ Parts whose id has `leg`, `thigh`, `shin`, `foot`, `track`, `wheel`, `hip`, `kne
 | `carry`, `carry_turn` | Where the legs carry the body to (metres, radians). `Gait` writes it |
 | `legs` | A Callable that works out the legs without a step. Set it and the feet stay down while a dead robot folds. `Gait` sets it |
 
-**A kind of its own**: `motion/kinds/<class name in snake_case>.gd` extends `RobotMotion` and fills in `_setup()`: numbers for the body (`lean`, `slack`, `idle`, `gives`, `body_hz`, `body_damp`, `falls`, `moves_body`) and for each part, `joint(&"arm_r")`: `still`, `gives`, `swings`, `most`, `gaze`, `hangs`, `hinge` (a flap or a fork turns about this and nothing else), `tune(hz, damping)`. Nothing in the robot's own file changes. A kind without a file takes that of the class it extends.
+**A kind of its own**: `motion/kinds/<class name in snake_case>.gd` extends `RobotMotion` and fills in `_setup()`: numbers for the body (`lean`, `slack`, `idle`, `gives`, `body_hz`, `body_damp`, `falls`, `moves_body`) and for each part, `joint(&"arm_r")`: `still`, `gives`, `swings`, `most`, `gaze`, `hangs`, `hinge` (a flap or a fork turns about this and nothing else), `tune(hz, damping)`. Nothing in the robot's own file changes. A kind without a file takes that of the class it extends. How it stands open: `springs` (metres its armour comes off, times its size), `reels` (1 is a robot on two legs, 0 stands still), and in `_more` the numbers `open` and `_wild` (0 to 1; little when it is only stunned) for what else should come loose, as the Paver's flaps do. Two more places to fill in: `_more(dt)` every tick while it lives (there it may set `joint(id).aims`, the radians a part should be turned by: it gets there on its spring), and `dying(dt)` every tick while it falls dead: its own code stands still then, so rotors run down, arms flail and wings fold there.
+
+What the core is drawn with hangs on a node called `Look` on the core, which is what leans and dips. A robot's own code goes on moving its pieces as before; look a piece up with `find_child`, not by its path from the core.
+
+The Hornet, the Magpie, the Balloonist, the Paver and the Hive Truck have a file there. They read what the robot does from the robot itself.
 
 ## Tracks and wheels: `motion/kinds/vehicle.gd` (class `VehicleMotion`)
 Such a machine stands on real springs, so its own code asks here how it holds itself on them and lets them carry it there. Everything that extends `Vehicle` gets this one, or its own that extends it (`paver.gd`).
@@ -56,6 +61,8 @@ Somebody stands on that one, so its own code moves the deck and asks here how: `
 
 `exo.pose_l(name)` once, in the tick something leaves the left hand: `&"tether"` is shot over the fist with a kick, `&"puck"` goes out flat from the chest (pressed again: `&"stay"` shuts the hand round it from afar, `&"flip"` turns the fist over and opens it; for `&"puck"` the arm finds out by itself which it is), `&"resonator"` is thrown overhand, `&"throw"` and any other name is the palm's throw across. `&"palm"` holds the hand open for as long as it is set.
 
+The punch rhythm is read from the pile (`pile.combo`, `beat_in`, `timed`): the second jab comes from the other side, then the arm winds up high while the beat runs and the lamps count one, two, three; the timed third comes over the top. After a blow into an opening (`Hit.in_opening`) the pile stays buried for a tenth of a second and tears itself out, and the eye goes in after it (`eye.smash(power)`). Mashed or late, the third is a slap and the arm droops.
+
 By themselves the arms also: snap the hammer back and light all three lamps while a caught blow is loaded (`pile.gift`), shudder when a dash is asked for and none is left (`thrust_refused`), draw in at a wall, drop and spark now and then when the hull is under 45 %, and do something with their hands after about eight quiet seconds. Any move ends that.
 
 ## The eye: `exo.eye` (class `ExoCamera`)
@@ -64,5 +71,8 @@ By themselves the arms also: snap the hammer back and light all three lamps whil
 ## Looking at it
 ```bash
 bash tests/motion/film.sh jab jab.png --from=0 --every=2 --count=12               # from inside the suit, tests/motion/takes.gd
+bash tests/motion/film.sh third third.png --from=0 --every=3 --count=16           # two quick, then the timed third; also: mash, through (a ram into an opening)
+bash tests/motion/film.sh --bot open open.png --kind=paver --every=8 --count=8 --secs=1.4 --ram=0.8   # it stands open, and is hit through it after 0.8 s
 bash tests/motion/film.sh --bot die die.png --kind=bulwark --every=9 --count=12   # a robot from outside, tests/motion/bot_takes.gd
+bash tests/motion/film.sh --bot act aim.png --kind=hornet --act=1 --at=0,12,-22 --exo=0,0,0 --cam=7,1.2,-6 --every=8 --count=8   # it does one of its own things
 ```

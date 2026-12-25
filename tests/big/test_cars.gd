@@ -1,6 +1,7 @@
 extends TestCase
 
 func run() -> void:
+	_from_afar()
 	var y := yard()
 	Fx.play(&"none", Vector3.ZERO)
 	await ticks(2)
@@ -16,6 +17,7 @@ func run() -> void:
 
 	Hit.deal(c, Hit.make(Hit.PILE, 20.0, c.global_position + Vector3(-0.9, 0.7, 0), Vector3.RIGHT, y.exo, null, 3000.0))
 	await ticks(20)
+	c.settle()
 	check(c._whole.mesh != before, "A blow leaves a dent")
 	check(c.global_position.x > 12.05, "A blow shoves the car")
 	check(c.state == BigCar.FINE, "One jab does not burn a car")
@@ -78,6 +80,8 @@ func run() -> void:
 	await ticks(100)
 	check(under.parts[0].hp < 40.0, "A van dropped on a car crushes it (%.0f left)" % under.parts[0].hp)
 	await _rolled(y)
+	await _scrapes(y)
+	await _dusted(y)
 
 
 ## Under a roller a car becomes a plate that can be picked up and thrown.
@@ -104,3 +108,84 @@ func _rolled(y: Node3D) -> void:
 		check(c.global_position.y > -0.5 and c.global_position.y < 3.0, "%s: and it lands again (%.1f)" % [kind, c.global_position.y])
 		c.queue_free()
 		await ticks(2)
+
+
+## Steel on the street scrapes and throws sparks as long as it slides; tyres don't.
+func _scrapes(y: Node3D) -> void:
+	var roof := BigCar.park(&"sedan", Transform3D(Basis(Vector3.BACK, PI), Vector3(0, 1.6, 60)))
+	var tyres := BigCar.park(&"sedan", Transform3D(Basis.IDENTITY, Vector3(6, 0.05, 60)))
+	y.add_child(roof)
+	y.add_child(tyres)
+	await ticks(2)
+	roof.let_go(Vector3(0, 0, 14))
+	tyres.let_go(Vector3(0, 0, 14))
+	var heard := 0
+	var wrong := 0
+	var most := 0
+	for i in 60:
+		await ticks(1)
+		heard += int(roof._scrape != null)
+		wrong += int(tyres._scrape != null)
+		most = maxi(most, BigBody._scrapes)
+	check(heard > 15 and wrong == 0, "A car on its roof scrapes over the street, one on its wheels does not (%d and %d ticks of 60)" % [heard, wrong])
+	for i in 360:
+		if roof._scrape:
+			await ticks(1)
+	check(roof._scrape == null, "It is quiet when it lies still")
+	roof.let_go(Vector3(0, 0, 14))
+	await ticks(20)
+	roof.free()
+	tyres.free()
+	check(BigBody._scrapes == 0, "And when it is gone")
+
+
+## What comes down next to a car leaves its dust on it.
+func _dusted(y: Node3D) -> void:
+	var near := BigCar.park(&"hatch", Transform3D(Basis.IDENTITY, Vector3(6, 0, 90)))
+	var far := BigCar.park(&"hatch", Transform3D(Basis.IDENTITY, Vector3(80, 0, 90)))
+	y.add_child(near)
+	y.add_child(far)
+	await ticks(2)
+	Wreck.landed.emit(Vector3(0, 0, 90), 200.0, 9.0)
+	check(near._dust == 0.0, "A brick that falls raises no dust")
+	await ticks(1)
+	Wreck.landed.emit(Vector3(0, 0, 90), 90000.0, 9.0)
+	await ticks(130)
+	var lies: float = near._whole.get_instance_shader_parameter(&"dusty")
+	check(lies > 0.5 and far._dust == 0.0, "A house that comes down greys the car next to it, not the one down the street (%.2f)" % lies)
+	var door := near.rip_off(&"door_l") as BigBody
+	check(door._whole.get_instance_shader_parameter(&"dusty") == lies, "A door torn off it is as grey")
+	near.free()
+	far.free()
+
+
+## The simpler shapes that the engine takes for a car far away.
+func _from_afar() -> void:
+	for kind in CarLook.KINDS:
+		var m := BigCar.with_wheels(kind, CarLook.of(kind)) as ArrayMesh
+		var a := MeshCut.arrays(m)
+		var points := (a[Mesh.ARRAY_VERTEX] as PackedVector3Array).size()
+		var all := (a[Mesh.ARRAY_INDEX] as PackedInt32Array).size()
+		var lists: Array = m.get_meta(&"simpler", [])
+		check(lists.size() == 2, "%s: it has a shape for 40 m and one for 90 m" % kind)
+		if lists.size() != 2:
+			continue
+		var share: Array[float] = []
+		var sound := true
+		var glass := 0
+		for l: PackedInt32Array in lists:
+			share.append(float(l.size()) / all)
+			var used := {}
+			var box := AABB()
+			for i in l:
+				if i < 0 or i >= points:
+					sound = false
+					continue
+				glass += int(int((a[Mesh.ARRAY_TEX_UV2] as PackedVector2Array)[i].x + 0.5) == BigShape.GLASS)
+				var p: Vector3 = a[Mesh.ARRAY_VERTEX][i]
+				box = AABB(p, Vector3.ZERO) if used.is_empty() else box.expand(p)
+				used[i] = true
+			sound = sound and l.size() % 3 == 0 and box.size.distance_to(m.get_aabb().size) < 0.3
+		check(share[0] < 0.42 and share[1] < 0.36 and share[1] < share[0], "%s: they are much lighter (%.0f and %.0f %%)" % [kind, share[0] * 100.0, share[1] * 100.0])
+		check(sound, "%s: and as large as the car" % kind)
+		check(glass == 0, "%s: its windows are not drawn twice" % kind)

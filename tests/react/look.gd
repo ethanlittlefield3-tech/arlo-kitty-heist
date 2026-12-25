@@ -1,6 +1,7 @@
 extends Node3D
 ## Pictures of the reactions, for judging how they look. Drawn in software: a few seconds a frame.
 ##   ... res://tests/react/look.tscn -- --act=street --out=/tmp/look --at=100,200,300
+## Flames and smoke only move in frames that are drawn: --warm=30 draws the last 30 before each picture.
 
 var cam: Camera3D
 var house: Breakable
@@ -26,14 +27,17 @@ func _ready() -> void:
 		await get_tree().process_frame
 	RenderingServer.render_loop_enabled = false
 	await call(StringName(str(Game.args.get("act", "street"))))
+	var warm := int(Game.args.get("warm", "0"))
 	for s: int in shots:
 		while _n < s:
+			RenderingServer.render_loop_enabled = _n >= s - warm
 			await get_tree().physics_frame
 			_n += 1
 		RenderingServer.render_loop_enabled = true
 		for i in 3:
 			await get_tree().process_frame
 		await RenderingServer.frame_post_draw
+		print("look.gd: %s %d: clouds %d sparks %d fx %.2f loops %d eye %s" % [Game.args.get("act", ""), s, Fx.puffs.alive, Fx.sparks.alive, Quality.fx, Fx._loops.size(), Fx._eye])
 		get_viewport().get_texture().get_image().save_jpg("%s_%s_%d.jpg" % [Game.args.get("out", "/tmp/look"), Game.args.get("act", "street"), s], 0.92)
 		RenderingServer.render_loop_enabled = false
 	get_tree().quit()
@@ -104,9 +108,9 @@ func paver_fire() -> void:
 	p.set_target(goal)
 	for i in 30:
 		await get_tree().physics_frame
-	p.react.burn(30.0)
-	for i in 230:
+	for i in 170:
 		await get_tree().physics_frame
+	p.react.burn(30.0)
 
 
 ## A cable round its roller.
@@ -128,3 +132,77 @@ func arcs() -> void:
 	for i in 5:
 		Arc.between(Vector3(50.5 + i, 0.4, 9.0 - i * 2.4), Vector3(52.0 + i, 1.0 + i * 0.7, 8.0 - i * 2.4))
 	await get_tree().physics_frame
+
+
+func flyer(kind: StringName, at: Vector3) -> Flyer:
+	var f := Game.spawn(kind, at) as Flyer
+	for i in 20:
+		await get_tree().physics_frame
+	return f
+
+
+## Fire climbs along the Kites' cable, from the last one up.
+func kites_fire() -> void:
+	var k := await flyer(&"kites", Vector3(52, 9, -4)) as Kites
+	k.peaceful = true
+	for i in 60:
+		await get_tree().physics_frame
+	see(Vector3(46, 2.0, 14), k.center())
+	(k.react as KitesReact).light(k.kites[6])
+
+
+## Current runs along it.
+func kites_current() -> void:
+	var k := await flyer(&"kites", Vector3(52, 9, -4)) as Kites
+	k.peaceful = true
+	for i in 60:
+		await get_tree().physics_frame
+	see(Vector3(46, 2.0, 14), k.center())
+	Elements.shock(k, 40.0)
+
+
+## A burning Hornet, just before its rockets go.
+func hornet_fire() -> void:
+	var h := await flyer(&"hornet", Vector3(52, 6, 2)) as Hornet
+	h.calm = true
+	h.react.burn(6.0)
+	see(Vector3(46, 2.2, 14), h.center())
+
+
+## Water in its rotors.
+func hornet_wet() -> void:
+	var h := await flyer(&"hornet", Vector3(52, 9, 2)) as Hornet
+	h.calm = true
+	h.react.soak()
+	see(Vector3(47, 2.2, 13), h.center() + Vector3.DOWN * 2.0)
+
+
+## Somebody has just landed on the bag.
+func bag() -> void:
+	var b := await flyer(&"balloonist", Vector3(52, 9, 0)) as Balloonist
+	b._t_attack = 99.0
+	for i in 40:
+		await get_tree().physics_frame
+	var at := b.bag.global_position + Vector3.UP * 2.9
+	see(at + Vector3(1.4, 2.4, 3.6), at)
+	b._strike(b.bag.global_transform.affine_inverse() * at, 0.6)
+
+
+## Its burner is out.
+func balloon_wet() -> void:
+	var b := await flyer(&"balloonist", Vector3(52, 9, 0)) as Balloonist
+	b._t_attack = 99.0
+	b.react.soak()
+	see(Vector3(45, 2.2, 12), b.center())
+
+
+## Two sorts of robots that burn, close by.
+func burning() -> void:
+	see(Vector3(47, 2.2, 12), Vector3(54, 1.8, 3))
+	var a := walker(Vector3(51.5, 0.1, 5))
+	var t := Game.spawn(&"hive_truck", Vector3(57, 0.1, -2), Vector3(57, 0, 30))
+	t.call(&"begin_nothing") if t.has_method(&"begin_nothing") else null
+	for i in 30:
+		await get_tree().physics_frame
+	a.react.burn(20.0)
+	(t as Robot).react.burn(20.0)
