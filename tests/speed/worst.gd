@@ -3,10 +3,11 @@ extends Node3D
 ## round the exo, one building down, then half the block, then a tornado of loose cars, then
 ## everything lying about. Prints a table: a row for each of these, and what the slowest
 ## pictures had in them.
-##   here, scripts and physics:  bash tests/speed/worst.sh
+##   scripts and physics, here:  tools/godot/godot --headless --path . --fixed-fps 60 res://tests/speed/worst.tscn
 ##   on the laptop:              powershell -ExecutionPolicy Bypass -File scripts\worst.ps1
-## --only=stand,robots,one,half,storm,rest   --secs=0.5 (all times by half)   --out=file.json
-## --profile   what each script function costs in every row (needs -d on the command line)
+##   which functions cost it:    python3 tests/speed/profile.py res://tests/speed/worst.tscn --only=half
+## --only=stand,robots,one,half,storm,rest,tour   --secs=0.5 (all times by half)   --quality=high
+## Alone, a step first brings about what the ones before it would have left behind.
 
 const CARS := 40
 const KINDS: Array[StringName] = [&"bulwark", &"paver", &"hive_truck", &"kites", &"balloonist", &"hornet", &"magpie", &"landlord"]
@@ -17,7 +18,10 @@ const STEPS := {                      # name: [what it says in the table, second
 	&"half": ["Half the block falls", 10.0],
 	&"storm": ["A tornado of 40 cars", 7.0],
 	&"rest": ["Everything lies about", 8.0],
+	&"tour": ["Flying through, things break", 8.0],
 }
+const HEAD := "%-38s %6s | %-21s | %-21s | %-21s | %-21s | %-13s | %s"
+const ROW := "%-38s %6.1f | %s | %s | %s | %s | %5.1f %6.1f  | %d, %.2f, %d of %d, %d"
 
 var clock := SpeedClock.new()
 var cam := Camera3D.new()
@@ -27,6 +31,7 @@ var t := 0.0                          ## Seconds of the step, by ticks.
 var _cars: Array[RigidBody3D] = []
 var _whirl := false
 var _scale := 1.0
+var _next_blow := 0.0
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
@@ -37,7 +42,6 @@ func _ready() -> void:
 		DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
 		Engine.max_fps = 0
 	Game.arena = self
-	var t0 := Time.get_ticks_msec()
 	add_child((load("res://city/city.tscn") as PackedScene).instantiate())
 	for i in 4:
 		await get_tree().process_frame
@@ -49,17 +53,32 @@ func _ready() -> void:
 	cam.make_current()
 	add_child(clock)
 	_enter_exo()
-	print("%s, %s, %s, picture %s" % [OS.get_processor_name(), RenderingServer.get_video_adapter_name(), get_window().size, Quality.title()])
-	for i in 60:
+	for i in 30:
 		await get_tree().physics_frame
-	print("ready after %.1f s" % ((Time.get_ticks_msec() - t0) / 1000.0))
-	print("%-28s %6s | %-20s | %-20s | %-20s | %-20s | %-14s | %s" % ["ms: usual, 1 in 100, worst", "fps", "a picture", "scripts a tick", "physics a tick", "_process", "card", "draws, M triangles, moving of loose, shaders late"])
-	var only := str(Game.args.get("only", "")).split(",", false)
+	print("ON %s, %s, picture %s at %s, ready %.1f s after the start" % [OS.get_processor_name(), RenderingServer.get_video_adapter_name(), Quality.title(), get_window().size, Time.get_ticks_msec() / 1000.0])
+	print("HEAD " + HEAD % ["ms: usual, 1 in 100, worst", "fps", "a picture", "scripts a tick", "physics a tick", "_process", "card", "draws, M triangles, moving of loose, shaders late"])
+	var only := str(Game.args.get("only", "stand,robots,one,half,storm,rest")).split(",", false)
 	for s: StringName in STEPS:
-		if only.is_empty() or only.has(String(s)):
+		if only.has(String(s)):
+			if only.size() == 1:
+				await _before(s)
 			await _run(s)
 	_report()
 	get_tree().quit()
+
+## What the steps before this one leave behind, played eight times as fast.
+func _before(s: StringName) -> void:
+	if s == &"storm" or s == &"rest":
+		step = s
+		_fell(&"exchange")
+		if s == &"rest":
+			_fell(&"tower")
+		Engine.time_scale = 8.0
+		Engine.max_physics_steps_per_frame = 16
+		for i in (240 if s == &"storm" else 540):
+			await get_tree().physics_frame
+		Engine.time_scale = 1.0
+		Engine.max_physics_steps_per_frame = 8
 
 func _enter_exo() -> void:
 	if not ResourceLoader.exists("res://exo/exo.tscn"):
@@ -78,9 +97,10 @@ func _run(s: StringName) -> void:
 	t = 0.0
 	call(&"_" + s)
 	clock.clear()
-	if Game.args.has("profile"):
-		print("PROFILE %s" % s)
-		EngineDebugger.profiler_enable(&"scripts", true)
+	if Game.args.has("measure") and EngineDebugger.is_active():
+		if rows.is_empty():
+			EngineDebugger.send_message("speed:step", [""])
+		EngineDebugger.send_message("speed:step", [STEPS[s][0]])
 	var n := int(float(STEPS[s][1]) * 60.0 * _scale)
 	for i in n:
 		await get_tree().physics_frame
@@ -89,8 +109,6 @@ func _run(s: StringName) -> void:
 			clock.count()
 		if _whirl:
 			_spin()
-	if Game.args.has("profile"):
-		EngineDebugger.profiler_enable(&"scripts", false)
 	_whirl = false
 	var f := clock.column(SpeedClock.FRAME)
 	var card := clock.column(SpeedClock.CARD)
@@ -99,8 +117,8 @@ func _run(s: StringName) -> void:
 		"scripts_mean": SpeedClock.mean(clock.scripts), "physics_mean": SpeedClock.mean(clock.physics),
 		"draws": clock.draws_most, "tris": clock.tris_most, "awake": clock.awake_most, "loose": clock.loose_most, "late": clock.late_shaders, "slow": clock.slow()}
 	rows.append(r)
-	var three := func(a: Array) -> String: return "%5.1f %6.1f %7.1f" % a
-	print("%-28s %6.1f | %s | %s | %s | %s | %5.1f %6.1f   | %d, %.2f, %d of %d, %d" % [STEPS[s][0], r.fps, three.call(r.frame), three.call(r.scripts), three.call(r.physics), three.call(r.process),
+	var three := func(x: Array) -> String: return "%5.1f %6.1f %8.1f" % x
+	print("ROW  " + ROW % ["%s (%s)" % [STEPS[s][0], Quality.NAMES[Quality.level].to_lower()], r.fps, three.call(r.frame), three.call(r.scripts), three.call(r.physics), three.call(r.process),
 		r.card[0], r.card[1], r.draws, r.tris / 1e6, r.awake, r.loose, r.late])
 
 func _stand() -> void:
@@ -124,7 +142,8 @@ func _half() -> void:
 	_fell(&"tower")
 	_fell(&"halden")
 
-## Takes the ground floor's supports away on the side that faces the square.
+## Takes the ground floor's supports away on the side that faces the square, a few each tick, as
+## a robot running through them would.
 func _fell(id: StringName) -> void:
 	for b in Wreck.houses.duplicate():
 		if b.plan == null or b.plan.id != id:
@@ -137,11 +156,12 @@ func _fell(id: StringName) -> void:
 		var list: Array = []
 		for p in b.count:
 			if b.level[p] == low and (b.role[p] == Breakable.COLUMN or b.role[p] == Breakable.WALL or b.role[p] == Breakable.CORE):
-				list.append([b.box[p].get_center().dot(toward), p])
+				list.append([b.box[p].get_center().dot(toward), m * b.box[p].get_center()])
 		list.sort_custom(func(x: Array, y: Array) -> bool: return x[0] > y[0])
 		for i in ceili(list.size() * 0.62):
-			var c: Vector3 = b.box[list[i][1]].get_center()
-			Wreck.hit(m * c, m.basis * toward, 900.0, 1.8)
+			Wreck.hit(list[i][1], m.basis * toward, 900.0, 1.8)
+			if i % 4 == 3:
+				await get_tree().physics_frame
 
 func _storm() -> void:
 	for i in CARS:
@@ -186,6 +206,9 @@ func _pull(b: RigidBody3D) -> void:
 func _rest() -> void:
 	pass
 
+func _tour() -> void:
+	_fell(&"exchange")
+
 # ---------------------------------------------------------------- the eye and the report
 
 const EYES := {                       # from, looks at
@@ -196,9 +219,28 @@ const EYES := {                       # from, looks at
 	&"storm": [Vector3(0, 1.9, 34), Vector3(0, 9, 0)],
 	&"rest": [Vector3(26, 20, 60), Vector3(-6, 2, -20)],
 }
+## Over the start roof, down to the square, under the rail, past the tower and the crane, back.
+const TOUR: Array[Vector3] = [Vector3(72, 26, -72), Vector3(46, 16, -46), Vector3(26, 3.0, -8), Vector3(2, 2.6, 14), Vector3(-6, 3.0, -14),
+	Vector3(-20, 14, -52), Vector3(-44, 30, -40), Vector3(-46, 46, 6), Vector3(-30, 24, 56), Vector3(4, 8, 66), Vector3(40, 10, 44), Vector3(46, 30, -10)]
+
+func _on_tour(x: float) -> Vector3:
+	var n := TOUR.size()
+	var f := fposmod(x, 1.0) * n
+	var i := int(f)
+	return TOUR[i].cubic_interpolate(TOUR[(i + 1) % n], TOUR[(i - 1 + n) % n], TOUR[(i + 2) % n], f - i)
 
 func _process(_dt: float) -> void:
 	if step == &"":
+		return
+	if not cam.current:                  # the exo brings a camera of its own
+		cam.make_current()
+	if step == &"tour":
+		var x := t / (float(STEPS[step][1]) * _scale)
+		cam.global_position = _on_tour(x)
+		cam.look_at(_on_tour(x + 0.03))
+		if t > _next_blow:               # something breaks near the way, twice a second
+			_next_blow = t + 0.5
+			Wreck.blast(_on_tour(x + 0.09) + Vector3(randf_range(-9, 9), randf_range(-3, 6), randf_range(-9, 9)), 6.0, 260.0)
 		return
 	var e: Array = EYES[step]
 	var sway := sin(t * 0.7) * 0.35
@@ -206,10 +248,9 @@ func _process(_dt: float) -> void:
 	cam.look_at(e[0] + ((e[1] - e[0]) as Vector3).rotated(Vector3.UP, sway))
 
 func _report() -> void:
-	print("\nThe slowest pictures:")
 	for r in rows:
 		for s: String in r.slow:
-			print("  %-28s %s" % [STEPS[r.step][0], s])
+			print("SLOW %-28s %s" % [STEPS[r.step][0], s])
 	if Game.args.has("out"):
 		var f := FileAccess.open(str(Game.args.out), FileAccess.WRITE)
 		if f:
