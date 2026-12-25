@@ -61,6 +61,7 @@ var pile: PileDriver
 var plate: ReboundPlate
 var body: BodyBlow               ## going through windows and walls
 var sounds: SuitSounds             ## wind, servos, the alarm
+var suit: ExoSuit                ## its own legs, and a shadow that is a whole suit
 var hands: Hands                 ## which job each hand has: guard, tear, throw, finish, hit
 var belt: Node3D                 ## the gadgets: tether, puck, resonator, palm, and the wrecking ball
 var moves: Node3D                ## tearing parts off, throwing them, and finishing moves
@@ -201,6 +202,10 @@ func _ready() -> void:
 	feet_was = global_position
 	feet_now = global_position
 	_safe = global_position
+	suit = ExoSuit.new()
+	suit.name = "Suit"
+	suit.exo = self
+	add_child(suit)
 
 func _marker(n: String, at: Vector3) -> Marker3D:
 	var m := Marker3D.new()
