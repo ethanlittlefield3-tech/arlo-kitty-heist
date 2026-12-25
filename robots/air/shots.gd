@@ -12,6 +12,10 @@ const LIFE := 2.2
 const MASK := Layers.WORLD | Layers.LOOSE | Layers.ROBOTS | Layers.PLAYER | Layers.SHOTS | Layers.FIELD
 ## The streak is this long, in metres.
 const LONG := 5.0
+## What it does to the suit, times this, is what it does to a robot and to the city: a window is
+## gone at once, a wall after four.
+const AT_ROBOT := 3.0
+const AT_CITY := 6.0
 ## A miss this close to the exo's head is heard.
 const NEAR_MISS := 2.2
 
@@ -129,6 +133,8 @@ func _land(i: int, r: Dictionary, v: Vector3) -> void:
 	var h := Hit.make(Hit.SHOT, _amount[i], r.position, dir, by, null, _amount[i] * 9.0)
 	h.speed = v.length()
 	var who := Phys.receiver(r.collider)
+	if who and who != Game.exo:
+		h.amount *= AT_ROBOT if who is RobotPart or who is Robot else AT_CITY
 	if who:
 		var got := Hit.deal(who, h)
 		if who == Game.exo:
