@@ -57,6 +57,7 @@ var arms: ExoArms
 var grapple: ExoGrapple
 var pile: PileDriver
 var plate: ReboundPlate
+var body: BodyBlow               ## going through windows and walls
 var hands: Hands                 ## which job each hand has: guard, tear, throw, finish, hit
 var belt: Node3D                 ## the gadgets: tether, puck, resonator, palm, and the wrecking ball
 var moves: Node3D                ## tearing parts off, throwing them, and finishing moves
@@ -86,6 +87,7 @@ var left_pose: StringName = &""
 var feet_was := Vector3.ZERO
 var feet_now := Vector3.ZERO
 
+var _moved := false              ## put somewhere else since the last step
 var _was := ExoInput.new()
 var _jump_wait := 0.0
 var _thrust_want := 0.0
@@ -110,6 +112,8 @@ var _safe_t := 0.0
 var _capsule: CapsuleShape3D
 var _shape: CollisionShape3D
 var _plowed := {}                ## small rubble the feet push aside instead of stopping at it
+var _feet := SphereShape3D.new()
+var _wide := CapsuleShape3D.new()
 
 func _init() -> void:
 	physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
@@ -137,6 +141,9 @@ func _ready() -> void:
 	_shape.shape = _capsule
 	_shape.position.y = tune.height * 0.5
 	add_child(_shape)
+	_feet.radius = tune.radius + 0.35
+	_wide.radius = tune.radius + 0.3
+	_wide.height = tune.height + 0.4
 	hull = tune.hull
 	charges = tune.charges
 	air_jumps = tune.air_jumps
@@ -161,6 +168,10 @@ func _ready() -> void:
 	plate.name = "Plate"
 	plate.exo = self
 	add_child(plate)
+	body = BodyBlow.new()
+	body.name = "Body"
+	body.exo = self
+	add_child(body)
 	if ResourceLoader.exists(BELT):
 		belt = (load(BELT) as PackedScene).instantiate() as Node3D
 		add_child(belt)
@@ -282,9 +293,8 @@ func take_hit(h: Hit) -> float:
 
 func respawn(to: Transform3D) -> void:
 	var at := to.origin
-	global_transform = to
-	eye.yaw = 0.0                                # look the way the spot does, not on top of the old way
-	_take_turn()
+	put(to)
+	eye.yaw = to.basis.get_euler().y             # the way the spot looks, not on top of the old way
 	eye.pitch = 0.0
 	velocity = Vector3.ZERO
 	hull = tune.hull
@@ -293,8 +303,6 @@ func respawn(to: Transform3D) -> void:
 	air_jumps = tune.air_jumps
 	mantling = false
 	cut_thrust()
-	feet_was = at
-	feet_now = at
 	_safe = at
 	grapple.let_go(&"respawn")
 	pile.reset()
@@ -305,12 +313,25 @@ func respawn(to: Transform3D) -> void:
 	eye.reset()
 	respawned.emit()
 
+## Somewhere else at once. The physics would take it for a move of fifty metres in one tick and
+## shoot away whatever the suit touches, so for that moment it is no moving body; and the block
+## it stood on, still turning far away, must not carry it any more.
+func put(to: Transform3D) -> void:
+	PhysicsServer3D.body_set_mode(get_rid(), PhysicsServer3D.BODY_MODE_STATIC)
+	global_transform = to
+	_take_turn()
+	force_update_transform()
+	PhysicsServer3D.body_set_mode(get_rid(), PhysicsServer3D.BODY_MODE_KINEMATIC)
+	feet_was = global_position
+	feet_now = global_position
+	_moved = true
+
 ## Whoever puts the suit somewhere may turn its root: the eye takes that turn over, and the root
 ## itself always stays straight.
 func _take_turn() -> void:
 	if global_basis.is_equal_approx(Basis.IDENTITY):
 		return
-	eye.yaw = wrapf(eye.yaw + global_basis.get_euler().y, -PI, PI)
+	eye.yaw = global_basis.get_euler().y
 	global_basis = Basis.IDENTITY
 
 ## What the display draws. Keys are the effects thread's.
@@ -327,7 +348,7 @@ func hud_state() -> Dictionary:
 func _physics_process(dt: float) -> void:
 	_take_turn()
 	if global_position.distance_to(feet_now) > 6.0:
-		feet_now = global_position               # put somewhere else: the eye must not glide there
+		put(global_transform)                    # put somewhere else: the eye must not glide there
 	_read(dt)
 	_since_hurt += dt
 	if alive and hull < tune.hull and _since_hurt > tune.repair_wait:
@@ -344,6 +365,7 @@ func _physics_process(dt: float) -> void:
 	_kick_lock -= dt
 	_no_snap -= dt
 	through -= dt
+	body.tick(dt)
 	if led:
 		_set_burning(false)
 		pile.tick(dt)
@@ -699,8 +721,12 @@ func _move(dt: float) -> void:
 	if on_foot and velocity.y <= 0.0:
 		velocity.y = 0.0
 	var was_on := on_foot
+	platform_floor_layers = 0 if _moved else SOLID
+	_moved = false
 	move_and_slide()
+	velocity = velocity.limit_length(tune.top)
 	_shove(before)
+	body.after_step(before)
 	on_foot = is_on_floor() and _no_snap <= 0.0
 	if on_foot:
 		_coyote = tune.coyote
@@ -775,13 +801,16 @@ func _plow() -> void:
 		return
 	var hv := Vector3(velocity.x, 0.0, velocity.z)
 	var q := PhysicsShapeQueryParameters3D.new()
-	var s := SphereShape3D.new()
-	s.radius = tune.radius + 0.35
-	q.shape = s
-	q.transform = Transform3D(Basis.IDENTITY, global_position + Vector3.UP * 0.6 + hv * 0.03)
+	if through > 0.0:
+		# In a hole it has just made: the whole suit goes through the pieces, head to foot.
+		q.shape = _wide
+		q.transform = Transform3D(Basis.IDENTITY, global_position + Vector3.UP * tune.height * 0.5 + velocity * 0.03)
+	else:
+		q.shape = _feet
+		q.transform = Transform3D(Basis.IDENTITY, global_position + Vector3.UP * 0.6 + hv * 0.03)
 	q.collision_mask = Layers.LOOSE
 	q.exclude = [get_rid()]
-	for r in get_world_3d().direct_space_state.intersect_shape(q, 24):
+	for r in get_world_3d().direct_space_state.intersect_shape(q, 32):
 		var b: Object = r.collider
 		if not b is RigidBody3D or b.mass > (2500.0 if through > 0.0 else 110.0) or b.freeze:
 			continue
@@ -797,7 +826,7 @@ func _plow() -> void:
 			var b: Object = _plowed[id]
 			if not is_instance_valid(b):
 				_plowed.erase(id)
-			elif b.global_position.distance_to(global_position) > 2.6:
+			elif not b.is_inside_tree() or b.global_position.distance_to(global_position) > 2.9:
 				remove_collision_exception_with(b)
 				_plowed.erase(id)
 
@@ -889,9 +918,7 @@ func _remember_safe(dt: float) -> void:
 			_safe = global_position
 	if global_position.y < -40.0:
 		velocity = Vector3.ZERO
-		global_position = _safe + Vector3.UP * 0.5
-		feet_was = global_position
-		feet_now = global_position
+		put(Transform3D(Basis.IDENTITY, _safe + Vector3.UP * 0.5))
 
 # --- over things ------------------------------------------------------------
 
