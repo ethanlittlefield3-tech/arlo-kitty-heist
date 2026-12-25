@@ -12,6 +12,10 @@ signal hurt_taken(hit: Hit)
 ## Just before a part lets go.
 signal part_broken(part: RobotPart)
 signal stunned(seconds: float)
+## A taut cable caught its legs, or it fell over something.
+signal tripped(at: Vector3, dir: Vector3, power: float)
+## Anything that touches a part harder than its `touch_min`, before `_part_hit` deals with it.
+signal touched(part: RobotPart, other: Node3D, impulse: float, at: Vector3, speed: float)
 signal died(hit: Hit)
 
 @export var hud_name := "ROBOT"
@@ -36,12 +40,25 @@ var flung := false
 var mass_total := 0.0
 ## 0..1, what the weak spots shine with. `_glow_extra` is added for warnings.
 var glow := 1.0
+## What it does about what is done to it: cables, rubble, walls in its way (robots/react).
+var react: RobotReact
+## How heavy it looks while it does all that: sway, flinch, sag, fall (motion/).
+var motion: RobotMotion
 
 var _by_id: Dictionary[StringName, RobotPart] = {}
 var _hooks: Dictionary[RobotPart, Array] = {}
 var _glow_sent := -1.0
 var _wreck := 0.0
 var _flash := 0.0
+var _crash_at := -99            # physics frame it last crashed into something
+var _crash_points := 0.0
+var _wave_at := -1              # physics frame of the last wave that reached it
+var _wave_by := 0
+var _wave_kind: StringName = &""
+var _wave_paid := 0.0           # what its hull lost by that one
+var _sent_v := Vector3.ZERO     # how its body went into the step, and where its middle was
+var _sent_w := Vector3.ZERO
+var _sent_at := Vector3.ZERO
 
 
 func _init() -> void:
@@ -54,6 +71,9 @@ func _ready() -> void:
 	for p in parts:
 		p.snap(global_transform * _rest_of(p))
 	_ready_robot()
+	react = RobotReact.of(self)
+	add_child(react)
+	motion = RobotMotion.of(self)
 
 
 # --- to fill in ----------------------------------------------------------------------------
@@ -97,13 +117,20 @@ func _part_hit(part: RobotPart, other: Node3D, impulse: float, at: Vector3, spee
 	var points := minf(impulse * speed * 0.5 / 3000.0, 600.0) * part.impact_scale
 	if points < part.impact_min:
 		return
+	# One fall hurts it once, not with every part that bounces after it. What it falls on feels each.
+	var now := Engine.get_physics_frames()
+	var bounce := not from_robot and now - _crash_at < 27 and points < _crash_points * 1.5
+	if not from_robot and not bounce:
+		_crash_at = now
+		_crash_points = points
 	var dir := (part.global_transform * part.center_of_mass - at).normalized()
 	var by: Node = other.robot if from_robot else null
 	if has_meta(&"by") and is_instance_valid(get_meta(&"by")):
 		by = get_meta(&"by")
 	var h := Hit.make(Hit.CRUSH, points, at, dir, by, other)
 	h.speed = speed
-	_part_hurt(part, h)
+	if not bounce:
+		_part_hurt(part, h)
 	if not from_robot:
 		var back := Hit.make(Hit.CRUSH, points, at, -dir, by if by else self, self, impulse)
 		back.speed = speed
@@ -114,11 +141,27 @@ func _part_hit(part: RobotPart, other: Node3D, impulse: float, at: Vector3, spee
 func _part_hurt(part: RobotPart, hit: Hit) -> float:
 	if dead:
 		return 0.0
-	if hit.push > 0.0:
+	# A wave reaches many of its parts in one tick. Each plate takes it, the whole robot takes it
+	# once: one push, and as much as the part lost that it met worst.
+	var from := hit.by.get_instance_id() if is_instance_valid(hit.by) else 0
+	var again: bool = hit.radius > 0.0 and _wave_at == Engine.get_physics_frames() and _wave_by == from and _wave_kind == hit.kind
+	if hit.push > 0.0 and not again:
 		part.push(hit.dir * hit.push, hit.at)
 	if hit.stun > 0.0:
 		stun(hit.stun)
-	var lost := hit.amount * (part.weak_scale if part.weak else part.armor)
+	var share := part.weak_scale if part.weak else part.armor
+	if hit.radius > 2.0:
+		# A wide wave finds no weak spot, that takes aim; but it goes round most armour. Not round a
+		# shield: what lets next to nothing through does so here too.
+		share = 1.0 if part.weak else (part.armor if part.armor < 0.25 else maxf(part.armor, 0.8))
+	var lost := hit.amount * share
+	if hit.radius > 0.0:
+		var worst := lost
+		lost = maxf(lost - _wave_paid, 0.0) if again else lost
+		_wave_paid = maxf(_wave_paid, worst) if again else worst
+		_wave_at = Engine.get_physics_frames()
+		_wave_by = from
+		_wave_kind = hit.kind
 	part.hp -= hit.amount
 	part.set_scorch(clampf(1.0 - part.hp / part.max_hp, 0.0, 1.0))
 	hull -= lost
@@ -172,9 +215,10 @@ func _unhooked(_part: RobotPart, _by: Node, _kind: StringName) -> void:
 	pass
 
 
-## What dying looks like. The default is to come apart.
-func _die(_hit: Hit) -> void:
-	drop_dead()
+## What dying looks like. The default is to fall over, or out of the sky, and to come apart there.
+func _die(hit: Hit) -> void:
+	if motion == null or not motion.go_down(hit):
+		drop_dead()
 
 
 # --- to call -------------------------------------------------------------------------------
@@ -182,8 +226,9 @@ func _die(_hit: Hit) -> void:
 
 ## Adds a part. `rest` is its place on the holder (on the robot, for the core). `look` is a mesh,
 ## or an array of meshes and nodes; `shapes` is an array of shapes or [shape, transform] pairs.
-func add_part(id: StringName, mass: float, on: RobotPart, rest: Transform3D, look: Variant = null, shapes: Array = []) -> RobotPart:
-	var p := RobotPart.new()
+## `made` is for a robot that brings its own kind of RobotPart.
+func add_part(id: StringName, mass: float, on: RobotPart, rest: Transform3D, look: Variant = null, shapes: Array = [], made: RobotPart = null) -> RobotPart:
+	var p := made if made else RobotPart.new()
 	p.name = String(id)
 	p.id = id
 	p.robot = self
@@ -226,13 +271,16 @@ func add_part(id: StringName, mass: float, on: RobotPart, rest: Transform3D, loo
 	return p
 
 
+## Null once it is gone for good: a part that came off is cleared away after a while.
 func part(id: StringName) -> RobotPart:
-	return _by_id.get(id)
+	var p: Variant = _by_id.get(id)
+	return p if is_instance_valid(p) else null
 
 
 ## True while that part is still on.
 func has(id: StringName) -> bool:
-	return id in _by_id and not _by_id[id].loose
+	var p: Variant = _by_id.get(id)
+	return is_instance_valid(p) and not (p as RobotPart).loose
 
 
 func set_target(node: Node3D) -> void:
@@ -250,6 +298,18 @@ func velocity() -> Vector3:
 ## A hit on no part in particular goes to the nearest one.
 func take_hit(hit: Hit) -> float:
 	return part_near(hit.at).take_hit(hit) if not dead and is_instance_valid(core) else 0.0
+
+
+## It has its wits about it and nothing that keeps it busy: it can do what it wants. Ask this in
+## `_move` too, not `stun_left` alone.
+func can_act() -> bool:
+	return stun_left <= 0.0 and not (react and react.busy)
+
+
+## Water went over it: no more fire, and current finds it for a while.
+func douse() -> void:
+	if react:
+		react.soak()
 
 
 ## Out of action for a moment.
@@ -272,6 +332,16 @@ func push_mass() -> float:
 	return mass_total
 
 
+## How fast its body as a whole went past that place when the last step began.
+func carried_at(at: Vector3) -> Vector3:
+	return _sent_v + _sent_w.cross(at - _sent_at)
+
+
+## Thrown, lying there or on its way up again.
+func is_down() -> bool:
+	return flung or (react != null and react.feet.off())
+
+
 func velocity_at(at: Vector3) -> Vector3:
 	return core.velocity_at(at) if is_instance_valid(core) else Vector3.ZERO
 
@@ -282,7 +352,8 @@ func shake(at: Vector3, power: float, delta: float) -> void:
 
 
 ## A taut cable caught its legs. `power` 0..1.
-func trip(_at: Vector3, _dir: Vector3, power: float) -> void:
+func trip(at: Vector3, dir: Vector3, power: float) -> void:
+	tripped.emit(at, dir, power)
 	stun(power * 1.5)
 
 
@@ -384,6 +455,8 @@ static func nearest(at: Vector3, tree: SceneTree, group := &"robots", within := 
 
 func _physics_process(dt: float) -> void:
 	if dead:
+		if motion and motion.falling(dt):
+			return
 		_wreck += dt
 		if _wreck > 3.0 and not parts.any(func(p: Variant) -> bool: return is_instance_valid(p)):
 			queue_free()
@@ -395,12 +468,19 @@ func _physics_process(dt: float) -> void:
 	if target != null and not is_instance_valid(target):
 		target = null
 	stun_left = maxf(stun_left - dt, 0.0)
-	if stun_left <= 0.0:
+	react.tick(dt)
+	if dead:
+		return
+	if can_act():
 		_brain(dt)
 	_move(dt)
 	if dead:
 		return
+	react.drive(dt)
 	_feel(dt)
+	_sent_v = core.linear_velocity
+	_sent_w = core.angular_velocity
+	_sent_at = core.global_transform * core.center_of_mass
 	var next := _core_next(dt)
 	for p in parts:
 		if p.holder:
@@ -408,6 +488,7 @@ func _physics_process(dt: float) -> void:
 		else:
 			p.goal = next
 	_pose(dt)
+	motion.apply(dt)
 	for p in parts.duplicate():
 		if not p.loose:
 			p.follow(dt)

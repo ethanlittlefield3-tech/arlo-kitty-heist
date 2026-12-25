@@ -1,0 +1,92 @@
+extends Node
+## The real game, walked through like a player would, with a picture at every stop.
+##   tests/ui/real.tscn -- --out=folder --walk=title,free,pause,settings,go_on,panel,end --scale=0.25
+
+var _out := "/tmp/ui"
+
+func _ready() -> void:
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	_out = str(Game.args.get("out", _out))
+	DirAccess.make_dir_recursive_absolute(_out)
+	var game := (load("res://flow/main.tscn") as PackedScene).instantiate()
+	get_tree().root.add_child.call_deferred(game)
+	await _frames(3)
+	get_tree().current_scene = game
+	while get_tree().current_scene == null or not Menu.is_open():
+		await get_tree().process_frame
+	var n := 0
+	for w: String in str(Game.args.get("walk", "title,free,pause")).split(","):
+		await call(StringName("_" + w))
+		await RenderingServer.frame_post_draw
+		get_viewport().get_texture().get_image().save_png("%s/%d_%s.png" % [_out, n, w])
+		print("REAL ", n, " ", w)
+		n += 1
+	get_tree().quit()
+
+func _frames(n: int) -> void:
+	for i in n:
+		await get_tree().process_frame
+
+func _press(action: StringName) -> void:
+	for down: bool in [true, false]:
+		var e := InputEventAction.new()
+		e.action = action
+		e.pressed = down
+		Input.parse_input_event(e)
+		await _frames(3)
+
+func _title() -> void:
+	await _frames(12)
+	Menu.wall.open(true)
+	await _frames(12)
+
+## A strip of pictures of the moment the wall breaks and the game begins: --mode=story
+func _through() -> void:
+	Menu.play(StringName(str(Game.args.get("mode", "free"))))
+	for i in 8:
+		await _frames(int(str(Game.args.get("every", "5"))))
+		await RenderingServer.frame_post_draw
+		get_viewport().get_texture().get_image().save_jpg("%s/through_%d.jpg" % [_out, i], 0.9)
+
+## From the pause menu to a whole new block: the wall comes down, and breaks again.
+func _over() -> void:
+	Menu.again()
+	for i in 10:
+		await _frames(4)
+		await RenderingServer.frame_post_draw
+		get_viewport().get_texture().get_image().save_jpg("%s/over_%d.jpg" % [_out, i], 0.9)
+
+func _free() -> void:
+	Menu.play(&"free")
+	await _frames(30)
+	Game.spawn(&"bulwark", Story.spot("ground"))
+	Game.spawn(&"hornet", Story.spot("air"))
+	await _frames(45)
+
+func _story() -> void:
+	Menu.play(&"story")
+	await _frames(150)
+
+func _pause() -> void:
+	await _press(&"menu")
+	await _frames(20)
+
+func _settings() -> void:
+	Menu.go(func() -> MenuPage: return MenuSettings.new())
+	await _frames(20)
+
+func _go_on() -> void:
+	Menu.go_on()
+	await _frames(20)
+
+func _panel() -> void:
+	await _press(&"sandbox")
+	await _frames(20)
+
+## Says where the camera is and what it could see.
+func _where() -> void:
+	var c := get_viewport().get_camera_3d()
+	print("REAL camera ", c.get_path(), " at ", c.global_position, " looks ", -c.global_basis.z, " far ", c.far, " mask ", c.cull_mask, " env ", c.environment)
+	var we := get_tree().root.find_children("*", "WorldEnvironment", true, false)
+	print("REAL environments ", we, " ", we.map(func(w: WorldEnvironment) -> Variant: return w.environment))
+	print("REAL city ", Game.city, " ", Game.city.is_visible_in_tree() if Game.city is Node3D else "", " paused ", get_tree().paused)

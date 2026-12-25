@@ -1,0 +1,29 @@
+# Calls: sound
+
+Autoload `Sfx`. `Fx.play`, `Fx.hit`, `Fx.thud` and `Fx.loop` already call it, so whoever uses `Fx` is heard.
+
+```gdscript
+Sfx.play(&"clamp_off", at, -3.0, 0.95)   # at = null: in the suit. A place, or a node to follow. dB, pitch
+Sfx.cue(&"wall_break", at, 2.0)          # power 1 is ordinary, 0.3 small, 3 huge: picks other files, louder, lower
+Sfx.strike(at, power, surface)           # struck; surface = a word or the collider
+Sfx.thud(at, kg, speed, surface)         # landed; call it for every contact if you like
+var l := Sfx.loop(&"wall_saw", node)     # l.level 0..1 any time, l.pitch, l.stop(). No node: in the suit
+Sfx.ui(&"pick")                          # menus and signals; the signals come on the music's beat
+Sfx.music(&"title")                      # title, calm, fight, boss, win, lose, off
+Sfx.duck(0.7, 1.5)                       # dull ears for a moment
+Sfx.hush()                               # all of the world silent at once
+Sfx.inside = 1.0                         # in a closed place (the opening); 0 again after
+```
+
+- A name nobody made is silent and is printed once. `tests/audio` fails when the game calls a name that has no sound.
+- What a name sounds like is a row in `audio/cues/*.gd`; the fields are explained at `Layer` and `Cue` in `audio/sfx.gd`.
+- Rooms: an `Area3D` in group `inside` with box shapes makes the inside of a building sound like one.
+- Sounds stop with the tree when it is paused; menus and music go on.
+- Costs: a call is 0.05 to 0.15 ms, a whole house coming down about 0.25 ms a picture (headless, in the cloud).
+
+## Making a sound
+
+`audio/studio/` holds the recipes: a Python function with `@sound("group/name", n=takes, lufs=loudness)` above it.
+`python3 audio/studio/build.py` makes what changed (needs numpy, scipy, numba, soundfile and Godot in `tools/godot/`),
+`python3 audio/studio/look.py out.png group/name` draws it. The game's files are `audio/sounds/**.res`: Godot's own
+wave form in QOA, because an Ogg file costs half a millisecond at every start and these cost nothing.

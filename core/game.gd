@@ -30,6 +30,7 @@ var stage: StringName = &"title":  ## title, warmup, fight1, fight2, landlord, w
 		if v != stage:
 			stage = v
 			stage_changed.emit(v)
+var next_mode: StringName = &""   ## What flow/main starts after the scene is loaded again.
 var headless := false
 var args := {}                     ## Words after `--` on the command line: --key=value or --key.
 
@@ -41,6 +42,11 @@ func _enter_tree() -> void:
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
+	get_tree().physics_frame.connect(_begin)
+	get_tree().process_frame.connect(func() -> void:
+		_begin()
+		_begun = false
+		real = get_process_delta_time() / maxf(_speed, 0.001))
 
 ## Where to put things made during play.
 func home() -> Node3D:
@@ -85,27 +91,70 @@ func robots() -> Array[Node]:
 
 # ---------------------------------------------------------------- time
 
-var _slow: Array[Dictionary] = []   # {scale, until (real ms)}
+const STEPS := 60                   ## Physics steps a second at full speed.
+const BACK := 6.0                   ## Speed that time gets back in a second after a moment with fewer steps.
+
+## Seconds on the player's clock since the picture before, however slow time is. Use this and not
+## dt / Engine.time_scale: with a hit stop in between that is 25 times too much.
+var real := 0.0
+
+var _slow: Array[Dictionary] = []   # {scale, left (seconds on the player's clock), fewer, new}
+var _bent := false                  # time is slow, or on its way back
+var _speed := 1.0                   # the speed this picture was begun with
+var _begun := false
+
+func _begin() -> void:
+	if not _begun:
+		_begun = true
+		_speed = Engine.time_scale
 
 ## A few hundredths of a second in which everything stops: 0.03 light, 0.06 solid, 0.12 huge.
 func hitstop(seconds: float) -> void:
 	slowmo(0.04, seconds)
 
-## Slow motion for `seconds` of real time. The slowest wish wins.
-func slowmo(time_scale: float, seconds: float) -> void:
+## Slow motion for `seconds` on the player's clock. The slowest wish wins.
+## `fewer`: only as many physics steps run as the slow time needs, each still a sixtieth of a
+## second of it, so a heavy moment costs less while it lasts. That is for a moment which is asked
+## for again with every picture and eased in and out; a blow keeps all its steps.
+func slowmo(time_scale: float, seconds: float, fewer := false) -> void:
 	if headless:
 		return
-	_slow.append({"scale": clampf(time_scale, 0.02, 1.0), "until": Time.get_ticks_msec() + seconds * 1000.0})
-	_apply_time()
+	_slow.append({"scale": clampf(time_scale, 0.02, 1.0), "left": seconds, "fewer": fewer, "new": Engine.is_in_physics_frame()})
+	_bend(0.0)
 
 func _process(_dt: float) -> void:
-	if not _slow.is_empty():
-		_apply_time()
+	if _bent:
+		for s in _slow:
+			if s.new:                                # wished for in this very picture
+				s.new = false
+			else:
+				s.left -= real
+		_slow = _slow.filter(func(s: Dictionary) -> bool: return s.left > 0.0001)
+		_bend(real)
 
-func _apply_time() -> void:
-	var now := Time.get_ticks_msec()
-	_slow = _slow.filter(func(s: Dictionary) -> bool: return s.until > now)
+## `since`: seconds since the last picture, 0 when only a wish has come in.
+func _bend(since: float) -> void:
 	var k := 1.0
+	var calm := 1.0                                  # the slowest of the moments with fewer steps
 	for s in _slow:
 		k = minf(k, s.scale)
-	Engine.time_scale = k
+		if s.fewer:
+			calm = minf(calm, s.scale)
+	# The steps change over a few pictures. All at once, what flies would be drawn back a little
+	# when time slows, and far ahead when it comes back.
+	var steps := Engine.physics_ticks_per_second
+	var want := ceili(STEPS * calm - 0.01)
+	if want < steps and since > 0.0:
+		steps = maxi(want, ceili(steps / (1.0 + 0.6 * minf(since, 0.008) * steps)))
+	elif want > steps:
+		steps = mini(want, ceili(steps + STEPS * BACK * since))
+	Engine.physics_ticks_per_second = steps
+	Engine.time_scale = minf(k, steps / float(STEPS))         # no step is ever longer than a sixtieth
+	_bent = not _slow.is_empty() or steps < STEPS
+
+## At once and whatever was wished for: before everything is built again.
+func full_speed() -> void:
+	_slow.clear()
+	_bent = false
+	Engine.time_scale = 1.0
+	Engine.physics_ticks_per_second = STEPS

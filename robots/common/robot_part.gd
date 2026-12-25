@@ -107,6 +107,12 @@ func velocity_at(at: Vector3) -> Vector3:
 	return linear_velocity + angular_velocity.cross(at - global_transform * center_of_mass)
 
 
+## How fast its robot's body carries it past that place. Its own servo and the swing of what hangs
+## limp are a lot faster than that, and neither is a crash.
+func carried_at(at: Vector3) -> Vector3:
+	return velocity_at(at) if loose or robot == null else robot.carried_at(at)
+
+
 ## A Resonator is stuck to it: every tick, `power` 0..1.
 func shake(at: Vector3, power: float, delta: float) -> void:
 	if not loose and robot and not robot.dead:
@@ -126,6 +132,11 @@ func stun(seconds: float) -> void:
 func hauled(on: bool) -> void:
 	if not loose and robot:
 		robot.hauled(on)
+
+
+func douse() -> void:
+	if not loose and robot:
+		robot.douse()
 
 
 func tethered(count: int) -> void:
@@ -217,6 +228,7 @@ func measure(dt: float) -> void:
 	if _hits:
 		for h in _hits:
 			if is_instance_valid(h.other):
+				robot.touched.emit(self, h.other, h.impulse, h.at, h.speed)
 				robot._part_hit(self, h.other, h.impulse, h.at, h.speed)
 			if loose:
 				break
@@ -254,9 +266,23 @@ func follow(dt: float) -> void:
 	_set_v = linear_velocity
 	_was_held = true
 
-	_tear = _tear + dt if pull.length() > tear_force or d > tear_dist else maxf(_tear - dt, 0.0)
+	_tear = _tear + dt if d > tear_dist or pull.length() > tear_force and not _lies_on_it() else maxf(_tear - dt, 0.0)
 	if _tear > tear_time:
 		robot._part_torn(self)
+
+
+## A robot that is down lies on its own wheels and arms with all its weight. What presses a part
+## against the robot does not tear it off, only what is left of the pull without that.
+func _lies_on_it() -> bool:
+	if not robot.is_down():
+		return false
+	var b := robot.core.global_basis
+	var out := (_goal_com - robot.core.global_transform * robot.core.center_of_mass) * b
+	var p := pull * b
+	for i in 3:
+		if p[i] * out[i] < 0.0 and absf(out[i]) > 0.25:
+			p[i] = 0.0
+	return p.length() < tear_force
 
 
 func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
@@ -272,6 +298,10 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 			continue
 		var normal := state.get_contact_local_normal(i)
 		var speed := absf((state.get_contact_local_velocity_at_position(i) - state.get_contact_collider_velocity_at_position(i)).dot(normal))
+		var at := state.get_contact_collider_position(i)
+		if robot.flung and hold == Hold.SERVO:
+			var theirs: Vector3 = (other as RobotPart).carried_at(at) if other is RobotPart else state.get_contact_collider_velocity_at_position(i)
+			speed = minf(speed, absf((robot.carried_at(at) - theirs).dot(normal)))
 		if speed < 0.6:
 			continue
 		var key := other.get_instance_id()
@@ -287,7 +317,7 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 		_hits.append({
 			other = other,
 			impulse = m * speed,
-			at = state.get_contact_collider_position(i),
+			at = at,
 			speed = speed,
 		})
 	if _touched.size() > 24:

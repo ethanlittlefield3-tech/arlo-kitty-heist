@@ -1,0 +1,148 @@
+class_name FinishTakes
+## The moves tests/finish/film.gd can film. Time 0 is the press.
+
+func _stand(f: Node, away := 3.2) -> TestBrute:
+	f.exo.position = Vector3(0.3, 0, away)
+	var r: TestBrute = f.brute(Vector3.ZERO)
+	f.at(-0.3, func() -> void: r.stun(4.0))
+	return r
+
+func take_arm(f: Node) -> void:
+	var r := _stand(f)
+	f.at(-0.25, func() -> void: f.look(FinishCase.middle(r.part(&"arm_r"))))
+	f.press(&"plate", 0.0, 0.05)
+	f.at(1.0, func() -> void: f.look(Vector3(8, 2, -20)))
+
+## The arm in the fist, hanging low, then held up.
+func take_hold(f: Node) -> void:
+	take_arm(f)
+	f.at(0.9, func() -> void: r_away(f))
+	f.press(&"plate", 1.6, 9.0)
+
+func r_away(f: Node) -> void:
+	for n in f.yard.get_children():
+		if n is TestBrute:
+			n.free()
+
+func take_throwarm(f: Node) -> void:
+	take_arm(f)
+	f.at(0.9, func() -> void:
+		r_away(f)
+		f.brute(Vector3(8, 0, -14)))
+	f.press(&"pile", 1.5, 1.55)
+
+func _car(f: Node) -> TestRipCar:
+	f.exo.position = Vector3(3.4, 0, 0.3)
+	f.exo.set_meta(&"yaw", PI * 0.5)
+	var car := TestRipCar.new()
+	car.position = Vector3(0, 0.55, 0)
+	f.yard.add_child(car)
+	return car
+
+func take_door(f: Node) -> void:
+	var car := _car(f)
+	f.at(-0.25, func() -> void: f.look(car.global_position + Vector3(0.9, 0.1, 0.2)))
+	f.press(&"plate", 0.0, 0.05)
+	f.at(1.2, func() -> void: f.look(Vector3(0, 2, -20)))
+	f.press(&"plate", 1.6, 2.6)
+
+func _end(f: Node, from: Vector3) -> TestBrute:
+	f.exo.position = from
+	var r: TestBrute = f.brute(Vector3.ZERO)
+	f.at(-0.3, func() -> void: r.hull = 30.0)
+	f.at(-0.2, func() -> void: f.look(r.center()))
+	f.press(&"pile", 0.0, 0.05)
+	return r
+
+func take_through(f: Node) -> void:
+	_end(f, Vector3(0.4, 0, 3.8))
+
+func take_heart(f: Node) -> void:
+	_end(f, Vector3(0.4, 0, -3.8))
+
+func take_down(f: Node) -> void:
+	var r := _end(f, Vector3(0, 9.0, 1.6))
+	f.lead = 0.55
+	f.at(-0.05, func() -> void: f.look(r.center() + Vector3.UP * 0.6))
+
+## A real car of the city, its driver's door.
+func take_cardoor(f: Node) -> void:
+	f.exo.position = Vector3(3.6, 0, 0.6)
+	f.exo.set_meta(&"yaw", PI * 0.5)
+	var car := BigCar.park(&"sedan", Transform3D.IDENTITY, Color(0.75, 0.2, 0.12))
+	f.yard.add_child(car)
+	f.at(-0.25, func() -> void:
+		for d: Dictionary in car.rip_spots():
+			if d.id == &"door_r":
+				f.look(car.global_transform * d.at))
+	f.press(&"plate", 0.0, 0.05)
+	f.at(1.2, func() -> void: f.look(Vector3(0, 2, -20)))
+	f.press(&"plate", 1.6, 2.6)
+
+## The same door, thrown at a robot down the street.
+func take_throwdoor(f: Node) -> void:
+	take_cardoor(f)
+	f.keys.clear()
+	f.press(&"plate", 0.0, 0.05)
+	f.at(0.8, func() -> void: f.brute(Vector3(0, 0, -16)))
+	f.press(&"pile", 1.5, 1.55)
+
+## Any piece of any car: he stands off its side, takes it, holds it up, throws it.
+func _piece(f: Node, kind: StringName, id: StringName, away := 3.4) -> void:
+	var car := BigCar.park(kind, Transform3D.IDENTITY, Color(0.13, 0.3, 0.5))
+	f.yard.add_child(car)
+	for d: Dictionary in car.rip_spots():
+		if d.id != id:
+			continue
+		var flat := Vector3(d.out.x, 0, d.out.z).normalized()
+		f.exo.position = Vector3(d.at.x, 0, d.at.z) + flat * away
+		f.exo.set_meta(&"yaw", atan2(flat.x, flat.z))
+		f.at(-0.25, func() -> void: f.look(car.global_transform * d.at))
+	f.press(&"plate", 0.0, 0.05)
+	f.at(0.75, func() -> void: f.look(f.exo.eye.eye_now() + Vector3(f.exo.eye.forward().x, 0.0, f.exo.eye.forward().z) * 20.0))
+	f.press(&"plate", 1.1, 1.5)
+
+func take_hood(f: Node) -> void:
+	_piece(f, &"sedan", &"hood", 2.6)
+
+func take_wheel(f: Node) -> void:
+	_piece(f, &"pickup", &"wheel_1", 2.8)
+
+func take_leftdoor(f: Node) -> void:
+	_piece(f, &"hatch", &"door_l")
+
+func take_vandoor(f: Node) -> void:
+	_piece(f, &"van", &"door_r")
+
+## The Landlord on its knees, its heart open, and he stands on its deck.
+func take_landlord(f: Node) -> void:
+	var r := load("res://robots/landlord/landlord.tscn").instantiate() as Landlord
+	f.lead = 2.6
+	f.exo.position = Vector3(3.6, 13.0, 0.9)
+	f.yard.add_child(r)
+	f.at(-2.5, func() -> void:
+		r.kneel()
+		r.hull = r.max_hull * 0.12)
+	f.at(-0.7, func() -> void:
+		f.exo.global_position = r.core.global_transform * Vector3(4.2, 1.15, 0.9)
+		f.exo.velocity = Vector3.ZERO)
+	f.at(-0.1, func() -> void: f.look(r.heart.global_transform * Vector3(0, 1.0, 0)))
+	f.press(&"pile", 0.0, 0.05)
+
+## One of its chimneys, cracked: torn off with both hands and thrown.
+func take_chimney(f: Node) -> void:
+	var r := load("res://robots/landlord/landlord.tscn").instantiate() as Landlord
+	f.lead = 2.6
+	f.exo.position = Vector3(3.6, 13.0, 0.9)
+	f.yard.add_child(r)
+	f.at(-2.5, func() -> void: r.kneel())
+	f.at(-0.7, func() -> void:
+		var c: RobotPart = r.chimneys[1]
+		c.hp = c.max_hp * 0.4
+		f.exo.global_position = r.core.global_transform * Vector3(3.4, 1.15, 3.2)
+		f.exo.velocity = Vector3.ZERO)
+	var foe := f.brute(Vector3(30, 0, 3), -PI * 0.5) as TestBrute
+	f.at(-0.1, func() -> void: f.look(r.chimneys[1].global_transform * Vector3(0, 1.6, 0)))
+	f.press(&"plate", 0.0, 0.05)
+	f.at(1.3, func() -> void: f.look(foe.center()))
+	f.press(&"pile", 1.75, 1.8)
