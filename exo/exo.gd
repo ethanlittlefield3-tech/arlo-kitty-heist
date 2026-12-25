@@ -59,7 +59,7 @@ var pile: PileDriver
 var plate: ReboundPlate
 var hands: Hands                 ## which job each hand has: guard, tear, throw, finish, hit
 var belt: Node3D                 ## the gadgets: tether, puck, resonator, palm, and the wrecking ball
-var moves: Node3D                ## tearing parts off, and finishing moves (robots/finish)
+var moves: Node3D                ## tearing parts off, throwing them, and finishing moves
 var hand_l: Marker3D
 var hand_r: Marker3D
 var palm_l: Marker3D
