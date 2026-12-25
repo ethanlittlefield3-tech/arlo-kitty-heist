@@ -160,11 +160,11 @@ def field_touch(i):
 
 @sound("city/train_horn", n=2, lufs=-12, push=6)
 def train_horn(i):
-    """Two chords on five horns: D minor, then a step up, long."""
+    """One chord on five horns, a short blast and a long one. Never two notes in turn: that would be an alarm."""
     t = 3.4
     y = zeros(t)
     for (a, long), notes in zip(((0.0, 0.85), (1.05, 1.9)) if i == 0 else ((0.0, 1.35), (1.5, 1.45)),
-                                ((146.8, 293.7, 349.2, 440.0, 523.3), (164.8, 329.6, 392.0, 493.9, 587.3))):
+                                ((146.8, 293.7, 349.2, 440.0, 523.3),) * 2):
         for f in notes:
             d = uni(-0.006, 0.006)
             line = f * (1 + d) * glide(long + 0.2, (0, 0.90), (0.10, 1.0), (long - 0.02, 1.0), (long + 0.2, 0.93)) * (1 + 0.002 * wobble(long + 0.2, 14))

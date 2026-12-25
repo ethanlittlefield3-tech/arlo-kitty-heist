@@ -54,7 +54,7 @@ const FILES := {
 	&"city/skid": [1, true, 4.00],
 	&"city/strings": [3, false, 3.37],
 	&"city/train_brake": [2, false, 6.07],
-	&"city/train_horn": [2, false, 5.46],
+	&"city/train_horn": [2, false, 5.51],
 	&"city/train_roll": [1, true, 4.00],
 	&"city/wires": [1, true, 9.00],
 	&"exo/back": [1, false, 2.00],
