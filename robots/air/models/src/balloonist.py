@@ -2,8 +2,10 @@
 
 Model space: the origin is the middle of the cab, nose +Y, up +Z. The bag hangs the cab from PIVOT.
 """
+import json
 import math
 import os
+import struct
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -123,8 +125,8 @@ def at_bag(ob, t, a, off=0.0, spin=0.0):
 def make_bag():
     obs = []
     # Cloth, painted gore by gore.
-    nt = 29
-    per = 6
+    nt = 27
+    per = 5
     na = GORES * per
     ts = [math.sin(u * math.pi / 2) for u in span(-1, 1, nt)]
     bm = bmesh.new()
@@ -147,9 +149,9 @@ def make_bag():
 
     # Steel hoops and the webbing over the seams.
     for h in HOOPS:
-        obs.append(shell([[(h + d, 2 * math.pi * j / 60) for j in range(60)] for d in (-0.024, 0.024)], 0.085,
+        obs.append(shell([[(h + d, 2 * math.pi * j / 36) for j in range(36)] for d in (-0.024, 0.024)], 0.085,
                          paint=PLATE, wrap=True, bulge=0.35, name="hoop"))
-        obs.append(shell([[(h + d, 2 * math.pi * j / 60) for j in range(60)] for d in (-0.008, 0.008)], 0.125,
+        obs.append(shell([[(h + d, 2 * math.pi * j / 36) for j in range(36)] for d in (-0.008, 0.008)], 0.125,
                          paint=STEEL, wrap=True, bulge=0.35, name="hoop"))
         for j in range(GORES):
             b = box((0.24, 0.36, 0.13), bevel=0.0, taper=(0.75, 0.8), paint=HULL)
@@ -158,7 +160,7 @@ def make_bag():
         a = 2 * math.pi * j / GORES
         wide = 0.026
         obs.append(shell([[(t, a - wide / max(0.35, prof(t))), (t, a + wide / max(0.35, prof(t)))] for t in
-                          span(-0.93, 0.93, 21)], 0.035, base=-0.05, paint=RUBBER, name="web"))
+                          [0.93 * math.sin(u * 1.35) / math.sin(1.35) for u in span(-1, 1, 13)]], 0.035, base=-0.05, paint=RUBBER, name="web"))
 
     # A painted grin on the nose, low, where it is seen from the street.
     def lip(f):
@@ -166,8 +168,8 @@ def make_bag():
         return 0.735 - 0.235 * f * f, 0.105 * max(0.0, 1 - abs(f) ** 2.6) ** 0.5
 
     wide = D(74)
-    fs = span(-0.985, 0.985, 33)
-    obs.append(shell([[(lip(f)[0] + s * lip(f)[1], f * wide) for s in span(-1, 1, 5)] for f in fs], 0.014, base=0.0,
+    fs = span(-0.985, 0.985, 25)
+    obs.append(shell([[(lip(f)[0] + s * lip(f)[1], f * wide) for s in span(-1, 1, 4)] for f in fs], 0.014, base=0.0,
                      paint=RUBBER, name="mouth"))
     teeth = 9
     for side in (-1, 1):
@@ -180,7 +182,7 @@ def make_bag():
                     continue
             m = (f0 + f1) / 2
             grid = []
-            for d in span(0, 1, 4):  # 0 at the gum, 1 at the tip
+            for d in span(0, 1, 3):  # 0 at the gum, 1 at the tip
                 row = []
                 for e in span(-1, 1, 3):
                     f = m + (f1 - f0) * 0.47 * e * (1 - d) + 1e-4 * e
@@ -192,7 +194,7 @@ def make_bag():
     for s in (-1, 1):
         for r, p, h in ((0.115, MARK, 0.022), (0.05, RUBBER, 0.034)):
             c = (0.60 - (0.012 if p == RUBBER else 0), D(103) - (D(3) if p == RUBBER else 0))
-            n = 18
+            n = 14
             grid = [[(c[0] + r * k * math.cos(2 * math.pi * j / n) * (0.75 if p == MARK else 1),
                       s * (c[1] + r * k * 1.9 * math.sin(2 * math.pi * j / n))) for j in range(n)] for k in (0.02, 0.55, 1)]
             obs.append(shell(grid, h, base=0.0, paint=p, wrap=True, name="eye"))
@@ -206,10 +208,10 @@ def make_bag():
                             (-0.23, -44, 0.070, 9.5, PLATE), (0.30, 16, 0.05, 9, ACCENT)):
         obs.append(shell([[(t + u * dt, D(a) + v * D(da)) for v in span(-1, 1, 5)] for u in span(-1, 1, 5)], 0.03,
                          base=0.0, paint=p, name="patch"))
-        for k in range(12):
-            e = k / 12.0 * 4
-            u, v = ((-1 + 2 * (e % 1) + 0.33, -1) if e < 1 else ((1, -1 + 2 * (e % 1) + 0.33) if e < 2 else (
-                (1 - 2 * (e % 1) - 0.33, 1) if e < 3 else (-1, 1 - 2 * (e % 1) - 0.33))))
+        for k in range(8):
+            e = k / 8.0 * 4
+            u, v = ((-1 + 2 * (e % 1) + 0.5, -1) if e < 1 else ((1, -1 + 2 * (e % 1) + 0.5) if e < 2 else (
+                (1 - 2 * (e % 1) - 0.5, 1) if e < 3 else (-1, 1 - 2 * (e % 1) - 0.5))))
             st = box((0.035, 0.17, 0.03), bevel=0, paint=STEEL)
             obs.append(at_bag(st, t + u * dt, D(a) + v * D(da), 0.03, 90 if int(e) % 2 else 0))
 
@@ -221,7 +223,7 @@ def make_bag():
     for k in range(10):
         obs.append(at_bag(cyl(0.055, 0.06, sides=6, bevel=0.0, paint=STEEL), 0.974, 2 * math.pi * (k + 0.5) / 10, 0.09))
     obs.append(lathe([(0.0, 4.86), (0.16, 4.84), (0.20, 4.74), (0.44, 4.72), (0.44, 4.55), (0, 4.5)][::-1], 16, (0, 0, CZ),
-                     (-90, 0, 0), STEEL, bevel=0.015, seg=1))
+                     (-90, 0, 0), STEEL))
     obs.append(lathe([(0.17, 0.05), (0.23, 0.0), (0.17, -0.05), (0.11, 0.0)], 14, (0, 5.02, CZ), (0, 90, 0), STEEL,
                      closed=True))
     obs.append(shell([[(t, 2 * math.pi * j / 28) for j in range(28)] for t in (-0.9975, -0.988, -0.97, -0.94)], 0.07,
@@ -230,7 +232,7 @@ def make_bag():
     # Tail fins: chunky boxes with a striped edge.
     for a in (45, 135, 225, 315):
         fin = plate([(0.55, -4.5), (2.35, -5.55), (3.15, -5.45), (3.35, -4.55), (2.55, -3.2), (1.2, -2.6)], 0.2, (0, 0, -0.1),
-                    bevel=0.05, paint=HULL)
+                    bevel=0.05, seg=1, paint=HULL)
         rib = box((0.16, 2.5, 0.28), (2.0, -4.2, 0), (0, 0, 33), bevel=0.04, seg=1, paint=PLATE)
         rib2 = box((0.14, 1.9, 0.26), (1.55, -4.35, 0), (0, 0, 70), bevel=0.04, seg=1, paint=PLATE)
         stripes = [plate([(3.02 + 0.03 * k, -5.35 + 0.42 * k), (3.24 + 0.03 * k, -5.33 + 0.42 * k),
@@ -240,8 +242,7 @@ def make_bag():
         obs.append(move(f, (0, 0, CZ), (0, a, 0)))
     # Seats for the three valves.
     for t, a in VALVES.values():
-        seat = lathe([(0.78, -0.12), (0.78, 0.05), (0.66, 0.13), (0.46, 0.13), (0.46, -0.12)], 20, paint=PLATE, bevel=0.02,
-                     seg=1)
+        seat = lathe([(0.78, -0.12), (0.78, 0.05), (0.66, 0.13), (0.46, 0.13), (0.46, -0.12)], 20, paint=PLATE, bevel=0.0)
         nuts = bolts([(0.62 * math.cos(k * math.pi / 4), 0.62 * math.sin(k * math.pi / 4), 0.15) for k in range(8)], 0.045,
                      0.05)
         obs.append(at_bag(join([seat, nuts]), t, a, 0.0))
@@ -283,7 +284,7 @@ def make_frame():
     # The burner: can, ring of nozzles, dark cone.
     obs.append(cyl(0.34, 0.34, (0, 0, 1.92), sides=16, paint=ACCENT))
     obs.append(lathe([(0.20, 0), (0.42, 0.36), (0.47, 0.36), (0.26, -0.03)], 16, (0, 0, 2.08), paint=RUBBER, closed=True))
-    obs.append(ring_of(cyl(0.05, 0.26, (0.38, 0, 1.95), sides=6, bevel=0.01, seg=1, paint=STEEL), 8))
+    obs.append(ring_of(cyl(0.05, 0.26, (0.38, 0, 1.95), sides=6, bevel=0, paint=STEEL), 8))
     obs.append(pipe([(0.34, 0.1, 1.9), (0.62, 0.35, 1.95), (0.55, 0.8, 2.2), (0.2, 1.1, 2.36)], 0.055, 7))
     # King pin.
     obs.append(cyl(0.16, 0.5, (0, 0, 1.55), sides=10, paint=STEEL))
@@ -309,18 +310,18 @@ def make_cab():
                      (-90, 0, 0), PLATE, bevel=0.02, seg=1))
     obs.append(bolts([(ex + 0.63 * math.cos(D(22.5 + 45 * k)), ey + 0.29, ez + 0.63 * math.sin(D(22.5 + 45 * k))) for k in
                       range(8)], 0.05, 0.05, "Y"))
-    obs.append(ball(0.52, (ex, ey + 0.02, ez), scale=(1, 0.42, 1), sides=22, rings=10, paint=RUBBER))
+    obs.append(ball(0.52, (ex, ey + 0.02, ez), scale=(1, 0.42, 1), sides=18, rings=8, paint=RUBBER))
     obs.append(both(box((1.02, 0.62, 0.20), (0.49, 1.36, 0.60), (-16, -19, -6), bevel=0.055, taper=(0.92, 0.72), paint=HULL)))
     obs.append(both(box((0.52, 0.30, 0.10), (0.56, 1.44, 0.76), (-16, -19, -6), bevel=0.03, seg=1, paint=PLATE)))
     obs.append(box((0.26, 0.46, 0.26), (0, 1.42, 0.47), (-16, 0, 0), bevel=0.06, taper=(0.7, 0.8), paint=PLATE))
     obs.append(vent((1.15, 0.36, 0.14), 5, (0, 1.30, -0.76), (-62, 0, 0), paint=RUBBER, frame=STEEL))
     # Basket: a rail with posts, and sandbags hung on it.
     obs.append(pipe([(1.36, 0.95, -0.52), (1.42, 0.0, -0.50), (1.32, -1.1, -0.50), (0.7, -1.62, -0.50), (-0.7, -1.62, -0.50),
-                     (-1.32, -1.1, -0.50), (-1.42, 0.0, -0.50), (-1.36, 0.95, -0.52)], 0.055, 7, paint=STEEL, bend=5))
+                     (-1.32, -1.1, -0.50), (-1.42, 0.0, -0.50), (-1.36, 0.95, -0.52)], 0.055, 6, paint=STEEL, bend=3))
     for sx in (-1, 1):
         for i, y in enumerate((0.55, 0.02, -0.52, -1.05)):
             z = -0.86 - 0.05 * (i % 2)
-            obs.append(ball(0.21, (sx * (1.42 - 0.02 * i), y, z), (0, 0, 12 * i), (0.8, 1.0, 1.35), 10, 7, CLOTH))
+            obs.append(ball(0.21, (sx * (1.42 - 0.02 * i), y, z), (0, 0, 12 * i), (0.8, 1.0, 1.35), 9, 6, CLOTH))
             obs.append(cyl(0.075, 0.12, (sx * (1.42 - 0.02 * i), y, z + 0.30), sides=7, bevel=0.0, paint=ACCENT))
     # Gas bottles, chimney, levers, lamp bracket.
     for s in (-1, 1):
@@ -345,7 +346,8 @@ def make_cab():
     obs.append(box((1.0, 1.2, 0.16), (0, -0.15, -1.07), bevel=0.04, seg=1, paint=PLATE))
     part("Cab", obs)
 
-    pupil = join([lathe([(0.0, 0.10), (0.10, 0.09), (0.17, 0.05), (0.19, 0.0), (0, -0.02)][::-1], 16, paint=MARK, smooth=60)])
+    # Its light: balloonist_eye.gdshader draws the iris on it.
+    pupil = join([lathe([(0.0, 0.12), (0.13, 0.105), (0.22, 0.06), (0.26, 0.0), (0, -0.02)][::-1], 20, paint=MARK, smooth=60)])
     move(pupil, (0, 0, 0), (-90, 0, 0))
     move(pupil, (ex, ey + 0.20, ez))
     part("Pupil", pupil, origin=(ex, ey + 0.20, ez), parent="Cab")
@@ -433,22 +435,24 @@ def make_bomb():
     """A fat iron egg that hangs by its lug. Its origin is its middle, far off to the side while it is baked."""
     o = (7.5, 0, -1.0)
     obs = [lathe([(0.0, -0.60), (0.10, -0.60), (0.12, -0.52), (0.30, -0.45), (0.46, -0.27), (0.53, -0.02), (0.50, 0.20),
-                  (0.38, 0.38), (0.24, 0.46), (0.20, 0.50), (0.0, 0.50)], 18, paint=HULL, smooth=45),
-           lathe([(0.52, -0.10), (0.575, -0.08), (0.575, 0.08), (0.52, 0.10)], 18, paint=MARK, closed=True),
-           lathe([(0.40, -0.36), (0.45, -0.38), (0.50, -0.26), (0.45, -0.24)], 18, paint=STEEL, closed=True),
-           lathe([(0.0, -0.70), (0.07, -0.69), (0.10, -0.62), (0.10, -0.55), (0, -0.55)], 12, paint=STEEL),
-           lathe([(0.10, 0.48), (0.15, 0.50), (0.15, 0.58), (0.10, 0.60)], 12, paint=STEEL, closed=True)]
+                  (0.38, 0.38), (0.24, 0.46), (0.20, 0.50), (0.0, 0.50)], 16, paint=HULL, smooth=45),
+           lathe([(0.52, -0.10), (0.575, -0.08), (0.575, 0.08), (0.52, 0.10)], 16, paint=MARK, closed=True),
+           lathe([(0.40, -0.36), (0.45, -0.38), (0.50, -0.26), (0.45, -0.24)], 16, paint=STEEL, closed=True),
+           lathe([(0.0, -0.70), (0.07, -0.69), (0.10, -0.62), (0.10, -0.55), (0, -0.55)], 8, paint=STEEL),
+           lathe([(0.10, 0.48), (0.15, 0.50), (0.15, 0.58), (0.10, 0.60)], 10, paint=STEEL, closed=True)]
     for k in range(4):
         f = plate([(0.20, 0.0), (0.46, 0.10), (0.46, 0.40), (0.30, 0.40), (0.14, 0.26)], 0.05, (0, 0, 0), bevel=0.012, seg=1,
                   paint=PLATE)
         move(f, (0, 0.025, 0.26), (90, 0, 0))
         obs.append(move(f, rot=(0, 0, 45 + 90 * k)))
     # The lug it hangs by, and the seat of its red lamp.
-    lug = lathe([(0.10, 0.03), (0.16, 0.03), (0.16, -0.03), (0.10, -0.03)], 14, paint=STEEL, closed=True)
+    lug = lathe([(0.10, 0.03), (0.16, 0.03), (0.16, -0.03), (0.10, -0.03)], 12, paint=STEEL, closed=True)
     obs.append(move(lug, (0, 0, 0.66), (90, 0, 0)))
     obs.append(bolts([(0.575 * math.cos(D(60 * k)), 0.575 * math.sin(D(60 * k)), 0) for k in range(6)], 0.04, 0.05, "Z"))
-    seat = lathe([(0.06, 0.0), (0.12, 0.0), (0.10, 0.06), (0.06, 0.06)], 12, paint=STEEL, closed=True)
+    seat = lathe([(0.075, 0.0), (0.135, 0.0), (0.115, 0.07), (0.075, 0.07)], 12, paint=STEEL, closed=True)
     obs.append(move(seat, (0, 0.42, 0.26), (-60, 0, 0)))
+    lamp = lathe([(0.0, 0.11), (0.05, 0.10), (0.085, 0.05), (0.085, 0.0)][::-1], 10, paint=GLOW, glow=1.0, smooth=60)
+    obs.append(move(lamp, (0, 0.42, 0.26), (-60, 0, 0)))
     b = join(obs)
     move(b, o)
     part("Bomb", b, origin=o)
@@ -480,7 +484,10 @@ make_rack()
 make_arms()
 make_fans()
 make_bomb()
-if SHOT:
+if "--count" in sys.argv:
+    from kit import tris
+    print("TRIS", sum(tris().values()), tris())
+elif SHOT:
     from kit import _place_parts, _parts
     from kit import tris
     _place_parts(world=True)

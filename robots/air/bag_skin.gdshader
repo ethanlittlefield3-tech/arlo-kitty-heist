@@ -23,6 +23,7 @@ uniform vec4 blow = vec4(0.0, 0.0, 0.0, 0.0); // where it was struck, and how ha
 uniform float blow_age = 9.0;
 uniform vec4 holes[6];                        // place and radius
 uniform int hole_count = 0;
+uniform float burn = 0.0;                     // the burner under it: its fire shines through the cloth
 const vec3 HALF = vec3(3.1, 2.9, 4.75);
 
 instance uniform float glow = 1.0;
@@ -107,5 +108,7 @@ void fragment() {
 	SPECULAR = cloth ? 0.30 : 0.45;
 	AO = m.r;
 	AO_LIGHT_AFFECT = 0.35;
-	EMISSION = vec3(1.0, 0.82, 0.6) * flash * 0.8 + vec3(0.435, 0.953, 1.0) * v_code.g * glow * 5.0;
+	vec3 from_fire = v_at - vec3(0.0, -2.6, 0.0);
+	float warm = burn * exp(-dot(from_fire, from_fire) * 0.16) * (cloth ? 1.0 : 0.15) * (0.25 + 0.75 * m.r) * (0.7 + 0.6 * g.r) * (1.0 - scorch);
+	EMISSION = vec3(1.0, 0.36, 0.09) * warm * 0.9 + vec3(1.0, 0.82, 0.6) * flash * 0.8 + vec3(0.435, 0.953, 1.0) * v_code.g * glow * 5.0;
 }

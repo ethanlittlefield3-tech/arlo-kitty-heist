@@ -82,7 +82,9 @@ var _below := 0.0                    # ground under itself
 var _hands: Array[Vector3] = [Vector3(-1.15, -0.8, -1.5), Vector3(1.15, -0.8, -1.5)]
 var _arms: Array[MeshInstance3D] = []
 var _pupil: MeshInstance3D
-var _eye_mat: StandardMaterial3D
+var _eye_mat: ShaderMaterial
+var _anger := 0.0
+var _burn := 0.0
 var _eye_at := Vector3.ZERO
 var _fans: Array[RobotPart] = []
 var _props: Array[MeshInstance3D] = []
@@ -180,11 +182,8 @@ func _build() -> void:
 		_fans.append(f)
 		_props.append(prop)
 
-	_eye_mat = StandardMaterial3D.new()
-	_eye_mat.albedo_color = Color(0.9, 0.86, 0.74)
-	_eye_mat.emission_enabled = true
-	_eye_mat.emission = Color(1.0, 0.86, 0.6)
-	_eye_mat.emission_energy_multiplier = 1.2
+	_eye_mat = ShaderMaterial.new()
+	_eye_mat.shader = preload("res://robots/air/balloonist_eye.gdshader")
 	_pupil.material_override = _eye_mat
 
 
@@ -430,6 +429,7 @@ func _hang(dt: float) -> void:
 		if _slide[i] < 1.0:
 			_slide[i] = minf(_slide[i] + dt / 1.3, 1.0)
 			place = HATCH.lerp(CLAMPS[i], smoothstep(0.0, 1.0, _slide[i]))
+			b.grow(_slide[i])
 		if i == _pick and _in_hand:
 			place = _hands[0 if _side < 0.0 else 1]
 		var at := core.global_transform * place
@@ -511,8 +511,15 @@ func _thrust(accel: Vector3, dt: float) -> void:
 	var full := clampf(gas_cap / NOMINAL, 0.0, 1.0)
 	var drag := lerpf(240.0, SINK_DRAG, full * full) if v.y < 0.0 else RISE_DRAG
 	var want := (kg * (G + accel.y) + drag * v.y) / FULL
+	var was := gas
 	gas = move_toward(gas, clampf(want, NOMINAL * (1.0 - TRIM_DOWN), NOMINAL * (1.0 + TRIM_UP)), BURN * dt)
 	gas = minf(gas, gas_cap)
+	# The fire: on while it makes gas, and a puff every few seconds to stay up.
+	var fire := clampf((gas - was) / (BURN * dt) * 1.6, 0.0, 1.0)
+	fire = maxf(fire, 0.55 if fmod(_t, 3.1) < 0.7 else 0.0)
+	if gas_cap < NOMINAL or runaway or is_hauled:
+		fire = 1.0 if fmod(_t, 0.23) < 0.13 else 0.3
+	_burn = lerpf(_burn, fire, 1.0 - exp(-dt * (16.0 if fire > _burn else 5.0)))
 	var side := SIDE_DRAG * (0.4 + 0.6 * full)
 	var carry := gas * FULL
 	if is_hauled:
@@ -574,6 +581,9 @@ func _ride() -> void:
 
 ## Cloth and eyes: what the state looks like.
 func _steady(dt: float) -> void:
+	_skin.set_shader_parameter(&"burn", _burn * (0.9 + 0.1 * sin(_t * 41.0)))
+	if _loop:
+		_loop.level = 0.45 + 0.55 * _burn
 	var s := 1.0 - clampf(gas_cap / 0.62, 0.0, 1.0)
 	_sag = move_toward(_sag, s, dt * 0.5)
 	if _blow_age < 1.6:
@@ -756,6 +766,8 @@ func hauled(on: bool) -> void:
 
 func _die(hit: Hit) -> void:
 	_end_attack()
+	_eye_mat.set_shader_parameter(&"lit", 0.0)
+	_skin.set_shader_parameter(&"burn", 0.0)
 	for i in 4:
 		var b := bombs[i]
 		if b == null:
@@ -857,14 +869,16 @@ func _pose(dt: float) -> void:
 	var look := Vector3.ZERO
 	if is_instance_valid(target):
 		var to := (core.global_basis.inverse() * (aim_point() - core.global_transform * EYE)).normalized()
-		look = Vector3(to.x, to.y, 0).limit_length(1.0) * 0.21
+		look = Vector3(to.x, to.y, 0).limit_length(1.0) * 0.19
 	if panic:
-		look = Vector3(cos(_t * 9.0), sin(_t * 9.0), 0) * 0.2
+		look = Vector3(cos(_t * 9.0), sin(_t * 9.0), 0) * 0.17
 	_eye_at = _eye_at.lerp(look, 1.0 - exp(-dt * 9.0))
-	_pupil.position = EYE + _eye_at + Vector3(0, 0, _eye_at.length() * 0.35)
-	var red := 1.0 if mode == Mode.AIM else 0.0
-	_eye_mat.emission = _eye_mat.emission.lerp(Color(1.0, 0.12, 0.05) if red > 0.0 else Color(1.0, 0.86, 0.6), 0.2)
-	_eye_mat.emission_energy_multiplier = lerpf(_eye_mat.emission_energy_multiplier, 6.0 if red > 0.0 else 1.2, 0.2)
+	_pupil.position = EYE + _eye_at + Vector3(0, 0, _eye_at.length() * 0.42)
+	_anger = move_toward(_anger, 1.0 if mode == Mode.AIM else 0.0, dt * 6.0)
+	_eye_mat.set_shader_parameter(&"anger", _anger)
+	# A blink now and then; wide open when it panics, half shut when it is stunned.
+	var blink := maxf(1.0 - absf(fmod(_t, 3.7) - 0.09) / 0.09, 0.0) if not panic else 0.0
+	_eye_mat.set_shader_parameter(&"lid", maxf(blink, 0.55 if stun_left > 0.0 else 0.12 * (1.0 - _anger)))
 
 
 ## Two-bone arm: the hand goes to a place in the cab's space, elbows out and back.

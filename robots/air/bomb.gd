@@ -29,7 +29,6 @@ var state := State.RACK
 ## Who gets the credit: the Balloonist, or the player once they threw it.
 var by: Node = null
 var hp := 40.0
-var lamp: MeshInstance3D
 
 var _armed_in := 0.0
 var _fuse := INF
@@ -37,8 +36,10 @@ var _age := 0.0
 var _last_v := Vector3.ZERO
 var _mask_kept := 0
 
-static var _lamp_mat: ShaderMaterial
-static var _lamp_mesh: Mesh
+var _look: MeshInstance3D
+var _lit := -1.0
+
+static var _skin: ShaderMaterial
 
 
 static func put(at: Transform3D, home: Node = null) -> AirBomb:
@@ -72,28 +73,24 @@ func _init() -> void:
 
 
 func _ready() -> void:
-	var look := AirModel.pieces(&"balloonist").get(&"Bomb") as MeshInstance3D
-	if look:
-		look.transform = Transform3D.IDENTITY
-		add_child(look)
-	lamp = MeshInstance3D.new()
-	if _lamp_mesh == null:
-		var ball := SphereMesh.new()
-		ball.radius = 0.075
-		ball.height = 0.15
-		ball.radial_segments = 10
-		ball.rings = 5
-		_lamp_mesh = ball
-		var sh := Shader.new()
-		sh.code = "shader_type spatial;\nrender_mode unshaded, shadows_disabled;\ninstance uniform float lit = 0.0;\nuniform vec3 red : source_color = vec3(1.0, 0.10, 0.04);\nvoid fragment() { ALBEDO = red * (0.10 + 7.0 * lit); }"
-		_lamp_mat = ShaderMaterial.new()
-		_lamp_mat.shader = sh
-	lamp.mesh = _lamp_mesh
-	lamp.material_override = _lamp_mat
-	lamp.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	# The seat in the model: forward (-Z) and up on its shoulder.
-	lamp.position = Vector3(0, 0.29, -0.47)
-	add_child(lamp)
+	_look = AirModel.pieces(&"balloonist").get(&"Bomb") as MeshInstance3D
+	if _look == null:
+		return
+	if _skin == null:
+		# The robots' paint, but what glows on a bomb is red.
+		_skin = _look.material_override.duplicate() as ShaderMaterial
+		_skin.set_shader_parameter(&"glow_color", RED)
+		_skin.set_shader_parameter(&"glow_energy", 9.0)
+	_look.material_override = _skin
+	_look.transform = Transform3D.IDENTITY
+	add_child(_look)
+	_lamp(0.08)
+
+
+func _lamp(level: float) -> void:
+	if _look and level != _lit:
+		_lit = level
+		_look.set_instance_shader_parameter(&"glow", level)
 
 
 ## Whose doing it is: the player, when a thing of theirs pulled, cut or threw it.
@@ -107,6 +104,12 @@ func credit() -> Node:
 ## Where the lug is that it hangs by, in the world.
 func lug() -> Vector3:
 	return global_transform * LUG
+
+
+## 0..1: how far a new one has come out of the hatch.
+func grow(out: float) -> void:
+	if _look:
+		_look.scale = Vector3.ONE * clampf(0.25 + out * 2.5, 0.25, 1.0)
 
 
 ## Lets it fall. `who` gets the credit for what it does.
@@ -210,16 +213,16 @@ func _physics_process(dt: float) -> void:
 		queue_free()
 		return
 	# The lamp: dark on the rack, steady while it falls, faster and faster when it is about to go.
-	var lit := 0.0
+	var lit := 0.08
 	match state:
 		State.AIR:
 			lit = 1.0
 		State.LYING:
 			var rate := 3.0 + 9.0 * clampf(1.0 - _fuse / 4.0, 0.0, 1.0)
-			lit = 1.0 if fmod(_age * rate, 1.0) < 0.5 else 0.0
+			lit = 1.0 if fmod(_age * rate, 1.0) < 0.5 else 0.05
 		State.HELD:
 			lit = 0.35
-	lamp.set_instance_shader_parameter(&"lit", lit)
+	_lamp(lit)
 
 
 func _integrate_forces(s: PhysicsDirectBodyState3D) -> void:
