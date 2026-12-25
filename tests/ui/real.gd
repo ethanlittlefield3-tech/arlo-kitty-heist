@@ -36,7 +36,25 @@ func _press(action: StringName) -> void:
 		await _frames(3)
 
 func _title() -> void:
-	await _frames(40)
+	await _frames(12)
+	Menu.wall.open(true)
+	await _frames(12)
+
+## A strip of pictures of the moment the wall breaks and the game begins: --mode=story
+func _through() -> void:
+	Menu.play(StringName(str(Game.args.get("mode", "free"))))
+	for i in 8:
+		await _frames(int(str(Game.args.get("every", "5"))))
+		await RenderingServer.frame_post_draw
+		get_viewport().get_texture().get_image().save_jpg("%s/through_%d.jpg" % [_out, i], 0.9)
+
+## From the pause menu to a whole new block: the wall comes down, and breaks again.
+func _over() -> void:
+	Menu.again()
+	for i in 10:
+		await _frames(4)
+		await RenderingServer.frame_post_draw
+		get_viewport().get_texture().get_image().save_jpg("%s/over_%d.jpg" % [_out, i], 0.9)
 
 func _free() -> void:
 	Menu.play(&"free")
