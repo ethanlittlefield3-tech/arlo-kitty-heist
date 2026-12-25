@@ -15,7 +15,7 @@ const DEFAULTS := {
 	aim_help = 1.0, rumble = 1.0,
 	quality = 3, scale_3d = 1.0, vsync = true, window = 0, fps_cap = 0,
 	volume_all = 0.8, volume_world = 1.0, volume_music = 0.7, volume_ui = 0.8,
-	hud_sway = 1.0, hud_size = 1.0, flashes = 1.0, subtitles = true,
+	hud_sway = 1.0, hud_size = 1.0, flashes = 1.0, helmet = true, subtitles = true,
 }
 
 ## The least and the most of every number.

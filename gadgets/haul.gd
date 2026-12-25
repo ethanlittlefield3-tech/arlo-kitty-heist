@@ -369,15 +369,9 @@ func _skip() -> Array[RID]:
 
 
 func _throw() -> void:
-	var from := _middle()
-	var to := GadgetKit.far_point(exo, 160.0, _skip())
 	var ve: Vector3 = exo.get(&"velocity")
 	var fast := maxf(_throw_speed(), minf(speed * 1.12, _throw_speed() * 1.35))
-	# A target that moves is led by about half the time it takes to get there.
-	var hit := GadgetKit.pick(exo, 160.0, Layers.WORLD | Layers.LOOSE | Layers.ROBOTS, 1.3, _skip())
-	if not hit.is_empty() and GadgetKit.moves(hit.collider):
-		to += GadgetKit.speed(hit.collider) * minf(from.distance_to(to) / fast, 1.2) * 0.85
-	var v := GadgetKit.lob(from, to, fast) + ve * 0.35
+	var v := GadgetKit.throw_at(exo, _middle(), fast, _skip()) + ve * 0.35
 	_shove(v - _speed())
 	if grip.is_rigid():
 		grip.rb.angular_velocity += v.cross(Vector3.UP).normalized() * -lerpf(7.0, 2.5, _heft)
