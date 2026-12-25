@@ -16,7 +16,8 @@ static func put(kind: StringName, at: Transform3D, parent: Node) -> CityThing:
 	var t := CityThing.new(); t.kind = kind; t.mass = k.mass; t.hp = k.hp; t.stuff = k.stuff; t.bang = k.get("bang", 0.0); t.bits = k.get("bits", [])
 	for q in k.shapes: var o := t.create_shape_owner(t); t.shape_owner_set_transform(o, q[1]); t.shape_owner_add_shape(o, q[0])
 	var pm := PhysicsMaterial.new(); pm.friction = 0.75; pm.bounce = 0.05; t.physics_material_override = pm
-	var mi := MeshInstance3D.new(); mi.mesh = k.mesh; mi.set_instance_shader_parameter(&"own_space", 1.0); t.add_child(mi)
+	var mi := MeshInstance3D.new(); mi.mesh = k.mesh; mi.set_instance_shader_parameter(&"own_space", 1.0); mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; mi.visibility_range_end = 240.0; t.add_child(mi)
+	t.add_child(CityShade.body(kind, CityShade.boxes_of(k.shapes), 200.0 if k.mass > 2000.0 else 80.0))
 	t.transform = at; t.name = String(kind).capitalize().replace(" ", "")
 	t.can_sleep = true; t.sleeping = true; t.angular_damp = 0.4
 	Wreck.adopt(t, k.stuff)

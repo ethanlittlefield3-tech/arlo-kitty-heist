@@ -40,6 +40,9 @@ func _ready() -> void:
 		elif amount > 25.0:
 			leak(hit.at))
 	add_child(body)
+	# The burst dents the tank: its points come back from the graphics card now, not then.
+	for s in tank.mesh.get_surface_count():
+		MeshCut.arrays(tank.mesh, s)
 
 
 ## A leg or the tank gives way.
