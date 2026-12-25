@@ -33,6 +33,8 @@ var snap_force := INF
 ## False: goes straight through walls (cheaper: no rays).
 var wraps := true
 var heat := 0.0
+## 0..1: it hums (a Resonator). Dies away by itself.
+var ring := 0.0
 var thick := 0.03
 ## Places in the world it is bent round, from a to b.
 var bends := PackedVector3Array()
@@ -52,6 +54,7 @@ var _bias := 0.0
 var _j := 0.0  # impulse of this tick (0 or less)
 var _live := false
 var _drawn_heat := -1.0
+var _drawn_ring := 0.0
 var _cut := false
 var _clear := {}  # the last place each stretch had nothing in its way
 
@@ -160,7 +163,7 @@ func _exit_tree() -> void:
 
 
 ## Drawn between the bodies as they are drawn, not as they are simulated.
-func _process(_dt: float) -> void:
+func _process(dt: float) -> void:
 	if not is_instance_valid(a) or (b != null and not is_instance_valid(b)):
 		return
 	var pa := a.get_global_transform_interpolated() * a_at if a.is_inside_tree() else end_a()
@@ -191,6 +194,10 @@ func _process(_dt: float) -> void:
 	if absf(heat - _drawn_heat) > 0.004:
 		_drawn_heat = heat
 		set_instance_shader_parameter(&"heat", heat)
+	ring = maxf(ring - dt * 1.4, 0.0)
+	if absf(ring - _drawn_ring) > 0.01 or (ring == 0.0 and _drawn_ring > 0.0):
+		_drawn_ring = ring
+		set_instance_shader_parameter(&"ring", ring)
 
 
 static func _get_paint() -> ShaderMaterial:

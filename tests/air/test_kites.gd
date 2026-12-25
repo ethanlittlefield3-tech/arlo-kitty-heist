@@ -31,6 +31,7 @@ func run() -> void:
 	await _dead_weight()
 	await _on_a_block()
 	await _tangle()
+	await _resonator()
 	await _dart_and_spike()
 	await _plate()
 	await _trawl()
@@ -226,6 +227,22 @@ func _tangle() -> void:
 		close = minf(close, wide)
 	check(knot, "Pulled into one spot they tangle (all within %.1f m)" % close)
 	check(k.dead or k.hull01() < before - 0.15, "And their cables short out on them (%d %% left)" % (0 if k.dead else roundi(k.hull01() * 100.0)))
+	await done()
+
+
+func _resonator() -> void:
+	await fly(Vector3(0, 12, -16))
+	var q: Kites.Kite = k.kites[3]
+	look(q.global_position)
+	belt.resonator.press()
+	var dead_at := -1
+	for i in 330:
+		await ticks(1)
+		if not q.alive and dead_at < 0:
+			dead_at = i
+	check(dead_at > 90, "A resonator on one kite shakes it to pieces (after %.1f s)" % (dead_at / 60.0))
+	check(k.kites[2].hp < k.kites[0].hp / 1.5 and k.kites[4].hp < k.kites[6].hp, "The cable carries the note on to the others, weaker from kite to kite (%d %d %d | %d %d %d)" % [k.kites[0].hp, k.kites[1].hp, k.kites[2].hp, k.kites[4].hp, k.kites[5].hp, k.kites[6].hp])
+	check(k.living().size() >= 4, "One fork alone does not kill the swarm (%d of 7 left)" % k.living().size())
 	await done()
 
 

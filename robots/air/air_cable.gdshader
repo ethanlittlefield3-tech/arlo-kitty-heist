@@ -10,6 +10,7 @@ instance uniform vec3 p3 = vec3(0.0);
 instance uniform vec4 bend = vec4(1.0, 1.0, 1.0, 0.0); // where p1 and p2 sit along the cable (0..1), total length, sag in metres
 instance uniform float heat = 0.0;
 instance uniform float thick = 0.03;
+instance uniform float ring = 0.0; // 0..1: it hums like a string
 
 uniform vec3 steel : source_color = vec3(0.16, 0.165, 0.175);
 uniform vec3 hot : source_color = vec3(1.0, 0.16, 0.03);
@@ -46,6 +47,7 @@ void vertex() {
 	vec3 d = normalize(along(min(t + 0.01, 1.0)) - along(max(t - 0.01, 0.0)) + vec3(0.00001, 0.0, 0.0));
 	vec3 side = normalize(cross(d, abs(d.y) > 0.95 ? vec3(1.0, 0.0, 0.0) : vec3(0.0, 1.0, 0.0)));
 	vec3 up = cross(side, d);
+	c += (side * sin(TIME * 61.0) + up * cos(TIME * 47.0)) * sin(t * 9.42478) * ring * 0.16;
 	// Never thinner than about a pixel, so it does not break into dots far away.
 	float away = length(CAMERA_POSITION_WORLD - c);
 	float r = max(thick * (1.0 + heat * 0.35), away * 0.00085);

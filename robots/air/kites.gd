@@ -31,6 +31,8 @@ const TOUCH := 14.0  ## points for touching a hot cable
 const TOUCH_WAIT := 0.6
 const JOLT := 25.0  ## points for every kite when the plate sends it back
 const SPARK := 12.0  ## points for the neighbours of one that dies
+const SHORT := 15.0  ## points a second in a tangle,
+const SHORT_MOST := 27.0  ## until its fuse blows: one tangle alone kills nobody who was whole
 const FASTEST := 29.0  ## faster than this the air holds it back hard
 const DART_SPEED := 28.0
 const DART_HURT := 18.0
@@ -71,7 +73,10 @@ class Kite extends RobotPart:
 	var floor_y := 0.0
 	var sink := 0.0  ## metres its nose still goes into what it hit
 	var sink_way := Vector3.DOWN
-	var brake := 0.0  ## seconds it still stops as hard as it can
+	var shaken := 0.0  ## points a Resonator has worked into it, not yet dealt
+	var brake := 0.0  ## seconds it still stops,
+	var brakes := 3.6  ## and with how many of its thrusts
+	var shorted := 0.0  ## points this tangle has cost it
 	var wary := Vector3.ZERO  ## what keeps it off the wall it flies at, m/s2
 	var left_eye := false
 
@@ -137,6 +142,7 @@ var _way_time := 0.0
 var _round := 1.0
 var _swung := 0.0
 var _tied := 0.0
+var _sings := false
 var _tangle_wait := 0.0
 var _tangle_time := 0.0
 var _clock := 0.0
@@ -459,8 +465,8 @@ func _hooked(p: RobotPart, by: Node, kind: StringName) -> void:
 	var k := p as Kite
 	if k == null or not k.alive:
 		return
-	if kind == &"tether" or kind == &"puck":
-		return  # `tethered` and `_look_for_puck` see to those
+	if kind != &"grapple" and kind != &"palm":
+		return  # `tethered`, `_look_for_puck` and `_shaken` see to those
 	k.on_hook = true
 	core = k
 	# The grapple is stronger than all of them: where this one goes, the chain goes.
@@ -470,7 +476,7 @@ func _hooked(p: RobotPart, by: Node, kind: StringName) -> void:
 
 func _unhooked(p: RobotPart, _by: Node, kind: StringName) -> void:
 	var k := p as Kite
-	if k and kind != &"tether" and kind != &"puck":
+	if k and (kind == &"grapple" or kind == &"palm"):
 		k.on_hook = false
 		_flung = k
 		_flung_time = 1.2
@@ -478,12 +484,17 @@ func _unhooked(p: RobotPart, _by: Node, kind: StringName) -> void:
 			core = _first
 		var v: Vector3 = PhysicsServer3D.body_get_state(k.get_rid(), PhysicsServer3D.BODY_STATE_LINEAR_VELOCITY)
 		if v.length() > 14.0:
-			# Thrown: the chain goes after it, and nobody steers.
+			# Thrown: the chain goes after it. The ones next to it are helpless, the others pull up.
 			for o: Variant in kites:
-				if is_instance_valid(o) and not o.freeze:
-					o.daze = maxf(o.daze, 1.1)
-					if o != k:
-						o.push((v - o.linear_velocity) * o.mass * pow(0.93, absi(o.place - k.place)))
+				if not is_instance_valid(o) or o.freeze:
+					continue
+				var far := absi(o.place - k.place)
+				o.daze = maxf(o.daze, 1.2 if far < 2 else 0.4)
+				if far > 0:
+					o.push((v - o.linear_velocity) * o.mass * pow(0.93, far))
+				if far > 1:
+					o.brake = 1.4
+					o.brakes = 1.7
 
 
 ## It flew into a cable that somebody strung across its way.
@@ -521,15 +532,19 @@ func _feel_puck(dt: float) -> void:
 	var host := GadgetKit.heart(_puck.grip.body) if _puck.grip and _puck.grip.alive() else null
 	var on_us := _puck.grip != null and _puck.grip.alive() and _puck.grip.robot == self
 	for k in _live:
-		var to := _puck.at - k.global_position
+		# A knot round the puck, slowly turning: each has a place on a ball.
+		var y := 1.0 - (k.place + 0.5) * 2.0 / COUNT
+		var round_ := k.place * 2.4 + _clock * 2.6
+		var spot := Vector3(cos(round_) * sqrt(1.0 - y * y), y, sin(round_) * sqrt(1.0 - y * y)) * 1.7
+		var to := _puck.at + spot - k.global_position
 		var far := maxf(to.length(), 0.05)
 		var was := k.in_puck
-		k.in_puck = far < GravityPuck.REACH
+		k.in_puck = k.global_position.distance_to(_puck.at) < GravityPuck.REACH
 		if k.in_puck and not was:
 			_held(k, true)
 		if not k.in_puck or k.freeze or (k == core and not on_us) or (on_us and _puck.grip.body == k):
 			continue
-		var want := to / far * minf(24.0, 3.2 * maxf(far - 0.8, 0.0))
+		var want := to / far * minf(24.0, 3.2 * far)
 		if host is RigidBody3D:
 			want += (host as RigidBody3D).linear_velocity
 		var a := ((want - k.linear_velocity) * 5.5).limit_length(78.0) * clampf(1.25 - far / GravityPuck.REACH, 0.0, 1.0)
@@ -884,6 +899,7 @@ func _stick(k: Kite, at: Vector3, dir: Vector3, normal: Vector3, into: Node3D) -
 	for o in _live:
 		# The rest pull out of the dive.
 		o.brake = 0.8
+		o.brakes = 3.6
 	Fx.play(&"kite_snag", at, 1.0, normal)
 	Fx.hit(at, normal, 1.0, into)
 
@@ -930,6 +946,8 @@ func _watch_tangles(dt: float) -> void:
 	for k in _live:
 		puck = puck or k.in_puck
 	if not puck and _swung <= 0.0 and mode != Doing.TANGLED:
+		for k in _live:
+			k.shorted = maxf(k.shorted - 4.0, 0.0)
 		return
 	var knot: Array[Kite] = []
 	for k in _live:
@@ -949,8 +967,9 @@ func _watch_tangles(dt: float) -> void:
 	Fx.play(&"kite_zap", knot.pick_random().global_position, 0.6)
 	for k in knot.duplicate():
 		k.daze = maxf(k.daze, 0.35)
-		if k.alive:
-			_zap(k, 3.0, target)
+		if k.alive and k.shorted < SHORT_MOST:
+			k.shorted += SHORT * 0.2
+			_zap(k, SHORT * 0.2, target)
 
 
 func _tangled(_dt: float) -> void:
@@ -1184,7 +1203,7 @@ func _push_to_goal(k: Kite, dt: float) -> void:
 	if k.brake > 0.0:
 		k.brake -= dt
 		var pull_up := k.push01
-		k.push01 = 3.6
+		k.push01 = k.brakes
 		_drive(k, (Vector3.UP * 5.0 - k.linear_velocity) * 9.0, dt)
 		k.push01 = pull_up
 		return
@@ -1341,6 +1360,16 @@ func _part_hurt(part_: RobotPart, hit: Hit) -> float:
 		# Driven into what it sits in: from now on it is a peg, and the others hang on it.
 		k.pinned = true
 		Fx.play(&"kite_snag", hit.at, 1.4, -hit.dir)
+	if hit.kind == Hit.SHAKE and hit.amount > 12.0 and not _sings:
+		# The burst of a Resonator runs on along the cable.
+		_sings = true
+		for o: Kite in _live.duplicate():
+			if o != k and o.alive and _joined(o, k):
+				var share := pow(0.5, absi(o.place - k.place))
+				_part_hurt(o, Hit.make(Hit.SHAKE, hit.amount * share, o.global_position, hit.dir, hit.by, null, 0.0, hit.stun * share))
+		_sings = false
+		if dead or not k.alive:
+			return hit.amount
 	var lost := minf(hit.amount, k.hp)
 	k.hp -= hit.amount
 	hull = maxf(hull - lost, 0.0)
@@ -1351,6 +1380,36 @@ func _part_hurt(part_: RobotPart, hit: Hit) -> float:
 		hit.broke = true
 		_kite_dies(k, hit)
 	return lost
+
+
+## A Resonator sings on one of them: that one is shaken to pieces, and the cable carries the note
+## to the others, weaker from kite to kite. They flutter and lose height.
+func _shaken(part_: RobotPart, _at: Vector3, power: float, dt: float) -> void:
+	var from := part_ as Kite
+	if from == null or not from.alive:
+		return
+	for k: Kite in _live.duplicate():
+		if not k.alive or not _joined(from, k):
+			continue
+		var far := absi(k.place - from.place)
+		var share := power * pow(0.35, far)
+		k.shaken += 20.0 * share * dt
+		if randf() < power * pow(0.8, far) * dt * 5.0:
+			k.stun(0.22)
+		if k.shaken >= 4.0:
+			_part_hurt(k, Hit.make(Hit.SHAKE, k.shaken, k.global_position, Vector3.UP, Game.exo))
+			k.shaken = 0.0
+	for i in cables.size():
+		if cables[i]:
+			cables[i].ring = maxf(cables[i].ring, power * pow(0.8, absf(i + 0.5 - from.place) - 0.5))
+
+
+## True when the cable still runs from the one to the other.
+func _joined(a: Kite, b: Kite) -> bool:
+	for i in range(mini(a.place, b.place), maxi(a.place, b.place)):
+		if cables[i] == null:
+			return false
+	return true
 
 
 ## A hit of its own making: a spark, a jolt.
