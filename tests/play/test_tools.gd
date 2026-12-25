@@ -34,14 +34,14 @@ func run() -> void:
 	wall.collision_layer = Layers.WORLD
 	var c := CollisionShape3D.new()
 	c.shape = BoxShape3D.new()
-	(c.shape as BoxShape3D).size = Vector3.ONE * 6.0
+	(c.shape as BoxShape3D).size = Vector3.ONE * 24.0
 	wall.add_child(c)
-	wall.position = Vector3(30, 3, 0)
+	wall.position = Vector3(30, 12, 0)
 	y.add_child(wall)
 	await ticks(2)
-	Game.exo.global_position = Vector3(30, 2, 0)
+	Game.exo.global_position = Vector3(30, 10, 0)
 	for i in 25:
-		Game.exo.global_position = Vector3(30, 2, 0)
+		Game.exo.global_position = Vector3(30, 10, 0)
 		await ticks(1)
 	check(_has(r, "the exo is inside something solid"), "An exo inside a wall is noted")
 
