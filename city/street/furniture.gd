@@ -21,7 +21,7 @@ static func lamp() -> StringName:
 	m.bar(Vector3(0, 8.3, 0), Vector3(0, 8.95, 1.1), 0.09).bar(Vector3(0, 8.95, 1.05), Vector3(0, 9.0, 2.5), 0.09).bar(Vector3(0, 7.6, 0), Vector3(0, 8.62, 0.62), 0.05)
 	m.box(Vector3(0, 9.02, 2.75), Vector3(0.36, 0.14, 0.95), 0.03); m.mat(&"plaster", CityKit.LAMP, 2.6).box(Vector3(0, 8.94, 2.78), Vector3(0.26, 0.03, 0.75), 0.0)
 	m.solid(Vector3(0, 0.25, 0), Vector3(0.62, 0.5, 0.62)).solid(Vector3(0, 4.6, 0), Vector3(0.28, 8.2, 0.28)).solid(Vector3(0, 9.0, 1.8), Vector3(0.36, 0.2, 2.9))
-	return CityKit.put(m.piece(&"st_lamp", &"steel", 320.0, 45.0))
+	return CityKit.put(m.piece(&"st_lamp", &"steel", 320.0, 45.0), &"own")
 
 ## Two globes on a shorter post, for the square.
 static func globe() -> StringName:
@@ -34,7 +34,7 @@ static func globe() -> StringName:
 		for i in 7: var a := -PI / 2 + PI * i / 6; pf.append(Vector2(cos(a) * 0.25, 4.82 + sin(a) * 0.25))
 		m.push(Transform3D(Basis.IDENTITY, Vector3(x, 0, 0))); m.lathe(pf, 10, 0.0, TAU, 80.0); m.pop()
 	m.solid(Vector3(0, 2.4, 0), Vector3(0.24, 4.8, 0.24)).solid(Vector3(0, 4.7, 0), Vector3(2.0, 0.6, 0.45))
-	return CityKit.put(m.piece(&"st_globe", &"steel", 190.0, 30.0))
+	return CityKit.put(m.piece(&"st_globe", &"steel", 190.0, 30.0), &"own")
 
 ## A traffic light on an arm over the road.
 static func signal_() -> StringName:
@@ -46,7 +46,7 @@ static func signal_() -> StringName:
 		for q in [[0.32, Color(1.0, 0.16, 0.07), 5.0], [0.0, Color(0.5, 0.3, 0.05), 0.0], [-0.32, Color(0.05, 0.3, 0.12), 0.0]]:
 			for sx in [-1.0, 1.0]: m.mat(&"plaster", q[1], q[2]).tube(Vector3(sx * 0.15, y + q[0], z), Vector3(sx * 0.185, y + q[0], z), 0.115, 0.115, 8)
 	m.solid(Vector3(0, 3.3, 0), Vector3(0.32, 6.6, 0.32)).solid(Vector3(0, 6.3, 3.4), Vector3(0.4, 1.0, 5.8))
-	return CityKit.put(m.piece(&"st_signal", &"steel", 420.0, 50.0))
+	return CityKit.put(m.piece(&"st_signal", &"steel", 420.0, 50.0), &"own")
 
 static func tree(kind: int) -> StringName:
 	var id := StringName("st_tree_%d" % kind)
@@ -67,7 +67,7 @@ static func tree(kind: int) -> StringName:
 		for i in 6: var a := -PI / 2 + PI * i / 5; pf.append(Vector2(cos(a), sin(a)))
 		m.lathe(pf, 8, 0.0, TAU, 80.0); m.pop()
 	m.solid(Vector3(0, h / 2, 0), Vector3(0.36, h, 0.36)).solid(Vector3(0, h + 1.2, 0), Vector3(2.2, 2.4, 2.2))
-	return CityKit.put(m.piece(id, &"wood", 380.0, 35.0))
+	return CityKit.put(m.piece(id, &"wood", 380.0, 35.0), &"own")
 
 static func bench() -> StringName:
 	if _has(&"st_bench"): return &"st_bench"
@@ -112,7 +112,7 @@ static func small(kind: StringName) -> StringName:
 		&"cone":
 			m.mat(&"plaster", CityKit.SIGNAL).tube(Vector3(0, 0.03, 0), Vector3(0, 0.72, 0), 0.17, 0.03, 10).box(Vector3(0, 0.02, 0), Vector3(0.42, 0.04, 0.42), 0.0); m.mat(&"plaster", Color(0.95, 0.95, 0.93)).tube(Vector3(0, 0.34, 0), Vector3(0, 0.46, 0), 0.113, 0.090, 10, false); mass = 6.0; hp = 2.0; stuff = &"plaster"; size = Vector3(0.36, 0.72, 0.36)
 	m.solid(Vector3(0, size.y / 2, 0), size)
-	return CityKit.put(m.piece(id, stuff, mass, hp, Vector3i.ONE, 90.0))
+	return CityKit.put(m.piece(id, stuff, mass, hp, Vector3i.ONE, 90.0), &"none")
 
 ## Three metres of site fence: ribbed sheets on posts, painted.
 static func hoard(tint: Color) -> StringName:
@@ -133,7 +133,7 @@ static func fence() -> StringName:
 	for x in [-1.5, 1.5]: m.box(Vector3(x, 0.72, 0), Vector3(0.09, 1.44, 0.09), 0.0)
 	for y in [0.18, 1.22]: m.box(Vector3(0, y, 0), Vector3(3.0, 0.05, 0.05), 0.0)
 	m.solid(Vector3(0, 0.7, 0), Vector3(3.0, 1.4, 0.08))
-	return CityKit.put(m.piece(&"st_fence", &"steel", 60.0, 16.0, Vector3i.ONE, 130.0))
+	return CityKit.put(m.piece(&"st_fence", &"steel", 60.0, 16.0, Vector3i.ONE, 130.0), &"own")
 
 static func shelter() -> StringName:
 	if _has(&"st_shelter"): return &"st_shelter"
@@ -144,7 +144,7 @@ static func shelter() -> StringName:
 	m.mat(&"wood", Color(0.9, 0.78, 0.62), 0.0, true).box(Vector3(-0.4, 0.5, -0.4), Vector3(3.2, 0.07, 0.42), 0.0); m.glass().box(Vector3(-1.2, 1.4, -0.7), Vector3(2.2, 2.0, 0.03), 0.0).box(Vector3(1.2, 1.4, -0.7), Vector3(2.2, 2.0, 0.03), 0.0)
 	m.mat(&"metal", CityKit.DARK).box(Vector3(2.4, 1.35, -0.05), Vector3(0.14, 1.9, 1.15), 0.0); m.mat(&"plaster", Color(0.95, 0.62, 0.22), 1.2).box(Vector3(2.48, 1.35, -0.05), Vector3(0.02, 1.7, 1.0), 0.0); m.mat(&"plaster", Color(0.12, 0.16, 0.2), 0.2).box(Vector3(2.492, 1.1, -0.05), Vector3(0.012, 0.9, 0.6), 0.0)
 	m.solid(Vector3(0, 1.3, -0.7), Vector3(4.9, 2.6, 0.12)).solid(Vector3(0, 2.68, 0.05), Vector3(5.4, 0.18, 1.9)).solid(Vector3(2.4, 1.3, 0), Vector3(0.16, 2.6, 1.3))
-	return CityKit.put(m.piece(&"st_shelter", &"steel", 900.0, 55.0))
+	return CityKit.put(m.piece(&"st_shelter", &"steel", 900.0, 55.0), &"own")
 
 ## A kiosk with a striped awning.
 static func kiosk(tint: Color) -> StringName:
@@ -168,7 +168,7 @@ static func board(kind: int) -> StringName:
 	CityWords.picture(m, kind, Vector3(0, 7.4, 0.012), Vector2(9.0, 4.5))
 	m.mat(&"metal", CityKit.DARK)
 	for x in [-3.2, 0.0, 3.2]: m.bar(Vector3(x, 4.9, 0.8), Vector3(x, 5.1, 1.3), 0.06); m.mat(&"plaster", CityKit.LAMP, 2.0).box(Vector3(x, 5.18, 1.3), Vector3(0.5, 0.06, 0.16), 0.0); m.mat(&"metal", CityKit.DARK)
-	return CityKit.put(m.piece(id, &"steel", 1500.0, 80.0, Vector3i(4, 2, 1)))
+	return CityKit.put(m.piece(id, &"steel", 1500.0, 80.0, Vector3i(4, 2, 1)), &"own")
 
 ## A cable that sags between two points, with small lamps on it when `lit`.
 static func cable(ln: float, sag: float, lit := true) -> StringName:
@@ -178,7 +178,7 @@ static func cable(ln: float, sag: float, lit := true) -> StringName:
 	for i in n:
 		m.mat(&"metal", CityKit.DARK).bar(at.call(i), at.call(i + 1), 0.03)
 		if lit and i > 0: m.mat(&"plaster", CityKit.LAMP, 3.0).box((at.call(i) as Vector3) - Vector3(0, 0.12, 0), Vector3(0.13, 0.16, 0.13), 0.03)
-	return CityKit.put(m.piece(id, &"steel", 20.0, 5.0, Vector3i.ONE, 170.0))
+	return CityKit.put(m.piece(id, &"steel", 20.0, 5.0, Vector3i.ONE, 170.0), &"none")
 
 # ---- where
 

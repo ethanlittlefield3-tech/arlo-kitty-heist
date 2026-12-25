@@ -11,7 +11,10 @@ var grapple := false
 var pile := false
 var plate := false            ## the left hand's button, `guard`
 
+var _up := false
+
 func clear() -> void:
+	_up = false
 	move = Vector2.ZERO
 	turn = Vector2.ZERO
 	jump = false
@@ -27,7 +30,17 @@ func read() -> void:
 	thrust = _down(&"thrust")
 	grapple = _down(&"grapple")
 	pile = _down(&"pile")
-	plate = _down(&"guard")
+	plate = _guard()
+
+## Held, or for a player who would rather not hold (setting `plate_hold` off): pressed once for up
+## and once more for giving it all back.
+func _guard() -> bool:
+	if Controls.setting(&"plate_hold", true):
+		_up = false
+		return _down(&"guard")
+	if Input.is_action_just_pressed(&"guard"):
+		_up = not _up
+	return _up
 
 ## The same presses as another one.
 func take(o: ExoInput) -> void:

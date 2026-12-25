@@ -20,10 +20,10 @@ func _ready() -> void:
 	add_child(sun)
 	env = Environment.new()
 	var sm := ShaderMaterial.new(); sm.shader = load("res://city/shaders/sky.gdshader")
-	sm.set_shader_parameter(&"t_grime", load("res://city/textures/grime.png")); sm.set_shader_parameter(&"sun_from", CityLayout.SUN_FROM); sm.set_shader_parameter(&"glare", 0.55)
+	sm.set_shader_parameter(&"t_sky", load("res://city/sky/evening.exr")); sm.set_shader_parameter(&"sun_from", CityLayout.SUN_FROM); sm.set_shader_parameter(&"glare", 0.55)
 	var sky := Sky.new(); sky.sky_material = sm; sky.radiance_size = Sky.RADIANCE_SIZE_256; env.sky = sky
 	env.background_mode = Environment.BG_SKY
-	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY; env.ambient_light_color = Color(0.36, 0.52, 0.90); env.ambient_light_sky_contribution = 0.42; env.ambient_light_energy = 0.95
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY; env.ambient_light_color = Color(0.49, 0.60, 0.82); env.ambient_light_sky_contribution = 0.36; env.ambient_light_energy = 0.95
 	env.tonemap_mode = Environment.TONE_MAPPER_AGX; env.tonemap_exposure = 1.05
 	env.glow_enabled = true; env.glow_hdr_threshold = 1.6; env.glow_intensity = 0.30; env.glow_strength = 1.0; env.glow_bloom = 0.01
 	env.fog_enabled = true; env.fog_mode = Environment.FOG_MODE_DEPTH; env.fog_density = 0.94

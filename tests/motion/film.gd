@@ -48,6 +48,9 @@ func _ready() -> void:
 	clock = -lead
 	if a.has("shake"):
 		exo.eye.set(&"_feel", float(a.shake))
+	if a.has("bare"):                       # without the arms, to see what is behind them
+		exo.arms.r.visible = false
+		exo.arms.l.visible = false
 	await _film(a)
 
 func _drive(i: ExoInput, dt: float) -> void:

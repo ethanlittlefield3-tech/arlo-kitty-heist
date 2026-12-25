@@ -99,6 +99,27 @@ static func _make() -> void:
 	_kind(&"crate", cr, &"wood", 160.0, 45.0, [_bs(Vector3(0, 0.6, 0), Vector3(1.2, 1.2, 1.2))], {bits = [[&"plank", Transform3D(Basis.IDENTITY, Vector3(-0.3, 0.4, 0))], [&"plank", Transform3D(Basis.IDENTITY, Vector3(0.3, 0.4, 0))], [&"plank", Transform3D(Basis.IDENTITY, Vector3(0, 0.9, 0.3))]]})
 	var pk := CityMesher.new(); pk.mat(&"wood", Color(0.92, 0.84, 0.74)).box(Vector3.ZERO, Vector3(0.22, 0.08, 1.15), 0.0)
 	_kind(&"plank", pk, &"wood", 22.0, 1000.0, [_bs(Vector3.ZERO, Vector3(0.22, 0.08, 1.15))])
+	# a petrol pump: it is full
+	var pu := CityMesher.new(); pu.mat(&"metal", CityKit.PALE).box(Vector3(0, 0.95, 0), Vector3(1.0, 1.9, 0.62), 0.05); pu.mat(&"metal", CityKit.SIGNAL).box(Vector3(0, 1.98, 0), Vector3(1.06, 0.3, 0.68), 0.05).box(Vector3(0, 0.12, 0), Vector3(1.1, 0.24, 0.72), 0.03)
+	for s in [-1.0, 1.0]:
+		pu.mat(&"metal", CityKit.DARK).box(Vector3(0, 1.38, s * 0.312), Vector3(0.74, 0.56, 0.02), 0.0); pu.mat(&"plaster", Color(1.0, 0.72, 0.25), 2.0).box(Vector3(0, 1.48, s * 0.325), Vector3(0.52, 0.12, 0.01), 0.0).box(Vector3(0, 1.28, s * 0.325), Vector3(0.36, 0.08, 0.01), 0.0)
+		pu.mat(&"metal", CityKit.DARK).tube(Vector3(0.56, 1.5, s * 0.12), Vector3(0.62, 0.5, s * 0.18), 0.03, 0.03, 6).tube(Vector3(0.62, 0.5, s * 0.18), Vector3(0.54, 1.0, s * 0.02), 0.03, 0.03, 6).box(Vector3(0.56, 1.12, s * 0.14), Vector3(0.1, 0.34, 0.12), 0.02)
+	_kind(&"pump", pu, &"metal", 340.0, 30.0, [_bs(Vector3(0, 1.06, 0), Vector3(1.06, 2.12, 0.68))], {bang = 7.0})
+	# shipping containers, 6 m
+	for q in [[&"container_red", Color(0.55, 0.16, 0.10)], [&"container_blue", Color(0.14, 0.26, 0.38)], [&"container_ochre", Color(0.80, 0.50, 0.14)]]:
+		var co := CityMesher.new(); co.mat(&"corrugated", q[1])
+		for s in [-1.0, 1.0]: co.box(Vector3(0, 1.3, s * 1.19), Vector3(5.86, 2.34, 0.05), 0.0)
+		co.box(Vector3(-2.98, 1.3, 0), Vector3(0.05, 2.34, 2.3), 0.0); co.mat(&"corrugated", q[1], 0.0, true).box(Vector3(0, 2.56, 0), Vector3(5.9, 0.05, 2.36), 0.0)
+		co.mat(&"metal", (q[1] as Color) * 0.8)
+		for y in [0.09, 2.52]:
+			for s in [-1.0, 1.0]: co.box(Vector3(0, y, s * 1.17), Vector3(6.06, 0.16, 0.14), 0.0)
+			for s in [-1.0, 1.0]: co.box(Vector3(s * 2.96, y, 0), Vector3(0.14, 0.16, 2.44), 0.0)
+		for x in [-2.96, 2.96]: for z in [-1.15, 1.15]: co.box(Vector3(x, 1.3, z), Vector3(0.18, 2.6, 0.18), 0.02)
+		for s in [-1.0, 1.0]: co.box(Vector3(3.0, 1.3, s * 0.57), Vector3(0.06, 2.3, 1.1), 0.02)
+		co.mat(&"metal", CityKit.DIM)
+		for z in [-0.85, -0.28, 0.28, 0.85]: co.box(Vector3(3.06, 1.3, z), Vector3(0.05, 2.3, 0.05), 0.0).box(Vector3(3.08, 1.1, z + 0.12), Vector3(0.05, 0.06, 0.26), 0.0)
+		co.mat(&"metal", CityKit.DARK).box(Vector3(0, 0.06, 0), Vector3(5.9, 0.06, 2.3), 0.0); co.mat(&"plaster", Color(0.92, 0.90, 0.85)); CityWords.write(co, {&"container_red": "HALDEN", &"container_blue": "UNION", &"container_ochre": "LOT 9"}[q[0]], Vector3(-1.2, 1.75, 1.222), 0.62, 0.17)
+		_kind(q[0], co, &"metal", 2300.0, 1000.0, [_bs(Vector3(0, 1.3, 0), Vector3(6.06, 2.6, 2.44))])
 	# gas bottles in a cage
 	var gb := CityMesher.new(); gb.mat(&"metal", CityKit.DIM)
 	for x in [-0.6, 0.6]: for z in [-0.45, 0.45]: gb.box(Vector3(x, 0.8, z), Vector3(0.06, 1.6, 0.06), 0.0)
@@ -129,7 +150,13 @@ static func layout() -> Array:
 	# the garage: roof and decks, at the start
 	for q in [[&"barrel", 84.0, -92.0], [&"barrel", 85.0, -91.6], [&"fuel_barrel", 84.4, -91.0], [&"crate", 96.0, -78.0], [&"generator", 103.0, -98.0], [&"bricks", 78.0, -98.0], [&"drum", 92.0, -72.6]]: add.call(q[0], q[1], q[2], 0.4, 23.03)
 	# the back court, the south side
-	add.call(&"skip", 82.5, 18.0, PI / 2); add.call(&"skip", 82.5, 20.6, PI / 2 + 0.1); heap.call(&"crate", 90.0, 18.6, 3, 1.4, 0.0); add.call(&"gas", -70.0, 114.0, 0.0); heap.call(&"barrel", -64.0, 90.0, 4, 0.8, 0.7); add.call(&"generator", 62.0, 84.0, 0.0); heap.call(&"bricks", 70.0, 84.0, 2, 1.7, 0.0)
+	add.call(&"skip", 82.5, 18.0, PI / 2); add.call(&"skip", 82.5, 20.6, PI / 2 + 0.1); heap.call(&"crate", 90.0, 18.6, 3, 1.4, 0.0); add.call(&"gas", -70.0, 114.0, 0.0); heap.call(&"barrel", -64.0, 90.0, 4, 0.8, 0.7); add.call(&"generator", 84.4, 107.0, 0.0); heap.call(&"bricks", 70.0, 84.0, 2, 1.7, 0.0)
+	# the filling station and the alley of Mill Row
+	for x in [-90.7, -81.3]: for z in [96.2, 99.8]: add.call(&"pump", x, z, PI / 2, 0.32)
+	heap.call(&"fuel_barrel", -96.0, 112.5, 3, 0.8, 0.0); add.call(&"skip", 84.6, 96.5, PI / 2); add.call(&"gas", 80.6, 98.6, 0.0); heap.call(&"crate", 80.4, 90.0, 2, 1.4, PI / 2); heap.call(&"barrel", 64.0, 102.4, 3, 0.8, 0.0)
+	# containers in the yard: steps up to the viaduct, and something heavy to swing
+	add.call(&"container_red", -111.0, -28.5, 0.05); add.call(&"container_blue", -103.6, -28.2, -0.04); add.call(&"container_ochre", -107.4, -28.4, 0.02, 2.76)
+	add.call(&"container_blue", -79.0, -5.4, 0.3); add.call(&"container_red", -71.0, -5.0, -0.06); add.call(&"container_ochre", -71.2, -7.7, -0.03); add.call(&"container_red", -71.0, -6.4, 0.03, 2.76)
 	return out
 
 static func place(parent: Node3D) -> Node3D:
