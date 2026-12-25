@@ -310,7 +310,7 @@ func piece(id: Variant, plan: Object = null) -> WreckPiece:
 	WreckLook.layer(&"rubble")          # Read the list of layers here, not on the worker.
 	WreckShelf.open()
 	w.read()
-	_work.append(WorkerThreadPool.add_task(w.make, false, "cut %s" % id))
+	_work.append(WorkerThreadPool.add_task(w.make, true, "cut %s" % id))
 	w.task = _work[-1]
 	return w
 
