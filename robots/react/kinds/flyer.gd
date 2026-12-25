@@ -109,6 +109,9 @@ func _water_ahead() -> WaterJet:
 ## There is nothing up there it could hold on to: the magnet has it down, bit by bit.
 func _lean_from_palm(dt: float) -> bool:
 	super(dt)
-	var hand: Vector3 = _belt().palm.call(&"_palm")
+	var belt := _belt()
+	if belt == null or belt.palm == null:
+		return false
+	var hand: Vector3 = belt.palm.call(&"_palm")
 	robot.core.apply_central_force((hand - robot.center()).normalized() * robot.mass_total * comes)
 	return false
