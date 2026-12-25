@@ -90,6 +90,8 @@ var _fans: Array[RobotPart] = []
 var _props: Array[MeshInstance3D] = []
 var _swivel := 0.0
 var _skin: ShaderMaterial
+var _hull: ConvexPolygonShape3D
+var _hull_sag := 0.0
 var _valves: Array[MeshInstance3D] = []
 var _valve_at: Array[Vector3] = []
 var _sag := 0.0
@@ -137,8 +139,8 @@ func _build() -> void:
 	core.max_hp = 400.0
 	core.hp = 400.0
 
-	var skin := ConvexPolygonShape3D.new()
-	skin.points = _skin_points(1.0)
+	_hull = ConvexPolygonShape3D.new()
+	_hull.points = _skin_points(0.0)
 	var look: Array = [m[&"Bag"], m[&"Frame"]]
 	for v: StringName in [&"Valve_T", &"Valve_L", &"Valve_R"]:
 		var seat: Vector3 = AirModel.at(&"balloonist", v).origin - BAG_AT
@@ -146,7 +148,7 @@ func _build() -> void:
 		_valves.append(m[v])
 		_valve_at.append(seat)
 		look.append(m[v])
-	bag = add_part(&"bag", KG_BAG, core, Transform3D(Basis.IDENTITY, BAG_AT), look, [skin])
+	bag = add_part(&"bag", KG_BAG, core, Transform3D(Basis.IDENTITY, BAG_AT), look, [_hull])
 	m[&"Bag"].position = Vector3.ZERO
 	m[&"Frame"].position = AirModel.at(&"balloonist", &"Frame").origin - BAG_AT
 	bag.hold = RobotPart.Hold.FREE
@@ -510,7 +512,9 @@ func _thrust(accel: Vector3, dt: float) -> void:
 	var v := bag.linear_velocity
 	var full := clampf(gas_cap / NOMINAL, 0.0, 1.0)
 	var drag := lerpf(240.0, SINK_DRAG, full * full) if v.y < 0.0 else RISE_DRAG
-	var want := (kg * (G + accel.y) + drag * v.y) / FULL
+	# Something has hold of it: it burns all it has to get away.
+	var up_ := accel.y if not is_hooked() else climb
+	var want := (kg * (G + up_) + drag * v.y) / FULL
 	var was := gas
 	gas = move_toward(gas, clampf(want, NOMINAL * (1.0 - TRIM_DOWN), NOMINAL * (1.0 + TRIM_UP)), BURN * dt)
 	gas = minf(gas, gas_cap)
@@ -594,16 +598,23 @@ func _steady(dt: float) -> void:
 		_drop_valves()
 
 
-## The valves sit on cloth that comes down: the same sum as in the shader.
-func _drop_valves() -> void:
-	var down := _sag * _sag * (3.0 - 2.0 * _sag)
+## Where a place on the full bag has gone: the same sum as in the shader.
+static func _sunk(p: Vector3, sag: float) -> Vector3:
+	var down := sag * sag * (3.0 - 2.0 * sag)
 	var low := -HALF.y * 0.86
+	p.y = lerpf(p.y, low + (p.y - low) * 0.2, down)
+	p.x *= 1.0 - 0.1 * sin(sag * PI) + 0.1 * down
+	p.z *= 1.0 - 0.1 * sag
+	return p
+
+
+## The valves sit on cloth that comes down, and what stands on it comes down with it.
+func _drop_valves() -> void:
 	for i in 3:
-		var p := _valve_at[i]
-		p.y = lerpf(p.y, low + (p.y - low) * 0.2, down)
-		p.x *= 1.0 - 0.1 * sin(_sag * PI) + 0.1 * down
-		p.z *= 1.0 - 0.1 * _sag
-		_valves[i].position = p
+		_valves[i].position = _sunk(_valve_at[i], _sag)
+	if absf(_sag - _hull_sag) > 0.14:
+		_hull_sag = _sag
+		_hull.points = _skin_points(_sag)
 
 
 # --- what is done to it --------------------------------------------------------------------
@@ -848,7 +859,7 @@ func _pose(dt: float) -> void:
 		f.goal = f.goal * Transform3D(Basis(Vector3.UP, -_swivel * 0.9), Vector3.ZERO)
 		_props[i].rotate_object_local(Vector3.FORWARD, dt * (14.0 if i == 0 else -14.0))
 	# Hands: busy with a bomb, waving in panic, or drumming at the chin.
-	var panic := runaway or holes.size() > 0 or is_hauled or stun_left > 0.0
+	var panic := runaway or holes.size() > 0 or is_hauled or is_hooked() or stun_left > 0.0
 	for i in 2:
 		var s := -1.0 if i == 0 else 1.0
 		var want := Vector3(s * (1.12 + 0.10 * sin(_t * 1.7 + i)), -0.72 + 0.12 * sin(_t * 2.3 + i * 1.4), -1.62)
@@ -902,13 +913,13 @@ func _limb(at: Vector3, down: Vector3, x: Vector3) -> Transform3D:
 	return Transform3D(Basis(side, y, side.cross(y)), at)
 
 
-static func _skin_points(tall: float) -> PackedVector3Array:
+static func _skin_points(sag: float) -> PackedVector3Array:
 	var out := PackedVector3Array()
 	for t: float in [-0.98, -0.82, -0.5, 0.0, 0.5, 0.82, 0.98]:
 		var r := pow(1.0 - pow(absf(t), 2.5), 1.0 / 2.1) * 0.97
 		for j in 12:
 			var a := TAU * j / 12.0
-			out.append(Vector3(sin(a) * HALF.x * r, cos(a) * HALF.y * r * tall, -t * HALF.z))
+			out.append(_sunk(Vector3(sin(a) * HALF.x * r, cos(a) * HALF.y * r, -t * HALF.z), sag))
 	return out
 
 

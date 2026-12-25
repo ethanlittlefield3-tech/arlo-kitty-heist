@@ -10,6 +10,7 @@ extends RigidBody3D
 ## A hit of 40 points or any blast sets it off. The piledriver and the Rebound Plate do not: they
 ## send it flying, for the player from then on. On the rack a spike or the pile only cuts it
 ## loose, and it drops straight down; something heavy that flies into it there sets it off.
+## The Magnet Palm may take it out of the air or off the rack: it is quiet as long as it is held.
 
 signal went_off(at: Vector3)
 
@@ -34,7 +35,7 @@ var _armed_in := 0.0
 var _fuse := INF
 var _age := 0.0
 var _last_v := Vector3.ZERO
-var _mask_kept := 0
+var _palm := false          # held by the palm, not by some other hand
 
 var _look: MeshInstance3D
 var _lit := -1.0
@@ -116,14 +117,18 @@ func grow(out: float) -> void:
 func let_go(v: Vector3, who: Node = null, armed_in := ARM) -> void:
 	if state == State.GONE:
 		return
-	state = State.AIR
 	if who:
 		by = who
+	linear_velocity = v
+	_last_v = v
+	_fly(armed_in)
+
+
+func _fly(armed_in: float) -> void:
+	state = State.AIR
 	_armed_in = armed_in
 	_fuse = INF
 	_age = 0.0
-	linear_velocity = v
-	_last_v = v
 	collision_layer = Layers.SHOTS
 	collision_mask = Layers.SHOT_MASK | Layers.SHOTS
 	add_to_group(&"catchable")
@@ -139,13 +144,22 @@ func set_off(seconds := 0.0, who: Node = null) -> void:
 	_fuse = minf(_fuse, seconds)
 
 
-## The Magnet Palm has it: the fuse stops.
+## A hand has it: the fuse stops. Whoever it is lets go of it again with `thrown` or `let_go`;
+## the palm need not, it only stops holding.
 func caught(who: Node) -> void:
 	if state == State.GONE:
 		return
 	state = State.HELD
 	by = who
 	_fuse = INF
+	_palm = Wreck.is_kept(self)
+
+
+## In the ring of the Magnet Palm? It does not tell a bomb that it pulled off the rack.
+func _in_palm() -> bool:
+	var belt := get_tree().get_first_node_in_group(&"gadget_belt")
+	var palm: Variant = belt.get(&"palm") if belt else null
+	return palm is Node and palm.has_method(&"has") and palm.call(&"has", self)
 
 
 ## It is the player's now.
@@ -203,6 +217,11 @@ func _physics_process(dt: float) -> void:
 		return
 	_age += dt
 	_armed_in -= dt
+	if state == State.HELD:
+		if _palm and not Wreck.is_kept(self):
+			_fly(0.12)
+	elif state != State.RACK and Wreck.is_kept(self) and _in_palm():
+		caught(credit())
 	if _fuse < INF:
 		_fuse -= dt
 		if _fuse <= 0.0:
@@ -279,7 +298,6 @@ func _blow() -> void:
 
 ## The explosion by itself: the exo feels `HARM`, robots and walls a good deal more.
 static func boom(at: Vector3, cause: Node = null, via: Node = null) -> void:
-	Fx.play(&"blast", at, 1.3)
 	Wreck.blast(at, REACH, HARM, 1500.0, cause)
 	Wreck.hit(at, Vector3.DOWN, HEAVY, 3.4, Hit.BLAST, cause)
 	var done: Array[Node] = []

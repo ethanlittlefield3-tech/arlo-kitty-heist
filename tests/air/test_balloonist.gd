@@ -18,6 +18,7 @@ func run() -> void:
 
 
 func _clear() -> void:
+	Input.action_release(&"palm")
 	for c in get_children():
 		c.queue_free()
 
@@ -173,9 +174,65 @@ func rule_a_bomb_thrown_back() -> void:
 	var to := r.core.global_position - b.global_position
 	var t := to.length() / 32.0
 	b.thrown(_who, (to + r.core.linear_velocity * t) / t + Vector3.UP * 6.0 * t)
-	await until(func() -> bool: return not is_instance_valid(b) or b.state == AirBomb.State.GONE, 3.0)
+	var went := {"off": false}
+	b.went_off.connect(func(_at: Vector3) -> void: went.off = true)
+	await until(func() -> bool: return went.off, 3.0)
 	await ticks(30)
-	check(not is_instance_valid(r) or r.dead or r.hull01() < 0.3, "a bomb thrown back at it kills it, or nearly")
+	check(went.off and (not is_instance_valid(r) or r.dead or r.hull01() < 0.3), "a bomb thrown back at it kills it, or nearly")
+
+
+func _belt() -> GadgetBelt:
+	var belt: GadgetBelt = (load("res://gadgets/belt.tscn") as PackedScene).instantiate()
+	_who.add_child(belt)
+	return belt
+
+
+func _held(belt: GadgetBelt) -> AirBomb:
+	for h in belt.palm.held:
+		if h.body is AirBomb:
+			return h.body
+	return null
+
+
+func rule_the_palm_robs_the_rack() -> void:
+	var r := _one(Vector3(0, 12, -9), false)
+	var belt := _belt()
+	await ticks(60)
+	_look(r.bombs[0].global_position)
+	Input.action_press(&"palm")
+	await until(func() -> bool: return _held(belt) != null and _held(belt).state == AirBomb.State.HELD, 2.0)
+	var b := _held(belt)
+	check(b != null and r.bomb_count() < 4, "the palm pulls a bomb off the rack you look at (%d left)" % r.bomb_count())
+	_look(Vector3(0, 3, 40))
+	await ticks(60 * 5)
+	check(is_instance_valid(b) and b.state == AirBomb.State.HELD, "it is quiet in the palm")
+	_look(r.core.global_position + r.core.linear_velocity * 0.3)
+	await ticks(10)
+	_look(r.core.global_position + r.core.linear_velocity * 0.3)
+	Input.action_release(&"palm")
+	await ticks(60)
+	check(not is_instance_valid(r) or r.dead or r.hull01() < 0.3, "and thrown back it does what a bomb does")
+
+
+func rule_the_palm_catches_what_it_drops() -> void:
+	var r := _one(Vector3(0, 20, 0))
+	var belt := _belt()
+	var caught := {"n": 0}
+	belt.palm.caught.connect(func(body: Node3D) -> void: caught.n += 1 if body is AirBomb else 0)
+	r.dropped.connect(func(b: AirBomb, _s: Vector3) -> void:
+		_look(b.global_position)
+		Input.action_press(&"palm"))
+	await until(func() -> bool: return caught.n > 0, 9.0)
+	await ticks(60)
+	var b := _held(belt)
+	check(b != null and (_who.get(&"hits") as Array).is_empty(), "a bomb on its way down is caught out of the air, and nobody is hurt")
+	# The exo goes down with the bomb in its hand.
+	_who.set(&"input_on", false)
+	await ticks(4)
+	check(is_instance_valid(b) and b.state == AirBomb.State.AIR, "a bomb that falls out of the hand is live again")
+	await ticks(60 * 5)
+	check(not is_instance_valid(b), "and goes off")
+	Input.action_release(&"palm")
 
 
 func rule_a_pull_lands_it() -> void:
