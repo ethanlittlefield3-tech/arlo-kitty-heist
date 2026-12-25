@@ -107,6 +107,39 @@ def scatter(t, names, per_second, rates=(0.35, 1.1), stereo=False, loop=False, s
     return out
 
 
+def dense(x, push=10, thr=-20.0, ratio=3.0, release=0.10):
+    """Drives and squeezes a layer until it is a solid thing instead of a tick with a tail."""
+    x = x / (np.max(np.abs(x)) + 1e-9)
+    y = dsp.squeeze(dsp.drive(x * 0.7, push), thr, ratio, 0.002, release)
+    return y / (np.max(np.abs(y)) + 1e-9)
+
+
+def felt(x, sub=-6.0, more=-3.0, at=85.0):
+    """Weight that a laptop can play: less below `at`, and the overtones of what was there, 120 to 700 Hz.
+    The overtones follow the level of the low end, so its tail stays a tail."""
+    if x.ndim == 2:
+        return np.stack([felt(x[:, c], sub, more, at) for c in range(2)], 1)
+    low = lp(x, 125, 4)
+    level = np.maximum(lp(np.abs(low), 14, 1), 1e-6) * 1.8
+    unit = np.tanh(low / level * 2.2)
+    h = bp(unit + 0.35 * unit ** 2, 125, 700, 2) * level
+    y = dsp.shelf(x, at, sub, high=False)
+    top = np.max(np.abs(low)) + 1e-9
+    return y + h / (np.max(np.abs(h)) + 1e-9) * top * db(more)
+
+
+def cutout(name, start, stop, rate=1.0, soft=0.01):
+    """A piece from the middle of a recording (seconds of the recording itself)."""
+    x = _raw(name)[secs(start):secs(stop)]
+    x = pitched(x, rate) if abs(rate - 1) > 1e-4 else x.copy()
+    x = fade(x, soft, soft)
+    return x / (np.max(np.abs(x)) + 1e-9)
+
+
+def pick(names, i):
+    return names[i % len(names)]
+
+
 # What is in the packs, by what it is good for.
 STONE = ["bfh1_rock_falling_0%d" % i for i in (1, 2, 3, 4, 5, 6, 7, 8, 9)] + ["bfh1_rock_breaking_0%d" % i for i in (1, 2, 3)] + ["bfh1_rock_hit_01"]
 BREAKS = ["bfh1_breaking_01", "bfh1_breaking_02", "bfh1_breaking_03", "bfh1_rock_breaking_01", "bfh1_hit_01", "bfh1_misc_07", "bfh1_misc_01"]
@@ -119,4 +152,11 @@ JUNK = ["bfh1_metal_falling_0%d" % i for i in (1, 2, 3, 4)] + ["metal_falling_01
 WOOD = ["wood_breaking_01", "wood_breaking_02", "bfh1_wood_breaking_03", "bfh1_wood_breaking_04", "wood_cracking_01", "wood_cracking_02"]
 BLAST = ["bang_06", "bang_09", "cannon_02", "bang_07", "bang_01", "bang_03", "fw_06"]
 SHOT = ["shot_01", "shot_02", "shot_03", "cannon_03", "cannon_05", "bang_05"]
-DEEP = ["bfh1_hit_07", "bfh1_hit_02", "bfh1_wood_hit_02", "metal_slam_01", "bfh1_hit_06"]
+DEEP = ["slam_02", "bfh1_hit_07", "weird_05", "bfh1_hit_02", "bfh1_wood_hit_02", "bfh1_hit_06"]
+IRON = ["metal_09", "metal_08", "metal_07", "metal_12", "metal_slam_01", "metal_01", "metal_03"]     # heavy, dull
+RING = ["gong_02", "gong_01", "metal_04", "metal_05", "metal_10"]                                    # rings on
+PANE = ["glass_01", "glass_02", "glass_03", "glass_04", "glass_05"]
+CREAK = ["door_01", "door_02", "wood_squeak_01", "wood_squeak_02", "metal_open_01", "door_open_01"]
+WATER = ["toilet_01", "toilet_02"]
+SPLASH = ["splash_01", "splash_02"]
+TWANG = ["spring_01", "spring_02", "spring_06", "spring_08"]

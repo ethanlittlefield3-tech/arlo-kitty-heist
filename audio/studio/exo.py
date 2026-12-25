@@ -1,8 +1,14 @@
 """The suit: feet, legs, jets, hook, pile and plate. All of it is heard from the inside, close and dry."""
 import numpy as np
 from dsp import *
-from maker import sound, free
+from maker import sound
 import dsp
+from breaking import ROCK, boom, close, gone, norm, rain, stone
+from real import CLANG, IRON, JUNK, RING, SHEET, SHOT, STONE, TWANG, big, cutout, dense, felt, pick, rec
+
+LOWS = ["slam_02", "metal_08", "weird_05", "metal_09", "bfh1_hit_02", "door_close_03", "metal_slam_01"]
+TIN = ["metal_02", "metal_11", "metal_03", "metal_01", "metal_hit_01", "metal_hit_03", "metal_hit_04"]
+CATCH = ["switch_02", "key_open_02", "tools_01", "microwave_door_close", "tools_04", "key_open_01"]
 
 
 def rattle(t, f=3200, density=70, after=0.03, t60=0.12):
@@ -23,33 +29,35 @@ def motor(t, f, whine=6.2, grit=0.4):
 
 # ---------------------------------------------------------------- feet
 
-@sound("exo/foot", n=7, lufs=-21, push=4)
+@sound("exo/foot", n=7, lufs=-21, push=5)
 def foot(i):
+    """A foot of forty kilos is put down: sole, ankle, covers."""
     t = 0.42
     y = mix(
-        (knock(t, uni(135, 165), uni(52, 62), 0.016, 0.17), 0),
-        (struck(t, "plate", uni(185, 260), "robot", 1500, 14, 0.42), -13),
-        (slap(t, 260, 2600, 0.035), -9),
-        (slap(t, 1800, 7000, 0.008), -13),
-        (rattle(t, uni(2600, 3900)), -23, uni(0.01, 0.03)),
-        (hiss(0.16, uni(3600, 5200), 0.8) * decay(0.16, 0.13, 0.02), -29, uni(0.05, 0.09)),
+        (gone(dense(rec(pick(LOWS, i), 0.86), 5), 0.32, 0.01), 0),
+        (knock(t, uni(140, 165), uni(56, 64), 0.016, 0.15), -2),
+        (gone(rec(pick(IRON, i), 1.15), 0.28), -6),
+        (gone(hp(rec(pick(TIN, i), 0.72), 400), 0.25), -6),
+        (slap(t, 1800, 7000, 0.02), -11),
+        (rattle(t, uni(2600, 3900)), -21, uni(0.01, 0.03)),
+        (hiss(0.16, uni(3600, 5200), 0.8) * decay(0.16, 0.13, 0.02), -27, uni(0.05, 0.09)),
     )
-    return drive(y, 5)
+    return drive(close(y, t), 4)
 
 
-@sound("exo/foot_heavy", n=6, lufs=-18, push=5)
+@sound("exo/foot_heavy", n=7, lufs=-17.5, push=6)
 def foot_heavy(i):
     t = 0.62
     y = mix(
-        (knock(t, uni(125, 150), uni(42, 50), 0.022, 0.30), 1),
-        (knock(t, uni(240, 300), uni(95, 120), 0.012, 0.10), -5),
-        (struck(t, "plate", uni(140, 190), "robot", 1700, 18, 0.7), -10),
-        (slap(t, 220, 2200, 0.05), -7),
-        (slap(t, 1600, 8000, 0.010), -10),
-        (rattle(t, uni(2200, 3400), 110), -19, uni(0.01, 0.03)),
-        (hiss(0.24, uni(3000, 4600), 0.7) * decay(0.24, 0.20, 0.02), -24, uni(0.06, 0.10)),
+        (gone(dense(rec(pick(LOWS, i + 2), 0.64), 7), 0.48, 0.02), 0),
+        (knock(t, uni(140, 165), uni(48, 55), 0.022, 0.26), 0),
+        (gone(rec(pick(IRON, i), 0.9), 0.4), -2),
+        (gone(hp(rec(pick(TIN, i + 3), 0.6), 400), 0.35), -4),
+        (slap(t, 1600, 8000, 0.03), -8),
+        (rattle(t, uni(2200, 3400), 110), -18, uni(0.01, 0.03)),
+        (hiss(0.24, uni(3000, 4600), 0.7) * decay(0.24, 0.20, 0.02), -23, uni(0.06, 0.10)),
     )
-    return drive(y, 7)
+    return drive(felt(close(y, t), -3, -6), 5)
 
 
 @sound("exo/leg", n=6, lufs=-30, push=2)
@@ -87,32 +95,35 @@ for _k in ("concrete", "metal", "glass", "dirt", "wood", "water"):
     sound("ground/%s_big" % _k, n=3, lufs=-19, push=4)(lambda i, k=_k: ground(k, i, True))
 
 
-@sound("exo/land", n=4, lufs=-15, push=6)
+@sound("exo/land", n=5, lufs=-15, push=7)
 def land(i):
-    t = 0.9
+    """Four hundred and fifty kilos come down on their knees."""
+    t = 0.95
     y = mix(
-        (knock(t, 118, uni(38, 44), 0.035, 0.46), 2),
-        (knock(t, uni(210, 260), 82, 0.02, 0.16), -3),
-        (struck(t, "plate", uni(95, 130), "robot", 1500, 22, 1.2), -9),
-        (slap(t, 160, 2000, 0.08), -5),
-        (slap(t, 1500, 8000, 0.014), -7),
-        (rattle(t, 2600, 170), -15, 0.02),
-        (motor(0.34, glide(0.34, (0, 260), (0.10, 130), (0.34, 190)), 5.2) * env(0.34, (0, 0), (0.03, 1), (0.34, 0)), -22, 0.03),
-        (hiss(0.5, 3400, 0.7) * decay(0.5, 0.42, 0.03), -17, 0.10),
+        (gone(dense(rec(pick(["slam_02", "metal_09", "metal_08", "bfh1_hit_07", "weird_05"], i), 0.52), 8), 0.75, 0.03), 1),
+        (knock(t, 150, uni(46, 52), 0.035, 0.38), 1),
+        (gone(dense(rec(pick(IRON, i + 1), 0.62), 6), 0.6, 0.02), 0),
+        (gone(rec(pick(CLANG, i), 0.55), 0.6), -4),
+        (slap(t, 900, 8000, 0.06), -4),
+        (rattle(t, 2600, 170), -14, 0.02),
+        (gone(rec(pick(JUNK, i), 0.8), 0.5), -13, 0.04),
+        (motor(0.34, glide(0.34, (0, 260), (0.10, 130), (0.34, 190)), 5.2) * env(0.34, (0, 0), (0.03, 1), (0.34, 0)), -21, 0.03),
+        (hiss(0.5, 3400, 0.7) * decay(0.5, 0.42, 0.03), -16, 0.10),
     )
-    return drive(y, 8)
+    return drive(felt(close(y, t), -4, -4), 6)
 
 
-@sound("exo/land_big", n=3, lufs=-12, push=7)
+@sound("exo/land_big", n=4, lufs=-12, push=8)
 def land_big(i):
-    t = 1.6
+    """From the roof: the street gives."""
+    t = 1.8
     y = mix(
-        (knock(t, 105, 31, 0.06, 0.95), 3),
-        (bang(t, 0.7, 0.35, 0.6), -3),
-        (land(i), -1),
-        (rubble(t, "concrete", env(t, (0, 0), (0.02, 160), (0.5, 40), (t, 0)), (0.04, 0.5)), -7, 0.03),
+        (land(i), 0),
+        (stone(i, 1.6, 2.2, 1, 0, 2), 0, 0.004),
+        (bang(t, 0.8, 0.35, 0.6), -4),
+        (gone(dense(rec("cannon_02", 0.42), 7), 0.9, 0.03), -5),
     )
-    return squeeze(drive(y, 7), -14, 2.5, 0.006, 0.12)
+    return drive(felt(close(y, t), -4, -5), 5)
 
 
 @sound("exo/settle", n=3, lufs=-28)
@@ -170,17 +181,20 @@ def pop(i):
     return wide(drive(y, 5), 0.45, i + 11)
 
 
-@sound("exo/kick", n=4, lufs=-16, push=5)
+@sound("exo/kick", n=5, lufs=-16, push=6)
 def kick(i):
+    """Off the wall: a boot on it, the leg, the jet."""
     t = 0.6
     y = mix(
-        (knock(t, 160, 64, 0.02, 0.2), 1),
-        (struck(t, "plate", uni(170, 230), "robot", 2600, 20, 0.7), -5),
-        (slap(t, 400, 5200, 0.03), -3),
-        (jet(0.45, 7000, 500) * decay(0.45, 0.3, 0.004), -5, 0.02),
-        (rubble(t, "concrete", env(t, (0, 90), (0.2, 30), (t, 0)), (0.03, 0.2)), -10),
+        (gone(dense(rec(pick(LOWS, i), 0.72), 6), 0.35, 0.01), 0),
+        (knock(t, 180, 70, 0.02, 0.18), 0),
+        (gone(rec(pick(ROCK, i), 0.8, stop=0.4), 0.3), -4),
+        (gone(rec(pick(TIN, i), 0.8), 0.3), -8),
+        (slap(t, 800, 7000, 0.05), -5),
+        (jet(0.45, 7000, 500) * decay(0.45, 0.3, 0.004), -4, 0.02),
+        (rain(0.5, STONE, env(0.5, (0, 0), (0.08, 26), (0.5, 0)), (0.7, 1.4)), -9, 0.05),
     )
-    return drive(y, 6)
+    return drive(close(y, t), 5)
 
 
 @sound("exo/empty", n=3, lufs=-24)
@@ -192,33 +206,38 @@ def empty(i):
 
 # ---------------------------------------------------------------- the hook
 
-@sound("exo/hook_fire", n=4, lufs=-17, push=5)
+@sound("exo/hook_fire", n=5, lufs=-16, push=6)
 def hook_fire(i):
-    t = 0.6
+    """A charge the size of a cartridge, and forty metres of rope after it."""
+    t = 0.62
     zing = sine(glide(t, (0, uni(2400, 3000)), (0.35, 900), (t, 700))) * decay(t, 0.3, 0.004)
     y = mix(
-        (knock(t, 210, 70, 0.014, 0.13), 1),
-        (slap(t, 900, 9000, 0.014), -1),
-        (hiss(t, 3000, 0.5) * decay(t, 0.16, 0.002), -3),
-        (whoosh(0.4, 700, 3800, 1400, 1.4, 0.25), -6, 0.01),
-        (zing * (1 + 0.5 * sine(90, t)), -22),
-        (struck(t, "pipe", 420, "robot", 4200, 14, 0.5), -9),
+        (gone(rec(pick(["bang_05", "shot_03", "cannon_05", "shot_02", "shot_01"], i), 1.0), 0.22), 0),
+        (knock(t, 230, 78, 0.014, 0.13), -1),
+        (gone(rec(pick(IRON, i), 1.05), 0.25), -5),
+        (slap(t, 900, 9000, 0.05), -4),
+        (hiss(t, 3000, 0.5) * decay(t, 0.20, 0.002), -6),
+        (whoosh(0.42, 700, 4200, 1400, 1.4, 0.25), -4, 0.01),
+        (zing * (1 + 0.5 * sine(90, t)), -21),
     )
-    return drive(y, 5)
+    return drive(close(y, t), 5)
 
 
-@sound("exo/hook_bite", n=5, lufs=-16, push=5)
+@sound("exo/hook_bite", n=6, lufs=-15, push=6)
 def hook_bite(i):
-    t = 0.8
+    """Three claws of steel go in, one after the other."""
+    t = 0.85
     y = mix(
-        (struck(t, "bar", uni(420, 560), "iron", 7000, 16, 0.55, 0.02), 0),
-        (struck(t, "plate", uni(230, 310), "robot", 4200, 24, 0.7), -3),
-        (slap(t, 1500, 12000, 0.006), 0),
-        (knock(t, 190, 66, 0.012, 0.14), -1),
-        (slap(0.04, 2200, 9000, 0.008), -4, uni(0.028, 0.045)),       # the second claw
-        (struck(0.4, "bar", uni(700, 900), "iron", 8000, 10, 0.3), -8, uni(0.028, 0.045)),
+        (gone(dense(rec(pick(IRON, i), 0.95), 6), 0.45, 0.01), 0),
+        (rec(pick(CLANG, i), 0.85), -2),
+        (gone(rec(pick(ROCK, i), 0.95, stop=0.35), 0.3), -4),
+        (slap(t, 1500, 12000, 0.05), -3),
+        (knock(t, 220, 80, 0.012, 0.13), -2),
+        (gone(rec(pick(TIN, i), 0.95), 0.3), -4, uni(0.030, 0.045)),
+        (slap(0.06, 2200, 9000, 0.03), -8, 0.036),
+        (gone(rec(pick(TIN, i + 2), 1.15), 0.25), -7, uni(0.062, 0.08)),
     )
-    return drive(y, 5)
+    return drive(close(y, t), 5)
 
 
 @sound("exo/hook_miss", n=3, lufs=-25)
@@ -230,19 +249,22 @@ def hook_miss(i):
     return mix((y, 0), (whoosh(0.4, 2400, 1500, 500, 1.3, 0.2), -9), (slap(0.06, 500, 5000, 0.012), 0, 0.37))
 
 
-@sound("exo/hook_let", n=4, lufs=-22)
+@sound("exo/hook_let", n=5, lufs=-21)
 def hook_let(i):
     t = 0.5
-    return mix((slap(t, 1300, 8000, 0.008), 0), (struck(t, "bar", uni(620, 800), "robot", 5200, 9, 0.4), -4),
-               (whoosh(0.32, 3800, 1700, 600, 1.6, 0.15), -5, 0.015), (sine(glide(t, (0, 1500), (t, 420))) * decay(t, 0.18), -20))
+    y = mix((rec(pick(CATCH, i), 0.8, stop=0.4), 0), (gone(rec(pick(TIN, i), 1.1), 0.25), -5), (knock(0.1, 300, 160, 0.01, 0.05), -7),
+            (whoosh(0.34, 4200, 1900, 600, 1.6, 0.15), -4, 0.015), (sine(glide(t, (0, 1500), (t, 420))) * decay(t, 0.18), -21))
+    return drive(close(y, t), 3)
 
 
-@sound("exo/hook_snap", n=2, lufs=-15, push=6)
+@sound("exo/hook_snap", n=3, lufs=-14, push=7)
 def hook_snap(i):
-    t = 1.1
-    crackx = slap(t, 700, 14000, 0.02)
+    """The rope tears: a whip, close to the ear."""
+    t = 1.2
     whip = sine(glide(t, (0, 2600), (0.12, 700), (t, 260))) * decay(t, 0.34) * (1 + 0.6 * sine(63, t))
-    return drive(mix((crackx, 2), (struck(t, "string", 210, "iron", 6000, 30, 0.8, 0.08), -2), (whip, -13), (knock(t, 260, 80, 0.02, 0.16), 0), (whoosh(0.5, 5000, 2400, 500, 1.2, 0.1), -6, 0.02)), 6)
+    y = mix((gone(rec(pick(SHOT, i), 1.0), 0.3), 0), (slap(t, 900, 14000, 0.07), -2), (rec(pick(TWANG, i), 0.55, stop=0.8), -3, 0.004), (whip, -15), (knock(t, 260, 84, 0.02, 0.16), -2),
+            (whoosh(0.5, 5000, 2400, 500, 1.2, 0.1), -5, 0.02))
+    return drive(close(y, t), 5)
 
 
 @sound("exo/reel", loop=True, lufs=-22)
@@ -269,12 +291,14 @@ def strain():
 
 # ---------------------------------------------------------------- the pile: the best sound of the game
 
-@sound("exo/pile_latch", n=4, lufs=-20, push=4)
+@sound("exo/pile_latch", n=4, lufs=-19, push=5)
 def pile_latch(i):
     """A stage of the charge falls into its notch."""
-    t = 0.35
-    k = [0.82, 1.0, 1.22, 1.5][i]
-    return drive(mix((struck(t, "bar", 310 * k, "iron", 5200, 12, 0.35), 0), (slap(t, 1400, 9000, 0.006), 1), (knock(t, 220 * k, 90 * k, 0.012, 0.09), 1), (slap(0.04, 2400, 8000, 0.005), -5, 0.021)), 5)
+    t = 0.38
+    k = [0.80, 0.95, 1.12, 1.35][i]
+    y = mix((gone(dense(rec("metal_09", 1.05 * k), 5), 0.22), 0), (rec("switch_02", 0.62 * k, stop=0.2), -3), (gone(rec("metal_11", 0.8 * k), 0.2), -4), (knock(t, 250 * k, 105 * k, 0.012, 0.09), -2),
+            (norm(struck(t, "bar", 310 * k, "iron", 5200, 12, 0.35)), -7), (slap(0.05, 2400, 8000, 0.02), -7, 0.021))
+    return drive(close(y, t), 5)
 
 
 @sound("exo/pile_charge", loop=True, lufs=-20)
@@ -290,48 +314,58 @@ def pile_charge():
     return y * beat * 0.9 + air * 0.13 + whine
 
 
-@sound("exo/pile_fire", n=4, lufs=-13, push=7)
+@sound("exo/pile_fire", n=5, lufs=-13, push=8)
 def pile_fire(i):
-    """The release: a latch, a powder charge, the steel running out."""
-    t = 0.7
+    """The release: a powder charge behind eighty kilos of steel, and the steel running out."""
+    t = 0.75
     y = mix(
-        (slap(t, 1800, 13000, 0.004), 1),
-        (bang(t, 0.35, 1.0, 0.35), 2, 0.002),
-        (knock(t, 170, uni(48, 56), 0.022, 0.24), 3, 0.002),
-        (struck(t, "pipe", uni(330, 390), "robot", 5200, 18, 0.6), -7),
-        (whoosh(0.16, 900, 5200, 2600, 1.2, 0.35, 1.2), -4, 0.003),
+        (gone(dense(rec(pick(["cannon_03", "cannon_05", "bang_05", "shot_03", "bang_01"], i), 0.72), 7), 0.4, 0.015), 0),
+        (bang(t, 0.35, 1.0, 0.35), 0),
+        (gone(hp(rec(pick(SHOT, i + 1), 1.05), 900), 0.2), -2),
+        (slap(t, 1200, 12000, 0.06), -4),
+        (knock(t, 210, uni(66, 74), 0.022, 0.2), 0),
+        (gone(rec(pick(SHEET, i), 1.15, stop=0.3), 0.22), -8, 0.006),
+        (whoosh(0.16, 900, 5200, 2600, 1.2, 0.35, 1.2), -5, 0.003),
+        (hiss(0.5, 3600, 0.6) * decay(0.5, 0.4, 0.02), -15, 0.05),
     )
-    return punch(drive(y, 8), 4, 0)
+    return drive(felt(close(y, t), -4, -6), 5)
 
 
-@sound("exo/pile_hit", n=5, lufs=-10, push=9)
+@sound("exo/pile_hit", n=6, lufs=-10, push=9)
 def pile_hit(i):
-    """Steel driven into the target. First the crack, then, a breath later, the weight."""
+    """Steel driven into the target. The crack and the weight in one instant; a breath later the ram meets its stop."""
     t = 1.5
-    ring = struck(t, "bar", uni(150, 176), "iron", 5200, 20, 0.75, 0.03) + 0.5 * struck(t, "bar", uni(395, 440), "iron", 9000, 12, 0.5, 0.02)
+    iron = big(pick(IRON, i), ((0.42, 2), (0.70, 0), (1.05, -3)))
     y = mix(
-        (slap(t, 900, 15000, 0.007), 4),
-        (free("impactMetal_heavy_00%d" % (i % 5), 0.6), -5),
-        (knock(t, 260, 92, 0.010, 0.13), 2),
-        (ring / np.max(np.abs(ring)), -5),
-        (crunch(0.5, 3200, 220, 5200, 0.30), -6, 0.004),
-        (knock(t, uni(98, 108), uni(33, 37), 0.075, 0.85), 5, 0.018),
-        (bang(t, 0.9, 0.5, 0.7), 0, 0.022),
+        (slap(0.2, 1000, 13000, 0.075), 1),
+        (gone(hp(rec(pick(SHOT, i), 1.05), 1100), 0.18), 0),
+        (gone(dense(iron, 9), 0.55, 0.035), 3),
+        (gone(dense(big(pick(ROCK, i), ((0.33, 2), (0.6, 0), (1.0, -3))), 9), 0.55, 0.03), 1),
+        (gone(dense(rec("cannon_02", 0.55), 7), 0.5, 0.04), 0),
+        (knock(t, 250, uni(80, 88), 0.024, 0.30), 2),
+        (rec(pick(RING, i), 0.52), -8, 0.003),
+        # the stop
+        (gone(dense(rec(pick(IRON, i + 2), 0.60), 7), 0.4, 0.01), -3, 0.074),
+        (knock(0.4, 170, 62, 0.02, 0.2), -2, 0.074),
+        (slap(0.1, 1400, 9000, 0.04), -8, 0.074),
+        (rain(1.3, STONE, env(1.3, (0, 0), (0.12, 36), (0.6, 12), (1.3, 0)), (0.4, 1.2)) * env(1.3, (0, 1), (1.3, 0.1)), -8, 0.08),
     )
-    return punch(squeeze(drive(y, 9), -12, 2.2, 0.010, 0.14), 5, 0)
+    return drive(punch(felt(close(y, t), -5, -4), 3, 0), 6)
 
 
-@sound("exo/pile_ram", n=3, lufs=-9, push=9)
+@sound("exo/pile_ram", n=4, lufs=-9, push=9)
 def pile_ram(i):
-    """What a full charge adds: the air itself is hit."""
+    """What a full charge adds: the air itself is hit, and the whole street hears it."""
     t = 2.4
     y = mix(
-        (knock(t, 88, 27, 0.13, 1.5), 5),
-        (bang(t, 2.4, 0.55, 1.0), 2),
-        (whoosh(0.09, 400, 2600, 5200, 0.9, 0.95, 2.5), -9),
-        (struck(t, "plate", uni(58, 70), "iron", 700, 26, 0.9), -7, 0.01),
+        (boom(i, t, 1.8, 0.6), 1),
+        (gone(dense(rec("slam_02", 0.34), 9), 0.9, 0.05), 0),
+        (gone(dense(cutout("metal_12", 0.30, 1.23, 0.34, 0.001), 8), 1.2, 0.05), 0),
+        (rec(pick(["gong_02", "gong_01"], i), 0.30), -7),
+        (knock(t, 120, 42, 0.10, 0.9), 0),
+        (whoosh(0.5, 2600, 900, 200, 0.8, 0.05, 1.2), -8, 0.01),
     )
-    return squeeze(drive(y, 9), -13, 2.5, 0.012, 0.18)
+    return drive(felt(close(y, t), -5, -4), 5)
 
 
 @sound("exo/pile_tail", n=3, lufs=-22, push=3)
@@ -348,53 +382,59 @@ def pile_tail_in(i):
     return hp(in_room(x, "inside", 0, -60, True), 70)[secs(0.006):]
 
 
-@sound("exo/pile_back", n=3, lufs=-23, push=3)
+@sound("exo/pile_back", n=4, lufs=-22, push=4)
 def pile_back(i):
     """The pile is drawn in again and locks."""
-    t = 0.62
+    t = 0.66
     f = glide(t, (0, 170), (0.3, 270), (0.42, 220), (t, 200))
-    return mix((motor(t, f, 5.4) * env(t, (0, 0), (0.05, 1), (0.36, 0.9), (0.42, 0)), -6), (hiss(t, 3300, 0.6) * decay(t, 0.4, 0.01), -7),
-               (struck(0.25, "bar", 360, "iron", 5200, 9, 0.3), 0, 0.40), (slap(0.05, 1300, 8000, 0.007), 0, 0.40), (knock(0.2, 190, 80, 0.014, 0.08), 1, 0.40))
+    y = mix((motor(t, f, 5.4) * env(t, (0, 0), (0.05, 1), (0.36, 0.9), (0.42, 0)), -7), (gone(rec(pick(SHEET, i), 0.85, stop=0.35), 0.5), -8, 0.02), (hiss(t, 3300, 0.6) * decay(t, 0.4, 0.01), -8),
+            (gone(dense(rec(pick(IRON, i), 1.0), 5), 0.25), 0, 0.40), (rec(pick(CATCH, i), 0.7, stop=0.2), -4, 0.39), (knock(0.2, 220, 95, 0.014, 0.08), -1, 0.40))
+    return drive(close(y, t, 0.2), 4)
 
 
-@sound("exo/spike_set", n=3, lufs=-13, push=7)
+@sound("exo/spike_set", n=4, lufs=-13, push=8)
 def spike_set(i):
     """A rail spike goes in and stays: the ring is held by what it stands in."""
     t = 1.1
-    return drive(mix((struck(t, "bar", uni(510, 590), "steel", 12000, 14, 0.5, 0.03), 0), (slap(t, 1600, 15000, 0.008), 2), (knock(t, 230, 76, 0.016, 0.2), 3),
-                     (crunch(0.35, 3000, 400, 7000, 0.2), -4), (struck(t, "bar", uni(1750, 2050), "steel", 14000, 5, 0.35), -10)), 7)
+    y = mix((gone(dense(rec(pick(CLANG, i), 0.8), 6), 0.5, 0.01), 0), (gone(dense(rec(pick(IRON, i), 0.85), 7), 0.4, 0.02), 0), (slap(t, 1400, 13000, 0.06), -2), (knock(t, 250, 88, 0.016, 0.18), 0),
+            (gone(big(pick(ROCK, i), ((0.5, 0), (0.9, 0))), 0.4), -2), (norm(struck(t, "bar", uni(510, 590), "steel", 12000, 14, 0.6, 0.03)), -7), (norm(struck(t, "bar", uni(1750, 2050), "steel", 14000, 5, 0.4)), -15),
+            (rain(0.8, STONE, env(0.8, (0, 0), (0.1, 26), (0.8, 0)), (0.6, 1.3)), -10, 0.05))
+    return drive(close(y, t), 6)
 
 
-@sound("exo/spike_blast", n=3, lufs=-9, push=9)
+@sound("exo/spike_blast", n=4, lufs=-9.5, push=9)
 def spike_blast(i):
     """The spike is driven home: it goes through, and something big gives."""
-    t = 2.2
-    return squeeze(drive(mix((slap(t, 800, 16000, 0.010), 4), (struck(t, "bar", uni(270, 300), "steel", 9000, 18, 0.7, 0.06), -2),
-                             (crunch(0.9, 4200, 160, 6500, 0.55), 0, 0.012), (knock(t, 120, 30, 0.10, 1.2), 6, 0.016), (bang(t, 1.6, 0.9, 0.9), 2, 0.02),
-                             (rubble(t, "concrete", env(t, (0, 0), (0.08, 150), (0.7, 40), (t, 0)), (0.05, 0.8)), -8, 0.05)), 9), -12, 2.3, 0.01, 0.16)
+    t = 2.4
+    y = mix((boom(i, t, 1.2, 0.9), 1), (gone(dense(rec(pick(CLANG, i), 0.6), 7), 0.7, 0.02), 0), (norm(struck(t, "bar", uni(270, 300), "steel", 9000, 18, 0.7, 0.06)), -6),
+            (stone(i, 2.0, 2.2, 1, 2, 0), 2, 0.02), (slap(0.3, 900, 14000, 0.09), -2))
+    return drive(felt(close(y, t), -4, -5), 5)
 
 
 # ---------------------------------------------------------------- the plate
 
-@sound("exo/plate_up", n=3, lufs=-19, push=4)
+@sound("exo/plate_up", n=3, lufs=-19, push=5)
 def plate_up(i):
     """Leaves of steel fan out and lock, and the field comes on."""
     t = 0.6
     y = zeros(t)
     for k in range(4):
-        y = add(y, struck(0.25, "plate", 420 + 90 * k, "robot", 5200, 14, 0.4), 0.012 + k * 0.034, 0.5 + 0.14 * k)
-        y = add(y, slap(0.04, 1800, 9000, 0.005), 0.012 + k * 0.034, 0.5)
+        y = add(y, gone(rec(pick(["metal_11", "metal_02", "tools_03", "metal_03"], k + i), 0.95 + 0.1 * k), 0.2), 0.008 + k * 0.034, db(-6 + 1.6 * k))
+    y = add(y, gone(rec(pick(SHEET, i), 1.4, stop=0.3), 0.25), 0.0, db(-8))
+    y = add(y, gone(dense(rec("metal_09", 1.1), 5), 0.25), 0.135, db(-1))
     hum = drive(sine(glide(t, (0, 70), (0.14, 146), (t, 146))) + 0.5 * sine(glide(t, (0, 140), (0.14, 293), (t, 293))), 8)
-    return mix((y, 0), (hum * env(t, (0, 0), (0.12, 0), (0.18, 1), (t, 0)), -8), (whoosh(0.3, 400, 2400, 900, 1.1, 0.4), -9))
+    y = mix((y, 0), (hum * env(t, (0, 0), (0.12, 0), (0.18, 1), (t, 0)), -7), (whoosh(0.3, 400, 2400, 900, 1.1, 0.4), -9))
+    return drive(close(y, t), 3)
 
 
-@sound("exo/plate_down", n=2, lufs=-24)
+@sound("exo/plate_down", n=3, lufs=-23)
 def plate_down(i):
-    t = 0.4
+    t = 0.42
     y = zeros(t)
     for k in range(3):
-        y = add(y, struck(0.2, "plate", 560 - 90 * k, "robot", 4500, 12, 0.35), 0.01 + k * 0.03, 0.6)
-    return mix((y, 0), (sine(glide(t, (0, 146), (t, 62))) * decay(t, 0.22), -7), (slap(0.05, 900, 5000, 0.01), -2, 0.10))
+        y = add(y, gone(rec(pick(["metal_03", "metal_02", "metal_11"], k + i), 1.0 - 0.1 * k), 0.18), 0.008 + k * 0.032, db(-3))
+    y = mix((y, 0), (sine(glide(t, (0, 146), (t, 62))) * decay(t, 0.22), -8), (gone(rec(pick(CATCH, i), 0.75, stop=0.2), 0.2), -2, 0.10), (knock(0.12, 200, 100, 0.012, 0.06), -5, 0.10))
+    return drive(close(y, t), 3)
 
 
 @sound("exo/plate_hold", loop=True, lufs=-26)
@@ -407,21 +447,23 @@ def plate_hold():
     return y * (0.85 + 0.15 * sine(turns(7, t), t)) + 0.35 * buzz / np.max(np.abs(buzz))
 
 
-@sound("exo/plate_catch", n=5, lufs=-14, push=6)
+@sound("exo/plate_catch", n=6, lufs=-14, push=7)
 def plate_catch(i):
     """A blow that stops dead: a deep gong with the ring swallowed."""
-    t = 0.9
-    g = struck(t, "plate", uni(118, 140), "iron", 1700, 26, 0.55, 0.02)
+    t = 0.95
     up = sine(glide(t, (0, 146), (0.4, 293), (t, 293))) * env(t, (0, 0), (0.05, 0.9), (0.35, 0.35), (t, 0))
-    return drive(mix((g, 1), (knock(t, 190, 62, 0.018, 0.24), 3), (slap(t, 900, 9000, 0.010), 0), (up, -13), (hiss(t, 5600, 0.8) * decay(t, 0.2, 0.004), -14)), 7)
+    y = mix((gone(dense(rec(pick(["gong_02", "metal_12", "metal_05", "gong_02", "metal_10", "metal_04"], i), [0.95, 0.9, 0.7, 0.8, 0.75, 0.72][i]), 5), 0.6, 0.02), 0),
+            (gone(dense(rec(pick(IRON, i), 0.8), 6), 0.45, 0.01), 0), (knock(t, 220, 78, 0.018, 0.22), 0), (slap(t, 1000, 10000, 0.05), -3), (norm(struck(t, "plate", uni(118, 140), "iron", 1700, 26, 0.55, 0.02)), -4),
+            (up, -14), (hiss(t, 5600, 0.8) * decay(t, 0.2, 0.004), -14))
+    return drive(close(y, t), 6)
 
 
-@sound("exo/plate_perfect", n=2, lufs=-14, push=5)
+@sound("exo/plate_perfect", n=2, lufs=-13.5, push=6)
 def plate_perfect(i):
     """Caught at the very last moment: the gong rings free."""
-    t = 1.8
+    t = 2.0
     b = struck(t, "bell", 293.7, "steel", 5200, 12, 0.9) + 0.6 * struck(t, "bell", 440.5, "steel", 6000, 9, 0.7)
-    return mix((plate_catch(i), 0), (b / np.max(np.abs(b)), -6), (whoosh(0.5, 3000, 9000, 6000, 1.0, 0.2), -20))
+    return mix((plate_catch(i), 0), (rec("gong_01", 0.62 + 0.04 * i), -4), (norm(b), -7), (whoosh(0.5, 3000, 9000, 6000, 1.0, 0.2), -18))
 
 
 @sound("exo/plate_full", n=1, lufs=-19)
@@ -431,14 +473,16 @@ def plate_full():
     return mix((y, 0), (struck(t, "plate", 420, "robot", 6000, 14, 0.4), -6), (hiss(t, 6400, 0.9) * decay(t, 0.4, 0.05), -16))
 
 
-@sound("exo/plate_release", n=3, lufs=-9, push=8)
+@sound("exo/plate_release", n=4, lufs=-9.5, push=9)
 def plate_release(i):
     """Everything it took, given back at once: a drawn breath, then a wall of air."""
-    t = 2.2
+    t = 2.3
+    at = 0.115
     suck = whoosh(0.12, 300, 1900, 5200, 0.8, 0.97, 2.2)
-    ringing = struck(t, "bell", 146.8, "steel", 3000, 12, 1.0, 0.05)
-    wave = svf(pink(t), glide(t, (0, 9000), (0.10, 2400), (0.7, 320), (t, 120)), 0.8, "lp") * decay(t, 1.1, 0.002)
-    return squeeze(drive(mix((suck, -8), (wave * 0.4, 2, 0.115), (knock(t, 130, 34, 0.09, 1.1), 6, 0.115), (slap(t, 600, 12000, 0.012), 2, 0.115), (ringing, -7, 0.115), (bang(t, 1.4, 0.6, 0.8), 0, 0.118)), 8), -12, 2.3, 0.01, 0.16)
+    wave = svf(pink(t), glide(t, (0, 9000), (0.10, 2400), (0.7, 320), (t, 120)), 0.8, "lp") * decay(t, 1.0, 0.002)
+    y = mix((suck, -8), (boom(i, t, 1.5, 0.8), 2, at), (norm(wave), 0, at), (gone(dense(rec(pick(["gong_02", "gong_01"], i), 0.42), 7), 0.9, 0.03), -2, at),
+            (gone(dense(rec("slam_02", 0.4), 8), 0.6, 0.03), 0, at), (norm(struck(t, "bell", 146.8, "steel", 3000, 12, 1.0, 0.05)), -9, at), (knock(t, 160, 48, 0.07, 0.8), 1, at))
+    return drive(felt(close(y, t), -4, -5), 5)
 
 
 # ---------------------------------------------------------------- the body of the suit
@@ -502,12 +546,14 @@ def low():
     return y
 
 
-@sound("exo/hurt", n=5, lufs=-13, push=6)
+@sound("exo/hurt", n=6, lufs=-13, push=8)
 def hurt(i):
     """A hit on the hull, heard from inside it."""
-    t = 0.8
-    return drive(mix((struck(t, "plate", uni(105, 150), "robot", 1900, 26, 1.0), 0), (knock(t, 210, 58, 0.02, 0.24), 3), (slap(t, 300, 4200, 0.03), 0), (rattle(t, 2300, 240), -7, 0.01),
-                     (crush(bp(white(0.12), 900, 5200), 4, 14) * decay(0.12, 0.1), -13, uni(0.05, 0.1))), 9)
+    t = 0.85
+    y = mix((gone(dense(rec(pick(IRON, i), 0.66), 8), 0.5, 0.02), 1), (gone(rec(pick(CLANG, i), 0.55), 0.5), -4), (norm(struck(t, "plate", uni(105, 150), "robot", 1900, 26, 0.9)), -4), (knock(t, 230, 72, 0.02, 0.2), 0),
+            (slap(t, 500, 6000, 0.05), -4), (gone(rec(pick(JUNK, i), 0.95), 0.5), -9, 0.03), (rattle(t, 2300, 240), -10, 0.01),
+            (crush(bp(white(0.12), 900, 5200), 4, 14) * decay(0.12, 0.1), -15, uni(0.05, 0.1)))
+    return drive(close(y, t), 7)
 
 
 @sound("exo/repair", lufs=-20)
@@ -526,8 +572,9 @@ def death():
     f = glide(t, (0, 230), (0.5, 160), (3.2, 26), (t, 24))
     down = drive(saw(f) * 0.5 + saw(f * 1.503) * 0.3, 7)
     down = svf(down, glide(t, (0, 3800), (3.0, 240), (t, 200)), 1.5, "lp") * env(t, (0, 0), (0.15, 1), (2.6, 0.7), (t, 0))
-    return squeeze(drive(mix((bang(t, 1.3, 0.8, 0.8), 2), (struck(t, "plate", 82, "robot", 1500, 30, 1.8, 0.05), 0), (down, -7), (crunch(1.0, 2600, 200, 5200, 0.7), -7, 0.05),
-                             (rattle(2.0, 2100, 160, 0.1, 1.2), -13, 0.2)), 7), -13, 2.2)
+    y = mix((boom(0, 2.4, 1.4, 0.8), 2), (gone(dense(rec("metal_12", 0.42), 8), 1.4, 0.05), 0), (rec("gong_02", 0.33), -5), (down, -8), (gone(rec("bfh1_metal_falling_01", 0.55), 1.4), -6, 0.25),
+            (gone(rec("bfh1_metal_falling_03", 0.6), 1.2), -10, 0.8), (rattle(2.0, 2100, 160, 0.1, 1.2), -14, 0.2))
+    return drive(felt(close(y, t), -4, -6), 5)
 
 
 @sound("exo/back", lufs=-18)
