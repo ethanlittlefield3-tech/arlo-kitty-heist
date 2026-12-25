@@ -14,3 +14,4 @@ class_name CityPiece extends Resource
 @export var loose := false                             ## a free thing from the start
 @export var shadow: StringName = &"box"                ## what the sun sees: box (the blocks in `shade`), own (its mesh), none
 @export var shade: Array[Transform3D] = []             ## the blocks it is made of: a unit cube, put in its place
+@export var panes := []                                ## windows and railings for the sun: [place of a unit sheet, its bars] (CityShade)

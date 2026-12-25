@@ -222,11 +222,13 @@ func _draw_all(per_kind: Dictionary) -> void:
 		_mm_new.append(0)
 		_mi.append(mi)
 	var blocks: Array = []
+	var panes := []
 	var area := AABB()
 	for i in count:
 		blocks.append(kind[i].shade)
+		panes.append(kind[i].panes)
 		area = box[i] if i == 0 else area.merge(box[i])
-	_shade = CityShade.of(rest, blocks, home_slot, area.grow(0.5))
+	_shade = CityShade.of(rest, blocks, home_slot, area.grow(0.5), panes)
 	add_child(_shade)
 	_mi.append(_shade)
 
