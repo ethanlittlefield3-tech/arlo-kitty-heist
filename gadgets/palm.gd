@@ -49,6 +49,8 @@ var on := false
 var held: Array[Held] = []
 ## Bodies somebody else has in his hands (the wrecking ball): the palm leaves them alone.
 var leave: Callable
+## Calls the rail spikes back that stand in things.
+var spikes: SpikeCall
 
 var _t := 0.0
 var _scan := 0
@@ -239,7 +241,11 @@ func _look_for_more() -> void:
 	if best:
 		_take(best, false)
 	elif _dry > TEAR_AFTER and held.size() < MOST and LOAD - weight() > 150.0 and not _under_fire():
-		_tear_out(GadgetKit.eye(exo))
+		# Rail spikes first, then the wall.
+		if spikes and spikes.call_back():
+			_dry = TEAR_AFTER - 0.12
+		elif spikes == null or spikes.flying() == 0:
+			_tear_out(GadgetKit.eye(exo))
 
 
 ## Everything it could take now: shots first, then the loose thing it wants most.
