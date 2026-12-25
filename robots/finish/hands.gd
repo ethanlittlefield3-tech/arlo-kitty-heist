@@ -70,6 +70,7 @@ var move: FinishMove               ## the finishing move under way, or the last 
 var _seen: RipSpot
 var _seen_for := 0.0
 var _bolt := 0
+var _cords: RipCords               ## the cables that still hold it
 var _tick := -1
 var _guarding := false             ## guard has been down since the piece is in the fist
 var _afoot := false                ## he began it standing on something
@@ -176,6 +177,7 @@ func reset() -> void:
 	if spot != null:
 		spot.let_go()
 	spot = null
+	_cut()
 	_solid()
 	if state == Is.FINISH:
 		move.stop()
@@ -247,6 +249,7 @@ func _reach(dt: float) -> bool:
 	if t >= REACH_TIME:
 		_go(Is.PULL)
 		spot.grab()
+		_cords = spot.tie()
 		took_hold.emit(spot)
 		Fx.play(&"grapple_hit", spot.grip(), 1.2, -spot.pull_way())
 		Game.hitstop(0.03)
@@ -262,13 +265,30 @@ func _pull(dt: float) -> bool:
 	var k := clampf(t / PULL_TIME, 0.0, 1.0)
 	# It gives a little with every bolt, not evenly.
 	spot.draw_out(k * k * 0.5 + 0.5 * _bolt / float(BOLTS.size()), k * 0.45)
+	_struggle(0.5 + 0.5 * k)
 	if _bolt < BOLTS.size() and k >= BOLTS[_bolt]:
 		_bolt += 1
-		Fx.play(&"metal_snap", spot.grip() - spot.pull_way() * 0.4, 0.5 + 0.2 * _bolt, spot.pull_way())
+		var where := _cords.snap() if is_instance_valid(_cords) else spot.grip() - spot.pull_way() * 0.4
+		Fx.play(&"metal_snap", where, 0.5 + 0.2 * _bolt, spot.pull_way())
+		if spot.on is RobotPart:
+			(spot.on as RobotPart).robot.motion.flinch(where, spot.pull_way(), 0.2)
 		exo.eye.push(Vector3(0, 0.05, 0.25), Vector3(0.12, -0.1, 0.12 * (1 if _bolt % 2 == 0 else -1)))
 	if t >= PULL_TIME:
 		_tear()
 	return true
+
+
+## A robot throws its weight away from the hand that pulls at it.
+func _struggle(much: float) -> void:
+	if spot.on is RobotPart:
+		(spot.on as RobotPart).robot.motion.strain(exo.eye.eye_now(), much)
+
+
+## No cable holds any more: their ends whip back.
+func _cut() -> void:
+	if is_instance_valid(_cords):
+		_cords.finish()
+	_cords = null
 
 
 func _tear() -> void:
@@ -276,6 +296,7 @@ func _tear() -> void:
 	var way := spot.pull_way()
 	var at := spot.grip()
 	var called := spot.way
+	_cut()
 	var piece := spot.come_off(exo)
 	var on_it := spot.palm_on_piece()
 	spot = null

@@ -106,7 +106,6 @@ func _loose_heart() -> RigidBody3D:
 	if is_instance_valid(_heart) and not _heart.loose:
 		var s := RipSpot.new()
 		s.on = _heart
-		s._rest = _heart.rest
 		s.at = _heart.center_of_mass
 		return s.take_out()
 	return null
