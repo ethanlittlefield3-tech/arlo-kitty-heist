@@ -301,7 +301,7 @@ func _let_fly() -> void:
 	var kg := held.kg
 	PieceFlight.start(piece, exo, held.way)
 	held.let_go(v, spin)
-	GadgetKit.no_crash(piece, v)
+	Wreck.pushed(piece, v)
 	held = null
 	Fx.play(&"magnet_throw", from, clampf(kg / 250.0, 0.6, 2.4), v)
 	exo.eye.push(Vector3(0.1, 0, -0.9), Vector3(-0.45, -0.5, -0.35))
