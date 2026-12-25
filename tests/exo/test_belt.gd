@@ -10,6 +10,26 @@ func run() -> void:
 	check(h.has("gadgets") and h.gadgets.size() > 0, "the display hears what the gadgets are doing")
 	check(h.has("aim") and h.aim.has("what"), "and what the crosshair is on")
 
+	# What held fast when the hook bit, and gives way after that, comes to him (a robot thrown out
+	# of step does the same).
+	var post := crate(Vector3(0, 0.6, -16.0), 400.0, 1.2)
+	post.freeze = true
+	await ticks(4)
+	aim_at(post.global_position)
+	want.grapple = true
+	await ticks(12)
+	check(exo.grapple.holding(), "the hook in something fast pulls the exo to it")
+	post.freeze = false
+	await ticks(3)
+	check(exo.grapple.hauling() and not exo.grapple.holding(), "the moment it gives way it hangs on the hook instead")
+	want.grapple = false
+	await ticks(30)
+	check(exo.grapple.state == ExoGrapple.State.READY, "let go, the hook comes home")
+	post.free()
+	exo.put(Transform3D.IDENTITY)
+	exo.velocity = Vector3.ZERO
+	await ticks(20)
+
 	# A car yanked in, held, and thrown.
 	var car := crate(Vector3(0, 0.9, -18.0), 1400.0, 1.8)
 	await ticks(10)

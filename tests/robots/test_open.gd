@@ -34,10 +34,12 @@ func run() -> void:
 	near(_punch(20.0, &"eye"), 20.0, 0.1, "On the glowing spot it does what a punch does")
 	near(_punch(140.0), 42.0, 0.1, "A full ram on closed armour does its share")
 	check(not r.is_open(), "A ram does not open it for the next ram")
+	near(Hit.deal(r.core, _bump()), 6.0, 0.1, "Running into it does half of what its armour lets through")
 
 	r.open_up(1.0, &"jam")
 	check(r.is_open() and said == [&"jam"], "Whatever throws it out of step opens it, and says why")
 	near(_punch(20.0), 20.0, 0.1, "A quick punch in an opening finds no armour")
+	near(Hit.deal(r.core, _bump()), 12.0, 0.1, "Running into it then does its share")
 	check(r.is_open(), "and does not use it up")
 	var h := _hit(140.0)
 	near(Hit.deal(r.core, h), 140.0 * Robot.OPEN_HEAVY, 0.5, "A full ram in an opening goes through armour and does a lot more")
@@ -105,3 +107,7 @@ func _hit(amount: float) -> Hit:
 
 func _punch(amount: float, on := &"core") -> float:
 	return Hit.deal(r.part(on), _hit(amount))
+
+## The suit's own body at a dash.
+func _bump() -> Hit:
+	return Hit.make(Hit.SLAM, 40.0, r.core.global_position, Vector3.FORWARD, Game.exo, Game.exo)
