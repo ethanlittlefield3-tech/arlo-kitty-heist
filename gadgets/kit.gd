@@ -183,6 +183,43 @@ static func mine(body: Node3D, exo: Node3D) -> void:
 		var r := robot_of(body)
 		if r:
 			r.set_meta(&"by", exo)
+		var p := body as RobotPart
+		if p and p.loose and not p.has_meta(&"g_solid"):
+			p.set_meta(&"g_solid", false)
+			_ghosts[p.get_instance_id()] = 240
+			_harden(p)
+
+
+static var _ghosts := {}       # parts that still go through the robot they came from -> ticks to try
+
+## A part that came off goes through the robot it came from, or it could not fall clear of it. Once the
+## player moves it, it is a thing like any other: as soon as nothing of that robot is in its way any
+## more it hits that one too, and a robot can be beaten with its own arm.
+static func _harden(p: RobotPart) -> void:
+	var r := p.robot
+	if is_instance_valid(r) and not r.dead:
+		for n in Phys.around(p, middle(p), radius(p) + 0.15, Layers.ROBOTS, 48):
+			if n is RobotPart and (n as RobotPart).robot == r and not (n as RobotPart).loose:
+				return
+		for q in r.parts:
+			if is_instance_valid(q) and q != p:
+				q.remove_collision_exception_with(p)
+				p.remove_collision_exception_with(q)
+	p.set_meta(&"g_solid", true)
+	_ghosts.erase(p.get_instance_id())
+
+
+## Called by the belt every step.
+static func harden_parts() -> void:
+	for id: int in _ghosts.keys():
+		_ghosts[id] -= 1
+		var p := instance_from_id(id) as RobotPart
+		if p == null or not p.is_inside_tree() or _ghosts[id] <= 0:
+			_ghosts.erase(id)
+			if p:
+				p.remove_meta(&"g_solid")
+		elif _ghosts[id] % 2 == 0:
+			_harden(p)
 
 
 static var _ways := {}
