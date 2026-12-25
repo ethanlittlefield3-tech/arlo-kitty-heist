@@ -205,7 +205,12 @@ static func forget_ways() -> void:
 
 # ------------------------------------------------------------ aiming
 
+## Where the pilot looks at this very tick. The drawn camera is one picture late, so a press in the
+## middle of a flick would go to what was there before; it also sways with every step.
 static func eye(exo: Node3D) -> Transform3D:
+	var head: Object = exo.get(&"eye")
+	if head and head.has_method(&"basis_now"):
+		return Transform3D(head.call(&"basis_now"), head.call(&"eye_now"))
 	var cam: Camera3D = exo.get(&"cam")
 	return cam.global_transform if cam else exo.global_transform.translated(Vector3.UP * 2.15)
 
