@@ -6,6 +6,7 @@ func run() -> void:
 	await from_each_side()
 	await reward()
 	await untouchable()
+	await on_the_way_down()
 	await not_yet()
 	await gone()
 	await behind_a_wall()
@@ -145,6 +146,30 @@ func untouchable() -> void:
 	check(moves.busy() and exo.hull == had, "Nobody can hurt him while he is at it")
 	await until(func() -> bool: return not moves.busy(), 90)
 	check(r.dead and exo.global_position.y > -0.2 and exo.global_position.length() < 9.0, "He stands where he was, on this side of the street")
+
+## A robot he ends high up drops its bombs and its pieces along with him.
+func on_the_way_down() -> void:
+	await start(Vector3(0, 0, 4.2))
+	var r := brute(Vector3(0, 10, 0))
+	await ticks(4)
+	wear_down(r)
+	await ticks(3)
+	exo.global_position = Vector3(0, 9.6, 4.2)
+	exo.velocity = Vector3.ZERO
+	exo._leave_floor()
+	look_at_point(r.center())
+	await ticks(1)
+	await click()
+	await until(func() -> bool: return r.dead and not moves.busy(), 90)
+	await ticks(33)
+	var had := exo.hull
+	exo.take_hit(Hit.make(Hit.BLAST, 20.0, exo.chest(), Vector3.RIGHT))
+	check(r.dead and not exo.on_foot and exo.hull == had, "After an end in the air nothing hurts him on his way down (%.0f of %.0f)" % [exo.hull, had])
+	await until(func() -> bool: return exo.on_foot, 120)
+	await ticks(35)
+	had = exo.hull
+	exo.take_hit(Hit.make(Hit.BLAST, 20.0, exo.chest(), Vector3.RIGHT))
+	check(exo.hull < had, "Half a second after he landed he can be hurt again")
 
 func not_yet() -> void:
 	await start(Vector3(0, 0, 9.5))

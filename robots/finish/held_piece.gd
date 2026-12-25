@@ -172,7 +172,7 @@ func _in_the_way(from: Vector3, to: Vector3) -> bool:
 	for id in body.get_shape_owners():
 		var back := body.shape_owner_get_transform(id).affine_inverse()
 		for i in body.shape_owner_get_shape_count(id):
-			if _box_of(body.shape_owner_get_shape(id, i)).intersects_segment(back * from, back * to):
+			if box_of(body.shape_owner_get_shape(id, i)).intersects_segment(back * from, back * to):
 				return true
 	return false
 
@@ -182,7 +182,7 @@ static func box_round(b: CollisionObject3D) -> AABB:
 	var all := AABB()
 	for id in b.get_shape_owners():
 		for i in b.shape_owner_get_shape_count(id):
-			var box := b.shape_owner_get_transform(id) * _box_of(b.shape_owner_get_shape(id, i))
+			var box := b.shape_owner_get_transform(id) * box_of(b.shape_owner_get_shape(id, i))
 			all = box if all.size == Vector3.ZERO else all.merge(box)
 	return all if all.size != Vector3.ZERO else AABB(Vector3.ONE * -0.4, Vector3.ONE * 0.8)
 
@@ -192,7 +192,7 @@ static func half_of(b: Node3D) -> Vector3:
 	return box_round(b as CollisionObject3D).size * 0.5 if b is CollisionObject3D else GadgetKit.half(b)
 
 
-static func _box_of(s: Shape3D) -> AABB:
+static func box_of(s: Shape3D) -> AABB:
 	if s is BoxShape3D:
 		return AABB((s as BoxShape3D).size * -0.5, (s as BoxShape3D).size)
 	if s is CylinderShape3D or s is CapsuleShape3D:
@@ -268,7 +268,7 @@ func pose() -> Transform3D:
 		Kind.CLUB:
 			a.origin += Vector3(-0.9, -0.25, 0.0) * thick * (1.0 - up)
 		Kind.LUMP:
-			a.origin += Vector3(-0.4, -0.5, 0.0) * thick
+			a.origin += Vector3(-0.55, -0.75, -0.6) * thick
 		Kind.RAM:
 			# However thick it is, its upper side stays as far under his eye.
 			a.origin += Vector3(-0.62, -0.13, 0.0) * absf(palm.basis.y.dot(half))

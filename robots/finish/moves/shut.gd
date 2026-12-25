@@ -79,7 +79,7 @@ func _heave_keys() -> void:
 	key(&"grip", _go, 0.6)
 	key(&"grip", _go + HEAVE * 0.5, 0.6)
 	key(&"grip", _go + HEAVE * 0.62, 0.0)
-	beat(0.02, throw_in.bind(Vector3(0, 2.7, 3.6)))
+	beat(0.02, throw_in.bind(at(0, 2.7, 3.6), true))
 	beat(_go, _take_hold)
 	beat(slam_at, _slam)
 
@@ -177,8 +177,7 @@ func _trail(_dt: float) -> void:
 
 # --- how it is bent ------------------------------------------------------------------------
 
-func _bend(dt: float) -> void:
-	super(dt)
+func _bend(_dt: float) -> void:
 	puppet.pose(_door, _hung(t))
 	var nod := -0.03 * knock(slam_at, 9.0) - 0.02 * knock(nail_at, 9.0)
 	puppet.lean = Transform3D(Basis(Vector3.RIGHT, nod), Vector3(0, -0.05 * knock(slam_at, 9.0), -0.12 * knock(slam_at, 7.0)))

@@ -26,6 +26,7 @@ var _palm := Transform3D.IDENTITY  ## how the hand lies on it, in its own space
 var _socket: RobotPart             ## what it is torn out of
 var _held: Array[RobotPart] = []   ## the part and what hangs on it: in his hand now, no more in the robot's
 var _places: Array[Transform3D] = []    ## where they were on the socket as the hand closed
+var _straight: Array[Transform3D] = []  ## and where they are on the part when the limb is stretched
 var _edge := Vector3.ZERO          ## a plate only: from its middle to the edge in his hand, in its own space
 
 
@@ -210,9 +211,22 @@ func grab() -> void:
 	var back := _socket.global_transform.affine_inverse()
 	_held.append(part)
 	_held.append_array(under(part))
+	_straight = stretched(part, _held)
 	for q in _held:
 		_places.append(back * q.global_transform)
 		q.hold = RobotPart.Hold.FREE
+
+
+## Where a part and what hangs on it are, in the part's space, when the limb hangs straight down as it
+## was built: bent as the robot had it, no hand could hold it.
+static func stretched(part: RobotPart, limbs: Array[RobotPart]) -> Array[Transform3D]:
+	var at_ := {part: Transform3D.IDENTITY}
+	var all: Array[Transform3D] = []
+	for q in limbs:
+		if q != part:
+			at_[q] = (at_[q.holder] as Transform3D) * q.rest
+		all.append(at_[q])
+	return all
 
 
 ## How far it has come out, 0 to 1, and how far it is twisted, in radians.
@@ -232,7 +246,8 @@ func draw_out(far: float, twist: float) -> void:
 	var way_out := own * gap * own.affine_inverse()
 	for i in _held.size():
 		var q := _held[i]
-		q.global_transform = _socket.global_transform * way_out * _places[i]
+		# It is pulled straight as it comes.
+		q.global_transform = _socket.global_transform * way_out * _places[i].interpolate_with(own * _straight[i], far)
 		q.linear_velocity = _socket.velocity_at(q.global_transform * q.center_of_mass)
 		q.angular_velocity = _socket.angular_velocity
 
@@ -244,6 +259,7 @@ func let_go() -> void:
 			(q as RobotPart).hold = RobotPart.Hold.SERVO
 	_held.clear()
 	_places.clear()
+	_straight.clear()
 
 
 ## The cables that still hold it as it comes out: from what it is torn out of to the piece.
@@ -318,9 +334,7 @@ func come_off(by: Node3D) -> RigidBody3D:
 func take_out() -> RigidBody3D:
 	var part := on as RobotPart
 	var limbs := under(part)
-	var places: Array[Transform3D] = []
-	for q in limbs:
-		places.append(part.global_transform.affine_inverse() * q.global_transform)
+	var places := stretched(part, limbs)
 	part.break_off()
 	for i in limbs.size():
 		_weld(part, limbs[i], places[i])
