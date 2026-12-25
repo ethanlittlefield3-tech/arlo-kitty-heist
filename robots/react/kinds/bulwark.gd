@@ -366,5 +366,5 @@ func _aim_the_shove(b: Bulwark) -> void:
 	c.sleeping = false
 	c.linear_velocity = v
 	c.angular_velocity = Vector3(randf() - 0.5, randf() - 0.5, randf() - 0.5) * 4.0
-	Fx.play(&"car_crush", at, 0.7, v)
+	Fx.play(&"robot_hit", at, 2.0, v)
 	threw.emit(c, goal)

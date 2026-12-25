@@ -14,6 +14,7 @@ func run() -> void:
 	await _takes_turns()
 	await _breaks()
 	await _climbs()
+	await _finds_a_way_up()
 	await _drops()
 	await _is_thrown()
 	await _is_costly_to_ignore()
@@ -129,6 +130,32 @@ func _climbs() -> void:
 	Game.exo.global_position = Vector3(0, 0, 8)
 	var down := await _until(func() -> bool: return c.center().y < 0.8, 4.0)
 	check(down > 0.0, "When the wall goes, it falls with it")
+
+
+## A house as the city has them: open below, a row of open windows further up. He stands on it.
+func _finds_a_way_up() -> void:
+	var house: Array[Node3D] = [post(Vector3(0, 5.5, -40), Vector3(16, 3, 16)), post(Vector3(0, 8.25, -40), Vector3(10, 2.5, 10)), post(Vector3(0, 11.75, -40), Vector3(16, 4.5, 16))]
+	for x in [-7.0, 7.0]:
+		for z in [-47.0, -33.0]:
+			house.append(post(Vector3(x, 2, z), Vector3(0.8, 4, 0.8)))
+	for from in [Vector3(0, 0, -10), Vector3(3, 0, -43)]:
+		await _put(from, Vector3(0, 14.0, -40))
+		var up := await _until(func() -> bool: return c.center().y > 14.0, 14.0)
+		check(up > 0.0, "Under a house that stands open it finds a way up to him: from %s it is on the roof in %.1f s" % ["the street" if from.z > -20.0 else "right below him", up])
+	for h in house:
+		h.queue_free()
+	# A deck in the air that nothing leads up to.
+	var deck: Array[Node3D] = [post(Vector3(0, 9.5, -40), Vector3(20, 1, 20))]
+	await _put(Vector3(4, 0, -34), Vector3(4, 10.0, -40))
+	await ticks(180)
+	var least := INF
+	for i in 40:
+		var was := c.center()
+		await ticks(6)
+		least = minf(least, c.center().distance_to(was))
+	check(least > 0.2 and c.center().distance_to(Vector3(4, 0, -40)) < 26.0, "Where nothing leads up to him it prowls below (%.1f m in a tenth of a second)" % least)
+	for d in deck:
+		d.queue_free()
 
 
 func _drops() -> void:

@@ -40,6 +40,7 @@ func run() -> void:
 	check(r.is_open() and said == [&"jam"], "Whatever throws it out of step opens it, and says why")
 	near(_punch(20.0), 20.0, 0.1, "A quick punch in an opening finds no armour")
 	near(Hit.deal(r.core, _bump()), 12.0, 0.1, "Running into it then does its share")
+	near(_punch(20.0, &"eye"), 26.0, 0.1, "On the glowing spot it does a little more then, not twice as much")
 	check(r.is_open(), "and does not use it up")
 	var h := _hit(140.0)
 	near(Hit.deal(r.core, h), 140.0 * Robot.OPEN_HEAVY, 0.5, "A full ram in an opening goes through armour and does a lot more")
@@ -59,7 +60,7 @@ func run() -> void:
 	Hit.deal(r.core, Hit.make(Hit.CRUSH, 90.0, r.core.global_position, Vector3.FORWARD, Game.exo, null, 0.0, 0.9))
 	check(r.is_open(), "So does a car that staggers it")
 	r.open_left = 0.0
-	await ticks(100)
+	await ticks(125)
 	r.flung = true
 	await ticks(2)
 	check(r.is_open() and said.back() == &"down", "While it lies there it is open")
@@ -67,13 +68,13 @@ func run() -> void:
 	await ticks(2)
 	check(not r.is_open(), "also for one heavy blow only")
 	r.flung = false
-	await ticks(100)
+	await ticks(125)
 	r.flung = true
 	await ticks(2)
 	check(r.is_open(), "Thrown down again it is open again")
 	r.flung = false
 	r.open_left = 0.0
-	await ticks(100)
+	await ticks(125)
 
 	r.open_up(1.0, &"jam")
 	_punch(140.0)
@@ -81,7 +82,7 @@ func run() -> void:
 	await ticks(4)
 	check(not r.is_open(), "The big blow that throws it over is no new opening")
 	r.flung = false
-	await ticks(100)
+	await ticks(125)
 	r.flung = true
 	await ticks(2)
 	check(r.is_open(), "What throws it over later is one")
@@ -94,7 +95,7 @@ func run() -> void:
 	spike.kind = Hit.SPIKE
 	check(Hit.deal(r.core, spike) > 600.0, "A spike driven into an opening counts like a ram")
 	r.open_left = 0.0
-	await ticks(100)
+	await ticks(125)
 	spike = _hit(260.0)
 	spike.kind = Hit.SPIKE
 	spike.stun = 1.6

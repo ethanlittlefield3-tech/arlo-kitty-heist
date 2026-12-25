@@ -25,6 +25,7 @@ func calm() -> void:
 	r._staggered = -99.0
 	r._tripped = -99.0
 	r.open_left = 0.0
+	r._spent = 0.0           # nothing opens a robot for two seconds after a heavy blow in an opening
 	said.clear()
 
 

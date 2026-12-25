@@ -151,6 +151,12 @@ func _part_hit(part: RobotPart, other: Node3D, impulse: float, at: Vector3, spee
 		Hit.deal(other, back)
 
 
+## So much of its hull this blow leaves in any case. For what a robot does to itself: that never
+## finishes it, or the player wins by standing on a roof.
+func _least_hull(_hit: Hit) -> float:
+	return -INF
+
+
 ## A part takes a hit. Returns what the hull lost.
 func _part_hurt(part: RobotPart, hit: Hit) -> float:
 	if dead:
@@ -181,7 +187,7 @@ func _part_hurt(part: RobotPart, hit: Hit) -> float:
 		_wave_kind = hit.kind
 	part.hp -= hit.amount
 	part.set_scorch(clampf(1.0 - part.hp / part.max_hp, 0.0, 1.0))
-	hull = maxf(hull - lost, minf(hull, hull_floor))
+	hull = maxf(hull - lost, minf(hull, maxf(hull_floor, _least_hull(hit))))
 	var power := clampf(hit.amount / 100.0, 0.3, 3.0)
 	if part.weak:
 		Fx.play(&"robot_weak_hit", hit.at, power, -hit.dir)
@@ -221,8 +227,12 @@ func _push_of_blow(part: RobotPart, impulse: Vector3, at: Vector3) -> void:
 
 ## What a heavy blow is worth in an opening, armour or not.
 const OPEN_HEAVY := 2.6
-## What a quick punch is worth on a closed robot. In an opening it finds no armour, no more.
+## What a quick punch is worth on a closed robot. In an opening it finds no armour, and on a glowing
+## spot a little more than that, no more: else hammering away would win.
 const SHUT_JAB := 0.5
+const OPEN_JAB := 1.3
+## Seconds after a heavy blow in an opening in which nothing opens it again.
+const SHUT_AGAIN := 2.0
 ## From this many points on a blow of the pile is a heavy one, also when nobody marked it.
 const HEAVY_BLOW := 45.0
 ## A stun shorter than this opens nothing.
@@ -275,14 +285,14 @@ func _in_the_opening(part: RobotPart, hit: Hit, share: float) -> float:
 		return maxf(OPEN_HEAVY, share * 1.3)
 	if not punch:
 		return share
-	return maxf(share, 1.0) if is_open() else share * SHUT_JAB
+	return clampf(share, 1.0, OPEN_JAB) if is_open() else share * SHUT_JAB
 
 
 ## One opening, one heavy blow.
 func _use_opening() -> void:
 	open_left = 0.0
 	_down_used = is_down()
-	_spent = 1.5
+	_spent = SHUT_AGAIN
 	_was_open = false
 	closed_up.emit(true)
 
