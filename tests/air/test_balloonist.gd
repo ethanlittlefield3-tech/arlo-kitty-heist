@@ -29,6 +29,10 @@ func _one(at := Vector3(0, 20, 0), hunts := true) -> Balloonist:
 	return r
 
 
+func _off(b: Variant) -> bool:
+	return not is_instance_valid(b) or b.state == AirBomb.State.GONE
+
+
 func rule_holds_its_height() -> void:
 	var r := _one(Vector3(0, 20, 0), false)
 	var low := INF
@@ -248,7 +252,7 @@ func rule_the_palm_catches_what_it_drops() -> void:
 	await ticks(4)
 	check(is_instance_valid(b) and b.state == AirBomb.State.AIR, "a bomb that falls out of the hand is live again")
 	await ticks(60 * 5)
-	check(not is_instance_valid(b), "and goes off")
+	check(_off(b), "and goes off")
 	Input.action_release(&"palm")
 
 
@@ -322,8 +326,8 @@ func rule_soft_bombs_have_a_fuse() -> void:
 	var c := AirBomb.put(Transform3D(Basis.IDENTITY, Vector3(33, 0.6, 0)))
 	c.let_go(Vector3.ZERO)
 	await ticks(60 * 3)
-	check(not is_instance_valid(b), "after 4 s it goes off")
-	check(not is_instance_valid(c), "and takes the bomb beside it along")
+	check(_off(b), "after 4 s it goes off")
+	check(_off(c), "and takes the bomb beside it along")
 
 
 func rule_valves_are_weak() -> void:

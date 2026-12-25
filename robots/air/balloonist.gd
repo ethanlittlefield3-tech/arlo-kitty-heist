@@ -64,6 +64,7 @@ var _joint: PinJoint3D
 var _slide: Array[float] = [1.0, 1.0, 1.0, 1.0]
 var _load: Array[Vector3] = [Vector3.ZERO, Vector3.ZERO, Vector3.ZERO, Vector3.ZERO]
 var _leaving: Array[Dictionary] = []
+var _spared: Array[AirBomb] = []     # they pass through it and through each other
 var _t := 0.0
 var _t_attack := 2.5
 var _t_build := 0.0
@@ -200,6 +201,10 @@ func _ready_robot() -> void:
 	_joint.node_b = _joint.get_path_to(bag)
 	for i in 4:
 		_new_bomb(i, 1.0)
+	part_broken.connect(func(p: RobotPart) -> void:
+		for b: Variant in _spared:
+			if is_instance_valid(b):
+				b.remove_collision_exception_with(p))
 	_floor = ground_at(global_position)
 	_loop = Fx.loop(&"balloon_loop", core)
 	for i in 2:
@@ -380,10 +385,11 @@ func _new_bomb(i: int, slide: float) -> void:
 	b.linear_velocity = core.linear_velocity
 	for p in parts:
 		b.add_collision_exception_with(p)
-	for o in bombs:
-		if o:
+	for o: Variant in _spared:
+		if is_instance_valid(o):
 			b.add_collision_exception_with(o)
 			o.add_collision_exception_with(b)
+	_spared.append(b)
 	b.went_off.connect(_rack_blast.bind(b))
 	bombs[i] = b
 	mass_total += b.mass
@@ -463,15 +469,24 @@ func _hang(dt: float) -> void:
 		if l.t <= 0.0:
 			_leaving.erase(l)
 			if is_instance_valid(l.b):
-				for p in parts:
-					l.b.remove_collision_exception_with(p)
-				for o in bombs:
-					if o:
-						l.b.remove_collision_exception_with(o)
-						o.remove_collision_exception_with(l.b)
+				_solid(l.b)
+
+
+## A bomb is as solid as any again. Before anything of this is freed: a freed body on somebody's
+## list of what to pass through is an error for whoever reads that list.
+func _solid(b: AirBomb) -> void:
+	_spared.erase(b)
+	for p in parts:
+		if is_instance_valid(p):
+			b.remove_collision_exception_with(p)
+	for o: Variant in _spared:
+		if is_instance_valid(o):
+			b.remove_collision_exception_with(o)
+			o.remove_collision_exception_with(b)
 
 
 func _rack_blast(_at: Vector3, b: AirBomb) -> void:
+	_solid(b)
 	var i := bombs.find(b)
 	if i < 0 or dead:
 		return
@@ -781,6 +796,9 @@ func hauled(on: bool) -> void:
 
 func _die(hit: Hit) -> void:
 	_end_attack()
+	for b: Variant in _spared.duplicate():
+		if is_instance_valid(b):
+			_solid(b)
 	_eye_mat.set_shader_parameter(&"lit", 0.0)
 	_skin.set_shader_parameter(&"burn", 0.0)
 	for i in 4:

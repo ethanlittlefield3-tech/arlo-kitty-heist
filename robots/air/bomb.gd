@@ -295,7 +295,10 @@ func _blow() -> void:
 	went_off.emit(at)
 	if Game.home().is_inside_tree():
 		boom(at, cause, self)
-	queue_free()
+	# Out of the world now, freed a little later: the palm that threw it may still have it on a
+	# list of things that pass through each other, and stumbles over a freed one.
+	get_tree().create_timer(1.0).timeout.connect(queue_free)
+	get_parent().remove_child.call_deferred(self)
 
 
 ## The explosion by itself: the exo feels `HARM`, robots and walls a good deal more.
