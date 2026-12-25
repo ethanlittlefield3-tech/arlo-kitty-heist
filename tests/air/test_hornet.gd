@@ -1,11 +1,233 @@
 extends AirCase
 ## The Hornet: what it does by itself, and every way to bring it down.
 
+var h: Hornet
+var yard_here: Node3D
+
+
 func run() -> void:
-	field()
-	var h: Hornet = put(&"hornet", Vector3(0, 14, -22))
+	# The same steps, six times as many a second: the test is over sooner.
+	Engine.physics_ticks_per_second = 360
+	Engine.time_scale = 6.0
+	seed(11)
+	yard_here = field()
+	await it_fights()
+	await it_shoots_fairly()
+	await rotors()
+	await pulled_about()
+	await battery()
+	await rockets()
+	await flies_well()
+	Engine.physics_ticks_per_second = 60
+	Engine.time_scale = 1.0
+
+
+## A new Hornet in an empty yard. `calm`: it does not attack.
+func fresh(at := Vector3(0, 14, -24), calm := false) -> void:
+	if is_instance_valid(h):
+		h.queue_free()
+	for b in get_tree().get_nodes_in_group(&"loose") + get_tree().get_nodes_in_group(&"catchable"):
+		b.queue_free()
+	Game.exo.global_position = Vector3.ZERO
+	Game.exo.velocity = Vector3.ZERO
 	await ticks(2)
-	for k in 12:
-		await ticks(30)
-		print("%5.1f do=%d at=%s v=%4.1f up=%.2f sight=%s hull=%.0f push=%s shots=%d rockets=%d hits=%d" % [k * 0.5, h.doing, h.core.global_position.snappedf(0.1), h.core.linear_velocity.length(), h.core.global_basis.y.y, h.sight, h.hull, str(h._push.map(func(x: float) -> int: return int(x))), h.shots_fired, h.rockets_fired, AirShots.here().hit_player])
-	check(is_instance_valid(h) and not h.dead, "The Hornet flies")
+	h = put(&"hornet", at)
+	if calm:
+		h._rest = 9999.0
+	await ticks(3)
+
+
+func alive() -> bool:
+	return is_instance_valid(h) and not h.dead
+
+
+func it_fights() -> void:
+	await fresh()
+	var aimed := await until(func() -> bool: return h.doing == Hornet.Do.AIM, 8.0)
+	check(aimed, "It aims at a player it can see within 8 seconds")
+	var began := h.shots_fired
+	await ticks(42)
+	check(h.shots_fired == began, "It shows its laser for at least 0.7 seconds before it shoots")
+	await until(func() -> bool: return h.doing == Hornet.Do.COOL, 4.0)
+	near(h.shots_fired - began, Hornet.ROUNDS, 0.5, "A burst is 12 rounds")
+	await ticks(40)
+	check(h.weak_points().size() == 5, "While the gun cools its battery is open: five weak spots")
+	await until(func() -> bool: return h.doing != Hornet.Do.COOL, 4.0)
+	await ticks(30)
+	check(h.weak_points().size() == 4, "Else only its four rotors are weak")
+	await until(func() -> bool: return h.rockets_fired >= 2, 40.0)
+	check(h.rockets_fired >= 2, "Every third attack is two rockets")
+
+
+func it_shoots_fairly() -> void:
+	await fresh()
+	var s := AirShots.here()
+	s.hit_player = 0
+	await until(func() -> bool: return h.doing == Hornet.Do.COOL, 14.0)
+	await ticks(40)
+	check(s.hit_player >= 7, "A player who stands still is hit by most of a burst (%d of 12)" % s.hit_player)
+
+	await fresh()
+	h._attacks = 0
+	s.hit_player = 0
+	var bursts := 0
+	var was := h.doing
+	for i in 60 * 24:
+		var exo := Game.exo
+		var out := h.core.global_position - exo.global_position
+		out.y = 0.0
+		var side := out.normalized().cross(Vector3.UP)
+		# Runs to and fro across its line of fire.
+		exo.velocity = side * 9.0 * (1.0 if int(i / 150.0) % 2 == 0 else -1.0)
+		await ticks(1)
+		if h.doing == Hornet.Do.COOL and was == Hornet.Do.BURST:
+			bursts += 1
+		was = h.doing
+		if bursts == 2:
+			break
+	await ticks(30)
+	check(bursts == 2 and s.hit_player <= 8, "A player who runs sideways at 9 m/s is mostly missed (%d of %d)" % [s.hit_player, bursts * 12])
+
+	await fresh()
+	Game.exo.set_physics_process(false)
+	Game.exo.global_position = Vector3(0, 46, 0)
+	h._high = 12.0
+	var fired := h.shots_fired
+	for i in 60 * 10:
+		# The player hangs over it, wherever it goes.
+		Game.exo.global_position = Vector3(h.core.global_position.x * 0.5, h.core.global_position.y + 9.0, h.core.global_position.z * 0.5)
+		await ticks(1)
+	check(h.shots_fired == fired, "It never shoots at a player above it")
+	Game.exo.set_physics_process(true)
+
+
+func rotors() -> void:
+	await fresh(Vector3(0, 14, -24), true)
+	var pod := h.part(&"PodFR")
+	var from := pod.global_position + Vector3(9, 0.4, 0)
+	h._dodge_wait = 9.0
+	throw(300.0, from, pod.global_position + h.core.linear_velocity * 0.5, 18.0)
+	await until(func() -> bool: return not h.has(&"PodFR"), 1.5)
+	check(not h.has(&"PodFR"), "300 kg of rubble at 18 m/s in a rotor breaks it off")
+	check(alive() and h.hull > 90.0, "One lost rotor does not kill it (hull %d of 260)" % h.hull)
+	var low := 99.0
+	for i in 60 * 6:
+		await ticks(1)
+		low = minf(low, h.core.global_position.y)
+	check(alive() and low > 2.0, "With three rotors it limps on for 6 seconds and more (lowest %.1f m)" % low)
+	check(alive() and absf(h.core.angular_velocity.y) > 1.0, "With three rotors it spins (%.1f rad/s)" % h.core.angular_velocity.y)
+	h.part(&"PodBL").break_off(Vector3.UP * 100.0)
+	await until(func() -> bool: return not alive(), 9.0)
+	check(not alive(), "With two rotors gone it comes down and is done for")
+
+	await fresh(Vector3(0, 14, -24), true)
+	h._dodge_wait = 0.0
+	h._look_out = 0.0
+	var x := h.core.global_position
+	var rock := throw(300.0, x + Vector3(0, 0, 13.0), x, 16.0)
+	var closest := 99.0
+	for i in 70:
+		await ticks(1)
+		if is_instance_valid(rock):
+			closest = minf(closest, rock.global_position.distance_to(h.core.global_position))
+	check(closest > 2.6 and h.hull > 255.0, "It dodges a rock it sees coming (missed by %.1f m)" % closest)
+
+
+func pulled_about() -> void:
+	await fresh(Vector3(22, 14, -46), true)
+	var hurt_at := h.hull
+	for i in 60 * 5:
+		if not alive():
+			break
+		h.hauled(true)
+		var p := h.core.global_transform * Hornet.POD_AT[1]
+		Phys.pull(h.core, (Vector3(60, 12, -46) - p).normalized() * 6000.0, p, 1.0 / 60.0)
+		await ticks(1)
+		if h.hull < hurt_at - 15.0:
+			break
+	check(not alive() or h.hull < hurt_at - 15.0, "Pulled by an arm with 6 kN it is dragged into a wall and hurt (hull %d)" % (h.hull if alive() else 0.0))
+
+	await fresh(Vector3(0, 12, -24), true)
+	var post := Vector3(0, 0, -24)
+	var most := 0.0
+	for i in 60 * 9:
+		if not alive():
+			break
+		var at := h.core.global_transform * Vector3(1.4, 0.2, -1.0)
+		var off := at - post
+		if off.length() > 16.0:
+			Phys.pull(h.core, -off.normalized() * minf((off.length() - 16.0) * 30000.0, 45000.0), at, 1.0 / 60.0)
+		h._spot = Vector3(45, 20, 0)
+		h._spot_age = 0.0
+		most = maxf(most, off.length())
+		await ticks(1)
+	check(alive() and most > 15.0 and most < 18.5, "Tied to a heavy block with 16 m of cable it cannot leave (got %.1f m away)" % most)
+
+
+func battery() -> void:
+	await fresh()
+	Hit.deal(h.part(&"Battery"), Hit.make(Hit.PILE, 20.0, h.core.global_position + Vector3.UP, Vector3.DOWN, Game.exo))
+	check(h.hull > 250.0, "A jab on the shut hatch hardly counts (hull %d)" % h.hull)
+	await until(func() -> bool: return h.doing == Hornet.Do.COOL and h._open > 0.9, 16.0)
+	Hit.deal(h.part(&"Battery"), Hit.make(Hit.SPIKE, 260.0, h.core.global_position + Vector3.UP, Vector3.DOWN, Game.exo))
+	check(alive() and h.hull < 40.0, "A spike in the open battery nearly kills it (hull %d of 260)" % h.hull)
+	Hit.deal(h.core, Hit.make(Hit.PILE, 140.0, h.core.global_position, Vector3.DOWN, Game.exo))
+	check(h.dead, "Then a good blow anywhere ends it")
+	await ticks(200)
+
+
+func rockets() -> void:
+	await fresh(Vector3(0, 14, -24), true)
+	var r := AirRocket.launch(h.core.global_position + Vector3(0, -1.0, 8.0), Vector3.BACK, Game.exo, h, Vector3.ZERO)
+	await ticks(25)
+	check(is_instance_valid(r) and r.is_in_group(&"catchable"), "Its rockets can be caught")
+	r.caught(Game.exo)
+	await ticks(60 * 2)
+	check(is_instance_valid(r), "A caught rocket does not go off in the hand")
+	r.global_position = h.core.global_position + Vector3(0, -3.0, 11.0)
+	var was := h.hull
+	h._dodge_wait = 9.0
+	r.thrown(Game.exo, (h.core.global_position - r.global_position).normalized() * 30.0)
+	await until(func() -> bool: return not is_instance_valid(r) or r.is_queued_for_deletion(), 3.0)
+	await ticks(5)
+	check(not alive() or h.hull < was - 25.0, "A rocket thrown back at it hurts it (hull %d to %d)" % [was, h.hull if alive() else 0.0])
+
+	await fresh(Vector3(0, 14, -24), true)
+	Game.exo.hull = 100.0
+	AirRocket.launch(Vector3(0, 8, -16), Vector3.BACK, Game.exo, h)
+	await ticks(60 * 4)
+	check(Game.exo.hull < 95.0 and Game.exo.hull > 60.0, "A rocket hurts a player who stands still (hull %d)" % Game.exo.hull)
+
+
+func flies_well() -> void:
+	await fresh()
+	var low := 99.0
+	var far := 0.0
+	var up := 1.0
+	var spots: Array[Vector3] = [Vector3.ZERO, Vector3(0, 0, 50), Vector3(48, 0, 0), Vector3(-10, 0, -60)]
+	var t := 0
+	var used := 0
+	for i in 60 * 40:
+		if i % 600 == 0:
+			Game.exo.global_position = spots[(i / 600) % 4]
+			Game.exo.hull = 100.0
+		await ticks(1)
+		if not alive():
+			break
+		low = minf(low, h.core.global_position.y)
+		far = maxf(far, maxf(absf(h.core.global_position.x), absf(h.core.global_position.z)))
+		up = minf(up, h.core.global_basis.y.y)
+	check(alive() and h.hull > 255.0, "In 40 seconds round the block it touches no building (hull %d)" % (h.hull if alive() else 0.0))
+	check(low > 3.0, "It never sinks below 3 m by itself (lowest %.1f)" % low)
+	check(far < 118.0, "It stays inside the arena (farthest %.0f m)" % far)
+	check(up > 0.45, "It never tips over by itself (%.2f)" % up)
+
+	# What it costs: a tick of its own script.
+	var n := 300
+	for i in n:
+		var a := Time.get_ticks_usec()
+		h._physics_process(1.0 / 60.0)
+		used += Time.get_ticks_usec() - a
+		await ticks(1)
+	t = used
+	check(float(t) / n < 350.0, "Its script takes under 0.35 ms a tick (%.3f ms)" % (t / 1000.0 / n))

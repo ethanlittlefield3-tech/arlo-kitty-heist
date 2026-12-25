@@ -325,3 +325,25 @@ if SHOTS:
     kit._parts.update(keep)
 if not DRAFT:
     finish("hornet", size=int(os.environ.get("MASK", "2048")), samples=24, ao=0.7, edge=0.022)
+
+
+def colours_first(path):
+    """This Blender writes a white COLOR_0 and puts the real paint in COLOR_1: make the paint the first one."""
+    import json
+    import struct
+
+    d = open(path, "rb").read()
+    n = struct.unpack("<I", d[12:16])[0]
+    j = json.loads(d[20:20 + n])
+    for m in j["meshes"]:
+        for p in m["primitives"]:
+            if "COLOR_1" in p["attributes"]:
+                p["attributes"]["COLOR_0"] = p["attributes"].pop("COLOR_1")
+    t = json.dumps(j, separators=(",", ":")).encode()
+    t += b" " * (-len(t) % 4)
+    rest = d[20 + n:]
+    open(path, "wb").write(d[:8] + struct.pack("<II", 20 + len(t) + len(rest), len(t)) + b"JSON" + t + rest)
+
+
+if not DRAFT:
+    colours_first(os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "hornet.glb")))
