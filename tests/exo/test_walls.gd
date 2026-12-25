@@ -9,12 +9,14 @@ func run() -> void:
 	await _plate_first()
 
 ## Walls of the city's kind across the way: `rows` is z -> piece.
-func stand(rows: Dictionary) -> Breakable:
+func stand(rows: Dictionary, as_role := -1) -> Breakable:
 	var pl := ToyBuilding.Plan.new()
 	pl.kit = ToyBuilding.kit()
 	for z: float in rows:
 		var name: StringName = rows[z]
 		var role: int = Breakable.GLASS if name == &"pane" else Breakable.WALL
+		if as_role >= 0:
+			role = as_role
 		for x: float in [-5.7, 0.0, 5.7]:
 			ToyBuilding._add(pl, name, Vector3(x, 0, z), 0.0, role, 0, PackedInt32Array(), 0)
 	return Breakable.build(pl, place)
@@ -122,6 +124,23 @@ func _run_through() -> void:
 	await ticks(70)
 	want.move = Vector2.ZERO
 	check(exo.global_position.z > -8.0, "a concrete wall stops a run")
+
+	await start()
+	var lamp := stand({-6.0: &"mast"}, Breakable.PROP)
+	await ticks(4)
+	want.move = Vector2(0, 1)
+	await ticks(60)
+	want.move = Vector2.ZERO
+	check(lamp.state[1] == Breakable.GONE or not lamp.stands[1], "a lamp post does not stop a run")
+	check(exo.global_position.z < -7.0, "it is run over (z %.1f)" % exo.global_position.z)
+
+	await start()
+	stand({-6.0: &"mast"}, Breakable.COLUMN)
+	await ticks(4)
+	want.move = Vector2(0, 1)
+	await ticks(60)
+	want.move = Vector2.ZERO
+	check(exo.global_position.z > -6.0, "a steel column that carries a house does")
 
 	await start()
 	stand({-3.0: &"pane"})

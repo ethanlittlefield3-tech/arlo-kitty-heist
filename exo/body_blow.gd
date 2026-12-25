@@ -6,7 +6,6 @@ extends Node
 
 ## How fast it takes to go straight through, by what it is made of.
 const GIVES := {&"glass": 4.5, &"plaster": 6.5, &"wood": 6.5, &"steel": 7.0, &"metal": 7.0, &"dirt": 6.5}
-const PROP := 8                      ## a part's role in a building: a loose sort of thing (city format)
 const SOFT := 30.0                   ## points that take plaster, fences, benches, lamps
 const HARD_FROM := 13.5              ## plate first, this fast, and concrete gives too
 
@@ -62,7 +61,9 @@ func _points(thing: Object, shape: int, into: float) -> float:
 		most = into * 6.2
 	elif into >= HARD_FROM:
 		most = 40.0                                  # it cracks: the next one goes through
-	var soft: bool = GIVES.has(stuff) and into >= float(GIVES[stuff]) and (stuff != &"steel" or role == PROP or part.get("carries", false) != true)
+	# Lamps, fences and railings are steel too, but what holds up a house stays.
+	var holds: bool = role in [Breakable.COLUMN, Breakable.BEAM, Breakable.CORE] or float(part.get("carries", 0.0)) > 0.0
+	var soft: bool = GIVES.has(stuff) and into >= float(GIVES[stuff]) and not holds
 	return maxf(most, SOFT if soft else 0.0)
 
 ## Breaks what lies in the shape of the suit, `far` metres along the way.
