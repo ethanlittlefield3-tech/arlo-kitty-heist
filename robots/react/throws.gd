@@ -120,8 +120,7 @@ func drop() -> void:
 		_let_go(0.0 if robot.stun_left > 0.0 else 0.5)
 		if robot.stun_left > 0.0:
 			var dv := Vector3.DOWN * 9.0
-			GadgetKit.no_crash(body, dv)
-			body.apply_central_impulse(dv * body.mass)
+			GadgetKit.shove(body, dv)
 			if is_instance_valid(Game.exo):
 				body.set_meta(&"by", Game.exo)
 			_smack = 0.1
@@ -174,8 +173,7 @@ func _carry(at: Vector3, dt: float) -> void:
 		goal = _from.lerp(goal, k) + (robot.core.global_basis * Vector3.FORWARD) * sin(k * PI) * 1.2
 	var want := robot.velocity() + (goal - at) * 11.0
 	var dv := (want.limit_length(16.0) - GadgetKit.speed(body)).limit_length(120.0 * dt)
-	GadgetKit.no_crash(body, dv)
-	body.apply_central_impulse(dv * body.mass)
+	GadgetKit.shove(body, dv)
 	# Flat over its head, the long side across.
 	body.apply_torque_impulse(-body.angular_velocity * body.mass * 0.12)
 
@@ -227,8 +225,7 @@ func _throw(at: Vector3) -> void:
 		v = v.normalized() * FAST
 	v = react.spoil(v.normalized()) * v.length()
 	var dv := v - GadgetKit.speed(b)
-	GadgetKit.no_crash(b, dv)
-	b.apply_central_impulse(dv * b.mass)
+	GadgetKit.shove(b, dv)
 	b.apply_torque_impulse(robot.core.global_basis.x * -b.mass * _half.length_squared() * 0.5)
 	b.set_meta(&"by", robot)
 	count += 1
