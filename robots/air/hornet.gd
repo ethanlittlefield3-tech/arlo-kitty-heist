@@ -62,6 +62,7 @@ var _push: Array[float] = [0.25, 0.25, 0.25, 0.25]
 var _jam: Array[float] = [0.0, 0.0, 0.0, 0.0]
 var _rotors: Array[MeshInstance3D] = [null, null, null, null]
 var _blurs: Array[MeshInstance3D] = [null, null, null, null]
+var _smear: Array[float] = [-1.0, -1.0, -1.0, -1.0]
 var _turret: RobotPart
 var _pitcher: Node3D
 var _barrels: Node3D
@@ -95,6 +96,9 @@ var _burning: Variant
 var _fall := 0.0
 var _was_v := Vector3.ZERO
 var _tied := 0             # cables on it
+var _puck := false         # a gravity puck has hold of it
+var _clock := 0.0
+var _low := false          # it limps, and the street is near
 var _crashed := 9.0        # seconds since the last crash began
 var _crash_left := 0.0     # what this crash may still cost the hull
 var _crash_pod := false    # it already cost a rotor
@@ -167,6 +171,7 @@ func _build() -> void:
 		var r: MeshInstance3D = look[&"Rotor"] if i == 0 else look[&"Rotor"].duplicate()
 		r.transform = Transform3D(Basis.IDENTITY, Vector3(0, 0.06, 0))
 		r.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+		r.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		p.add_child(r)
 		_rotors[i] = r
 		var b := MeshInstance3D.new()
@@ -253,6 +258,7 @@ func tied() -> bool:
 
 func _brain(dt: float) -> void:
 	since += dt
+	_clock += dt
 	_rest -= dt
 	_dodge_wait -= dt
 	_shake_wait -= dt
@@ -269,8 +275,10 @@ func _brain(dt: float) -> void:
 		Do.CIRCLE:
 			_circle(dt)
 			if limping():
-				if _rest <= 0.0 and sight:
-					_begin(Do.BURST)
+				if _rest <= 0.0 and sight and not is_hauled:
+					_begin(Do.BURST if has(&"Turret") else Do.ROCKETS)
+			elif _puck:
+				pass
 			elif _rest <= 0.0 and sight and has(&"Turret") and not is_hauled and _in_reach() and may_attack():
 				_attacks += 1
 				_begin(Do.AIM)
@@ -357,6 +365,15 @@ func _drift(speed: float) -> Vector3:
 ## Goes round the player from place to place, and turns about now and then.
 func _circle(dt: float) -> void:
 	_spot_age += dt
+	if _tied > 0 and fmod(_clock, 3.6) < 1.5:
+		# On a cable: every few seconds it throws all it has against it, and may tear off its own rotor.
+		var tug := Vector3.ZERO
+		for p in parts:
+			if p != core and p.pull.length_squared() > 1.0e6:
+				tug += p.pull
+		if tug.length_squared() > 1.0e6:
+			fly_at(-tug.normalized() * 16.0 + Vector3.UP * 2.0)
+			return
 	if _spot_age > 3.2 or _spot == Vector3.INF:
 		_pick_spot()
 	if fly_to(_spot, 11.0 if not limping() else 5.0, 3.0):
@@ -419,6 +436,7 @@ func _watch(dt: float) -> void:
 	if _look_out > 0.0:
 		return
 	_look_out = 0.1
+	_low = limping() and core.global_position.y - ground_at(core.global_position) < 3.6 and core.linear_velocity.y < 1.0
 	if _dodge_wait > 0.0 or not doing in [Do.CIRCLE, Do.HIDE] or limping() or tied():
 		return
 	var me := core.global_position
@@ -480,6 +498,13 @@ func hauled(on: bool) -> void:
 	super(on)
 	if on and doing in [Do.AIM, Do.BURST, Do.ROCKETS]:
 		_begin(Do.CIRCLE, 2.0)
+
+
+func caught_by_puck(on: bool) -> void:
+	super(on)
+	_puck = on
+	if on and doing in [Do.AIM, Do.BURST, Do.ROCKETS]:
+		_begin(Do.CIRCLE, 1.5)
 
 
 func stun(seconds: float) -> void:
@@ -593,9 +618,10 @@ func _thrust(accel: Vector3, dt: float) -> void:
 	var most := TILT_HARD if doing in [Do.DODGE, Do.SHAKE] else TILT
 	var live := rotors_running()
 	if live < 4:
+		# It sinks and wanders, and just keeps itself off the street.
 		accel.x *= 0.4
 		accel.z *= 0.4
-		accel.y = minf(accel.y, 1.0) - 0.5
+		accel.y = minf(accel.y, 1.0) - 0.5 if not _low else maxf(accel.y, 3.0)
 	var all := accel + Vector3.UP * g
 	all.y = maxf(all.y, g * 0.25)
 	var flat := Vector2(all.x, all.z)
@@ -730,8 +756,11 @@ func _process(dt: float) -> void:
 		var s := _spin[i]
 		if s > 0.01:
 			_rotors[i].rotate_y((1.0 if i == 0 or i == 3 else -1.0) * s * 27.0 * dt)
-		_blurs[i].visible = s > 0.2
-		_blurs[i].set_instance_shader_parameter(&"level", clampf((s - 0.2) * 1.5, 0.0, 1.0))
+		var smear := snappedf(clampf((s - 0.2) * 1.5, 0.0, 1.0), 0.05)
+		if smear != _smear[i]:
+			_smear[i] = smear
+			_blurs[i].visible = smear > 0.0
+			_blurs[i].set_instance_shader_parameter(&"level", smear)
 
 
 func _gravity() -> float:

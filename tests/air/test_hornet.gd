@@ -14,6 +14,7 @@ func run() -> void:
 	await pulled_about()
 	await ridden()
 	await without_its_gun()
+	await friends()
 	await battery()
 	await rockets()
 	await flies_well()
@@ -194,6 +195,21 @@ func pulled_about() -> void:
 	check(alive() and most > 15.0 and most < 18.5, "Tied to a heavy block with 16 m of cable it cannot leave (got %.1f m away)" % most)
 
 
+	await fresh(Vector3(0, 11, -24), true)
+	h.calm = false
+	h._rest = 99.0
+	var block := throw(5000.0, Vector3(0, 1, -24), Vector3(0, 0, -24), 0.1)
+	await ticks(40)
+	var pod := h.part(&"PodFL")
+	var cable := Cable.new()
+	yard_here.add_child(cable)
+	cable.link(Grip.on(block, block.global_position), Grip.on(pod, pod.global_position), 14.0)
+	pod.tethered(1)
+	await until(func() -> bool: return not h.has(&"PodFL"), 12.0)
+	check(not h.has(&"PodFL"), "Tied to it by a rotor, it pulls until it has torn off its own rotor")
+	cable.queue_free()
+
+
 func ridden() -> void:
 	await fresh(Vector3(0, 14, -24), true)
 	Game.exo.set_physics_process(false)
@@ -226,6 +242,18 @@ func without_its_gun() -> void:
 	var fired := h.shots_fired
 	await until(func() -> bool: return h.rockets_fired >= 2, 12.0)
 	check(alive() and h.shots_fired == fired and h.rockets_fired >= 2, "Without its turret it fires no rounds, only rockets")
+
+
+func friends() -> void:
+	await fresh(Vector3(0, 14, -24), true)
+	var other: Hornet = put(&"hornet", Vector3(12, 14, -24))
+	other.calm = true
+	await ticks(3)
+	for i in 6:
+		AirShots.fire(h.core.global_position, (other.core.global_position - h.core.global_position).normalized() * 75.0, 4.0, h)
+	await ticks(30)
+	check(other.hull < 259.0 and h.hull > 259.9, "Its rounds hurt another robot in the way, never itself (hull %.0f)" % other.hull)
+	other.queue_free()
 
 
 func battery() -> void:
