@@ -54,10 +54,20 @@ func _close(now: int) -> void:
 	_t1 = 0
 
 func _ticked() -> void:
-	_t1 = Time.get_ticks_usec()
+	var now := Time.get_ticks_usec()
 	if on:
-		scripts.append((_t1 - _t0) / 1000.0)
-		awake.append(int(Performance.get_monitor(Performance.PHYSICS_3D_ACTIVE_OBJECTS)))
+		scripts.append((now - _t0) / 1000.0)
+		if scripts.size() % 10 == 0:
+			awake.append(moving())
+	_t1 = Time.get_ticks_usec()          # the count above belongs to neither share
+
+## Loose bodies that move right now. (Godot's own monitor stays 0 with Jolt.)
+func moving() -> int:
+	var n := 0
+	for b in get_tree().get_nodes_in_group(&"loose"):
+		if b is RigidBody3D and not b.sleeping and not b.freeze:
+			n += 1
+	return n
 
 func _drawn() -> void:
 	if on:

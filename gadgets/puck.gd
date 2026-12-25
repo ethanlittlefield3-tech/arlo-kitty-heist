@@ -113,6 +113,15 @@ func _settle(g: Grip, normal: Vector3) -> void:
 	_lamp.material_override = GadgetModels.lamp(GadgetModels.PULL, 7.0)
 
 
+## Somebody snatched it (a Magpie): out of the air or off what it sat on. False when there is none.
+func taken(_by: Node) -> bool:
+	if state != Is.FLY and state != Is.PULL:
+		return false
+	Fx.play(&"puck_end", at)
+	_finish()
+	return true
+
+
 ## The other way round: everything flies apart.
 func flip() -> void:
 	if state != Is.PULL:
@@ -205,7 +214,7 @@ func _pull(delta: float) -> void:
 	if grip:
 		if not grip.alive():
 			# What it sat on broke: it stays with the piece, or hangs where it was.
-			var old := grip.body if is_instance_valid(grip.body) else null
+			var old := grip.body if grip.same() else null
 			grip = grip.again(self)
 			if old:
 				GadgetKit.keep(old, false)
@@ -320,7 +329,7 @@ func _finish() -> void:
 	for who: Variant in _caught:
 		_let_go_of(who)
 	_caught = {}
-	if grip and is_instance_valid(grip.body):
+	if grip and grip.same():
 		GadgetKit.keep(grip.body, false)
 	grip = null
 	held = 0

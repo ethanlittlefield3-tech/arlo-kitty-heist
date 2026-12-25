@@ -5,7 +5,7 @@ extends Node
 ## player on purpose: it changes its mind, misses and mashes.
 
 const TURN := 7.0             ## Radians a second.
-const BUTTONS: Array[StringName] = [&"jump", &"thrust", &"grapple", &"pile", &"plate", &"palm", &"tether", &"puck", &"resonator", &"reel_in", &"reel_out", &"cut"]
+const BUTTONS: Array[StringName] = [&"jump", &"thrust", &"grapple", &"pile", &"guard", &"tether", &"puck", &"resonator", &"reel_in", &"reel_out", &"cut"]
 ## What it can have in mind. A run may allow only some.
 const PLANS: Array[StringName] = [&"ram", &"jabs", &"swing_at", &"shield", &"car", &"tether", &"puck", &"resonator", &"palm", &"slam", &"wander", &"mash"]
 
@@ -250,8 +250,8 @@ func _play(dt: float) -> void:
 		&"shield":
 			_look = foe
 			walk_to(foe, 0.6 if gap > 9.0 else 0.0)
-			if not holds(&"plate"):
-				press(&"plate", run.rng.randf_range(1.0, 3.5))
+			if not holds(&"guard"):
+				press(&"guard", run.rng.randf_range(1.0, 3.5))
 		&"car":
 			var b := loose_near(150.0, 6000.0) if _step == 0 else null
 			if _step == 0:
@@ -314,15 +314,15 @@ func _play(dt: float) -> void:
 				if b:
 					_look = b.global_position
 					if aim_left(_look) < 0.1:
-						press(&"palm", run.rng.randf_range(0.6, 2.0))
+						press(&"guard", run.rng.randf_range(0.6, 2.0))
 						_step = 1
 				else:
 					_look = foe
-					press(&"palm", 1.5)
+					press(&"guard", 1.5)
 					_step = 1
 			else:
 				_look = foe
-				if not holds(&"palm"):
+				if not holds(&"guard"):
 					_step = 0
 
 ## Runs, bursts, jumps and hooks its way to within `near` metres.

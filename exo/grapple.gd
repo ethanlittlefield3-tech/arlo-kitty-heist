@@ -27,12 +27,13 @@ var _fly_time := 0.0
 var _from := Vector3.ZERO
 var _miss := false
 var _wait := 0.0
-var _want := 0.0
+var _asked := false                  ## the button is down and has not fired yet
 var _back_from := Vector3.ZERO
 var _loop: Object
 var _strain: Object
 var _face := Vector3.ZERO            ## the hooked surface's normal, in its body's own space
 var _on: Node3D
+var _thrown := false                 ## what hung on the cable is on its way, or let go
 
 func holding() -> bool:
 	return state == State.HELD
@@ -40,10 +41,18 @@ func holding() -> bool:
 func out() -> bool:
 	return state != State.READY
 
+## Something hangs on the cable: the pile button is for winding it up, and the hook is not free.
+func hauling() -> bool:
+	return state == State.HAULING or (haul != null and haul.call(&"is_active"))
+
 func anchor() -> Vector3:
 	return grip.pos() if grip != null and grip.alive() else hook_at
 
 ## Close to the hook: the arms look for an edge to go over.
+func holds(thing: Node) -> bool:
+	return state == State.HELD and is_instance_valid(_on) and is_instance_valid(thing) \
+		and (_on == thing or (Phys.receiver(_on) != null and Phys.receiver(_on) == Phys.receiver(thing)))
+
 func arriving() -> bool:
 	return state == State.HELD and exo.chest().distance_to(anchor()) < 4.2 and reeling > 0.2
 
@@ -58,13 +67,14 @@ func lean(right: Vector3) -> float:
 
 func tick(dt: float) -> void:
 	_wait -= dt
-	_want -= dt
 	if exo._pressed(&"grapple"):
-		_want = 0.3
+		_asked = true
+	elif not exo.inp.grapple:
+		_asked = false
 	_look()
 	match state:
 		State.READY:
-			if _want > 0.0 and exo.inp.grapple and _wait <= 0.0 and not exo.plate.up and exo.alive:
+			if _asked and _wait <= 0.0 and exo.alive and not hauling():
 				_fire()
 		State.FLYING:
 			_fly(dt)
@@ -72,19 +82,15 @@ func tick(dt: float) -> void:
 			if not exo.inp.grapple:
 				let_go(&"release")
 			elif not grip.alive():
-				let_go(&"lost")
+				_torn_off()
 			else:
 				_pull(dt)
 		State.HAULING:
 			if not exo.inp.grapple:
-				haul.call(&"release")
-				_go_back(&"throw")
+				_throw(&"throw")
 			elif not haul.call(&"is_active"):
 				_go_back(&"lost")
-			else:
-				exo.velocity += (haul.get(&"pull_on_exo") as Vector3) / exo.tune.mass * dt
-				if grip.alive():
-					hook_at = grip.pos()
+			_follow_haul()
 		State.BACK:
 			_t += dt
 			hook_at = _back_from.lerp(exo.hand_l.global_position, clampf(_t / _fly_time, 0.0, 1.0))
@@ -98,29 +104,37 @@ func _look() -> void:
 	if state != State.READY:
 		can = false
 		return
+	can_hit = find()
+	can = not can_hit.is_empty()
+
+## What the hook would bite right now.
+func find() -> Dictionary:
 	var from := exo.eye.eye_now()
 	var f := exo.eye.forward()
-	can_hit = exo.ray(from, from + f * exo.tune.hook_range, MASK)
-	if not _good(can_hit):
-		can_hit = {}
-		# Nothing right under the crosshair: a near miss on an edge still counts.
-		var b := exo.eye.basis_now()
-		for ring: Vector2 in [Vector2(1.6, 6), Vector2(3.4, 8)]:
-			for i in int(ring.y):
-				var a := TAU * i / ring.y
-				var d := (f + (b.x * cos(a) + b.y * sin(a)) * tan(deg_to_rad(ring.x))).normalized()
-				var r := exo.ray(from, from + d * exo.tune.hook_range, MASK)
-				if _good(r) and (can_hit.is_empty() or r.distance < can_hit.distance):
-					can_hit = r
-			if not can_hit.is_empty():
-				break
-	can = not can_hit.is_empty()
+	var best := exo.ray(from, from + f * exo.tune.hook_range, MASK)
+	if _good(best):
+		return best
+	best = {}
+	# Nothing right under the crosshair: a near miss on an edge still counts. The street does not.
+	var b := exo.eye.basis_now()
+	for ring: Vector2 in [Vector2(1.6, 6), Vector2(3.4, 8)]:
+		for i in int(ring.y):
+			var a := TAU * i / ring.y
+			var d := (f + (b.x * cos(a) + b.y * sin(a)) * tan(deg_to_rad(ring.x))).normalized()
+			var r := exo.ray(from, from + d * exo.tune.hook_range, MASK)
+			if not _good(r) or (r.normal.y > 0.7 and r.position.y < exo.global_position.y + 0.5 and not Phys.movable(r.collider)):
+				continue
+			if best.is_empty() or r.distance < best.distance:
+				best = r
+		if not best.is_empty():
+			break
+	return best
 
 func _good(r: Dictionary) -> bool:
 	return not r.is_empty() and r.distance > 2.2 and is_instance_valid(r.collider) and not r.collider.has_meta(&"no_hook")
 
 func _fire() -> void:
-	_want = 0.0
+	_asked = false
 	state = State.FLYING
 	_t = 0.0
 	_from = exo.hand_l.global_position
@@ -146,6 +160,18 @@ func _fly(dt: float) -> void:
 		return
 	if _miss:
 		hook_at = _from + hook_dir * exo.tune.hook_speed * _t
+		if _t < 0.16:
+			# Fired a moment too early: what comes under the crosshair now is what was meant.
+			var late := find()
+			if not late.is_empty():
+				can_hit = late
+				grip = _grip(late)
+				_miss = false
+				_from = hook_at if hook_at.distance_to(late.position) < _from.distance_to(late.position) else _from
+				_fly_time = maxf(0.03, _from.distance_to(late.position) / exo.tune.hook_speed)
+				hook_dir = (late.position - _from).normalized()
+				_t = 0.0
+				return
 		if _t >= _fly_time:
 			exo.grapple_missed.emit()
 			Fx.play(&"grapple_miss", hook_at, 1.0, hook_dir)
@@ -169,10 +195,15 @@ func _bite() -> void:
 	if not exo.inp.grapple:
 		_go_back(&"release")                     # a tap: it bites and comes back
 		return
-	if haul != null and grip.has_method(&"is_haulable") and grip.is_haulable():
-		state = State.HAULING
-		haul.call(&"begin", grip)
-		return
+	if haul != null:
+		# On its feet the suit is the stronger one: a cracked part of a wall comes to it.
+		if exo.on_foot:
+			var piece: RefCounted = grip.call(&"rip", exo.chest() - at)
+			if piece != null:
+				grip = piece
+		if grip.call(&"is_haulable"):
+			_start_haul()
+			return
 	state = State.HELD
 	_t = 0.0
 	hanging = false
@@ -189,6 +220,45 @@ func _bite() -> void:
 	exo.eye.push(n * 0.0, Vector3(-0.5, 0.0, 0.0))
 	_loop = Fx.loop(&"grapple_reel", exo.hand_l)
 	_strain = Fx.loop(&"grapple_strain", exo.hand_l)
+
+# --- something hangs on the cable -------------------------------------------
+
+func _start_haul() -> void:
+	state = State.HAULING
+	hanging = false
+	reeling = 0.0
+	_thrown = false
+	_hush()
+	haul.call(&"begin", grip)
+
+## The wall gave way under the pull: what came out of it hangs on the hook now.
+func _torn_off() -> void:
+	var piece: RefCounted = grip.call(&"again", exo) if haul != null else null
+	if piece != null and piece.call(&"is_haulable"):
+		exo.air_jumps = exo.tune.air_jumps
+		grip = piece
+		_start_haul()
+	else:
+		let_go(&"lost")
+
+## Let go of it. Wound up, it stays on the cable for the rest of its round, until it flies the way
+## the pilot looks.
+func _throw(kind: StringName) -> void:
+	if not _thrown:
+		_thrown = true
+		var line: Object = haul.get(&"cable")
+		haul.call(&"release")
+		if line != null and haul.get(&"cable") == null:
+			line.set(&"a", null)                     # cut: or the old cable stops the throw this very tick
+	if not haul.call(&"is_active"):
+		_go_back(kind)
+
+func _follow_haul() -> void:
+	var held: RefCounted = haul.get(&"grip")
+	if held != null and held.call(&"alive"):
+		grip = held
+		hook_at = held.call(&"pos")
+	taut = haul.get(&"tension")
 
 # --- holding on -------------------------------------------------------------
 
@@ -218,6 +288,7 @@ func _pull(dt: float) -> void:
 	else:
 		if closing < tune.pull_cap:
 			exo.velocity += n * tune.pull * reeling * dt
+			_strain_wall(-n * tune.pull * reeling * tune.mass, dt)
 		# On the way in, what goes past the hook dies away; in a swing nothing does.
 		var past := rel - n * closing
 		exo.velocity -= past * (1.7 * reeling * dt)
@@ -244,6 +315,10 @@ func facing() -> Vector3:
 ## The cable never gets longer. Runs last, just before the suit moves: whatever pulls outward is
 ## bent round the hook, and most of that speed is kept, so a fall turns into a swing.
 func constrain(dt: float) -> void:
+	if state == State.HAULING:
+		# After the legs had their say: a car going round leans on a suit that stands, too.
+		exo.velocity += (haul.get(&"pull_on_exo") as Vector3) / exo.tune.mass * dt
+		return
 	if state != State.HELD or hanging or grip == null or not grip.alive():
 		taut = move_toward(taut, 0.0, dt * 5.0)
 		return
@@ -277,8 +352,12 @@ func constrain(dt: float) -> void:
 	taut = move_toward(taut, clampf(0.35 + force / 90000.0, 0.0, 1.0), dt * 9.0)
 	if _strain:
 		_strain.set(&"level", taut)
+	_strain_wall(-n * force, dt)
+
+## The wall feels the pull too (newtons, toward the suit): a cracked part comes loose.
+func _strain_wall(force: Vector3, dt: float) -> void:
 	if grip.has_method(&"strain"):
-		grip.strain(force, dt)
+		grip.call(&"strain", force, dt, exo)
 
 func leap() -> void:
 	var look := exo.eye.forward()
@@ -293,10 +372,14 @@ func leap() -> void:
 
 ## release, leap, mantle, lost, dead, respawn, plate
 func let_go(kind: StringName) -> void:
-	if state == State.HAULING and haul != null:
-		haul.call(&"release")
+	if state == State.HAULING:
+		_throw(kind)
+		if kind in [&"dead", &"respawn", &"plate"] and haul.has_method(&"drop"):
+			haul.call(&"drop")
+			_go_back(kind)
+		return
 	if state != State.HELD:
-		if state == State.FLYING or state == State.HAULING:
+		if state == State.FLYING:
 			_go_back(kind)
 		return
 	exo.air_jumps = exo.tune.air_jumps
@@ -316,6 +399,9 @@ func _go_back(kind: StringName) -> void:
 	_fly_time = clampf(exo.hand_l.global_position.distance_to(hook_at) / 260.0, 0.06, 0.22)
 	_wait = 0.05
 	exo.grapple_let_go.emit(kind)
+	_hush()
+
+func _hush() -> void:
 	for l: Object in [_loop, _strain]:
 		if l:
 			l.call(&"stop")

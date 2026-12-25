@@ -1,9 +1,13 @@
 class_name Pace
 extends CanvasLayer
-## The speed readout (F3) and the frame log that a laptop run writes.
+## The speed readout (F3): where the time of a picture goes, over the last four seconds.
+## 60 pictures a second leave 16.7 ms for everything; card and processor work side by side.
+
+const KEEP := 240
 
 var _label := Label.new()
 var _times := PackedFloat32Array()
+var _at := 0
 var _shown := 0.0
 
 func _ready() -> void:
@@ -16,20 +20,26 @@ func _ready() -> void:
 	_label.add_theme_constant_override(&"outline_size", 6)
 	add_child(_label)
 	visible = Game.args.has("stats")
-	RenderingServer.viewport_set_measure_render_time(get_viewport().get_viewport_rid(), visible)
 
 func _unhandled_input(e: InputEvent) -> void:
 	if e.is_action_pressed(&"stats"):
 		visible = not visible
-		RenderingServer.viewport_set_measure_render_time(get_viewport().get_viewport_rid(), visible)
+		_times.clear()
+		_at = 0
+
+## Shaders that had to be made while something was being drawn: each one is a hitch.
+static func made_late() -> int:
+	return RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_PIPELINE_COMPILATIONS_DRAW)
 
 func _process(dt: float) -> void:
 	if not visible:
 		return
 	var real := dt / maxf(Engine.time_scale, 0.001)
-	_times.append(real * 1000.0)
-	if _times.size() > 240:
-		_times = _times.slice(_times.size() - 240)
+	if _times.size() < KEEP:
+		_times.append(real * 1000.0)
+	else:
+		_times[_at] = real * 1000.0
+		_at = (_at + 1) % KEEP
 	_shown -= real
 	if _shown > 0.0:
 		return
@@ -45,11 +55,10 @@ func _process(dt: float) -> void:
 	for b in loose:
 		if b is RigidBody3D and not b.sleeping and not b.freeze:
 			awake += 1
-	_label.text = "%.0f fps   worst %.1f ms   gpu %.1f   physics %.1f   script %.1f   draws %d   tris %.2f M   loose %d, moving %d" % [
-		1000.0 * s.size() / maxf(sum, 0.001), s[int(s.size() * 0.99)],
-		RenderingServer.viewport_get_measured_render_time_gpu(vp),
-		Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS) * 1000.0,
-		Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0,
-		Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME),
-		Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME) / 1e6,
-		loose.size(), awake]
+	_label.text = "\n".join([
+		"%.0f fps, worst %.1f ms" % [1000.0 * s.size() / maxf(sum, 0.001), s[int((s.size() - 1) * 0.99)]],
+		"card %.1f ms, getting the picture ready %.1f ms" % [Quality.gpu_ms, RenderingServer.viewport_get_measured_render_time_cpu(vp) + RenderingServer.get_frame_setup_time_cpu()],
+		"physics %.1f ms, scripts %.1f ms (worst of the last second)" % [Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS) * 1000.0, Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0],
+		"%d draw calls, %.2f M triangles, %d MB of pictures" % [Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME), Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME) / 1e6, Performance.get_monitor(Performance.RENDER_TEXTURE_MEM_USED) / 1048576.0],
+		"%d loose things, %d moving" % [loose.size(), awake],
+		"%s, drawn at %d percent, %d shaders made late" % [Quality.title(), roundi(Quality.scale * 100.0), made_late()]])

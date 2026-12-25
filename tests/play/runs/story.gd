@@ -18,9 +18,11 @@ func play() -> void:
 		if not ok or lap == laps - 1:
 			break
 		_age.clear()
+		clock.on = false                     # building the block again is no tick of play
 		Menu.emit_signal(&"restart")
 		await ticks(10)
 		var again := await standing()
+		clock.on = true
 		result(again, "The game starts over")
 		if not again:
 			return
