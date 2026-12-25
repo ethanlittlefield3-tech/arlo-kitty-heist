@@ -15,6 +15,7 @@ const EXO := "res://exo/exo.tscn"
 const HIGH_UP := Vector3(0, 90, 0)      ## Above the roofs, in the sun, nothing in between.
 
 static var _kept: Array[Resource] = []  # what is held is not read again
+static var _paints := {}                # and a shader lives only as long as a material that uses it
 
 static func up(under: Node) -> void:
 	var w := Warm.new()
@@ -44,6 +45,10 @@ func _all() -> void:
 				things.append_array(s.call(&"warm_list"))
 	if Game.headless:
 		return
+	var city := Game.city as Node3D       # it would be drawn thirty times for nothing
+	var shown := is_instance_valid(city) and city.visible
+	if shown:
+		city.hide()
 	var had := get_viewport().get_camera_3d()
 	var cam := Camera3D.new()
 	cam.fov = 70.0
@@ -55,6 +60,10 @@ func _all() -> void:
 	var mute := AudioServer.is_bus_mute(0)
 	AudioServer.set_bus_mute(0, true)
 	var exo := Game.exo
+	var flat := CanvasLayer.new()
+	flat.layer = -100
+	flat.add_child(Flat.new())
+	add_child(flat)
 	for t: Variant in things:
 		var n := _node(t)
 		if n == null:
@@ -65,12 +74,92 @@ func _all() -> void:
 		cam.make_current()
 		for i in 2:
 			await get_tree().process_frame
+		_keep(n)
 		n.queue_free()
 	await get_tree().process_frame
+	if shown and is_instance_valid(city):
+		city.show()
 	Game.exo = exo
 	AudioServer.set_bus_mute(0, mute)
 	if is_instance_valid(had):
 		had.make_current()
+
+## Holds the paint of everything in `n`, also of what is hidden: with the last material its shader
+## would go too, and be made again when the next one comes.
+func _keep(n: Node) -> void:
+	if n is GeometryInstance3D:
+		var g := n as GeometryInstance3D
+		_hold(g.material_override)
+		_hold(g.material_overlay)
+		var mesh: Mesh = null
+		if n is MeshInstance3D:
+			mesh = (n as MeshInstance3D).mesh
+			for i in (n as MeshInstance3D).get_surface_override_material_count():
+				_hold((n as MeshInstance3D).get_surface_override_material(i))
+		elif n is MultiMeshInstance3D and (n as MultiMeshInstance3D).multimesh:
+			mesh = (n as MultiMeshInstance3D).multimesh.mesh
+		elif n is GPUParticles3D:
+			_hold((n as GPUParticles3D).process_material)
+			for i in (n as GPUParticles3D).draw_passes:
+				_hold_mesh((n as GPUParticles3D).get_draw_pass_mesh(i))
+		_hold_mesh(mesh)
+	elif n is CanvasItem:
+		_hold((n as CanvasItem).material)
+	for c in n.get_children(true):
+		_keep(c)
+
+func _hold_mesh(m: Mesh) -> void:
+	if m:
+		for i in m.get_surface_count():
+			_hold(m.surface_get_material(i))
+
+func _hold(m: Material) -> void:
+	while m and not _paints.has(m):
+		_paints[m] = true
+		m = m.next_pass
+
+## Every way to draw something flat, once: each is a shader of its own the first time.
+class Flat extends Control:
+	func _draw() -> void:
+		var c := Color(1, 1, 1, 0.01)
+		var tri := PackedVector2Array([Vector2(2, 2), Vector2(9, 2), Vector2(5, 9)])
+		draw_rect(Rect2(1, 1, 4, 4), c)
+		draw_rect(Rect2(1, 1, 4, 4), c, false, 1.0)
+		draw_rect(Rect2(1, 1, 4, 4), c, false)
+		draw_line(Vector2(1, 1), Vector2(9, 9), c)
+		draw_line(Vector2(1, 1), Vector2(9, 9), c, 2.0)
+		draw_line(Vector2(1, 1), Vector2(9, 9), c, 2.0, true)
+		draw_dashed_line(Vector2(1, 1), Vector2(9, 9), c, 2.0)
+		draw_polyline(tri, c)
+		draw_polyline(tri, c, 2.0)
+		draw_polyline(tri, c, 2.0, true)
+		draw_multiline(tri + tri.slice(0, 1), c)
+		draw_multiline(tri + tri.slice(0, 1), c, 2.0)
+		draw_arc(Vector2(5, 5), 3.0, 0.0, 3.0, 8, c)
+		draw_arc(Vector2(5, 5), 3.0, 0.0, 3.0, 8, c, 2.0)
+		draw_arc(Vector2(5, 5), 3.0, 0.0, 3.0, 8, c, 2.0, true)
+		draw_circle(Vector2(5, 5), 3.0, c)
+		draw_circle(Vector2(5, 5), 3.0, c, false, 1.0)
+		draw_circle(Vector2(5, 5), 3.0, c, true, -1.0, true)
+		draw_colored_polygon(tri, c)
+		draw_polygon(tri, PackedColorArray([c, c, c]))
+		draw_polygon(tri, PackedColorArray([c, c, c]), tri)
+		for n in [1, 2, 3, 4]:
+			var pts := PackedVector2Array([Vector2(2, 2), Vector2(9, 2), Vector2(9, 9), Vector2(2, 9)]).slice(0, n)
+			var cols := PackedColorArray()
+			cols.resize(n)
+			cols.fill(c)
+			draw_primitive(pts, cols, pts)
+		var f := ThemeDB.fallback_font
+		draw_string(f, Vector2(2, 12), "0", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, c)
+		draw_string_outline(f, Vector2(2, 12), "0", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, 3, c)
+		var box := StyleBoxFlat.new()
+		box.bg_color = c
+		box.set_corner_radius_all(3)
+		box.set_border_width_all(1)
+		box.shadow_size = 2
+		box.shadow_color = c
+		draw_style_box(box, Rect2(1, 1, 12, 12))
 
 func _node(t: Variant) -> Node:
 	if t is PackedScene:

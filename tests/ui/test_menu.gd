@@ -39,8 +39,10 @@ func run() -> void:
 	await _tap(&"ui_down")
 	await _tap(&"ui_accept")
 	await _frames(20)
-	check(Menu.page is MenuSettings, "Settings opens from the pause menu")
-	check(_picked() == "Mouse speed", "A heading of a group is never picked")
+	check(Menu.page is MenuSettings and _picked() == "Looking", "Settings opens from the pause menu, with its groups")
+	await _tap(&"ui_accept")
+	await _frames(20)
+	check(_picked() == "Mouse speed", "A group opens a page of its own")
 	var before := float(Settings.get_value(&"mouse_speed"))
 	await _tap(&"ui_right")
 	check(float(Settings.get_value(&"mouse_speed")) > before, "Right turns a slider up")
@@ -48,7 +50,10 @@ func run() -> void:
 	near(float(Settings.get_value(&"mouse_speed")), before, 0.001, "And left turns it down again")
 	Menu.back()
 	await _frames(20)
-	check(Menu.page is MenuPause and heard.is_empty(), "Back returns to the pause menu")
+	Menu.back()
+	await _frames(20)
+	check(Menu.page is MenuPause and heard.is_empty(), "Back returns page by page to the pause menu")
+	check(_picked() == "Settings", "And the line one came from is still picked")
 	await _pad(JOY_BUTTON_B)
 	check(heard == [[&"resume"]], "The controller's B goes on")
 	heard.clear()
@@ -60,6 +65,19 @@ func run() -> void:
 	check(_picked() == "Settings", "The mouse picks the line it is over")
 	await _mouse(1, true)
 	check(heard == [[&"restart"]], "And a click presses it")
+	heard.clear()
+
+	Settings.reset()
+	Menu.title()
+	Menu.go(func() -> MenuPage: return MenuSettings.new(1))
+	await _frames(20)
+	var shake: MenuItem = Menu.page.items[0]
+	var bar: float = MenuPage.X + MenuItem.Slide.VALUE_X
+	await _drag(Vector2(bar + 150.0, Menu.page._line_y(0)), Vector2(bar + 30.0, Menu.page._line_y(2)))
+	check(is_equal_approx(float(Settings.get_value(&"shake")), 0.1), "A slider follows the mouse, also when it leaves the line")
+	check(is_equal_approx(float(Settings.get_value(&"flashes")), 1.0) and shake.text == "Shake", "And no other slider moves with it")
+	Menu.close()
+	await _frames(20)
 	heard.clear()
 
 	Menu.sandbox([{title = "Robots", items = [{id = &"bulwark", title = "Bulwark"}, {id = &"calm", title = "Robots stand still", kind = &"switch", on = false}]}])
@@ -106,6 +124,22 @@ func _pad(b: JoyButton) -> void:
 		e.pressed = down
 		Input.parse_input_event(e)
 		await _frames(3)
+
+func _drag(from: Vector2, to: Vector2) -> void:
+	var b := InputEventMouseButton.new()
+	b.button_index = MOUSE_BUTTON_LEFT
+	b.pressed = true
+	b.position = from
+	b.global_position = from
+	get_viewport().push_input(b, true)
+	for i in 6:
+		var m := InputEventMouseMotion.new()
+		m.position = from.lerp(to, i / 5.0)
+		m.global_position = m.position
+		m.relative = (to - from) / 5.0
+		m.button_mask = MOUSE_BUTTON_MASK_LEFT
+		get_viewport().push_input(m, true)
+	await _frames(2)
 
 func _mouse(line: int, click := false) -> void:
 	var p: Vector2 = Menu.page.get_global_transform_with_canvas() * Vector2(MenuPage.X + 40.0, Menu.page._line_y(line))

@@ -1,5 +1,5 @@
 extends Node3D
-## The Landlord in a yard, for pictures: --do=slam|stomp|kick|volley|shake|kneel|die|strain|calm
+## The Landlord in a yard, for pictures: --do=slam|stomp|kick|volley|shake|kneel|die|strain|half|calm
 ## --in=<seconds until it does it> --exo=x,y,z
 
 var r: Landlord
@@ -31,6 +31,9 @@ func _ready() -> void:
 		"strain":
 			for i in 3:
 				r.supports[i].slid = 1.0
+		"half":
+			for i in 4:
+				r.supports[i].slid = [0.3, 0.6, 0.95, 0.0][i]
 		"two":
 			for i in 2:
 				r.supports[i * 2].slid = 1.0

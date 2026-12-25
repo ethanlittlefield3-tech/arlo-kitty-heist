@@ -24,6 +24,8 @@ static var bent := {}
 var began := 0
 var toys: Array[Node3D] = []
 
+var _boss: Node3D
+
 var _tune: ExoTune             ## the exo's own numbers, before the gravity was made light
 var _space: RID
 var _weight := 12.0
@@ -59,12 +61,13 @@ func panel() -> void:
 	Menu.call(&"sandbox", groups())
 
 ## What the panel shows: what can be called in, what can be dropped, what can be bent.
-static func groups() -> Array[Dictionary]:
+## `every`: also the robots that have no scene yet.
+static func groups(every := false) -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
-	for g: Array in [["Robots", NAMES], ["Things", TOYS], ["Rules", RULES], ["Block", {&"clear": "Clear robots", &"again": "Build it again"}]]:
+	for g: Array in [["Robots", NAMES], ["Block", {&"clear": "Clear robots", &"again": "Build it again"}], ["Things", TOYS], ["Rules", RULES]]:
 		var items: Array[Dictionary] = []
 		for id: StringName in g[1]:
-			if g[1] == NAMES and not ResourceLoader.exists(Game.ROBOTS[id]):
+			if g[1] == NAMES and not every and not ResourceLoader.exists(Game.ROBOTS[id]):
 				continue                          # not built yet
 			var it := {"id": id, "title": g[1][id], "kind": &"switch" if g[1] == RULES else &"button"}
 			if g[1] == RULES:
@@ -98,12 +101,17 @@ func _on_pick(id: StringName, on: bool) -> void:
 func call_in(kind: StringName, anywhere := false) -> Node3D:
 	var at := Vector3.INF
 	if kind == &"landlord":
+		if is_instance_valid(_boss) and not _boss.get(&"dead"):
+			Hud.say("One at a time", 2.0)      # there is one place in the block that holds it
+			return _boss
 		at = Story.spot("boss")
 	elif not anywhere:
 		at = _air_spot(HIGH[kind]) if kind in AIR else _spot(3.2)
 	if not at.is_finite():
 		at = Story.spot("air" if kind in AIR else "ground")
 	var r := Game.spawn(kind, at)
+	if kind == &"landlord":
+		_boss = r
 	Fx.play(&"robot_alert", at + Vector3.UP * 2.0, 1.0)
 	Sfx.ui(&"wave_start")
 	return r
@@ -245,8 +253,8 @@ func _process(_dt: float) -> void:
 		exo.set(&"charges", float((exo.get(&"tune") as ExoTune).charges))
 	if bent.get(&"asleep", false):
 		for r in Game.robots():
-			if r.has_method(&"stun") and float(r.get(&"stun_left") if r.get(&"stun_left") != null else 0.0) < 0.2:
-				r.call(&"stun", 1.0)
+			if r.get(&"stun_left") != null and not r.get(&"dead"):
+				r.set(&"stun_left", maxf(r.get(&"stun_left"), 0.2))      # not `stun`: nothing hit it
 
 func numbers() -> Dictionary:
 	return {"seconds": (Time.get_ticks_msec() - began) / 1000.0, "robots": ways.beaten if ways else 0, "deaths": deaths}

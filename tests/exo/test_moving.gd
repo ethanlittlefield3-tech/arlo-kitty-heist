@@ -5,6 +5,7 @@ func run() -> void:
 	await start()
 	check(exo.on_foot, "it stands on the ground")
 	near(exo.global_position.y, 0.0, 0.06, "its feet are at the ground")
+	await _bounce()
 
 	want.move = Vector2(0, 1)
 	await ticks(40)
@@ -196,3 +197,20 @@ func _put_elsewhere() -> void:
 		await ticks(1)
 		most = maxf(most, exo.global_position.distance_to(Vector3(60, 0, 0)))
 	check(most < 1.0, "put elsewhere from a turning block it is not thrown (%.1f m)" % most)
+
+func _bounce() -> void:
+	await start()
+	exo.global_position.y = 12.0
+	exo.air_jumps = 0
+	await ticks(30)
+	exo.bounce(7.0)
+	await ticks(1)
+	check(exo.velocity.y > 6.0, "coming down on something that throws it off, the suit goes up again (%.1f m/s)" % exo.velocity.y)
+	check(exo.air_jumps == exo.tune.air_jumps, "and may double jump again")
+	exo.velocity.y = 15.0
+	exo.bounce(7.0)
+	check(exo.velocity.y >= 15.0, "it never brakes a suit that already rises faster")
+	await start()
+	exo.bounce(7.0)
+	await ticks(6)
+	check(not exo.on_foot and exo.global_position.y > 0.4, "from the ground too (%.1f m up)" % exo.global_position.y)
