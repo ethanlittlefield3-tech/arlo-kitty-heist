@@ -115,12 +115,20 @@ func _measure(what: String, secs: float) -> void:
 		"worst1_ms": snappedf(times[int(n * 0.99)], 0.01), "gpu_ms": snappedf(gpu / n, 0.01), "draw_cpu_ms": snappedf(cpu / n, 0.01),
 		"physics_ms": snappedf(phys / n, 0.01), "draws": int(draws / n), "tris": int(tris / n),
 		"vram_mb": int(Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED) / 1048576.0),
-		"awake": int(Performance.get_monitor(Performance.PHYSICS_3D_ACTIVE_OBJECTS))}
+		"awake": _awake()}
 	rows.append(row)
 	print("%-34s %6.2f ms %6.1f fps | worst 1%% %6.2f | gpu %6.2f | draw cpu %5.2f | physics %5.2f | draws %5d | tris %8d | vram %d MB | awake %d" % [what, row.ms, row.fps, row.worst1_ms, row.gpu_ms, row.draw_cpu_ms, row.physics_ms, row.draws, row.tris, row.vram_mb, row.awake])
 	if Game.args.has("shots"):
 		var img := get_viewport().get_texture().get_image()
 		img.save_jpg(str(Game.args.shots).path_join("%02d.jpg" % rows.size()), 0.85)
+
+## Loose bodies that are moving (Jolt does not fill in Godot's own counter).
+func _awake() -> int:
+	var k := 0
+	for b in get_tree().get_nodes_in_group(&"loose"):
+		if b is RigidBody3D and not b.sleeping and not b.freeze:
+			k += 1
+	return k
 
 func _fly(t: float) -> void:
 	if subject.has_method(&"bench_path"):
@@ -206,6 +214,7 @@ func _made_up(parts: int, loose: int, multi: bool) -> Node3D:
 		b.add_child(mi)
 		b.mass = s.x * s.y * s.z * 1200.0
 		b.can_sleep = false          # the worst case: everything stays awake
+		b.add_to_group(&"loose")
 		b.position = Vector3(rng.randf_range(-14, 14), rng.randf_range(2, 60), rng.randf_range(-14, 14))
 		root.add_child(b)
 	return root

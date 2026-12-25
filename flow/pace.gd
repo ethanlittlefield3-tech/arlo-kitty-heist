@@ -40,12 +40,16 @@ func _process(dt: float) -> void:
 	for t in s:
 		sum += t
 	var vp := get_viewport().get_viewport_rid()
-	_label.text = "%.0f fps   worst %.1f ms   gpu %.1f   physics %.1f   script %.1f   draws %d   tris %.2f M   awake %d   bodies %d" % [
+	var loose := get_tree().get_nodes_in_group(&"loose")
+	var awake := 0
+	for b in loose:
+		if b is RigidBody3D and not b.sleeping and not b.freeze:
+			awake += 1
+	_label.text = "%.0f fps   worst %.1f ms   gpu %.1f   physics %.1f   script %.1f   draws %d   tris %.2f M   loose %d, moving %d" % [
 		1000.0 * s.size() / maxf(sum, 0.001), s[int(s.size() * 0.99)],
 		RenderingServer.viewport_get_measured_render_time_gpu(vp),
 		Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS) * 1000.0,
 		Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0,
 		Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME),
 		Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME) / 1e6,
-		Performance.get_monitor(Performance.PHYSICS_3D_ACTIVE_OBJECTS),
-		get_tree().get_node_count_in_group(&"loose")]
+		loose.size(), awake]
