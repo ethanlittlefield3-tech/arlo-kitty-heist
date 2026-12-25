@@ -21,7 +21,7 @@ class Buf:
 	var uv2 := PackedVector2Array()
 	var i := PackedInt32Array()
 
-var bufs := {}                      # &"solid" / &"glass" / &"foliage" -> Buf
+var bufs := {}                      # &"solid" / &"glass" / &"foliage" / &"screen" -> Buf
 var b: Buf
 var xf := Transform3D.IDENTITY
 var _stack: Array[Transform3D] = []
@@ -289,13 +289,13 @@ func bar(p0: Vector3, p1: Vector3, w: float, d := -1.0, bevel := 0.0) -> CityMes
 
 func mesh() -> ArrayMesh:
 	var m := ArrayMesh.new(); var all := []
-	for key in [&"solid", &"foliage", &"glass"]:
+	for key in [&"solid", &"foliage", &"screen", &"glass"]:
 		var q: Buf = bufs.get(key)
 		if q == null or q.i.is_empty(): continue
 		var a := []; a.resize(Mesh.ARRAY_MAX)
 		a[Mesh.ARRAY_VERTEX] = q.v; a[Mesh.ARRAY_NORMAL] = q.n; a[Mesh.ARRAY_COLOR] = q.c; a[Mesh.ARRAY_TEX_UV] = q.uv; a[Mesh.ARRAY_TEX_UV2] = q.uv2; a[Mesh.ARRAY_INDEX] = q.i
 		m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a); all.append(a)
-		var mt: Material = CityMats.solid() if key == &"solid" else (CityMats.glass() if key == &"glass" else CityFoliage.mat())
+		var mt: Material = CityMats.solid() if key == &"solid" else (CityMats.glass() if key == &"glass" else (CityScreen.mat() if key == &"screen" else CityFoliage.mat()))
 		m.surface_set_material(m.get_surface_count() - 1, mt)
 	m.set_meta(&"surfaces", all)     # WreckPiece cuts these: reading them back would wait for the graphics card
 	return m

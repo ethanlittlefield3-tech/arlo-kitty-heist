@@ -234,6 +234,11 @@ static func sign_(word: String, l: int, at: Vector3, turn: float, h: float, tint
 		var r := _f.put(l, o.x, o.z, rack(step, h), turn, CityPart.PROP, Color.WHITE, at.y)
 		_f.p.add(letter(word[i], h, tint, glow), Transform3D(b, Vector3(o.x, _f.ys[l] + at.y, o.z)), CityPart.PROP, l, PackedInt32Array([r]))
 
+## A light screen on a roof, on masts of its own.
+static func screen(l: int, at: Vector2, turn: float, w: float) -> void:
+	var foot := put(CityScreen.stand(w), l, at.x, at.y, turn); var b := Basis(Vector3.UP, turn)
+	_f.p.add(CityScreen.piece(w, 0.5), Transform3D(b, Vector3(at.x, _f.ys[l] + w * 0.25 + 1.9, at.y)), CityPart.PROP, l, PackedInt32Array([foot]))
+
 static func _tower(f: CityFrame) -> void:
 	_f = f; var t := CityTower.LV; var y := f.ys[t]
 	sign_("MERIDIAN", t, Vector3(-3.5, 1.9, 5.7), 0.0, 3.4, WHITE)
@@ -249,6 +254,10 @@ static func _tower(f: CityFrame) -> void:
 	f.p.add(cradle(17.0), Transform3D(Basis.IDENTITY, Vector3(-10.5, f.ys[s] + 3.2 - 17.0, 14.0 + 1.75)), CityPart.PROP, 5, PackedInt32Array([arm]))
 	for q in [[13.0, -10.0], [13.0, 2.0]]: put(unit(), s, q[0], q[1], PI / 2)
 	put(tank(), s, 14.6, -4.0)
+	# a light screen over the avenue, on four walls of the third and fourth storey
+	var hold := PackedInt32Array()
+	for l in [3, 4]: for k in [1, 2]: hold.append(f.wall[Vector4i(CityTower.NX - 1, l, k, CityFrame.E)])
+	f.p.add(CityScreen.piece(12.4, 0.95), Transform3D(Basis(Vector3.UP, PI / 2), Vector3(17.5 + 1.95, f.ys[4] + 0.2, 0)), CityPart.PROP, 3, hold, 2)
 
 static func _exchange(f: CityFrame) -> void:
 	_f = f; var t := CityExchange.LV
@@ -283,7 +292,7 @@ static func _halden(f: CityFrame) -> void:
 
 static func _garage(f: CityFrame) -> void:
 	_f = f; var t := CityGarage.LV
-	put(CityStreet.board(1), t, 5.0, -14.6, 0.0); put(CityStreet.board(0), t, 17.6, 1.0, -PI / 2)
+	screen(t, Vector2(5.0, -14.6), 0.0, 9.6); put(CityStreet.board(0), t, 17.6, 1.0, -PI / 2)
 	for q in [[-3.5, 3.0, 0.0], [10.5, 3.0, 0.0]]: put(CityStreet.globe(), t, q[0], q[1], q[2])
 	put(unit(), t, -8.0, -13.6); put(unit(), t, -12.4, -13.6); put(vent(), t, -16.0, -13.6)
 	var w: Variant = f.wall.get(Vector4i(0, 3, CityGarage.NZ - 1, CityFrame.S))
@@ -369,7 +378,7 @@ static func _legs() -> StringName:
 
 static func _shops(f: CityFrame) -> void:
 	_f = f
-	put(CityStreet.board(0), 1, -7.0, 3.6); put(unit(), 1, -10.0, -3.6); put(vent(), 1, -3.0, -4.6)
+	screen(1, Vector2(-7.0, 3.6), 0.0, 9.6); put(unit(), 1, -10.0, -3.6); put(vent(), 1, -3.0, -4.6)
 	put(unit(), 2, -24.0, -3.4); put(duct(), 2, -17.6, -4.6); put(vent(), 2, -19.0, 2.0)
 	put(tank(), 3, 17.6, -3.2, 0.5); put(unit(), 3, 10.6, 2.4); put(dish(), 3, 9.2, -3.4, 0.8); put(unit(), 2, 24.4, 2.6); put(vent(), 2, 25.0, -3.6)
 	for q in [[5, 1, 1, CityFrame.W, true], [5, 2, 1, CityFrame.W, false]]: f.p.add(ledge(4.6, q[4]), f.side_xf(q[0], q[1], q[2], q[3], 0.24), CityPart.STAIR, q[1], PackedInt32Array([f.wall[Vector4i(q[0], q[1], q[2], q[3])]]))
