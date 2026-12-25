@@ -32,6 +32,7 @@ func run() -> void:
 	await _on_a_block()
 	await _tangle()
 	await _resonator()
+	await _current()
 	await _dart_and_spike()
 	await _plate()
 	await _trawl()
@@ -243,6 +244,33 @@ func _resonator() -> void:
 	check(dead_at > 90, "A resonator on one kite shakes it to pieces (after %.1f s)" % (dead_at / 60.0))
 	check(k.kites[2].hp < k.kites[0].hp / 1.5 and k.kites[4].hp < k.kites[6].hp, "The cable carries the note on to the others, weaker from kite to kite (%d %d %d | %d %d %d)" % [k.kites[0].hp, k.kites[1].hp, k.kites[2].hp, k.kites[4].hp, k.kites[5].hp, k.kites[6].hp])
 	check(k.living().size() >= 4, "One fork alone does not kill the swarm (%d of 7 left)" % k.living().size())
+	await done()
+
+
+func _current() -> void:
+	await fly(Vector3(0, 12, -16))
+	Elements.shock(k, 30.0, exo)
+	var lost: Array[float] = []
+	for q in k.kites:
+		lost.append(q.max_hp - q.hp)
+	check(is_equal_approx(lost[0], 30.0) and is_equal_approx(lost[1], 15.0) and is_equal_approx(lost[2], 7.5) and lost[6] > 0.0, "A current that gets into one runs on down the cable, half as strong with every kite (%s)" % [lost.map(func(p: float) -> String: return "%.1f" % p)])
+	check(k.mode == Kites.Doing.SOAR and k.can_act(), "And the swarm still has its wits about it")
+	await done()
+	# Swung into the force field round the block.
+	await fly(Vector3(0, 12, -16))
+	var q: Kites.Kite = k.kites[6]
+	var f := post(q.global_position + Vector3(0, 0, 7), Vector3(60, 30, 1))
+	f.collision_layer = Layers.FIELD
+	f.add_to_group(&"field")
+	k.hooked(q, exo, &"grapple")
+	k.hauled(true)
+	for i in 90:
+		if not q.alive:
+			break
+		q.push((Vector3.BACK * 10.0 - q.linear_velocity) * q.mass)
+		await ticks(1)
+	check(not q.alive, "A kite swung into the force field burns out at once, also at 10 m/s")
+	check(k.kites[5].hp < k.kites[5].max_hp * 0.4 and k.kites[2].hp > k.kites[2].max_hp * 0.6, "Its neighbour gets a good share of that, the far end little (%d and %d left)" % [maxf(k.kites[5].hp, 0.0), k.kites[2].hp])
 	await done()
 
 

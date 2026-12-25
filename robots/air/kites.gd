@@ -143,7 +143,9 @@ var _way_time := 0.0
 var _round := 1.0
 var _swung := 0.0
 var _tied := 0.0
+## A note, a current or a spark is on its way along the cable: it does not start another one.
 var _sings := false
+var _felt: Kite
 var _tangle_wait := 0.0
 var _tangle_time := 0.0
 var _clock := 0.0
@@ -189,7 +191,26 @@ func _init() -> void:
 # --- making them -----------------------------------------------------------------------------
 
 
+func _ready() -> void:
+	super()
+	# How it deals with what is done to it (robots/react): it flies, and it has no hands. A fork, a
+	# spike or a cable stays on. What the chain does about that is its own business (`_strain`).
+	react.walks = false
+	react.smash = 0.0
+	react.arms = 0.0
+	react.patience = INF
+	react.stumbles = false
+	react.fireproof = true
+	react.top_speed = CRUISE
+	# As big as one kite, however long the chain is just now.
+	react._half = Vector3(1.2, 0.35, 0.95) * LEADER
+	react._mid = Vector3.ZERO
+	react._size = react._half.length()
+
+
 func _build() -> void:
+	# Before anybody else hears of it: which kite it is that touched something.
+	touched.connect(func(p: RobotPart, _other: Node3D, _j: float, _at: Vector3, _v: float) -> void: _felt = p as Kite)
 	for i in COUNT:
 		_add_kite(i)
 
@@ -1370,6 +1391,7 @@ func _jolt_back() -> void:
 ## hurting itself (`Wreck`).
 func _part_hit(part_: RobotPart, other: Node3D, impulse: float, at: Vector3, speed: float) -> void:
 	var k := part_ as Kite
+	_felt = null
 	if k == null or not k.alive or k.freeze or other.is_in_group(&"player"):
 		return
 	if speed > 3.0:
@@ -1410,13 +1432,15 @@ func _part_hurt(part_: RobotPart, hit: Hit) -> float:
 		# Driven into what it sits in: from now on it is a peg, and the others hang on it.
 		k.pinned = true
 		Fx.play(&"kite_snag", hit.at, 1.4, -hit.dir)
-	if hit.kind == Hit.SHAKE and hit.amount > 12.0 and not _sings:
-		# The burst of a Resonator runs on along the cable.
+	if (hit.kind == Hit.SHAKE or hit.kind == Hit.SHOCK) and hit.amount > 12.0 and not _sings:
+		# The burst of a Resonator runs on along the cable, and so does a current from outside.
 		_sings = true
 		for o: Kite in _live.duplicate():
 			if o != k and o.alive and _joined(o, k):
 				var share := pow(0.5, absi(o.place - k.place))
-				_part_hurt(o, Hit.make(Hit.SHAKE, hit.amount * share, o.global_position, hit.dir, hit.by, null, 0.0, hit.stun * share))
+				if hit.kind == Hit.SHOCK:
+					Fx.play(&"kite_zap", o.global_position, share)
+				_part_hurt(o, Hit.make(hit.kind, hit.amount * share, o.global_position, hit.dir, hit.by, null, 0.0, hit.stun * share))
 		_sings = false
 		if dead or not k.alive:
 			return hit.amount
@@ -1462,9 +1486,21 @@ func _joined(a: Kite, b: Kite) -> bool:
 	return true
 
 
-## A hit of its own making: a spark, a jolt.
+## A hit of its own making: a spark, a jolt. It stays with the one it is meant for.
 func _zap(k: Kite, points: float, by: Node, kind := Hit.SHOCK) -> void:
+	var was := _sings
+	_sings = true
 	_part_hurt(k, Hit.make(kind, points, k.global_position, Vector3.ZERO, by))
+	_sings = was
+
+
+## What hits no kite in particular hits the nearest one. A current from the force field goes in at
+## the one that touched it.
+func take_hit(hit: Hit) -> float:
+	if hit.kind == Hit.SHOCK and is_instance_valid(_felt) and _felt.alive:
+		hit.at = _felt.global_position
+		return _felt.take_hit(hit)
+	return super(hit)
 
 
 ## It goes dark and hangs on the cable; a spark runs to its neighbours.
