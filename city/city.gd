@@ -44,6 +44,7 @@ func _ready() -> void:
 		BigThings.cars(CityPlans.cars(), cars)
 		CityThings.place(self)
 		train = BigThings.train(CityPlans.rail(), self)
+	if ResourceLoader.exists("res://city/inside/inside.gd"): add_child(load("res://city/inside/inside.gd").new())      # CityInside: furniture, lamps, signs in the rooms
 	print("City up in %d ms, %d pieces, %d parts" % [Time.get_ticks_msec() - t0, CityKit.all().size(), CityPlans.all().reduce(func(a: int, p: CityPlan) -> int: return a + p.parts.size(), 0)])
 
 func _stand(plan: CityPlan) -> Node3D:
