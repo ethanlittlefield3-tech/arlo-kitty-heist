@@ -36,15 +36,27 @@ var _k2 := 100.0
 var _wide := 10.0
 var _tall := 10.0
 var _stop := INF
+var planned := false
+var _m := Transform3D.IDENTITY  # from rest space to where it stands
+var _parts := PackedInt32Array()
 var _along := PackedFloat32Array()
 var _up := PackedFloat32Array()
-var _order := PackedInt32Array()
+var _keys := PackedInt64Array() # which part meets the ground at what angle, in that order
 var _next := 0
+var _i := 0
+var _pass := 0
+var _hi := -INF
+var _bottom := INF
+var _top := -INF
+var _s0 := INF
+var _s1 := -INF
+var _mid := Vector3.ZERO
+var _kg := 0.0
 var _storey := 4.6
 var _booms := 0
 var _t := 0.0
 var _eat := PackedInt32Array()
-var _breaking := -1
+var _piece: NewBlock            # the storeys that break off next
 var _bounds := AABB()           # in rest space
 var _side := Vector3.RIGHT
 var _half_side := 5.0
@@ -53,83 +65,91 @@ var _lo := 0.0
 
 ## Takes over the loose block `a_d`. `hinge`: the columns on the far side that still hold it.
 static func start(a_d: Debris, a_way: Vector3, a_ground: float, hinge: PackedInt32Array) -> Topple:
-	var t := Topple.new()
-	t._begin(a_d, a_way, a_ground, hinge)
+	var t := of(a_d.house, a_d.parts, a_d.at_rest(), a_way)
+	while not t.planned:
+		t.go_on(1 << 20)
+	t.begin(a_d, a_ground, hinge)
 	return t
 
-func _begin(a_d: Debris, a_way: Vector3, a_ground: float, hinge: PackedInt32Array) -> void:
+## What it has to know of the parts before they go over: that can be found out ahead, while they
+## still stand (`go_on` until it is `planned`). `m`: from the building as built to where it stands.
+static func of(a_h: Breakable, parts: PackedInt32Array, m: Transform3D, a_way: Vector3) -> Topple:
+	var t := Topple.new()
+	t.h = a_h
+	t.way = a_way
+	t.axis = Vector3.UP.cross(a_way).normalized()
+	t._side = a_way.cross(Vector3.UP).normalized()
+	t._way0 = (m.basis.inverse() * a_way).normalized()
+	t._m = m
+	t._parts = parts.duplicate()             # the block's own list gets shorter as it breaks
+	t._lo = INF
+	t._along.resize(parts.size())
+	t._up.resize(parts.size())
+	t._keys.resize(parts.size())
+	return t
+
+## Goes through up to `n` more parts.
+func go_on(n: int) -> void:
+	var stop := mini(_i + n, _parts.size())
+	if _pass == 0:
+		for i in range(_i, stop):
+			var p := _parts[i]
+			var bx := h.box[p]
+			var c := _m * h.middle[p]
+			_mid += c * h.kg[p]
+			_kg += h.kg[p]
+			_bounds = bx if i == 0 else _bounds.merge(bx)
+			var a := c.dot(way)
+			_along[i] = a
+			_up[i] = c.y
+			var r := h.role[p]
+			if r == Breakable.SLAB or r == Breakable.COLUMN or r == Breakable.CORE:
+				_lo = minf(_lo, a)
+				_hi = maxf(_hi, a)
+				var b := c.dot(_side)
+				_s0 = minf(_s0, b)
+				_s1 = maxf(_s1, b)
+				_bottom = minf(_bottom, c.y - bx.size.y * 0.5)
+				_top = maxf(_top, c.y)
+	else:
+		for i in range(_i, stop):
+			_along[i] -= _lo
+			_up[i] -= _bottom
+			_keys[i] = (int(atan2(_up[i], maxf(_along[i], 0.05)) * 1e5 + 4e5) << 20) | i
+	_i = stop
+	if _i < _parts.size():
+		return
+	_i = 0
+	_pass += 1
+	if _pass == 1 and _lo == INF:
+		# Nothing in it that carries.
+		_lo = 0.0; _hi = 3.0; _s0 = -2.0; _s1 = 2.0
+		_bottom = (_m * _bounds).position.y
+		_top = _bottom + 3.0
+	if _pass == 2:
+		_keys.sort()
+		planned = true
+
+func begin(a_d: Debris, a_ground: float, hinge: PackedInt32Array) -> void:
 	d = a_d
-	h = d.house
-	way = a_way
-	axis = Vector3.UP.cross(way).normalized()
 	ground = a_ground
 	_hinge = hinge
 	_hinge_until = 2.2
 	_storey = float(h.plan.get(&"storey_h")) if h.plan.get(&"storey_h") else 4.6
-	var m := d.at_rest()
 	_start = d.global_transform
-	var lo := INF
-	var hi := -INF
-	var bottom := INF
-	var top := -INF
-	var mid := Vector3.ZERO
-	var kg := 0.0
-	_side = way.cross(Vector3.UP).normalized()
-	var s0 := INF
-	var s1 := -INF
-	var first := true
-	for p in d.parts:
-		var c := m * h.middle[p]
-		mid += c * h.kg[p]
-		kg += h.kg[p]
-		_bounds = h.box[p] if first else _bounds.merge(h.box[p])
-		first = false
-		if h.role[p] == Breakable.SLAB or h.role[p] == Breakable.COLUMN or h.role[p] == Breakable.CORE:
-			var a := c.dot(way)
-			lo = minf(lo, a)
-			hi = maxf(hi, a)
-			s0 = minf(s0, c.dot(_side))
-			s1 = maxf(s1, c.dot(_side))
-			bottom = minf(bottom, c.y - h.box[p].size.y * 0.5)
-			top = maxf(top, c.y)
-	_way0 = (m.basis.inverse() * way).normalized()
-	_lo = lo - m.origin.dot(way)
-	mid /= maxf(kg, 1.0)
-	_half_side = (s1 - s0) * 0.5 + 2.0
-	_foot = way * lo + _side * (s0 + s1) * 0.5
-	_foot.y = bottom
-	_gap = maxf(bottom - ground, 0.0)
-	_wide = maxf(hi - lo, 3.0)
-	_tall = maxf(top - bottom, 3.0)
-	_arm = maxf(mid.dot(way) - lo, 1.0)
-	_rise = mid.y - bottom
+	_mid /= maxf(_kg, 1.0)
+	_half_side = (_s1 - _s0) * 0.5 + 2.0
+	_foot = way * _lo + _side * (_s0 + _s1) * 0.5
+	_foot.y = _bottom
+	_gap = maxf(_bottom - ground, 0.0)
+	_wide = maxf(_hi - _lo, 3.0)
+	_tall = maxf(_top - _bottom, 3.0)
+	_arm = maxf(_mid.dot(way) - _lo, 1.0)
+	_rise = _mid.y - _bottom
 	_k2 = (_wide * _wide + _tall * _tall) / 3.0
 	if _tall < _wide * 1.15:
 		_stop = clampf(atan2(_tall, _wide) * 0.62, 0.14, 0.4)
-	# Which part meets the ground at what angle.
-	var n := d.parts.size()
-	var when := PackedFloat32Array()
-	when.resize(n)
-	_along.resize(n)
-	_up.resize(n)
-	var idx: Array[int] = []
-	for i in n:
-		var c := m * h.middle[d.parts[i]]
-		_along[i] = c.dot(way) - lo
-		_up[i] = c.y - bottom
-		when[i] = atan2(_up[i], maxf(_along[i], 0.05))
-		idx.append(i)
-	idx.sort_custom(func(x: int, z: int) -> bool: return when[x] < when[z])
-	var parts := d.parts
-	_order.resize(n)
-	var along2 := PackedFloat32Array(); along2.resize(n)
-	var up2 := PackedFloat32Array(); up2.resize(n)
-	for i in n:
-		_order[i] = parts[idx[i]]
-		along2[i] = _along[idx[i]]
-		up2[i] = _up[idx[i]]
-	_along = along2
-	_up = up2
+	_lo -= _m.origin.dot(way)
 	d.freeze_mode = RigidBody3D.FREEZE_MODE_KINEMATIC
 	d.freeze = true
 	d.collision_mask = 0            # Its own rubble gets out from under it.
@@ -181,10 +201,11 @@ func tick(dt: float) -> void:
 	var c := cos(theta)
 	var s := sin(theta)
 	var floor_y := ground - foot.y + 0.35
-	while _next < _order.size() and _eat.size() < 60:
-		if _up[_next] * c - _along[_next] * s > floor_y:
+	while _next < _keys.size() and _eat.size() < 60:
+		var i := _keys[_next] & 0xFFFFF
+		if _up[i] * c - _along[i] * s > floor_y:
 			break
-		var p := _order[_next]
+		var p := _parts[i]
 		_next += 1
 		if h.state[p] == Breakable.LOOSE and h.slot[p] == d.slot:
 			_eat.append(p)
@@ -202,13 +223,13 @@ func tick(dt: float) -> void:
 			return
 	if beat % 4 == 0:
 		_what_is_in_the_way()
-	if _breaking >= 0 or (_stop == INF and theta > BREAK_AT):
+	if _piece or (_stop == INF and theta > BREAK_AT):
 		_break_up()
 	elif _stop < INF and (theta >= _stop * 0.97 or (theta > _stop * 0.8 and omega < 0.02)):
 		_settle()
 	elif _t > MOST_SECS:
 		# Wedged between things that hold: the physics takes over.
-		_clear_ground()
+		_clear_ground(d.parts, d.bits)
 		if d.house:
 			_free()
 
@@ -235,22 +256,18 @@ func _boom(at: Vector3, speed: float) -> void:
 				break
 
 ## Before a piece is let go: nothing of it may stick in the ground, or the physics would throw it out.
-func _clear_ground() -> void:
+func _clear_ground(parts: PackedInt32Array, bits: PackedInt32Array) -> void:
 	var m := d.at_rest()
-	var up := Vector3(absf(m.basis.x.y), absf(m.basis.y.y), absf(m.basis.z.y))
-	var have := {}
-	for p in _eat:
-		have[p] = true
-	for p in d.parts:
-		if have.has(p):
-			continue
-		var bx := h.box[p]
-		if (m * bx.get_center()).y - up.dot(bx.size) * 0.5 < ground - 0.45:
+	var row := Vector3(m.basis.x.y, m.basis.y.y, m.basis.z.y)
+	var up := row.abs() * 0.5
+	var least := ground - 0.45 - m.origin.y
+	for p in parts:
+		if row.dot(h.middle[p]) - up.dot(h.box[p].size) < least:
 			_eat.append(p)
 	var under := PackedInt32Array()
-	for e in d.bits:
+	for e in bits:
 		var bx := h._chunk_box(e >> 6, e & 63)
-		if (m * bx.get_center()).y - up.dot(bx.size) * 0.5 < ground - 0.45:
+		if row.dot(bx.get_center()) - up.dot(bx.size) < least and h.state[e >> 6] == Breakable.CUT and (h.bits[e >> 6] as Breakable.Bits).where[e & 63] == d.slot:
 			under.append(e)
 	if not under.is_empty():
 		h._take_out(d, PackedInt32Array(), under)
@@ -366,44 +383,59 @@ func _hurt(b: Node3D, inv: Transform3D) -> void:
 	hit.radius = 3.0
 	Hit.deal(b, hit)
 
-## A tall block lets go of its top storeys first, three at a time, each with the speed it has.
+## A tall block lets go of its top storeys first, three at a time, each with the speed it has. Each
+## of them is made ready while the block goes on falling.
 func _break_up() -> void:
-	if _breaking < 0:
-		_breaking = Engine.get_physics_frames()
-	if (Engine.get_physics_frames() - _breaking) % 5 != 0:
-		return
-	_clear_ground()
-	if d.house == null:
-		done = true
+	if _piece and _piece.d:
 		return
 	var lo := 9999
 	var hi := -9999
 	for p in d.parts:
-		lo = mini(lo, h.level[p])
-		hi = maxi(hi, h.level[p])
-	if hi - lo < PIECE + 1:
+		var l := h.level[p]
+		if l < lo: lo = l
+		if l > hi: hi = l
+	if hi - lo >= PIECE + 1:
+		_from = hi - PIECE + 1
+		var whole := PackedInt32Array()
+		var loose := PackedInt32Array()
+		for p in d.parts:
+			if h.level[p] >= _from:
+				whole.append(p)
+		for e in d.bits:
+			if h.level[e >> 6] >= _from:
+				loose.append(e)
+		_piece = NewBlock.of(h, whole, loose, PackedInt32Array(), d)
+		if _piece:
+			_piece.then = _breaks_off
+			_piece.at = Engine.get_physics_frames() + 5
+			return
+	_clear_ground(d.parts, d.bits)
+	if d.house == null:
+		done = true
+	else:
 		_free()
+
+var _from := 0
+
+func _breaks_off(b: NewBlock) -> void:
+	_piece = null
+	_clear_ground(b.whole, b.loose)
+	if d.house == null:
+		done = true
 		return
-	var from := hi - PIECE + 1
-	var whole := PackedInt32Array()
-	var loose := PackedInt32Array()
-	for p in d.parts:
-		if h.level[p] >= from:
-			whole.append(p)
-	for e in d.bits:
-		if h.level[e >> 6] >= from:
-			loose.append(e)
-	var m := d.at_rest()
-	var c := m * h._middle(whole, loose)
+	var c := d.at_rest() * b.middle
 	var lost := d.take_lost()
 	var sure := d.sure
-	h._take_out(d, whole, loose)
-	var o := Wreck.loosen(h, whole, loose, m, speed_at(c) * 0.96, axis * omega * randf_range(0.85, 1.25) + _side * randf_range(-0.08, 0.08))
-	h._halved(d, o, from, lost, sure)
-	if o:
-		o.set_meta(&"by", Wreck._who(d)) if Wreck._who(d) else null
+	var o := b.let_go(speed_at(c) * 0.96, axis * omega * randf_range(0.85, 1.25) + _side * randf_range(-0.08, 0.08))
+	h._halved(d, o, _from, lost, sure)
+	if o and Wreck._who(d):
+		o.set_meta(&"by", Wreck._who(d))
 	Fx.play(&"building_groan", c, 4.0)
-	Wreck.reweigh(d)
+	if d.count() == 0:
+		Wreck.retire(d)
+		done = true
+	else:
+		Wreck.reweigh(d)
 
 ## What is left becomes a free block.
 func _free() -> void:
@@ -420,7 +452,7 @@ func _free() -> void:
 ## A low block stays as it lies: a slope of floors. It is not simulated any more, so it never twitches.
 func _settle() -> void:
 	done = true
-	_clear_ground()
+	_clear_ground(d.parts, d.bits)
 	if d.house == null:
 		return
 	if d.parts.is_empty():

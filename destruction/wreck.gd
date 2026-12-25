@@ -6,6 +6,7 @@ extends Node
 signal cracked(at: Vector3, body: Node, hp01: float)
 signal broke(at: Vector3, role: int, stuff: StringName, size: float, body: Node)
 signal strained(building: Node, at: Vector3, ratio: float)
+signal giving_way(building: Node, at: Vector3, kg: float)   ## A storey can hold no more: what is above it goes in a moment, 4 to 16 ticks from now.
 signal let_go(building: Node, at: Vector3, kg: float)
 signal landed(at: Vector3, kg: float, speed: float)
 signal building_down(building: Node)
@@ -27,6 +28,7 @@ var live: Array[Debris] = []
 var moving: Array[Debris] = []           ## Those of them that are awake.
 var bedded: Array[Debris] = []           ## Heavy blocks that lie still: not simulated.
 var others: Array[RigidBody3D] = []      ## Taken in with `adopt`.
+var making: Array[NewBlock] = []         ## Blocks in the making: their parts are still in their place.
 var quality := 1:              ## 0 low, 1 medium, 2 high: how many pieces fly.
 	set(q):
 		quality = clampi(q, 0, 2)
@@ -494,6 +496,59 @@ func _grow_pool(n: int) -> void:
 		d.add_to_group(&"loose")
 		_pool.append(d)
 
+## A loose body from the pool with a row in the table, and nothing in it yet. Null when there is no
+## row left. It belongs to nobody until `launch`.
+func new_body() -> Debris:
+	var s := take_slot()
+	if s < 0:
+		return null
+	if _pool.is_empty():
+		_grow_pool(8)
+	var d: Debris = _pool.pop_back()
+	d.slot = s
+	d.el.clear()
+	d.shape_no.clear()
+	d.fading = false
+	d.quiet = 0.0
+	d.struck = 0.0
+	d.torn = 0.0
+	d.sure = false
+	d.lost = PackedInt32Array()
+	d.hang = null
+	d.topple = null
+	d.settled = false
+	PhysicsServer3D.body_clear_shapes(d.get_rid())
+	return d
+
+## It was not needed after all.
+func put_back(d: Debris) -> void:
+	_free_slots.append(d.slot)
+	d.house = null
+	if d.get_parent():
+		d.get_parent().remove_child(d)
+	d.freeze = true
+	_pool.append(d)
+
+## The solid side of one whole part. `to`: from the building as built to the body.
+func add_part(d: Debris, h: Breakable, p: int, to: Transform3D) -> void:
+	var k := h.kind[p]
+	var t := to * h.rest[p]
+	var fit := h.fit_loose(p)
+	for i in k.box_rid.size():
+		d.add(k.box_rid[i], t * k.box_xf[i] * fit, p * 64)
+
+## And of one chunk (part * 64 + chunk), with its place in the picture.
+func add_chunk(d: Debris, h: Breakable, e: int, to: Transform3D) -> void:
+	var p := e >> 6
+	var c := e & 63
+	var k := h.kind[p]
+	var bt: Breakable.Bits = h.bits[p]
+	set_chunk(bt.base + c, d.slot, 0.0, minf(bt.hurt[c] / (k.hp * Breakable.CHUNK_HP), 1.0) * 0.5, 0.0)
+	d.add(k.hull_rid[c], to * h.rest[p], e + 1)
+
+## In a block of more parts than this only what carries is solid.
+const BLOCK := 220
+
 ## Makes a loose body of whole parts and single chunks. `m` is where the thing they came from is
 ## now (rest space to world). Null when there is no room: then they are dust.
 func loosen(h: Breakable, whole: PackedInt32Array, bits: PackedInt32Array, m: Transform3D, v: Vector3, w: Vector3, must := false) -> Debris:
@@ -507,111 +562,93 @@ func loosen(h: Breakable, whole: PackedInt32Array, bits: PackedInt32Array, m: Tr
 			for p in whole:
 				h._vanish(p, _made < 40)
 			return null
-	var s := take_slot()
-	if s < 0:
+	var d := new_body()
+	if d == null:
 		_to_dust(h, bits, m)
 		for p in whole:
 			h._vanish(p, true)
 		return null
-	if _pool.is_empty():
-		_grow_pool(8)
-	var d: Debris = _pool.pop_back()
-	d.house = h
-	d.slot = s
+	var s := d.slot
 	d.parts = whole
 	d.bits = bits
-	d.el.clear()
-	d.shape_no.clear()
-	d.fading = false
-	d.born = now
-	d.quiet = 0.0
-	d.struck = 0.0
-	d.torn = 0.0
-	d.sure = false
-	d.lost = PackedInt32Array()
-	d.hang = null
-	d.topple = null
-	d.settled = false
 	var mid: Vector3 = h._middle(whole, bits)
 	var kg := 0.0
 	var box := AABB(mid, Vector3.ZERO)
-	var rid := d.get_rid()
-	PhysicsServer3D.body_clear_shapes(rid)
 	var to := Transform3D(Basis.IDENTITY, -mid)
-	d.rest_inv = to
-	var big := whole.size() > 220
-	var mine := {}
+	var big := whole.size() > BLOCK
 	for p in whole:
-		mine[p] = true
-	for p in whole:
-		var k := h.kind[p]
-		kg += h.kg[p]
-		box = box.merge(h.box[p])
 		h.state[p] = Breakable.LOOSE
 		h.slot[p] = s
+	for p in whole:
+		kg += h.kg[p]
+		box = box.merge(h.box[p])
 		h._show(p, s, 0)
-		if h.role[p] == Breakable.TRIM or (big and not h._structural(p)):
-			continue
-		var fit := h.fit_loose(p, mine)
-		for i in k.box_rid.size():
-			d.add(k.box_rid[i], to * h.rest[p] * k.box_xf[i] * fit, p * 64)
+		if h.role[p] != Breakable.TRIM and (not big or h._structural(p)):
+			add_part(d, h, p, to)
 	for e in bits:
 		var p := e >> 6
-		var c := e & 63
-		var k := h.kind[p]
-		kg += h.kg[p] * k.share[c]
-		box = box.merge(h._chunk_box(p, c))
+		kg += h.kg[p] * h.kind[p].share[e & 63]
+		box = box.merge(h._chunk_box(p, e & 63))
 		var bt: Breakable.Bits = h.bits[p]
-		bt.where[c] = s
-		bt.last_slot[c] = s
-		set_chunk(bt.base + c, s, 0.0, minf(bt.hurt[c] / (k.hp * Breakable.CHUNK_HP), 1.0) * 0.5, 0.0)
-		d.add(k.hull_rid[c], to * h.rest[p], e + 1)
+		bt.where[e & 63] = s
+		bt.last_slot[e & 63] = s
+		add_chunk(d, h, e, to)
 	if d.el.is_empty():
 		# Nothing solid in it (trim only).
 		for p in whole:
 			h._vanish(p, true)
-		_free_slots.append(s)
-		d.house = null
-		_pool.append(d)
+		put_back(d)
 		return null
+	launch(d, h, m, mid, kg, box, v, w)
+	return d
+
+## A body that has all its shapes becomes a loose thing: from now on it moves, hits and is hit.
+## `mid` and `box` in rest space, `m` from there to the world. `held`: somebody else moves it.
+func launch(d: Debris, h: Breakable, m: Transform3D, mid: Vector3, kg: float, box: AABB, v: Vector3, w: Vector3, held := false) -> void:
+	d.house = h
+	d.born = now
+	d.rest_inv = Transform3D(Basis.IDENTITY, -mid)
 	d.reach = box.size.length() * 0.5
 	d.far = (box.end - mid).max(mid - box.position).length()
 	d.kg = kg
 	d.mass = clampf(kg, 5.0, 4.0e5)
 	d.max_contacts_reported = 96 if kg > HEAVY else (16 if d.count() > 6 else 4)
 	d.physics_material_override = null
-	d.set_meta(&"surface", h.kind[whole[0] if not whole.is_empty() else bits[0] >> 6].surface)
+	d.set_meta(&"surface", h.kind[d.parts[0] if not d.parts.is_empty() else d.bits[0] >> 6].surface)
 	if d.has_meta(&"by"):
 		d.remove_meta(&"by")
 	d.collision_layer = Layers.LOOSE
 	# A big block is not held up by whoever is under it.
 	d.collision_mask = Layers.LOOSE_MASK if kg < HEAVY else Layers.WORLD | Layers.LOOSE
-	d.freeze = false
+	if not held:
+		d.freeze = false
 	d.can_sleep = true
 	d.gravity_scale = 1.0
 	var t := m * Transform3D(Basis.IDENTITY, mid)
-	d.transform = t
-	Game.home().add_child(d)
+	if not d.is_inside_tree():
+		d.transform = t
+		Game.home().add_child(d)
 	d.global_transform = t
 	d.reset_physics_interpolation()
-	d.linear_velocity = v
-	d.angular_velocity = w
+	if not held:
+		d.linear_velocity = v
+		d.angular_velocity = w
 	d.last_v = v
 	d.last_w = w
 	d.sleeping = false
-	_by_slot[s] = d
+	_by_slot[d.slot] = d
 	live.append(d)
 	moving.append(d)
 	_to_meet.append(d)
 	d.in_moving = true
-	_put(s, t * d.rest_inv)
+	_put(d.slot, t * d.rest_inv)
 	if v.length_squared() > FLYING * FLYING:
 		h.meet(d, reach_of(d), true)
-	return d
 
 ## A building goes with its scene: so does all that came off it.
 func forget(h: Breakable) -> void:
 	houses.erase(h)
+	h.stop_falls(true)
 	for d: Debris in live.duplicate():
 		if d.house == h:
 			lost(d)
@@ -629,6 +666,7 @@ func forget(h: Breakable) -> void:
 
 ## A loose body left the scene by itself (the arena was thrown away).
 func lost(d: Debris) -> void:
+	_nothing_from(d, true)
 	d.fading = true
 	live.erase(d)
 	moving.erase(d)
@@ -639,6 +677,12 @@ func lost(d: Debris) -> void:
 	_free_slots.append(d.slot)
 	d.house = null
 	d.gone.emit()
+
+## What was about to break off it does not any more.
+func _nothing_from(d: Debris, gone: bool) -> void:
+	for i in range(making.size() - 1, -1, -1):
+		if making[i].from == d:
+			making[i].cancel(gone)
 
 func _to_dust(h: Breakable, bits: PackedInt32Array, _m: Transform3D) -> void:
 	for e in bits:
@@ -677,6 +721,7 @@ var _shy: Array[Array] = []
 func retire(d: Debris) -> void:
 	if d.fading or d.house == null:
 		return
+	_nothing_from(d, false)
 	d.fading = true
 	d.topple = null
 	d.gone.emit()
@@ -721,6 +766,12 @@ func _physics_process(dt: float) -> void:
 	for b: Breakable in houses.duplicate():
 		b.tick(dt)
 	took("houses", from)
+	if not making.is_empty():
+		from = Time.get_ticks_usec()
+		for b: NewBlock in making.duplicate():
+			if b.then.is_valid() and b.d:
+				b.work()
+		took("blocks in the making", from)
 	from = Time.get_ticks_usec()
 	_blows(dt)
 	_tell()
@@ -743,6 +794,10 @@ var _heard: Array[Array] = []
 ## Is there still time in this tick for something that nobody misses if it comes later, or never?
 func may() -> bool:
 	return Time.get_ticks_usec() - _t0 < SPARE
+
+## The moment when this share of that time is used up (Time.get_ticks_usec).
+func until(share: float) -> int:
+	return _t0 + int(SPARE * share)
 
 ## The hardest landings of this tick: thirty of them at once are one noise and one cloud.
 func _tell() -> void:
@@ -1246,6 +1301,8 @@ func _process(_dt: float) -> void:
 	for h in houses:
 		if h.frame and is_instance_valid(h.frame):
 			_put(h.home_slot, h.frame.get_global_transform_interpolated() * h.frame_inv)
+	for b in making:
+		_put(b.d.slot, b.seen_at())
 	_table[12] = now + dt_since_tick()
 	_table_img.set_data(768, SLOTS >> 8, false, Image.FORMAT_RGBAF, _table.to_byte_array())
 	_table_tex.update(_table_img)
