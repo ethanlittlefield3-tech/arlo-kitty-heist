@@ -19,6 +19,7 @@ var _grid := AStarGrid2D.new()
 var _n := HALF * 2 + 1
 var _next := 0
 var _redo: Array[Vector2i] = []
+var _shunned := {}             # places somebody got stuck at, and until when they are gone round
 var _box := BoxShape3D.new()
 var _ask := PhysicsShapeQueryParameters3D.new()
 
@@ -52,6 +53,10 @@ func _ready() -> void:
 
 
 func _physics_process(_dt: float) -> void:
+	if ready_ and Engine.get_physics_frames() % 60 == 0:
+		if Engine.get_physics_frames() % 180 == 0:
+			_mind_fuel()
+		_forgive()
 	if ready_ and _redo.is_empty():
 		return
 	var world := (get_parent() as Node3D).get_world_3d()
@@ -113,7 +118,23 @@ func _cost(c: Vector2i) -> void:
 			if absi(x) > HALF or absi(y) > HALF or state[_i(Vector2i(x, y))] == SHUT:
 				beside = true
 	state[i] = NEAR if beside else OPEN
-	_grid.set_point_weight_scale(c, 5.0 if beside else 1.0)
+	_grid.set_point_weight_scale(c, 25.0 if _shunned.has(c) else 5.0 if beside else 1.0)
+
+
+func _forgive() -> void:
+	var now := Time.get_ticks_msec()
+	for c: Vector2i in _shunned.keys():
+		if _shunned[c] < now:
+			_shunned.erase(c)
+			_cost(c)
+
+
+## No driver goes over a drum of fuel when there is room beside it.
+func _mind_fuel() -> void:
+	for b in Wreck.others:
+		var t := b as CityThing
+		if t and t.bang > 0.0 and t.is_inside_tree():
+			shun(t.global_position, 4.0)
 
 
 # ------------------------------------------------------------ to ask
@@ -128,6 +149,18 @@ func changed(area: AABB) -> void:
 	for y in range(a.y, b.y + 1):
 		for x in range(a.x, b.x + 1):
 			_redo.append(Vector2i(x, y))
+
+
+## Somebody got stuck there on something this map does not know: for a while there is a better way.
+func shun(at: Vector3, seconds := 12.0) -> void:
+	if not ready_:
+		return
+	var c := cell(at)
+	for y in range(c.y - 1, c.y + 2):
+		for x in range(c.x - 1, c.x + 2):
+			if absi(x) <= HALF and absi(y) <= HALF:
+				_shunned[Vector2i(x, y)] = Time.get_ticks_msec() + int(seconds * 1000.0)
+				_cost(Vector2i(x, y))
 
 
 ## The way between two places, as points on the street. One point when nobody knows the block yet.
@@ -160,8 +193,9 @@ func clear(a: Vector3, b: Vector3, tight := false) -> bool:
 	var d := Vector3(b.x - a.x, 0, b.z - a.z)
 	var n := ceili(d.length() / (CELL * 0.6))
 	for i in range(1, n + 1):
-		var s := state[_i(cell(a + d * (float(i) / n)))]
-		if s == SHUT or (s == NEAR and not tight and i < n):
+		var c := cell(a + d * (float(i) / n))
+		var s := state[_i(c)]
+		if s == SHUT or (s == NEAR and not tight and i < n) or _shunned.has(c):
 			return false
 	return true
 

@@ -5,16 +5,25 @@ class_name CityShade extends MultiMeshInstance3D
 ## A cube carries the same four numbers as its piece (moving.gdshaderinc): it falls with the piece,
 ## and it is gone when the piece is cut up or hidden.
 
+## Windows and railings are a second call: one sheet each, their bars cut out in bars.gdshader.
+
 static var _cube: ArrayMesh
+static var _sheet: ArrayMesh
 static var _bodies := {}
 
 var _first := PackedInt32Array()          # part -> its first cube; the next part's first is the end
 var _buf := PackedFloat32Array()          # what the card was last given, 16 numbers a cube
 var _new := false
+var _pane := PackedInt32Array()           # the same three for the sheets, 20 numbers each
+var _pane_buf := PackedFloat32Array()
+var _pane_new := false
+var _bars: MultiMesh
 
 ## `rest`: where each part is. `blocks`: for each part the places of a unit cube, in the part's space.
-static func of(rest: Array[Transform3D], blocks: Array, slot: int, area: AABB) -> CityShade:
+## `panes`: for each part its sheets, as in CityPiece.
+static func of(rest: Array[Transform3D], blocks: Array, slot: int, area: AABB, panes := []) -> CityShade:
 	var s := CityShade.new(); s.name = &"Shade"; s._first.resize(rest.size() + 1); var n := 0
+	if not panes.is_empty(): s._hang(rest, panes, slot, area)
 	for i in rest.size(): s._first[i] = n; n += (blocks[i] as Array).size()
 	s._first[rest.size()] = n
 	if n == 0: return s
@@ -23,23 +32,51 @@ static func of(rest: Array[Transform3D], blocks: Array, slot: int, area: AABB) -
 	for i in rest.size():
 		for q: Transform3D in blocks[i]:
 			var t := rest[i] * q
-			buf[o] = t.basis.x.x; buf[o + 1] = t.basis.y.x; buf[o + 2] = t.basis.z.x; buf[o + 3] = t.origin.x
-			buf[o + 4] = t.basis.x.y; buf[o + 5] = t.basis.y.y; buf[o + 6] = t.basis.z.y; buf[o + 7] = t.origin.y
-			buf[o + 8] = t.basis.x.z; buf[o + 9] = t.basis.y.z; buf[o + 10] = t.basis.z.z; buf[o + 11] = t.origin.z
-			buf[o + 12] = slot; o += 16
+			_put(buf, o, t); buf[o + 12] = slot; o += 16
 	mm.buffer = buf; s._buf = buf; mm.physics_interpolation_quality = MultiMesh.INTERP_QUALITY_FAST
 	s.multimesh = mm; s.top_level = true; s.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	s.custom_aabb = area; s.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
 	return s
+
+static func _put(buf: PackedFloat32Array, o: int, t: Transform3D) -> void:
+	buf[o] = t.basis.x.x; buf[o + 1] = t.basis.y.x; buf[o + 2] = t.basis.z.x; buf[o + 3] = t.origin.x
+	buf[o + 4] = t.basis.x.y; buf[o + 5] = t.basis.y.y; buf[o + 6] = t.basis.z.y; buf[o + 7] = t.origin.y
+	buf[o + 8] = t.basis.x.z; buf[o + 9] = t.basis.y.z; buf[o + 10] = t.basis.z.z; buf[o + 11] = t.origin.z
+
+func _hang(rest: Array[Transform3D], panes: Array, slot: int, area: AABB) -> void:
+	_pane.resize(rest.size() + 1); var n := 0
+	for i in rest.size(): _pane[i] = n; n += (panes[i] as Array).size()
+	_pane[rest.size()] = n
+	if n == 0: return
+	_pane_buf.resize(n * 20); var o := 0
+	for i in rest.size():
+		for q: Array in panes[i]:
+			var t: Transform3D = rest[i] * (q[0] as Transform3D); var c: Color = q[1]
+			_put(_pane_buf, o, t); _pane_buf[o + 12] = c.r; _pane_buf[o + 13] = c.g; _pane_buf[o + 14] = c.b; _pane_buf[o + 15] = c.a; _pane_buf[o + 16] = slot; o += 20
+	_bars = MultiMesh.new(); _bars.transform_format = MultiMesh.TRANSFORM_3D; _bars.use_colors = true; _bars.use_custom_data = true; _bars.mesh = sheet(); _bars.instance_count = n; _bars.buffer = _pane_buf
+	_bars.physics_interpolation_quality = MultiMesh.INTERP_QUALITY_FAST
+	var m := MultiMeshInstance3D.new(); m.name = &"Bars"; m.multimesh = _bars; m.top_level = true; m.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+	m.custom_aabb = area; m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY; add_child(m)
 
 ## The same four numbers the part's own row gets. Handed over whole, once a picture: a single
 ## `set_instance_*` would read everything back from the card first, and wait for it.
 func show_part(p: int, slot: float, mode: float, crack: float, shaking: float) -> void:
 	for i in range(_first[p], _first[p + 1]):
 		var o := i * 16 + 12; _buf[o] = slot; _buf[o + 1] = mode; _buf[o + 2] = crack; _buf[o + 3] = shaking; _new = true
+	if _bars == null: return
+	for i in range(_pane[p], _pane[p + 1]):
+		var o := i * 20 + 16; _pane_buf[o] = slot; _pane_buf[o + 1] = mode; _pane_buf[o + 2] = crack; _pane_buf[o + 3] = shaking; _pane_new = true
 
 func hand_over() -> void:
 	if _new: _new = false; multimesh.buffer = _buf
+	if _pane_new: _pane_new = false; _bars.buffer = _pane_buf
+
+static func sheet() -> ArrayMesh:
+	if _sheet: return _sheet
+	_sheet = ArrayMesh.new(); var q := QuadMesh.new(); var b := q.get_mesh_arrays()
+	_sheet.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, b)
+	var m := ShaderMaterial.new(); m.shader = preload("res://city/kit/bars.gdshader"); _sheet.surface_set_material(0, m)
+	return _sheet
 
 static func cube() -> ArrayMesh:
 	if _cube: return _cube

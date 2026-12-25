@@ -86,10 +86,7 @@ func _input(e: InputEvent) -> void:
 		return
 	_skip = true
 	get_viewport().set_input_as_handled()
-	# The key that skipped is not a jump or a blow a moment later.
-	for a in InputMap.get_actions():
-		if e.is_action(a):
-			Input.action_release(a)
+	Controls.take(e)                     # it is not a jump or a blow a moment later
 
 ## True for a key or button somebody pressed on purpose.
 static func is_skip(e: InputEvent, in_play: bool) -> bool:

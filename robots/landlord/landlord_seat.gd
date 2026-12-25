@@ -24,11 +24,11 @@ func _init() -> void:
 		_strip.size = Vector2(0.96, LandlordSupport.TRAVEL + 0.5)
 		_strip.center_offset = Vector3(0, 0, _strip.size.y * 0.5)
 		_hot = ShaderMaterial.new()
-		_hot.shader = load("res://robots/landlord/seat.gdshader")
+		_hot.shader = preload("res://robots/landlord/seat.gdshader")
 		_card = QuadMesh.new()
 		_card.size = Vector2(2, 2)
 		_white = ShaderMaterial.new()
-		_white.shader = load("res://robots/landlord/steam.gdshader")
+		_white.shader = preload("res://robots/landlord/steam.gdshader")
 	_scar.mesh = _strip
 	_scar.material_override = _hot
 	_scar.position = Vector3(0, 0.15, -0.5)

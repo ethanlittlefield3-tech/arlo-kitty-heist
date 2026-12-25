@@ -26,12 +26,12 @@ const LOTS := [
 	[-118, -34, 60, 36, &"gravel", Color(0.86, 0.84, 0.82), &"dirt", true],             # the yard under the viaduct
 	[69.5, -103.5, 41, 35, &"asphalt", Color(1.25, 1.22, 1.2), &"asphalt", false],      # inside the garage
 	[-30.5, -117.5, 61, 48.5, &"dirt", Color(0.92, 0.90, 0.88), &"dirt", true],         # the scrap yard (flow/training builds here)
-	[-118, -124, 58, 20, &"dirt", Color(0.74, 0.82, 0.52), &"dirt", true],
-	[-117, -98, 15, 24, &"dirt", Color(0.74, 0.82, 0.52), &"dirt", true],
+	[-118, -124, 58, 20, &"grass", Color(1.0, 0.98, 0.84), &"dirt", true],
+	[-117, -98, 15, 24, &"grass", Color(1.0, 0.98, 0.84), &"dirt", true],
 	[86, -13, 31, 29, &"asphalt", Color(0.75, 1.0, 1.05), &"asphalt", true],            # the ball court behind Halden Court
 	[86, 21, 30, 31, &"asphalt", Color(1.2, 1.2, 1.2), &"asphalt", true],               # its car park
-	[-28, 86, 24, 32, &"dirt", Color(0.74, 0.82, 0.52), &"dirt", true],                 # the park
-	[5, 86, 24, 32, &"dirt", Color(0.74, 0.82, 0.52), &"dirt", true],
+	[-28, 86, 24, 32, &"grass", Color(1.0, 0.98, 0.84), &"dirt", true],                 # the park
+	[5, 86, 24, 32, &"grass", Color(1.0, 0.98, 0.84), &"dirt", true],
 	[-106, 85, 40, 33, &"asphalt", Color(1.15, 1.15, 1.15), &"asphalt", true],          # the filling station
 ]
 
@@ -49,6 +49,10 @@ func _ready() -> void:
 	for l in LOTS: _lot(m, Rect2(l[0], l[1], l[2], l[3]), l[4], l[5], l[6], l[7])
 	_square(m)
 	_court(m)
+	var lawns: Array[Rect2] = []
+	for l in LOTS:
+		if l[4] == &"grass": lawns.append(Rect2(l[0], l[1], l[2], l[3]).grow(-0.25))
+	CityGrass.grow(lawns, self)
 	var mi := MeshInstance3D.new(); mi.mesh = m.mesh(); mi.name = &"Pavements"; mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; add_child(mi)
 
 static func road_mat() -> ShaderMaterial:

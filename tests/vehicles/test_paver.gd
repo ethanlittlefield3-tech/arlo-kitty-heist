@@ -120,9 +120,7 @@ func _chokes() -> void:
 
 func _fights() -> void:
 	await _put(Vector3(0, 0, -30))
-	p._lay_wait = 1.0
-	p._wave_wait = 4.0
-	p._charge_wait = 6.0
+	p.idle = false
 	var said: Array[StringName] = []
 	p.acted.connect(func(w: StringName) -> void: said.append(w))
 	await ticks(60 * 40)

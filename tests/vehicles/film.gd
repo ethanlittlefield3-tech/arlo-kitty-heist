@@ -6,7 +6,7 @@ extends Node3D
 ## --do=<what it does> is begun at time 0; --lead=<seconds before that>; --from=<seconds> first picture.
 ## --cam=side|front|back|top|low|eyes, or --cam=x,y,z with --look=x,y,z (from the robot, its own axes;
 ## --still leaves the camera where the robot was at time 0). --exo=x,y,z where the player stands,
-## --run makes him run round it. --size=640x360 --cols=4 --hull=300.
+## --run makes him run round it, --tour through the streets of the city. --size=640x360 --cols=4 --hull=300.
 
 const CAMS := {
 	&"side": [Vector3(15, 4.5, -3), Vector3(0, 1.4, -1)],
@@ -53,6 +53,12 @@ func _ready() -> void:
 		from = _v(a.bot)
 	bot = Game.spawn(StringName(str(a.get("kind", "paver"))), from) as Vehicle
 	bot.acted.connect(func(w: StringName) -> void: if a.has("log"): print("          %.2f %s" % [clock, w]))
+	if a.has("log"):
+		bot.hurt_taken.connect(func(h: Hit) -> void:
+			if h.amount > 15.0:
+				print("          %.2f hurt %.0f %s by %s via %s, hull %.0f, on %s" % [clock, h.amount, h.kind, h.by.name if is_instance_valid(h.by) else &"-", h.via.name if is_instance_valid(h.via) else &"-", bot.hull, bot.part_near(h.at).id]))
+		bot.part_broken.connect(func(p: RobotPart) -> void: print("          %.2f lost %s" % [clock, p.id]))
+		bot.react.ran_into.connect(func(_at: Vector3, _d: Vector3, t: bool) -> void: print("          %.2f ran into something, %s" % [clock, "through" if t else "stopped"]))
 	if a.has("hull"):
 		bot.hull = float(a.hull)
 	cam = Camera3D.new()
@@ -78,10 +84,68 @@ func _physics_process(dt: float) -> void:
 		var t := clock * 0.7
 		var mid := Vector3.ZERO if not a.has("exo") else _v(a.exo)
 		exo.global_position = Vector3(mid.x + cos(t) * 9.0, exo.global_position.y, mid.z + sin(t) * 9.0)
+	if a.has("tour"):
+		_walk(dt)
 	if was < 0.0 and clock >= 0.0 and is_instance_valid(bot):
 		_at0 = Transform3D(Basis(Vector3.UP, bot.core.global_rotation.y), bot.core.global_position)
 		if a.has("do"):
 			_do(str(a.do))
+
+
+var _stop := 0
+var _legs := PackedVector3Array()
+var _held := 0
+var _ticks := 0
+
+## From one place of the city to the next, at 7 m/s.
+func _walk(dt: float) -> void:
+	var map := DriveMap.of(bot if is_instance_valid(bot) else self)
+	if not map.ready_:
+		return
+	if _legs.is_empty():
+		_stop = _stop % 6 + 1
+		var to := (Game.city.call(&"spawn_point", StringName("ground_%d" % _stop)) as Transform3D).origin
+		_legs = map.way(exo.global_position, to)
+		return
+	var p := exo.global_position
+	var to := Vector3(_legs[0].x, p.y, _legs[0].z)
+	if p.distance_to(to) < 0.5:
+		_legs.remove_at(0)
+		return
+	var r := Phys.ray(self, p.move_toward(to, 7.0 * dt) + Vector3.UP * 3.0, p + Vector3.DOWN * 60.0, Layers.WORLD)
+	exo.global_position = p.move_toward(to, 7.0 * dt)
+	exo.global_position.y = (r.position as Vector3).y if not r.is_empty() else p.y
+	if &"velocity" in exo:
+		exo.set(&"velocity", Vector3.ZERO)
+	# How much of its time it stands there although it wants to go.
+	if is_instance_valid(bot) and not bot.dead and bot.stun_left <= 0.0 and not bot.parked:
+		_ticks += 1
+		if absf(bot.gas) > 1.0 and absf(bot.pace_now) < 0.5 or bot.react.busy:
+			_held += 1
+			if a.has("log") and _held % 90 == 60:
+				_what_holds_it()
+
+
+## What touches it while it wants to go and can not: part, place on the robot, and what that is.
+func _what_holds_it() -> void:
+	var inv := bot.core.global_transform.affine_inverse()
+	var said := PackedStringArray()
+	for f in bot.feet:
+		said.append("%s%s%.2f" % ["+" if f.touches else "-", "s" if f.on is StaticBody3D else "r", f.gap])
+	print("          %.2f held, gas %.1f turn %.1f, busy %s, feet %s" % [clock, bot.gas, bot.turn, bot.react.busy, " ".join(said)])
+	for p in bot.parts:
+		if p.loose:
+			continue
+		var st := PhysicsServer3D.body_get_direct_state(p.get_rid())
+		for i in st.get_contact_count():
+			var b := st.get_contact_collider_object(i) as Node3D
+			if b == null:
+				continue
+			var at := inv * st.get_contact_collider_position(i)
+			var n := bot.core.global_basis.inverse() * st.get_contact_local_normal(i)
+			var kg := (b as Debris).kg if b is Debris else (b as RigidBody3D).mass if b is RigidBody3D else 0.0
+			var house: Variant = b.get(&"house")
+			print("              %s at (%.1f %.1f %.1f) n (%.1f %.1f %.1f) by %s %s %.0f kg" % [p.id, at.x, at.y, at.z, n.x, n.y, n.z, b.name, (house as Object).get(&"name") if is_instance_valid(house) else "", kg])
 
 
 func _do(what: String) -> void:
@@ -98,9 +162,11 @@ func _tell() -> void:
 		if i % int(a.get("each", "60")) == 0:
 			if not is_instance_valid(bot) or bot.dead:
 				print("gone")
-				return
+				break
 			var p := bot.core.global_position
 			print("%6.1f %-8s at %6.1f %5.1f %6.1f  %4.1f m/s  turn %5.2f  far %5.1f  hull %4.0f  stun %.1f  feet %d  up %.2f  press %.1f stuck %.1f %s" % [clock, bot.call(&"act_name"), p.x, p.y, p.z, bot.pace_now, bot.wheel, bot.far(exo.global_position), bot.hull, bot.stun_left, bot.stands_on, bot.core.global_basis.y.y, bot.react.pressed(), bot._stuck, bot.react.with])
+	if a.has("tour"):
+		print("held up %.0f%% of the time, loose %d, slabs %s" % [100.0 * _held / maxf(_ticks, 1.0), Wreck.live.size(), bot.get(&"walls").slabs.size() if is_instance_valid(bot) and bot.get(&"walls") else 0])
 
 
 func _place_cam() -> void:

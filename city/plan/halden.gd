@@ -51,7 +51,7 @@ static func gallery() -> StringName:
 	m.mat(&"metal", CityKit.TEAL)
 	for i in 13: m.box(Vector3(-2.85 + i * 0.475, 0.55, 1.8), Vector3(0.05, 1.1, 0.05), 0.0)
 	m.box(Vector3(0, 1.1, 1.8), Vector3(5.98, 0.08, 0.12), 0.0)
-	m.solid(Vector3(0, 0.55, 1.8), Vector3(5.98, 1.1, 0.08))
+	m.solid(Vector3(0, 0.55, 1.8), Vector3(5.98, 1.1, 0.08)).sun_bars(Vector3(0, 0.55, 1.8), 5.75, 1.14, 12, 1, 0.06)
 	return CityKit.put(m.piece(id, &"concrete", 2600.0, 110.0, Vector3i(4, 1, 1)))
 
 static func make() -> CityPlan:

@@ -14,6 +14,7 @@ var bits := PackedInt32Array()        ## Single chunks in it: part * 64 + chunk.
 var el := PackedInt32Array()          ## Per shape, as in BreakBody.
 var shape_no := {}                    ## Element to its first shape.
 var reach := 1.0                      ## Rough radius.
+var far := 1.0                        ## From its middle to the furthest corner of it.
 var kg := 0.0                         ## What it really weighs (`mass` has a ceiling, for the physics).
 var born := 0.0
 var last_v := Vector3.ZERO
@@ -23,7 +24,9 @@ var fading := false
 var in_moving := false
 var torn := 0.0                       ## When to look whether it still hangs together (0 = no need).
 var sure := false                     ## It did hang together before it lost what is in `lost`.
-var lost := PackedInt32Array()        ## Elements that left it since somebody looked.
+var lost := PackedInt32Array()        ## Elements that left it since somebody looked. Below 0: part
+                                      ## -e / 64 - 1 is still here, but lost what it lay against.
+var hang: Hang                        ## The search for what no longer hangs on to it, while it goes on.
 var topple: Topple                    ## Set while it goes over (topple.gd moves it).
 var settled := false                  ## Lies for good: a slope of floors that is not simulated.
 var rests_at := 0.0                   ## The height it came to lie at.
@@ -55,6 +58,16 @@ func lean() -> float:
 
 func count() -> int:
 	return parts.size() + bits.size()
+
+## What has left it and was not gone round to the end, for whoever takes over from the search.
+func take_lost() -> PackedInt32Array:
+	var l := lost
+	if hang:
+		l = hang.lost + lost
+		sure = hang.knew
+		hang = null
+	lost = PackedInt32Array()
+	return l
 
 func take_hit(h: Hit) -> float:
 	return house.take_hit(h, self) if house else 0.0

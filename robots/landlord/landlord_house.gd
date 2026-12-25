@@ -29,9 +29,8 @@ func put_on(on: RobotPart) -> void:
 func placed() -> void:
 	var plan := LandlordTenement.make()
 	plan.xf = tray.global_transform * Transform3D(Basis.IDENTITY, Vector3.UP * BASE)
+	# It walks, and Breakable knows by the tray: nothing of it is judged by the place it was built at.
 	live = Breakable.build(plan, self, tray)
-	# It walks: never judge by the place where it was built whether it is in the picture.
-	live.call(&"_roam")
 	_light(plan)
 
 

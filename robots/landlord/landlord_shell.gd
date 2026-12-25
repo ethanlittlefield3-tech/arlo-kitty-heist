@@ -7,6 +7,7 @@ extends RigidBody3D
 const KG := 120.0
 const RADIUS := 5.5
 const POINTS := 42.0
+const DIRECT := 3.0             ## closer to the player's feet than this, it hits him in full
 const RETURNED := 190.0
 
 var by: Node
@@ -128,20 +129,34 @@ static func _look() -> Mesh:
 	return _mesh
 
 
+## Its keg and its ring, hidden (see LandlordWave.ready_made).
+static func ready_made() -> Array[MeshInstance3D]:
+	var keg := MeshInstance3D.new()
+	keg.mesh = _look()
+	var ring := MeshInstance3D.new()
+	ring.mesh = _ring_look()
+	ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return [keg, ring]
+
+
+static func _ring_look() -> Mesh:
+	if _ring_mesh == null:
+		var t := PlaneMesh.new()
+		t.size = Vector2(2, 2)
+		var mat := ShaderMaterial.new()
+		mat.shader = preload("res://robots/landlord/aim.gdshader")
+		t.material = mat
+		_ring_mesh = t
+	return _ring_mesh
+
+
 ## A ring in the street where it will land.
 func _mark(to: Vector3) -> void:
 	var down := Phys.ray(mine as Node3D, to + Vector3.UP * 3.0, to + Vector3.DOWN * 40.0, Layers.WORLD)
 	if down.is_empty():
 		return
-	if _ring_mesh == null:
-		var t := PlaneMesh.new()
-		t.size = Vector2(2, 2)
-		var mat := ShaderMaterial.new()
-		mat.shader = load("res://robots/landlord/aim.gdshader")
-		t.material = mat
-		_ring_mesh = t
 	_ring = MeshInstance3D.new()
-	_ring.mesh = _ring_mesh
+	_ring.mesh = _ring_look()
 	_ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_ring.top_level = true
 	_ring.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
@@ -230,7 +245,13 @@ func burst() -> void:
 		LandlordMark.leave(Game.home(), street.position, 10.0, 20.0, 1.0)
 	# Whoever sent it may be gone by now.
 	var who: Node = by if is_instance_valid(by) else null
-	Wreck.blast(global_position, RADIUS, POINTS * 2.5 if who and who != mine else POINTS, 3200.0, who)
+	var points := POINTS * 2.5 if who and who != mine else POINTS
+	if who is Landlord and is_instance_valid((who as Landlord).target):
+		# On him or right beside him it is a big blow, and it takes the same wherever on him it burst.
+		var far := (who as Landlord).target.global_position.distance_to(global_position)
+		if far < DIRECT:
+			points = (who as Landlord).blow(points) / (1.0 - far / (RADIUS * 1.25))
+	Wreck.blast(global_position, RADIUS, points, 3200.0, who)
 	if _loop:
 		_loop.stop()
 	queue_free()
