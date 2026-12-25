@@ -1612,7 +1612,7 @@ func _move(dt: float) -> void:
 		free_way = false
 	if _gather > 0.0 and mode == Doing.SOAR:
 		free_way = false
-	elif free_way and mode != Doing.LOOSE and want_vel.length() > 5.0 and lead_kite.linear_velocity.length() < 1.6 and not is_hauled:
+	elif free_way and mode != Doing.LOOSE and want_vel.length() > 5.0 and lead_kite.linear_velocity.length() < 1.6 and not is_hauled and stun_left <= 0.0:
 		_stopped += dt
 		if _stopped > 1.5:
 			_stopped = 0.0
@@ -1620,7 +1620,8 @@ func _move(dt: float) -> void:
 			_gather = 2.6
 	else:
 		_stopped = maxf(_stopped - dt, 0.0)
-	if free_way and lead_kite.stuck <= 0.0 and not lead_kite.pinned:
+	# (Asleep the first one holds still too: the place it was going to may be an old one.)
+	if (free_way or dozes > 0.0) and lead_kite.stuck <= 0.0 and not lead_kite.pinned:
 		super(dt)
 	else:
 		_push_to_goal(lead_kite, dt)
@@ -1729,7 +1730,7 @@ func _drive(k: Kite, accel: Vector3, dt: float) -> void:
 	f = f.normalized()
 	var up := (Vector3.UP * G * 0.8 + k.lean * 0.9).normalized()
 	if absf(f.dot(up)) > 0.97:
-		up = k.global_basis.y if absf(f.dot(k.global_basis.y)) < 0.97 else Vector3.RIGHT
+		up = k.global_basis.y if absf(f.dot(k.global_basis.y)) < 0.97 else (Vector3.RIGHT if absf(f.x) < 0.9 else Vector3.BACK)
 	var now := k.global_basis
 	var q := (Basis.looking_at(f, up).get_rotation_quaternion() * now.get_rotation_quaternion().inverse())
 	if q.w < 0.0:

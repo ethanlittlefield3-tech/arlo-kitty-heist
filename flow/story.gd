@@ -114,7 +114,8 @@ func _learn(action: StringName, text: String, on: Node, sig: StringName, test :=
 	var t := 0.0
 	while alive and not skip and not done[0] and t < most:
 		await get_tree().process_frame
-		t += get_process_delta_time()
+		if not get_tree().paused:        # behind the pause menu the lesson waits
+			t += get_process_delta_time()
 	if is_instance_valid(on) and on.is_connected(sig, heard):
 		on.disconnect(sig, heard)
 	Hud.prompt_done()
@@ -158,9 +159,16 @@ func _fight(id: StringName) -> void:
 static func still_up(some: Array[Node3D]) -> Array[Node3D]:
 	var out: Array[Node3D] = []
 	for i in some.size():
-		if is_instance_valid(some[i]) and not (some[i].get(&"dead") == true):
+		if is_instance_valid(some[i]) and not (some[i].get(&"dead") == true) and not _lost(some[i]):
 			out.append(some[i])
 	return out
+
+## It fell out of the world or was thrown out of the block: nobody can beat it any more, and the
+## fight must not wait for it.
+static func _lost(r: Node3D) -> bool:
+	var core: Variant = r.get(&"core")
+	var at: Vector3 = (core as Node3D).global_position if is_instance_valid(core) and core is Node3D else r.global_position
+	return at.y < -30.0 or maxf(absf(at.x), absf(at.z)) > CityLayout.EDGE + 12.0
 
 func _landlord() -> void:
 	Hud.say("The ground shakes.", 4.0)

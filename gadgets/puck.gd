@@ -100,7 +100,7 @@ class Caught:
 
 	## It is still the same thing, and it can move.
 	func same() -> bool:
-		if not is_instance_valid(body) or not is_instance_valid(heart) or GadgetKit.life(body) != life:
+		if not is_instance_valid(body) or not is_instance_valid(heart) or not body.is_inside_tree() or GadgetKit.life(body) != life:
 			return false
 		return not (heart is RigidBody3D and (heart as RigidBody3D).freeze)
 

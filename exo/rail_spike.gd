@@ -24,6 +24,9 @@ func plant(target: Node3D, at: Vector3, way: Vector3, which := -1) -> void:
 	global_transform = Transform3D(Basis.looking_at(way, up), at)
 	_way = way
 	set_in = true
+	# Rubble that is swept up goes into a drawer, and comes back as the next piece that breaks off.
+	if target.has_signal(&"gone"):
+		target.connect(&"gone", _left_behind, CONNECT_ONE_SHOT)
 	_draw_it()
 	reset_physics_interpolation()
 
@@ -89,6 +92,12 @@ func drive_home() -> void:
 		var tw := create_tween()
 		tw.tween_property(_mesh, "position:z", -LENGTH, 0.05)
 		tw.tween_callback(queue_free)
+	else:
+		queue_free()
+
+func _left_behind() -> void:
+	if set_in:
+		drop()
 	else:
 		queue_free()
 

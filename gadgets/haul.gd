@@ -42,6 +42,7 @@ var _kg := 1000.0
 var _heft := 0.4
 var _size := 1.0
 var _whole := false                   ## a robot hangs on it, not a single body
+var _swung: Node3D                    ## the robot that was told so
 var _seated := false                  ## its robot still holds it
 var _arm := 0.0                       ## from its middle to where the hook sits
 var _turn := 1.0
@@ -76,7 +77,8 @@ func begin(g: Grip) -> void:
 	_soften()
 	GadgetKit.keep(g.body, true)
 	if _whole and g.robot.has_method(&"hauled"):
-		g.robot.call(&"hauled", true)
+		_swung = g.robot
+		_swung.call(&"hauled", true)
 	GadgetKit.tell(g.body, exo, &"grapple", true)
 	global_position = _pivot()
 	cable = Cable.new()
@@ -217,11 +219,13 @@ func _physics_process(delta: float) -> void:
 		_ride(_held_robot())
 		return
 	if not grip.alive():
-		# It broke in the air: swing the biggest piece that is left.
+		# It broke in the air: swing the biggest piece that is left. Not on its last round: the
+		# hook's button is up by then, and nothing would ever let go of the new piece.
+		var sent := state == Is.SEND
 		var next := grip.again(self)
 		_drop_hold()
 		state = Is.FREE
-		if next and next.is_haulable():
+		if next and next.is_haulable() and not sent:
 			begin(next)
 			state = Is.HOLD
 		else:
@@ -231,11 +235,14 @@ func _physics_process(delta: float) -> void:
 		# The arm it hung on came off, or the robot fell apart: go on with what is left.
 		_weigh()
 		_soften()
+		if not _whole:
+			_off_the_hook()
 	if _seated and not _in_its_seat():
 		# Out at last, and he may be far away by now: it is yanked in like anything else.
 		_seated = false
-		state = Is.YANK
-		_t = 0.0
+		if state != Is.SEND:           # let go already: then its last round goes on
+			state = Is.YANK
+			_t = 0.0
 	cable.only_drawn = _whole or _seated
 	if _has_had_enough(delta):
 		_tear_loose()
@@ -455,12 +462,25 @@ func _drop_hold() -> void:
 		if grip.same():
 			GadgetKit.keep(grip.body, false)
 		GadgetKit.tell(grip.body, exo, &"grapple", false)
-		if _whole and is_instance_valid(grip.robot) and grip.robot.has_method(&"hauled"):
-			grip.robot.call(&"hauled", false)
 		if exo is PhysicsBody3D:
 			for b in GadgetKit.bodies(grip.body):
 				_ghosts[b] = 0.5
+	_off_the_hook()
 	grip = null
+
+
+## The robot is told that it is free, also when only the part it hung by stayed on the hook. A moment
+## later all of it is solid for the exo again.
+func _off_the_hook() -> void:
+	var r := _swung if is_instance_valid(_swung) else null
+	_swung = null
+	if r == null:
+		return
+	r.call(&"hauled", false)
+	if exo is PhysicsBody3D and r.get(&"parts") is Array:
+		for p: Variant in r.get(&"parts"):
+			if is_instance_valid(p) and not (grip and p == grip.body):
+				_ghosts[p] = 0.5
 
 
 ## What was just let go is not solid for the exo until it is well away.

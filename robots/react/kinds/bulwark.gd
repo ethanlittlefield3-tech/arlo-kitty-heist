@@ -332,7 +332,7 @@ func _in_the_way(b: Bulwark) -> RigidBody3D:
 	var near := 15.0
 	for n in Phys.around(robot, here + b.ahead() * 6.0, 9.0, Layers.LOOSE, 48):
 		var c := n as RigidBody3D
-		if c == null or c is RobotPart or c.freeze or c.mass < 400.0 or c.mass > lifts or c.linear_velocity.length() > 2.0 or Wreck.is_kept(c):
+		if c == null or c is RobotPart or c.freeze or c.mass < 400.0 or c.mass > lifts or c.linear_velocity.length() > 2.0 or Wreck.is_held(c):
 			continue
 		var at := GadgetKit.middle(c)
 		var to := at - here
@@ -357,6 +357,8 @@ func _aim_the_shove(b: Bulwark) -> void:
 	var c := _car
 	_car = null
 	_car_wait = randf_range(5.0, 8.0)
+	if not is_instance_valid(c) or not c.is_inside_tree():
+		return                                   # the blow itself broke it
 	var at := GadgetKit.middle(c)
 	if _far(robot.center(), at) > 6.5 or absf(b.bearing(at)) > 0.8 or not is_instance_valid(robot.target):
 		return

@@ -98,11 +98,21 @@ static func around(from_node: Node3D, centre: Vector3, radius: float, mask: int,
 	q.shape = s
 	q.transform = Transform3D(Basis.IDENTITY, centre)
 	q.collision_mask = mask
-	q.exclude = exclude
 	q.collide_with_areas = (mask & (Layers.WEAK | Layers.ZONES)) != 0
 	var out: Array[Node3D] = []
-	for r in from_node.get_world_3d().direct_space_state.intersect_shape(q, most):
-		var n := r.collider as Node3D
-		if n and not out.has(n):
-			out.append(n)
+	var seen: Array[RID] = exclude.duplicate()
+	var space := from_node.get_world_3d().direct_space_state
+	# The server counts shapes, not bodies: one house of 140 walls fills the answer by itself. So
+	# whoever has answered is left out, and it is asked again until the answer is not full.
+	for turn in 8:
+		q.exclude = seen
+		var got := space.intersect_shape(q, most)
+		for r in got:
+			var n := r.collider as Node3D
+			if n and not out.has(n):
+				out.append(n)
+			if not seen.has(r.rid):
+				seen.append(r.rid)
+		if got.size() < most or out.size() >= most:
+			break
 	return out

@@ -12,6 +12,7 @@ var exo: Node3D
 var ways: Ways
 var deaths := 0
 var alive := true               ## False as soon as the player leaves: loops ask it.
+var _stood := 0                 # when the pause began
 
 func start(_arg: StringName) -> void:
 	pass
@@ -34,5 +35,13 @@ func panel() -> void:
 	pass
 
 func _notification(what: int) -> void:
-	if what == NOTIFICATION_EXIT_TREE:
-		alive = false
+	match what:
+		NOTIFICATION_EXIT_TREE:
+			alive = false
+		# The time on the end card is time played: it stands still while the game is paused.
+		NOTIFICATION_PAUSED:
+			_stood = Time.get_ticks_msec()
+		NOTIFICATION_UNPAUSED:
+			if _stood > 0 and get(&"began") is int:
+				set(&"began", int(get(&"began")) + Time.get_ticks_msec() - _stood)
+			_stood = 0

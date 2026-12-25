@@ -84,6 +84,10 @@ func _throw_up() -> void:
 		if b == null or been.has(who) or (maker and Phys.robot_of(b) == maker):
 			continue
 		been.append(who)
+		# The slab comes up faster than anything can get out of its way: the push below throws a loose
+		# thing, the slab goes through it.
+		if b is RigidBody3D and Phys.robot_of(b) == null:
+			add_collision_exception_with(b)
 		# Off to the side it already leans to.
 		var side := foot.basis.z * signf((b.global_position - foot.origin).dot(foot.basis.z) + 0.001)
 		var at := b.global_position

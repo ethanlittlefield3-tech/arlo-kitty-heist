@@ -12,6 +12,7 @@ func mode() -> StringName:
 
 func play() -> void:
 	bot.on = false
+	await _ready_again(true)                         # the title comes only when the block is built
 	var only := names_in("only")
 	for w: StringName in [&"pages", &"ways", &"away", &"mash"]:
 		if only.is_empty() or only.has(w):
@@ -67,7 +68,8 @@ func _choose(words: String, pad := false) -> bool:
 
 ## The block is built and somebody can play, or the title stands there.
 func _ready_again(title := false) -> bool:
-	for i in 1500:
+	var t0 := Time.get_ticks_msec()                  # by the real clock: without a window an empty picture takes no time
+	while Time.get_ticks_msec() - t0 < 60000:
 		await get_tree().process_frame
 		var main: Object = get_tree().current_scene
 		if main == null or main.get(&"mode") == null:

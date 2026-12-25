@@ -598,9 +598,11 @@ func _learn() -> void:
 		p = minf(p, 3.0)
 		var hull := 0.7 + 1.1 * p
 		var out := at + (_eye - at).normalized() * minf(hull + 0.5, at.distance_to(_eye) * 0.5)
-		_flash(out, 2.2 + 1.4 * p, 0.18, 9.0, WEAK)
-		_glow(out, 1.5 + p, 5.0 + 3.6 * p, 0.42, 6, 1.6, WEAK, Vector3.ZERO, 1.5)
-		_glow(out, 1.0 + p, 3.0 + 1.6 * p, 0.60, 5, 1.1, WEAK, Vector3.ZERO, 1.2)
+		# At arm's length it would turn the whole view white, just when there is something to hit.
+		var near := minf(out.distance_to(_eye) * 1.4 / (2.2 + 1.4 * p), 1.0)
+		_flash(out, (2.2 + 1.4 * p) * near, 0.18, 9.0, WEAK)
+		_glow(out, (1.5 + p) * near, (5.0 + 3.6 * p) * near, 0.42, 6, 1.6, WEAK, Vector3.ZERO, 1.5)
+		_glow(out, (1.0 + p) * near, (3.0 + 1.6 * p) * near, 0.60, 5, 1.1, WEAK, Vector3.ZERO, 1.2)
 		_light(out + Vector3.UP * p, WEAK, 16.0 + 8.0 * p, 9.0 + 5.0 * p, 0.5)
 		var many := _many(34.0 * p, sparks, 14)
 		for i in many:

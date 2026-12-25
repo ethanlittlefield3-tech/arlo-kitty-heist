@@ -35,6 +35,7 @@ Looks, speed, things that react, motion, and the core: moving, hitting, breaking
 | `tests/play/` | the bot that plays the game | play-test and debug | |
 | nothing: they read `main` and send findings to the owner | bugs, speed, looks | review for bugs, review for speed, review the visuals | |
 | `tests/<area>/` | each area's tests | its owner | |
+| `tests/sweep/` | what the last bug sweep found, one file each | the lead | |
 
 Write only in your own folders. Need a change in someone else's? Send its thread the exact lines, or push a small one to your branch and tell that thread. Need something in `core/` or `project.godot`? Ask the lead and go on with a stand-in.
 
@@ -65,6 +66,7 @@ Scale: the exo has 100 points; a jab is 20, a full ram 140, a driven spike 260; 
 Other calls on breakable bodies: `shake(at, power, delta)`, `rip(at, toward) -> RigidBody3D`, `has_part(shape)`, `part_info(shape)`.
 
 **Loose things hurt what they hit by themselves**: `Wreck` does it for every body in group `loose`, kind `crush`, by energy, once. Nobody else counts it again. A robot that is thrown or swung is not `loose`: `robots/common` hurts it and what it hits.
+`Wreck.is_held(body)`: somebody holds, tethers or steers it right now. `Wreck.is_kept(body)` also says yes to what is never cleaned up (cars): ask that one only before clearing something away.
 
 ## Pushing: `Phys` (core/phys.gd)
 `Phys.push(body, impulse, at)`, `Phys.pull(body, force, at, dt)`, `Phys.mass(body)`, `Phys.movable(body)`, `Phys.velocity_at(body, at)`, `Phys.surface(body)`, `Phys.ray(...)`, `Phys.around(...)`. They work on a wall, a car, a robot and the exo alike. A body that is not a plain RigidBody3D answers with its own `push(impulse, at)`, `push_mass()`, `velocity_at(at)`.
@@ -124,6 +126,7 @@ Measured there on Dec 24 (a block of 4,500 parts, 1.5 million triangles, 4096 su
 
 ## Traps
 - A freed object cannot be handed to anything that names its type: not to a typed lambda, not to a typed argument, not to a typed `for` variable ("Cannot convert argument 1 from Object to Object"), and the function ends right there. Where a body or robot may be gone, take it as `Variant` and ask `is_instance_valid` first.
+- `intersect_shape(query, most)` counts shapes, not bodies: one house of 140 walls fills the answer, and the robot beside it is missing. Use `Phys.around`, which asks again without those who have answered.
 - `Performance.PHYSICS_3D_ACTIVE_OBJECTS` stays 0 with Jolt: count awake bodies yourself.
 - Physics interpolation is on: call `reset_physics_interpolation()` after placing anything by hand.
 - Moving something solid far in one tick (a respawn, a train that starts) makes Jolt shove whatever it touches at up to 500 m/s. Give it its place before `add_child`, or take its layers off for the two ticks round the move. The exo has `exo.put(transform)`.

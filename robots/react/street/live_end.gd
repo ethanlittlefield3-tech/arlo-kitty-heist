@@ -103,7 +103,10 @@ func _look_round() -> void:
 		if near:
 			var out := r.center() - at
 			out.y = 0.0
-			r.core.push((out.normalized() + Vector3.UP * 0.3) * r.mass_total * 3.5)
+			# The deck of the house on legs is not joined to the rest of it like a robot's body: with the
+			# weight of all of it, it would jump out from under its house.
+			var kg := r.core.mass if r.mass_total > 60000.0 else r.mass_total
+			r.core.push((out.normalized() + Vector3.UP * 0.3).limit_length(1.0) * kg * 3.5)
 	var exo := Elements.player() as Exo
 	if exo and exo.alive and _may(exo):
 		var near := exo.chest().distance_to(at) < 2.6

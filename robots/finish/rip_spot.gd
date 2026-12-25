@@ -326,7 +326,15 @@ func come_off(by: Node3D) -> RigidBody3D:
 	var h := Hit.make(Hit.TEAR, 40.0, grip(), pull_way(), by, part, 900.0, 0.9)
 	take_out()
 	if not robot.dead and is_instance_valid(socket) and not socket.loose:
+		# If it dies of that, it was done by hand.
+		var had: StringName = robot.get_meta(&"way", &"")
+		robot.set_meta(&"way", &"finish")
 		socket.take_hit(h)
+		if is_instance_valid(robot) and not robot.dead:
+			if had != &"":
+				robot.set_meta(&"way", had)
+			else:
+				robot.remove_meta(&"way")
 	return part
 
 

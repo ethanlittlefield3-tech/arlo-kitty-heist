@@ -256,7 +256,7 @@ func _find() -> RipSpot:
 			continue
 		var to := part.global_transform * part.center_of_mass - eye
 		var off := maxf(f.angle_to(to) - atan2(HeldPiece.half_of(part).length() * 0.6, to.length()), 0.0)
-		if off < least:
+		if off < least and exo.ray(eye, eye + to, Layers.WORLD).is_empty():
 			least = off
 			best = part
 	return RipSpot.of_part(best, eye) if best != null else null

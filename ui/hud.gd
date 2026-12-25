@@ -48,6 +48,7 @@ func _init() -> void:
 
 func begin(who: Node, cam: Camera3D = null) -> void:
 	finish()
+	visible = true                   # the ending hides the display, and only an opening brings it back
 	WaysBook.begin()
 	player = who as Node3D
 	camera = cam

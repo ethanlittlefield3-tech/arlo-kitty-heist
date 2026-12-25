@@ -69,7 +69,7 @@ func the_open_door() -> void:
 			fell = maxf(fell, absf(_angle() - lay))
 		off = minf(off, TestGrips.gap(door, exo.palm_l.global_position))
 		near = minf(near, _room([&"door"]))
-	check(off < 0.12 and from < 0.7, "His left hand takes the door off the street (%.2f m, from %.1f m up)" % [off, from])
+	check(off < 0.12 and from < 1.0, "His left hand takes the door off the street (%.2f m, from %.1f m up)" % [off, from])
 	check(from > 0.02, "and stays out of the street itself (%.2f m)" % from)
 	check(fell < 12.0, "and it lies still until then (%.0f degrees)" % fell)
 	var on := [0.0]

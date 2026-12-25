@@ -356,8 +356,16 @@ func _ram(n: Node3D, shape: int) -> void:
 		h.push = 450.0 * 20.0
 	elif kg < INF:
 		h.push = minf(kg, 6000.0) * speed * 0.8
+	# A part on its robot answers with the whole robot's weight. Its body takes the push, not the part.
+	var bot: Robot = (n as RobotPart).robot if n is RobotPart and not (n as RobotPart).loose else null
+	var shove := Vector3.ZERO
+	if is_instance_valid(bot) and not bot.dead:
+		shove = h.dir * h.push
+		h.push = 0.0
 	Fx.play(&"crash", p, clampf(kg / 1500.0, 0.6, 3.0) if kg < INF else 3.0, dir)
 	Hit.deal(n, h)
+	if shove != Vector3.ZERO and is_instance_valid(bot):
+		bot.push(shove, p)
 	hit_something.emit(who as Node3D)
 	_bump(clampf(kg / 3000.0, 0.3, 2.0) if kg < INF else 2.0)
 	if kg == INF:

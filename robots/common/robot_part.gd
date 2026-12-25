@@ -87,7 +87,8 @@ func _init() -> void:
 func take_hit(hit: Hit) -> float:
 	if loose or robot == null or robot.dead:
 		if hit.push > 0.0:
-			push(hit.dir * hit.push, hit.at)
+			# The push was meant for a whole robot: what lies about alone flies at 45 m/s at most.
+			push(hit.dir * minf(hit.push, mass * 45.0), hit.at)
 		return 0.0
 	return robot._part_hurt(self, hit)
 
