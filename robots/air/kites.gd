@@ -273,6 +273,11 @@ func _build() -> void:
 		_add_kite(i)
 
 
+## A hook takes one of them, and that one is light, whatever the swarm weighs.
+func swings_for() -> float:
+	return INF
+
+
 func _add_kite(i: int) -> void:
 	var k := Kite.new()
 	k.swarm = self
