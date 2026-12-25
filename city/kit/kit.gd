@@ -6,9 +6,9 @@ static var _p := {}
 static func has(id: StringName) -> bool: return _p.has(id)
 static func piece(id: StringName) -> CityPiece: return _p[id]
 static func all() -> Array: return _p.values()
-## `shadow`: what the sun sees of it: box (its collision boxes), own (its mesh), none.
-static func put(p: CityPiece, shadow: StringName = &"box") -> StringName:
-	p.shadow = &"none" if p.stuff == &"glass" and shadow == &"box" else shadow
+## `shadow`: what the sun sees of it: box (its blocks), own (its mesh), none. Left out, the mesher says.
+static func put(p: CityPiece, shadow: StringName = &"") -> StringName:
+	if shadow != &"": p.shadow = shadow
 	_p[p.id] = p
 	return p.id
 

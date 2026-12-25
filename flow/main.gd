@@ -319,6 +319,7 @@ func _cover_up() -> void:
 	add_child(_cover)
 
 func _uncover() -> void:
+	Pace.cover_off()           # shaders made from here on stop the game (F3 counts them)
 	_cover.lift()
 
 func _frames(n: int) -> void:

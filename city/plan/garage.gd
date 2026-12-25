@@ -16,14 +16,14 @@ static func edge(kind: int) -> StringName:
 	var id := StringName("ga_edge_%d" % kind)
 	if CityKit.has(id): return id
 	var m := CityMesher.new()
-	m.mat(&"concrete", CityKit.PALE).block(Vector3(0, 0.30, 0.12), Vector3(6.98, 1.55, 0.30), 0.05)
+	m.mat(&"concrete", CityKit.PALE).block(Vector3(0, 0.30, 0.12), Vector3(6.98, 1.55, 0.30), 0.05); m.sun(Vector3(0, 0.30, 0.12), Vector3(6.98, 1.55, 0.30))
 	m.mat(&"concrete", CityKit.WARM).box(Vector3(0, 0.62, 0.28), Vector3(6.4, 0.34, 0.06), 0.02)
 	if kind == 1:
 		m.mat(&"metal", CityKit.OCHRE)
-		for i in 12: m.box(Vector3(-3.2 + i * 0.58, 2.6, 0.34), Vector3(0.10, 3.7, 0.34), 0.0)
+		for i in 12: m.box(Vector3(-3.2 + i * 0.58, 2.6, 0.34), Vector3(0.10, 3.7, 0.34), 0.0).sun(Vector3(-3.2 + i * 0.58, 2.6, 0.34), Vector3(0.10, 3.7, 0.34))
 		m.mat(&"metal", CityKit.DARK).box(Vector3(0, 1.6, 0.2), Vector3(6.9, 0.10, 0.12), 0.0).box(Vector3(0, 3.6, 0.2), Vector3(6.9, 0.10, 0.12), 0.0)
 		m.solid(Vector3(0, 2.6, 0.34), Vector3(6.6, 3.7, 0.3))
-	return CityKit.put(m.piece(id, &"concrete", 2600.0, 100.0, Vector3i(5, 1, 1)), &"own")
+	return CityKit.put(m.piece(id, &"concrete", 2600.0, 100.0, Vector3i(5, 1, 1)))
 
 ## One twelfth of a turn of the ramp, climbing H / 12.
 static func ramp() -> StringName:

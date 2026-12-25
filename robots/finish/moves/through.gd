@@ -25,7 +25,7 @@ func _write() -> void:
 	_collar = skin(c, (_to + Vector3.UP * 0.9 + _axis * -0.35).normalized())
 	var floor_eye := exo.eye.eye_now().y
 	var eye := func() -> Vector3:
-		var at := c.global_transform * _chest + _to * 1.5
+		var at := Seen.at(c) * _chest + _to * 1.25
 		at.y = clampf(at.y + 0.3, floor_eye - 0.3, floor_eye + 1.5)
 		return at
 	key(&"eye", 0.0, exo.eye.eye_now())
@@ -33,29 +33,31 @@ func _write() -> void:
 	key(&"eye", SECOND, func() -> Vector3: return (eye.call() as Vector3) - _to * 0.15)
 	key(&"look", 0.0, on(c, _chest))
 	var right := exo.eye.basis_now().x
-	key(&"left", 0.0, func() -> Transform3D: return hand(c.global_transform * _collar + _to * 0.5, -_to))
-	key(&"left", GRAB, func() -> Transform3D: return hand(c.global_transform * _collar + _to * 0.06, (-_to + Vector3.DOWN * 0.6).normalized()))
+	key(&"left", 0.0, func() -> Transform3D: return Seen.hand(Seen.at(c) * _collar + _to * 0.5, -_to))
+	key(&"left", GRAB, func() -> Transform3D: return Seen.hand(Seen.at(c) * _collar + _to * 0.06, (-_to + Vector3.DOWN * 0.6).normalized()))
 	key(&"grip", 0.0, 0.0)
 	key(&"grip", GRAB, 1.0)
 	var tip := func(back: float) -> Transform3D:
-		var at := c.global_transform * _chest
-		return hand(at + _to * back + right * 0.05, -_to)
+		var at := Seen.at(c) * _chest
+		return Seen.hand(at + _to * back + right * 0.05, -_to)
 	key(&"right", GRAB, tip.bind(0.75))
 	key(&"right", FIRST - 0.06, tip.bind(0.12))
 	key(&"right", FIRST + 0.05, tip.bind(0.2))
 	key(&"right", SECOND - 0.1, tip.bind(0.55))
 	key(&"right", SECOND, tip.bind(0.0))
+	key(&"left", OFF, null)
+	key(&"right", OFF + 0.03, null)
 	beat(GRAB, _grab)
-	beat(FIRST, func() -> void: stroke(c.global_transform * _chest, -_to, 0.45))
+	beat(FIRST, func() -> void: stroke(Seen.at(c) * _chest, -_to, 0.45))
 	beat(SECOND, func() -> void:
-		stroke(c.global_transform * _chest, -_to, 1.0)
+		stroke(Seen.at(c) * _chest, -_to, 1.0)
 		glow(3.0)
 		Game.slowmo(0.4, 0.14))
 	beat(OFF, _throw_off)
 
 
 func _grab() -> void:
-	Fx.play(&"grapple_hit", robot.core.global_transform * _collar, 1.4, _to)
+	Fx.play(&"grapple_hit", Seen.at(robot.core) * _collar, 1.4, _to)
 	Fx.play(&"metal_groan", robot.center(), 0.7, _to)
 	Game.hitstop(0.035)
 	exo.eye.push(Vector3(0, -0.1, -0.6), Vector3(-0.25, 0.1, 0.2))
@@ -74,6 +76,6 @@ func _bend(_dt: float) -> void:
 
 
 func _throw_off() -> void:
-	kill(robot.core.global_transform * _chest, (-_to + Vector3.UP * 0.25).normalized(), 9000.0)
+	kill(Seen.at(robot.core) * _chest, (-_to + Vector3.UP * 0.25).normalized(), 9000.0)
 	exo.velocity = _to * 4.5 + Vector3.UP * 2.5
 	exo.eye.push(Vector3(0, 0.1, 1.2), Vector3(0.6, 0.0, 0.2))
