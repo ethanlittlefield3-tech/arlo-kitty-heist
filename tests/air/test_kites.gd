@@ -537,6 +537,35 @@ func _last_two() -> void:
 	check(k.dead and gone[0] == 1 and k.hull01() <= 0.0, "With the last kite the swarm is dead, once")
 	check(not k.is_in_group(&"robots"), "And is no robot any more")
 	await done()
+	# Under a roof, with a wall on three sides.
+	await fly(Vector3(0, 14, -18), 10)
+	post(Vector3(0, 5.5, 0), Vector3(16, 1, 16))
+	post(Vector3(0, 2.5, -7.5), Vector3(16, 5, 1))
+	post(Vector3(-7.5, 2.5, 0), Vector3(1, 5, 16))
+	post(Vector3(7.5, 2.5, 0), Vector3(1, 5, 16))
+	for i: int in [6, 5, 4, 3, 2, 1]:
+		if k.kites[i].alive:
+			kill(k.kites[i])
+		await ticks(3)
+	k.peaceful = false
+	var until := 0
+	while until < 900 and k.step != 2 and not k.dead:
+		await ticks(1)
+		until += 1
+	check(k.living().size() == 1 and k.step == 2, "The last one finds the open side of the shelter you hide in, and dives (after %.0f s)" % (until / 60.0))
+	await done()
+	# With nobody to be seen at all.
+	await fly(Vector3(0, 14, -18), 10)
+	for i: int in [6, 5, 4, 3, 2]:
+		if k.kites[i].alive:
+			kill(k.kites[i])
+		await ticks(3)
+	until = 0
+	while until < 2400 and not k.dead:
+		await ticks(1)
+		until += 1
+	near(until / 60.0, Kites.ALONE, 5.0, "Without the cable they do not last: the last two drop out of the air by themselves")
+	await done()
 	# Whatever ends the swarm itself.
 	await fly()
 	k.die(Hit.make(Hit.BLAST, 10.0, k.center(), Vector3.UP))

@@ -39,6 +39,7 @@ const FASTEST := 29.0  ## faster than this the air holds it back hard
 const DART_SPEED := 28.0
 const DART_HURT := 18.0
 const STUCK := 2.6
+const ALONE := 30.0  ## seconds the last two hold out once the cable is off
 const TRAIL_GAP := 0.5
 const TRAIL_KEEP := 140
 
@@ -87,6 +88,11 @@ class Kite extends RobotPart:
 	var brakes := 3.6  ## and with how many of its thrusts
 	var shorted := 0.0  ## points this tangle has cost it
 	var wary := Vector3.ZERO  ## what keeps it off the wall it flies at, m/s2
+	# Alone, and the player is behind something:
+	var blind := 0.0  ## seconds it has not seen him
+	var perch := Vector3.INF  ## a place it can see him from
+	var leg := Vector3.INF  ## the next stretch of the way there
+	var tries := 0
 
 	## Its own weight, not the swarm's: the rest comes along on the cable.
 	func push_mass() -> float:
@@ -137,6 +143,7 @@ var _puck: GravityPuck
 var _flung: Kite
 var _flung_time := 0.0
 var _let_fly := false
+var _alone := 0.0
 var _shy := 0.0  # seconds no palm gets one of them
 var _heat := 0.0
 var _heat_to := 0.0
@@ -428,11 +435,16 @@ func _room(at: Vector3, free: float) -> bool:
 
 ## True when a ball that thick can go straight from one place to the other.
 func _way_free(from: Vector3, to: Vector3, thick: float) -> bool:
+	return _far(from, to, thick) >= 1.0
+
+
+## The share of the way it can go.
+func _far(from: Vector3, to: Vector3, thick: float) -> float:
 	_ball.radius = thick
 	_query.transform.origin = from
 	_query.motion = to - from
 	var far := get_world_3d().direct_space_state.cast_motion(_query)
-	return far.is_empty() or far[1] >= 1.0
+	return 1.0 if far.is_empty() else far[1]
 
 
 ## Looks at the room there is and picks what fits.
@@ -1157,6 +1169,9 @@ func _down() -> void:
 ## The last two let go of the cable and dive by themselves, one after the other.
 func _loose(dt: float) -> void:
 	var here := aim_point()
+	_alone += dt
+	if _alone > ALONE - 4.0 and _run_dry():
+		return
 	if step == 0:
 		_dart = _live[int(_clock * 0.37) % _live.size()]
 	var i := 0
@@ -1172,6 +1187,7 @@ func _loose(dt: float) -> void:
 			k.to = here + Vector3(cos(a) * 15.0, 9.0 + i * 1.5, sin(a) * 15.0)
 			k.to_v = Vector3(-sin(a), 0.0, cos(a)) * 11.0 * _round
 			k.looks = Vector3.ZERO
+			_seek(k, here, dt)
 			if k == core:
 				fly_to(k.to, 15.0, 1.0)
 		i += 1
@@ -1184,6 +1200,7 @@ func _loose(dt: float) -> void:
 					and clear(_dart.global_position, here) and may_attack():
 				_attacking = true
 				_dart_hit = false
+				_dart.perch = Vector3.INF
 				_take_aim()
 				_next()
 		1:
@@ -1207,6 +1224,75 @@ func _loose(dt: float) -> void:
 				attack_over()
 				step = 0
 				step_time = 0.0
+
+
+## Alone it does not wait outside for the player to come out: once it has lost sight of him it
+## looks for a place it can see him from, one look a tick, also low through a gate or between two
+## floors, and goes there.
+func _seek(k: Kite, here: Vector3, dt: float) -> void:
+	var at := k.global_position
+	k.blind = 0.0 if clear(at, here) else k.blind + dt
+	var tick := Engine.get_physics_frames() + k.place
+	if k.perch != Vector3.INF:
+		if tick % 30 == 0 and not clear(k.perch, here):
+			k.perch = Vector3.INF
+			k.leg = Vector3.INF
+	elif k.blind < 1.0:
+		return
+	else:
+		k.tries += 1
+		var a := k.tries * 2.4
+		var out: float = [14.0, 9.0, 18.0, 23.0][k.tries % 4]
+		var up: float = [8.0, 4.0, 12.0, 1.8, 0.8][k.tries % 5]
+		var p := here + Vector3(cos(a) * out, up, sin(a) * out)
+		# One it can come down on from above, or go to straight.
+		if _room(p, 1.5) and clear(p, here) and (_way_free(p, p + Vector3.UP * 14.0, 0.9) or _way_free(at, p, 0.9)):
+			k.perch = p
+			k.leg = Vector3.INF
+	if k.leg == Vector3.INF or at.distance_to(k.leg) < 2.0 or tick % 45 == 0:
+		k.leg = _next_leg(at, k.perch if k.perch != Vector3.INF else here + Vector3.UP * 16.0)
+	k.to = k.leg
+	k.to_v = Vector3.ZERO
+
+
+## Straight there, or over it and down, or up, or out to where there is the most room, best under
+## open sky.
+func _next_leg(from: Vector3, to: Vector3) -> Vector3:
+	if _way_free(from, to, 0.9):
+		return to
+	var over := Vector3(to.x, maxf(from.y, to.y + 3.0), to.z)
+	if _way_free(from, over, 0.9) and _way_free(over, to, 0.9):
+		return over
+	var up := from + Vector3.UP * maxf(to.y - from.y, 0.0) + Vector3.UP * 6.0
+	if from.y < to.y + 40.0 and _way_free(from, up, 0.9):
+		return up
+	var best := from + Vector3.UP
+	var most := 0.0
+	for i in 8:
+		var d := Vector3(cos(i * TAU / 8.0), 0.0, sin(i * TAU / 8.0)) * 18.0
+		var share := _far(from, from + d, 0.9) - 0.06
+		var end := from + d * share
+		if share > 0.1 and _way_free(end, end + Vector3.UP * 14.0, 0.9):
+			share += 1.0
+		if share > most:
+			most = share
+			best = end
+	return best
+
+
+## What they have in their own cells is soon used up: they crackle, and then drop out of the air.
+func _run_dry() -> bool:
+	for k: Kite in _live.duplicate():
+		if k.held() or k.pinned or (k == _dart and step in [1, 2]):
+			continue
+		k.shine = 0.4 + 0.8 * absf(sin(_clock * 19.0 + k.phase)) * absf(sin(_clock * 5.0))
+		if randf() < 0.05:
+			Fx.play(&"kite_zap", k.global_position, 0.25)
+		if _alone > ALONE:
+			_zap(k, k.hp + 1.0, target)
+			_alone = ALONE - 2.5
+			return dead or _live.is_empty()
+	return false
 
 
 # --- the trail -------------------------------------------------------------------------------
