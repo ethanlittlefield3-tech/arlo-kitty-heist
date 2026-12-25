@@ -742,6 +742,7 @@ func _on_opened(why: StringName, seconds: float) -> void:
 		guard_off(target_at(), seconds)
 	elif doing != WALK:
 		_stroll(seconds)
+	_pause = maxf(_pause, seconds)       # standing open it begins nothing
 
 
 func _on_stunned(seconds: float) -> void:
