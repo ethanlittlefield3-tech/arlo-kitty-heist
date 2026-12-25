@@ -54,6 +54,7 @@ var hulls: Array[PackedVector3Array] = []
 var hull_rid: Array[RID] = []
 var chunk_mesh: ArrayMesh
 var ready := false
+var kept := false                            ## It came from the disk, cut at an earlier start.
 var task := -1                               ## The worker that is cutting it, -1 = none.
 
 var _surf: Array[Array] = []                 # arrays read from the mesh, one per surface
@@ -107,6 +108,18 @@ func read() -> void:
 		_mats.append(mesh.surface_get_material(s))
 	if not had.is_empty():
 		mesh.remove_meta(&"surfaces")
+
+## What a worker thread does after `read()`: takes the piece from the disk, and cuts it when it is
+## not there yet.
+func make() -> void:
+	if cut == Vector3i.ONE or box_size.is_empty():
+		cut_up()                             # it stays whole: nothing to keep
+		return
+	var sign_ := WreckShelf.sign_of(self)
+	kept = WreckShelf.take(self, sign_)
+	if not kept:
+		cut_up()
+		WreckShelf.put(self, sign_)
 
 ## Does the cutting. Safe to run on a worker thread after `read()`.
 func cut_up() -> void:
@@ -892,10 +905,21 @@ func _fill_cuts(cells: Array[Cell], rng: RandomNumberGenerator) -> void:
 					if stuff in ROD_STUFF and cell.twin[j] >= 0 and (c < cell.twin[j]) == (_luck(cell.no[j], 7) > 0.0):
 						_rods(bag, none, area, sec, cell, c, j, rng)
 	for s in _bags.size():
-		_out.append(_bags[s].arrays(_tangents[s]))
+		_out.append(_shared(_bags[s].arrays(_tangents[s])))
 	_bags.clear()
 	_rims.clear()
 	_sections.clear()
+
+## The same triangles with every corner told once: those that share it point at it. A third less to
+## keep and to send, and the graphics card works each of them out once.
+static func _shared(a: Array) -> Array:
+	if (a[Mesh.ARRAY_VERTEX] as PackedVector3Array).is_empty():
+		return a
+	var tool := SurfaceTool.new()
+	tool.create_from_arrays(a)
+	tool.index()
+	tool.optimize_indices_for_cache()
+	return tool.commit_to_arrays()
 
 ## One rough face over a flat outline. Where the outline is the end of the finish it follows the teeth.
 func _close(bag: Bag, none: PackedFloat32Array, area: PackedVector2Array, sec: Section, cell: Cell, c: int, j: int, uv2: Vector2, col: Color) -> void:

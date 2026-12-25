@@ -24,7 +24,8 @@ var knew := false                            ## and whether the block was known 
 var _h: Breakable
 var _d: Debris
 var _s := 0
-var _rounds := 0                             # how many of the lost ones have been gone round
+var _left := PackedInt32Array()              # the lost ones that it goes round,
+var _rounds := 0                             # and how many of them it has
 var _found := {}                             # element -> the search that found it
 var _queue := PackedInt32Array()
 var _lead := PackedInt32Array()              # searches that met: who speaks for whom
@@ -47,26 +48,27 @@ func _init(h: Breakable, d: Debris) -> void:
 	lost = d.lost.duplicate()
 	d.sure = true
 	d.lost = PackedInt32Array()
-	if not knew:
-		lost = PackedInt32Array()
+	if knew and lost.size() <= d.count():
+		_left = lost
+	else:                                        # or it lost more than it has left: go through that
 		for p in d.parts:
 			_find(p * 64)
 		for e in d.bits:
 			_find(e + 1)
-	if lost.is_empty():
+	if _left.is_empty():
 		_line_up()
 
 ## Goes on, at most `looks` pieces further. Answers how many it took.
 func go(looks: int) -> int:
 	var was := looked
 	var most := looked + looks
-	while _rounds < lost.size():
+	while _rounds < _left.size():
 		if looked >= most:
 			return looked - was
-		_go_round(lost[_rounds])
+		_go_round(_left[_rounds])
 		_rounds += 1
 		looked += 1
-		if _rounds == lost.size():
+		if _rounds == _left.size():
 			_line_up()
 	while _going > 1:
 		if looked >= most:
