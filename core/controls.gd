@@ -15,7 +15,9 @@ const ACTIONS := {
 	"thrust":       {"name": "Thrust", "keys": [KEY_SHIFT, KEY_V], "mouse": [MOUSE_BUTTON_XBUTTON2], "pad": [JOY_BUTTON_LEFT_SHOULDER, JOY_BUTTON_LEFT_STICK]},
 	"grapple":      {"name": "Grapple", "mouse": [MOUSE_BUTTON_RIGHT], "axis": [JOY_AXIS_TRIGGER_LEFT, 1.0]},
 	"pile":         {"name": "Piledriver", "mouse": [MOUSE_BUTTON_LEFT], "axis": [JOY_AXIS_TRIGGER_RIGHT, 1.0]},
-	# One button for the left hand: the plate and the palm listen to the same keys.
+	# One button for the left hand: plate, palm and tearing things off. core/hands.gd decides which.
+	"guard":        {"name": "Guard", "keys": [KEY_F, KEY_CTRL, KEY_C], "mouse": [MOUSE_BUTTON_XBUTTON1], "pad": [JOY_BUTTON_RIGHT_SHOULDER]},
+	# Its two old names, for prompts that still use them. Nothing reads them as buttons any more.
 	"plate":        {"name": "Guard", "keys": [KEY_F, KEY_CTRL, KEY_C], "mouse": [MOUSE_BUTTON_XBUTTON1], "pad": [JOY_BUTTON_RIGHT_SHOULDER]},
 	"palm":         {"name": "Guard", "keys": [KEY_F, KEY_CTRL, KEY_C], "mouse": [MOUSE_BUTTON_XBUTTON1], "pad": [JOY_BUTTON_RIGHT_SHOULDER]},
 	"tether":       {"name": "Tether", "keys": [KEY_Q], "pad": [JOY_BUTTON_X]},
@@ -45,9 +47,24 @@ const MOUSE_NAMES := {
 ## The player's last input came from a controller. Prompts read it.
 var pad := false
 signal device_changed(pad: bool)
+var device := 0                ## which controller
+var stick := PadFeel.new()     ## controls/pad_feel.gd: dead zones, curve, aim help
+var rumble: Rumble             ## controls/rumble.gd: Controls.rumble.knock(0.6, 0.2, 0.15)
+
+## Radians the right stick turns the eye this frame, x to the right, y up.
+func look(exo: Node3D, dt: float) -> Vector2:
+	return stick.look(exo, dt)
+
+## A setting, or this when the settings do not know it yet.
+func setting(name: StringName, otherwise: Variant) -> Variant:
+	var v: Variant = Settings.get_value(name)
+	return otherwise if v == null else v
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
+	rumble = Rumble.new()
+	rumble.name = "Rumble"
+	add_child(rumble)
 	for action: String in ACTIONS:
 		var a: Dictionary = ACTIONS[action]
 		if not InputMap.has_action(action):
@@ -74,6 +91,7 @@ func _input(e: InputEvent) -> void:
 	var now := pad
 	if e is InputEventJoypadButton or (e is InputEventJoypadMotion and absf(e.axis_value) > 0.4):
 		now = true
+		device = e.device
 	elif e is InputEventKey or e is InputEventMouseButton or (e is InputEventMouseMotion and e.relative.length() > 2.0):
 		now = false
 	if now != pad:

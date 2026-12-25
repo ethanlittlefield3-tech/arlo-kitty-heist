@@ -40,6 +40,14 @@ func knocked(points: float, who: Node) -> void:
 		by = who
 
 
+## Somebody has it in their hands and takes it out for good.
+func yank(who: Node) -> void:
+	slid = 1.0
+	_rest_t = 0.0
+	if who:
+		by = who
+
+
 ## Every tick: a pull works it out, and left alone it settles back to its last notch.
 func work(dt: float, deck: Basis) -> void:
 	var f := pull.length()

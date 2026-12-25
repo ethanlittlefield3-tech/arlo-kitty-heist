@@ -39,14 +39,12 @@ func _ready() -> void:
 
 var _wide := 95.0
 var _sens := 1.0
-var _pad := 1.0
 var _flip := false
 var _feel := 1.0
 
 func _read_settings() -> void:
 	_wide = float(Settings.get_value(&"fov"))
 	_sens = float(Settings.get_value(&"mouse_speed"))
-	_pad = float(Settings.get_value(&"pad_speed"))
 	_flip = bool(Settings.get_value(&"invert_y"))
 	_feel = clampf(float(Settings.get_value(&"shake")), 0.0, 1.0)
 
@@ -120,12 +118,9 @@ func _process(dt: float) -> void:
 	if exo == null or dt <= 0.0:
 		return
 	if not exo.brain.is_valid() and exo.input_on and exo.alive:
-		var stick := Vector2(Input.get_axis(&"look_left", &"look_right"), Input.get_axis(&"look_down", &"look_up"))
-		var size := stick.length()
-		if size > 0.01:
-			stick = stick / size * pow(minf(size, 1.0), 1.7)      # fine near the middle, fast at the rim
-			yaw = wrapf(yaw - stick.x * 3.6 * _pad * dt, -PI, PI)
-			pitch = clampf(pitch + stick.y * 2.5 * _pad * dt * (-1.0 if _flip else 1.0), -1.5, 1.5)
+		var by := Controls.look(exo, dt)
+		yaw = wrapf(yaw - by.x, -PI, PI)
+		pitch = clampf(pitch + by.y, -1.5, 1.5)
 	var now := Vector2(yaw, pitch)
 	var rate := Vector2(wrapf(now.x - _last.x, -PI, PI), now.y - _last.y) / dt
 	_last = now
