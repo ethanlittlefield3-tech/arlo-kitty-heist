@@ -136,7 +136,7 @@ func _walk(dt: float) -> void:
 func _mind_held() -> void:
 	if is_instance_valid(bot) and not bot.dead and bot.stun_left <= 0.0 and not bot.parked:
 		_ticks += 1
-		if absf(bot.gas) > 1.0 and absf(bot.pace_now) < 0.5 or bot.react.busy:
+		if absf(bot.gas) > 1.0 and absf(bot.pace_now) < 0.5 or not bot.can_act():
 			_held += 1
 			if a.has("log") and _held % 90 == 60:
 				_what_holds_it()
@@ -147,7 +147,7 @@ func _what_holds_it() -> void:
 	var inv := bot.core.global_transform.affine_inverse()
 	var said := PackedStringArray()
 	for f in bot.feet:
-		said.append("%s%s%.2f" % ["+" if f.touches else "-", "s" if f.on is StaticBody3D else "r", f.gap])
+		said.append("%s%s%.2f" % ["+" if f.touches else "-", "s" if is_instance_valid(f.on) and f.on is StaticBody3D else "r", f.gap])
 	print("          %.2f held, gas %.1f turn %.1f, busy %s, feet %s" % [clock, bot.gas, bot.turn, bot.react.busy, " ".join(said)])
 	for p in bot.parts:
 		if p.loose:

@@ -12,6 +12,7 @@ func run() -> void:
 	await _barrels()
 	await _the_field()
 	await _in_the_current()
+	await _on_fire()
 	await _under_a_roof()
 	await _the_ramp()
 	await _hits_in_a_row()
@@ -115,6 +116,22 @@ func _in_the_current() -> void:
 			await ticks(1)
 			held += int(v.stun_left > 0.0)
 		check(held > 30 and held < 100, "Current that jumps to a %s again and again dazes it once, and it drives out of it (%.1f of 8 s)" % [kind, held / 60.0])
+
+
+func _on_fire() -> void:
+	await _put(&"hive_truck", Vector3(0, 0, -30), Vector3(0, 0, 60))
+	await ticks(20)
+	# Water right beside it: nearer than it can turn.
+	var j := WaterJet.start(v.core.global_position + Vector3(6.5, -1.3, 0))
+	v.idle = false
+	v.react.burn(12.0)
+	var lost_ := 0
+	for i in 600:
+		await ticks(1)
+		lost_ += int(not v.can_act())
+	check(lost_ < 260, "A burning truck that can not reach the water beside it soon fights on (%.1f of 10 s)" % (lost_ / 60.0))
+	if is_instance_valid(j):
+		j.queue_free()
 
 
 func _under_a_roof() -> void:

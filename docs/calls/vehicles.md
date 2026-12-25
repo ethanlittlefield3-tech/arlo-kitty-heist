@@ -55,3 +55,4 @@ Sizes below: metres, x right, y up, -z forward, from the ground under the robot'
 - `DriveMap` ends at 108 m: the force field stands at 118.
 - The Paver lays no wall under a ceiling, and what its own work shakes loose does not choke it.
 - Whoever stands on them is thrown off after 2.4 s.
+- Current dazes them once, then they drive out of it. On fire they look for water for 3 s, then fight on.

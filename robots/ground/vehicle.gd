@@ -20,6 +20,7 @@ const ONE_RUN := 4.0           ## Seconds after it ran him over at full speed: o
 const BEARS := 2.4             ## Seconds it puts up with somebody on its back.
 const WIDE := 2.0              ## Metres: a blow that reaches further is a wave.
 const OWN_FAULT := 0.45        ## What it feels of a blast that it set off itself, and its parts of what it knocked over.
+const SEEKS := 3.0             ## Seconds it looks for water when it burns.
 const JOLTED := 4.0            ## Seconds without current until the next jolt can daze it again.
 const SHRUGS := 0.7            ## Seconds: a shorter stun (a street lamp it tore down) does not end what it is doing.
 
@@ -131,6 +132,7 @@ var _hit_wait := 0.0           # seconds until it may hurt the player again
 var _nudged := 0.0
 var _ridden := 0.0             # seconds somebody has been standing on it
 var _jolted := 0.0
+var _seeks := 0.0
 var _worst: RobotPart          # the piece that a wave met worst in this tick
 var _worst_dir := Vector3.UP
 
@@ -498,8 +500,20 @@ func feet_left() -> int:
 func called_to() -> Vector3:
 	if idle and sent_to.is_finite():
 		return sent_to
+	if _burns_on():
+		return Vector3.INF
 	var to: Variant = react.get(&"go_to")
 	return to if to is Vector3 else Vector3.INF
+
+
+func can_act() -> bool:
+	return super() or _burns_on() and stun_left <= 0.0
+
+
+## Water that it did not reach in a few seconds lies inside its own turn: it forgets about it and
+## fights on, burning.
+func _burns_on() -> bool:
+	return _seeks > SEEKS and react != null and react.busy and react.with == &"fire"
 
 
 ## Goes back for a moment, in a bend, and looks for another way.
@@ -538,6 +552,7 @@ func _move(dt: float) -> void:
 	_hit_wait -= dt
 	_nudged -= dt
 	_jolted -= dt
+	_seeks = _seeks + dt if react.fire > 0.0 and react.with == &"fire" else maxf(_seeks - dt, 0.0)
 	if _worst:
 		_let_go()
 	_show_open(dt)
