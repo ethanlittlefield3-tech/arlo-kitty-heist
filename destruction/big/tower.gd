@@ -40,6 +40,7 @@ func _ready() -> void:
 		elif amount > 25.0:
 			leak(hit.at))
 	add_child(body)
+	Flood.warm(self)
 	# The burst dents the tank: its points come back from the graphics card now, not then.
 	for s in tank.mesh.get_surface_count():
 		MeshCut.arrays(tank.mesh, s)

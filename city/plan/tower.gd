@@ -42,7 +42,7 @@ static func glass_piece(h: float) -> StringName:
 		m.mat(&"metal", CityKit.BRONZE)
 		for e in [-1.52, 0.0, 1.52]: m.box(Vector3(x + e, h / 2, 0), Vector3(0.08, h, 0.14), 0.0)
 		m.box(Vector3(x, h - 0.06, 0), Vector3(3.12, 0.12, 0.14), 0.0).box(Vector3(x, h * 0.72, 0), Vector3(3.12, 0.07, 0.12), 0.0)
-		m.solid(Vector3(x, h / 2, 0), Vector3(3.12, h, 0.12))
+		m.solid(Vector3(x, h / 2, 0), Vector3(3.12, h, 0.12)).sun_bars(Vector3(x, h / 2, 0), 3.12, h, 2, -0.72, 0.10)
 	return CityKit.put(m.piece(id, &"glass", 420.0, 1.0, Vector3i(6, 3, 1)))
 
 static func corner_piece(h: float) -> StringName:
@@ -60,7 +60,7 @@ static func lobby_piece() -> StringName:
 	m.mat(&"metal", CityKit.BRONZE)
 	for i in 5: m.box(Vector3(-3.05 + i * 1.525, h / 2, 0), Vector3(0.10, h, 0.26), 0.0)
 	for y in [0.1, 3.6, h - 0.1]: m.box(Vector3(0, y, 0), Vector3(6.1, 0.18, 0.20), 0.0)
-	m.solid(Vector3(0, h / 2, 0), Vector3(6.1, h, 0.14))
+	m.solid(Vector3(0, h / 2, 0), Vector3(6.1, h, 0.14)).sun_bars(Vector3(0, h / 2, 0), 6.1, h, 4, -3.6 / h, 0.17)
 	return CityKit.put(m.piece(id, &"glass", 900.0, 1.0, Vector3i(5, 7, 1)))
 
 static func door_piece() -> StringName:
@@ -72,7 +72,7 @@ static func door_piece() -> StringName:
 	for i in 5: m.box(Vector3(-3.05 + i * 1.525, (h + 3.7) / 2, 0), Vector3(0.10, h - 3.7, 0.26), 0.0)
 	for x in [-3.0, 3.0]: m.block(Vector3(x, 1.85, 0), Vector3(0.24, 3.7, 0.4), 0.0)
 	m.block(Vector3(0, 3.75, 0.0), Vector3(6.3, 0.30, 0.6), 0.03)
-	m.solid(Vector3(0, (h + 3.7) / 2, 0), Vector3(6.1, h - 3.7, 0.14))
+	m.solid(Vector3(0, (h + 3.7) / 2, 0), Vector3(6.1, h - 3.7, 0.14)).sun_bars(Vector3(0, (h + 3.7) / 2, 0), 6.1, h - 3.7, 4, 1, 0.17)
 	return CityKit.put(m.piece(id, &"glass", 700.0, 1.0, Vector3i(5, 5, 1)))
 
 static func canopy_piece() -> StringName:
@@ -98,7 +98,7 @@ static func make() -> CityPlan:
 	var f := CityFrame.new(&"tower", "Meridian Tower", NX, NZ, B, B, st)
 	var c := CityKit.column(H, 0.95, 0.95, &"concrete", CityKit.PALE)
 	var offices := CityKit.slab(B, B, &"carpet", Color(0.42, 0.50, 0.55), &"lights")
-	var halls := CityKit.slab(B, B, &"tiles", CityKit.PALE, &"lights")
+	var halls := CityKit.slab(B, B, &"tiles", CityKit.PALE, &"lights"); var plain := CityKit.slab(B, B, &"linoleum", CityKit.WARM, &"lights")
 	var deck := CityKit.slab(B, B, &"paving", CityKit.WARM, &"lights")
 	var top := CityKit.slab(B, B, &"roof", CityKit.PALE, &"lights")
 	var fr := frame_piece(H); var gl := glass_piece(H - 1.04); var cn := corner_piece(H)
@@ -114,6 +114,7 @@ static func make() -> CityPlan:
 				elif l == STEP and not bay(i, k, l): kind = deck
 				elif l == 5 and garden(i, k, 5): kind = deck
 				elif l == 1 or (i + k * 3 + l) % 4 == 0: kind = halls
+				elif l % 3 == 2: kind = plain
 				f.floor_bay(i, l, k, kind)
 		if l == LV: break
 		for i in NX + 1: for k in NZ + 1:
