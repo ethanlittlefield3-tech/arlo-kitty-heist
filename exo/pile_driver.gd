@@ -305,7 +305,7 @@ func _on_goal(far: float) -> Dictionary:
 	return r if not r.is_empty() and r.collider == _goal else {}
 
 func _lunge(_dt: float) -> void:
-	if not is_instance_valid(_goal):
+	if not is_instance_valid(_goal) or not _goal.is_inside_tree():
 		_goal = null
 		_strike()
 		return

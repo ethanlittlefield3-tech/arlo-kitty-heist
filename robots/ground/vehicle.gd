@@ -192,7 +192,7 @@ func _clear_away() -> void:
 			_dead.remove_at(i)
 	if _dead.size() - _dead.find(self) <= WRECKS:
 		return
-	parts.append_array(_shed)
+	parts.append_array(_shed.filter(is_instance_valid))      # `Litter` may have taken one already
 	_shed.clear()
 	for p: Variant in parts:
 		if is_instance_valid(p) and (p as RobotPart).loose and not Wreck.is_kept(p) and OutOfSight.is_there(self, (p as RobotPart).global_position, 4.0):
