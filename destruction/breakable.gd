@@ -38,6 +38,9 @@ class Bits extends RefCounted:
 	var last_slot := PackedInt32Array()         # what each last moved with, for shrinking away
 	var solid := true                           # the storey still uses the part's own boxes
 	var links: Array[PackedInt32Array] = []     # per chunk: the parts it touches
+	var holds: Array[PackedInt32Array] = []     # per chunk: the glass, trim and props on it
+	var box: Array[AABB] = []                   # per chunk, as built
+	var beside := {}                            # part -> the chunks of this one it touches
 
 var plan: Object
 var home_slot := 0                  ## 0 = stands on the ground; else moves with `frame`.
@@ -651,18 +654,30 @@ func _cut(p: int) -> Bits:
 	state[p] = CUT
 	return b
 
-## What each chunk of a cut part lies against.
+## What each chunk of a cut part lies against. Nothing in it changes while the game runs, so it is
+## worked out once.
 func _links(b: Bits) -> void:
 	if not b.links.is_empty():
 		return
-	var k := kind[b.p]
+	var p := b.p
+	var k := kind[p]
 	for c in k.n:
 		b.links.append(PackedInt32Array())
-	for q in touch[b.p]:
-		var g := box[q].grow(TOUCH + 0.03)
-		for c in k.n:
-			if g.intersects(_chunk_box(b.p, c)):
-				b.links[c].append(q)
+		b.holds.append(PackedInt32Array())
+		b.box.append(_chunk_box(p, c))
+	for q in touch[p]:
+		_link(b, q, b.links)
+	for q in hung[p]:
+		_link(b, q, b.holds)
+
+func _link(b: Bits, q: int, to: Array[PackedInt32Array]) -> void:
+	var g := box[q].grow(TOUCH + 0.03)
+	var mine := PackedInt32Array()
+	for c in b.box.size():
+		if g.intersects(b.box[c]):
+			to[c].append(q)
+			mine.append(c)
+	b.beside[q] = mine
 
 func _chunk_box(p: int, c: int) -> AABB:
 	var k := kind[p]
@@ -1004,6 +1019,7 @@ func _drop_set(fall: Dictionary, peel := false) -> Array[Debris]:
 			continue
 		var whole := PackedInt32Array()
 		var loose := PackedInt32Array()
+		var cut_ones := PackedInt32Array()
 		var queue := PackedInt32Array([p0])
 		seen[p0] = true
 		var i := 0
@@ -1013,6 +1029,7 @@ func _drop_set(fall: Dictionary, peel := false) -> Array[Debris]:
 			if state[p] == WHOLE:
 				whole.append(p)
 			elif state[p] == CUT:
+				cut_ones.append(p)
 				var b: Bits = bits[p]
 				for c in b.where.size():
 					if b.where[c] == home_slot:
@@ -1037,6 +1054,7 @@ func _drop_set(fall: Dictionary, peel := false) -> Array[Debris]:
 		var d := _let_go(whole, loose, _push_v, _push_w)
 		if d:
 			out.append(d)
+			_known(d, cut_ones)
 			if way != Vector3.ZERO and d.house:
 				var m := _home()
 				Topple.start(d, (m.basis * way).normalized(), (m * Vector3(0, ground_y, 0)).y, PackedInt32Array())
@@ -1484,21 +1502,27 @@ func _come_apart(d: Debris, at_once := false) -> void:
 		if d.torn == 0.0:
 			d.torn = Wreck.now + 0.12
 		return
-	var groups := _groups(d)
-	if groups.size() < 2:
-		Wreck.reweigh(d)
-		return
-	groups.sort_custom(func(a: Array, b: Array) -> bool: return a[2] > b[2])
+	var from := Time.get_ticks_usec()
+	var off := _apart(d)
+	Freezes.took("hangs together?", from)
+	d.lost.clear()
+	d.sure = true
 	var m := d.at_rest()
 	var v := d.linear_velocity
 	var w := d.angular_velocity
 	var com := d.global_position
-	for i in range(1, groups.size()):
-		var whole: PackedInt32Array = groups[i][0]
-		var loose: PackedInt32Array = groups[i][1]
-		_take_out(d, whole, loose)
-		var c := m * _middle(whole, loose)
-		Wreck.loosen(self, whole, loose, m, v + w.cross(c - com), w)
+	if not off.is_empty():
+		d.open()
+		for g in off:
+			var whole: PackedInt32Array = g[0]
+			var loose: PackedInt32Array = g[1]
+			_take_out(d, whole, loose)
+			var c := m * _middle(whole, loose)
+			var o := Wreck.loosen(self, whole, loose, m, v + w.cross(c - com), w)
+			if o:
+				o.sure = true
+		d.close()
+		d.lost.clear()
 	Wreck.reweigh(d)
 
 func _take_out(d: Debris, whole: PackedInt32Array, loose: PackedInt32Array) -> void:
@@ -1522,75 +1546,197 @@ func _split_off(d: Debris, whole: PackedInt32Array, loose: PackedInt32Array, ext
 	_take_out(d, whole, loose)
 	Wreck.loosen(self, whole, loose, m, v + m.basis * extra, d.angular_velocity)
 
-## Which elements of a loose body still hang together: [parts, chunks, mass] each.
-func _groups(d: Debris) -> Array[Array]:
+static var looked := 0          ## How many pieces the last search had to look at (for the tests).
+const NONE: Array[Array] = []
+static var _nobody := PackedInt32Array()
+
+## The pieces of a loose body that no longer hang on to the rest of it, as [parts, chunks] each.
+## The heaviest group stays, so it is not in the answer.
+##
+## A big block loses something many times a second, and hardly ever does a piece come off with it.
+## So the search starts at what lay against the lost pieces, from all of them at once, and stops as
+## soon as they have found each other: the block still hangs together. A search that runs out of
+## pieces before that has found a group of its own. Only a body nobody has looked at yet is gone
+## through from end to end.
+func _apart(d: Debris) -> Array[Array]:
 	var s := d.slot
-	var out: Array[Array] = []
-	var seen_p := {}
-	var seen_e := {}
-	var elements := PackedInt32Array()
-	for p in d.parts:
-		elements.append(p * 64)
-	for e in d.bits:
-		elements.append(e + 1)
-	for e0 in elements:
-		var is_seen: bool = seen_p.has(e0 >> 6) if (e0 & 63) == 0 else seen_e.has(e0 - 1)
-		if is_seen:
+	var found := {}                      # element -> the search that found it
+	var queue := PackedInt32Array()
+	if d.sure:
+		for e in d.lost:
+			var round_it := _beside(e, s)
+			if (e & 63) == 0 and state[e >> 6] == CUT:
+				# Only cut up: its chunks are still there. But something may have leaned on the
+				# opening between them.
+				var b: Bits = bits[e >> 6]
+				for c in b.where.size():
+					if b.where[c] == s:
+						round_it.append(e + c + 1)
+			for x in round_it:
+				if not found.has(x):
+					found[x] = queue.size()
+					queue.append(x)
+	else:
+		for p in d.parts:
+			found[p * 64] = queue.size()
+			queue.append(p * 64)
+		for e in d.bits:
+			found[e + 1] = queue.size()
+			queue.append(e + 1)
+	var n := queue.size()
+	looked = n
+	if n < 2:
+		return NONE
+	var lead := PackedInt32Array()       # searches that met go on as one: who speaks for whom
+	var left := PackedInt32Array()       # pieces each of them still has to look at
+	lead.resize(n)
+	left.resize(n)
+	left.fill(1)
+	for i in n:
+		lead[i] = i
+	var going := n
+	var ended := PackedInt32Array()
+	var at := 0
+	while going > 1:
+		var e := queue[at]
+		at += 1
+		var g: int = found[e]
+		while lead[g] != g:
+			lead[g] = lead[lead[g]]
+			g = lead[g]
+		for x in _beside(e, s):
+			var o: int = found.get(x, -1)
+			if o < 0:
+				found[x] = g
+				queue.append(x)
+				left[g] += 1
+				continue
+			while lead[o] != o:
+				lead[o] = lead[lead[o]]
+				o = lead[o]
+			if o != g:
+				lead[o] = g
+				left[g] += left[o]
+				going -= 1
+		left[g] -= 1
+		if left[g] == 0:
+			ended.append(g)
+			going -= 1
+	looked = queue.size()
+	if ended.is_empty():
+		return NONE
+	return _off_it(d, queue, found, lead, ended)
+
+## A block that was put together from parts that touch: only where chunks are missing from it can it
+## be in two, so the first look at it need not go through all of it either.
+func _known(d: Debris, cut_ones: PackedInt32Array) -> void:
+	d.sure = true
+	for p in cut_ones:
+		d.lost.append(p * 64)
+		var b: Bits = bits.get(p)
+		if b == null:
 			continue
-		var whole := PackedInt32Array()
-		var loose := PackedInt32Array()
-		var mass := 0.0
-		var queue := PackedInt32Array([e0])
-		if (e0 & 63) == 0: seen_p[e0 >> 6] = true
-		else: seen_e[e0 - 1] = true
-		var i := 0
-		while i < queue.size():
-			var e := queue[i]
-			i += 1
-			var p := e >> 6
+		for c in b.where.size():
+			if b.where[c] != d.slot:
+				d.lost.append(p * 64 + c + 1)
+
+## Sorts what the searches found into groups; what they did not get to belongs to the last one.
+func _off_it(d: Debris, queue: PackedInt32Array, found: Dictionary, lead: PackedInt32Array, ended: PackedInt32Array) -> Array[Array]:
+	var no := {}
+	var wholes: Array[PackedInt32Array] = []
+	var chunks: Array[PackedInt32Array] = []
+	for g in ended:
+		no[g] = wholes.size()
+		wholes.append(PackedInt32Array())
+		chunks.append(PackedInt32Array())
+	var is_off := {}
+	for e in queue:
+		var g: int = found[e]
+		while lead[g] != g:
+			g = lead[g]
+		var i: int = no.get(g, -1)
+		if i >= 0:
+			is_off[e] = true
 			if (e & 63) == 0:
-				whole.append(p)
-				mass += kg[p]
-				for q in touch[p]:
-					_step(q, p, -1, s, queue, seen_p, seen_e)
-				for q in hung[p]:
-					if state[q] == LOOSE and slot[q] == s and not seen_p.has(q):
-						seen_p[q] = true
-						queue.append(q * 64)
-				if not _structural(p):
-					for q in on[p]:
-						_step(q, p, -1, s, queue, seen_p, seen_e)
+				wholes[i].append(e >> 6)
 			else:
-				var c := (e & 63) - 1
-				loose.append(p * 64 + c)
-				mass += kg[p] * kind[p].share[c]
-				var b: Bits = bits[p]
-				_links(b)
-				for o in kind[p].near[c]:
-					if b.where[o] == s and not seen_e.has(p * 64 + o):
-						seen_e[p * 64 + o] = true
-						queue.append(p * 64 + o + 1)
-				for q in b.links[c]:
-					_step(q, p, c, s, queue, seen_p, seen_e)
-				for q in hung[p]:
-					if state[q] == LOOSE and slot[q] == s and not seen_p.has(q) and box[q].grow(0.1).intersects(_chunk_box(p, c)):
-						seen_p[q] = true
-						queue.append(q * 64)
-		out.append([whole, loose, mass])
+				chunks[i].append(e - 1)
+	var out: Array[Array] = []
+	for i in wholes.size():
+		out.append([wholes[i], chunks[i]])
+	var rest_kg := weight_of(d.parts, d.bits)
+	var top := 0.0
+	var best := -1
+	for i in out.size():
+		var w := weight_of(out[i][0], out[i][1])
+		rest_kg -= w
+		if w > top:
+			top = w
+			best = i
+	if top <= rest_kg:
+		return out
+	# The heaviest one ended first: it stays, and the rest goes.
+	var whole := PackedInt32Array()
+	var loose := PackedInt32Array()
+	for p in d.parts:
+		if not is_off.has(p * 64):
+			whole.append(p)
+	for e in d.bits:
+		if not is_off.has(e + 1):
+			loose.append(e)
+	out[best] = [whole, loose]
 	return out
 
-func _step(q: int, p: int, c: int, s: int, queue: PackedInt32Array, seen_p: Dictionary, seen_e: Dictionary) -> void:
-	if state[q] == LOOSE:
-		if slot[q] == s and not seen_p.has(q):
-			seen_p[q] = true
-			queue.append(q * 64)
-	elif state[q] == CUT:
-		var b: Bits = bits[q]
-		var mine := (box[p] if c < 0 else _chunk_box(p, c)).grow(TOUCH)
-		for o in b.where.size():
-			if b.where[o] == s and not seen_e.has(q * 64 + o) and mine.intersects(_chunk_box(q, o)):
-				seen_e[q * 64 + o] = true
-				queue.append(q * 64 + o + 1)
+## The pieces of body `s` that lie against a piece. The piece itself may have left it already.
+func _beside(e: int, s: int) -> PackedInt32Array:
+	var out := PackedInt32Array()
+	var p := e >> 6
+	var b: Bits = bits.get(p) if (e & 63) != 0 else null
+	if b == null:
+		for q in touch[p]:
+			if state[q] == LOOSE:
+				if slot[q] == s:
+					out.append(q * 64)
+			elif state[q] == CUT:
+				_chunks_at(q, p, s, out)
+		for q in hung[p]:
+			if state[q] == LOOSE and slot[q] == s:
+				out.append(q * 64)
+		if not _structural(p):
+			for q in on[p]:
+				if state[q] == LOOSE:
+					if slot[q] == s:
+						out.append(q * 64)
+				elif state[q] == CUT:
+					_chunks_at(q, p, s, out)
+		return out
+	_links(b)
+	var c := (e & 63) - 1
+	for o in kind[p].near[c]:
+		if b.where[o] == s:
+			out.append(p * 64 + o + 1)
+	for q in b.links[c]:
+		if state[q] == LOOSE:
+			if slot[q] == s:
+				out.append(q * 64)
+		elif state[q] == CUT:
+			var its: Bits = bits[q]
+			_links(its)
+			var mine := b.box[c].grow(TOUCH)
+			for o: int in its.beside.get(p, _nobody):
+				if its.where[o] == s and mine.intersects(its.box[o]):
+					out.append(q * 64 + o + 1)
+	for q in b.holds[c]:
+		if state[q] == LOOSE and slot[q] == s:
+			out.append(q * 64)
+	return out
+
+func _chunks_at(q: int, p: int, s: int, out: PackedInt32Array) -> void:
+	var b: Bits = bits[q]
+	_links(b)
+	for o: int in b.beside.get(p, _nobody):
+		if b.where[o] == s:
+			out.append(q * 64 + o + 1)
 
 # ================================================================ the Resonator, the grapple
 
