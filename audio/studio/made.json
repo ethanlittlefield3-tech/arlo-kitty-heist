@@ -1415,6 +1415,14 @@
 "lufs": -18.6,
 "ch": 1
 },
+"robots/balloon_leak": {
+"stamp": "c0c2a1c26e1b",
+"n": 1,
+"loop": true,
+"seconds": 3.0,
+"lufs": -20.0,
+"ch": 1
+},
 "robots/balloon_loop": {
 "stamp": "89e6abe4013c",
 "n": 1,
@@ -1629,6 +1637,22 @@
 "loop": false,
 "seconds": 2.974,
 "lufs": -13.6,
+"ch": 1
+},
+"robots/hornet_dodge": {
+"stamp": "a54aea058f12",
+"n": 3,
+"loop": false,
+"seconds": 1.15,
+"lufs": -17.0,
+"ch": 1
+},
+"robots/hornet_jam": {
+"stamp": "14681fd46321",
+"n": 3,
+"loop": false,
+"seconds": 1.327,
+"lufs": -15.3,
 "ch": 1
 },
 "robots/hornet_loop": {
