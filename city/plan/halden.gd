@@ -59,6 +59,7 @@ static func make() -> CityPlan:
 	var f := CityFrame.new(&"halden", "Halden Court", NX, NZ, BX, BZ, st)
 	var leg := CityKit.column(6.4, 0.9, 1.7, &"board", CityKit.PALE); var c := CityKit.column(4.6, 0.6, 0.6, &"concrete", CityKit.WARM)
 	var flat := CityKit.slab(BX, BZ, &"wood", Color(0.95, 0.86, 0.74), &"bare"); var top := CityKit.slab(BX, BZ, &"gravel", CityKit.WARM, &"bare"); var deck := CityKit.slab(BX, BZ, &"tiles", CityKit.WARM, &"bare")
+	var low := CityKit.slab(BX, BZ, &"wood", Color(0.95, 0.86, 0.74), &"lights")
 	var party := CityKit.wall(BZ, 4.15, 0.22, &"plaster", CityKit.PALE); var party_door := CityKit.wall(BZ, 4.15, 0.22, &"plaster", CityKit.PALE, Vector2(3.0, 3.3), 0.6)
 	var end := CityKit.wall(BZ, 4.6, 0.4, &"board", CityKit.PALE)
 	var win := CityKit.glass(5.0, 3.6, 3, 1, CityKit.DARK); var small := CityKit.glass(1.6, 2.35, 1, 1, CityKit.DARK)
@@ -71,7 +72,7 @@ static func make() -> CityPlan:
 			for i in NX: for k in NZ:
 				if not bay(i, k, l - 1) and not bay(i, k, l): continue
 				var also := PackedInt32Array([spans[k], spans[k + 1]]) if l == 6 and i >= 3 and i <= 5 else PackedInt32Array()
-				f.floor_bay(i, l, k, top if l == LV else (deck if gate(i, l) else flat), also)
+				f.floor_bay(i, l, k, top if l == LV else (deck if gate(i, l) else (low if l == 1 else flat)), also)
 		if l == LV: break
 		for i in NX + 1: for k in NZ + 1:
 			if not (bay(i, 0, l) or bay(i - 1, 0, l)): continue
@@ -89,8 +90,10 @@ static func make() -> CityPlan:
 			f.side(i, l, 0, CityFrame.N, gallery(), CityPart.STAIR, 0.0)
 			for k in NZ:
 				if i < NX - 1 and not gate(i + 1, l): f.side(i, l, k, CityFrame.E, party_door if (i + l + k) % 2 == 0 else party, CityPart.WALL, 0.0)
-				elif i == NX - 1 or gate(i + 1, l): f.side(i, l, k, CityFrame.E, end, CityPart.WALL, 0.1)
-				if i == 0 or gate(i - 1, l): f.side(i, l, k, CityFrame.W, end, CityPart.WALL, 0.1)
+				elif i == NX - 1: f.side(i, l, k, CityFrame.E, CityMural.piece(1, Vector2(2 * BZ, 8 * 4.6), Rect2((1 - k) * BZ, (l - 1) * 4.6, BZ, 4.6), 0.4), CityPart.WALL, 0.1)
+				elif gate(i + 1, l): f.side(i, l, k, CityFrame.E, end, CityPart.WALL, 0.1)
+				if i == 0: f.side(i, l, k, CityFrame.W, CityMural.piece(0, Vector2(2 * BZ, 8 * 4.6), Rect2(k * BZ, (l - 1) * 4.6, BZ, 4.6), 0.4), CityPart.WALL, 0.1)
+				elif gate(i - 1, l): f.side(i, l, k, CityFrame.W, end, CityPart.WALL, 0.1)
 	# parapet
 	var par := CityKit.wall(BX, 1.3, 0.3, &"board", CityKit.PALE); var par_e := CityKit.wall(BZ, 1.3, 0.3, &"board", CityKit.PALE)
 	for i in NX: f.side(i, LV, 0, CityFrame.N, par); f.side(i, LV, 1, CityFrame.S, par)

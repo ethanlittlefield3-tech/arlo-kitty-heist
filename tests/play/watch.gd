@@ -7,11 +7,13 @@ extends Node
 const OUT := 175.0            ## Metres from the middle: well past the field.
 const DEEP := -4.0
 const FAST := 220.0           ## m/s. Nothing in the game should go this fast.
+const SWEEP := 3.0            ## Metres in one tick. Jolt pushes with that speed whatever the solid touches.
 
 var run: PlayRun
 var _t := 0
 var _inside := 0
 var _still := {}              # robot id -> [place, seconds]
+var _solids := {}             # bodies the game moves by hand: id -> [body, place a tick ago or null]
 var most_loose := 0
 var most_nodes := 0
 
@@ -19,11 +21,22 @@ func _init() -> void:
 	process_physics_priority = 1 << 18
 	process_mode = Node.PROCESS_MODE_ALWAYS
 
+func _enter_tree() -> void:
+	get_tree().node_added.connect(_seen)
+
+func _exit_tree() -> void:
+	get_tree().node_added.disconnect(_seen)
+
+func _seen(n: Node) -> void:
+	if n is AnimatableBody3D or n is RigidBody3D:
+		_solids[n.get_instance_id()] = [n, null]
+
 func _physics_process(dt: float) -> void:
 	if get_tree().paused:
 		return
 	_t += 1
 	_exo()
+	_swept()
 	if _t % 15 == 0:
 		_loose()
 		_robots(dt * 15.0)
@@ -52,6 +65,26 @@ func _exo() -> void:
 	_inside = 0 if hit.is_empty() else _inside + 1
 	if _inside == 20:
 		run.note("the exo is inside something solid", at, run.path_of(hit[0].collider))
+
+func _swept() -> void:
+	for id: int in _solids.keys():
+		var s: Array = _solids[id]
+		var b: Variant = s[0]
+		if not is_instance_valid(b):
+			_solids.erase(id)
+			continue
+		var by_hand: bool = b is AnimatableBody3D or (b.freeze and b.freeze_mode == RigidBody3D.FREEZE_MODE_KINEMATIC)
+		if not by_hand or not b.is_inside_tree() or b.collision_layer == 0:
+			s[1] = null
+			continue
+		var at: Vector3 = b.global_position
+		# A wagon that enters and is put in its place within the same tick shows only by its speed.
+		var way: float = at.distance_to(s[1]) if s[1] != null else 0.0
+		if b is RigidBody3D:
+			way = maxf(way, b.linear_velocity.length() / 60.0)
+		if way > SWEEP:
+			run.note("a solid is moved far in one tick and shoves what it touches", at, "%s %.0f m" % [run.path_of(b), way])
+		s[1] = at
 
 func _loose() -> void:
 	var n := 0

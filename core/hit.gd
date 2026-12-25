@@ -17,6 +17,7 @@ const CRUSH := &"crush"      ## Something heavy hit it, or it was thrown into so
 const BLAST := &"blast"      ## A bomb or a rocket.
 const SHOT := &"shot"        ## A turret's round.
 const SHOCK := &"shock"      ## Electricity.
+const BURN := &"burn"        ## Fire.
 const SHAKE := &"shake"      ## The Resonator.
 const TEAR := &"tear"        ## A taut cable pulled a part off.
 const FALL := &"fall"        ## Landing badly.

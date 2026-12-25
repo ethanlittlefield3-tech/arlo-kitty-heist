@@ -11,7 +11,7 @@ uniform sampler2D mask : filter_linear_mipmap_anisotropic, repeat_disable, hint_
 uniform sampler2D grime : filter_linear_mipmap_anisotropic, repeat_enable, hint_default_white;
 uniform vec3 glow_color : source_color = vec3(0.435, 0.953, 1.0);
 uniform vec3 lamp_color : source_color = vec3(1.0, 0.63, 0.27);
-uniform float glow_energy = 4.0;
+uniform float glow_energy = 2.6;
 uniform float lamp_energy = 6.0;
 uniform float wear = 1.0;
 
@@ -79,7 +79,11 @@ void fragment() {
 	SPECULAR = 0.45;
 	AO = m.r;
 	AO_LIGHT_AFFECT = 0.4;
-	vec3 weak = glow_color * (glow * glow_energy * (0.8 + 0.2 * fine.b));
+	// Light behind thick glass: white hot in the middle, its colour at the rim, and slowly turning.
+	float swirl = texture(grime, at * 0.33 + vec2(TIME * 0.045, TIME * -0.11)).r;
+	float core = pow(clamp(dot(NORMAL, VIEW), 0.0, 1.0), 2.5);
+	vec3 weak = mix(glow_color * glow_color * 0.55, glow_color * 1.15, clamp(core * 0.8 + (swirl - 0.45) * 1.5, 0.0, 1.3))
+			* (glow * glow_energy);
 	vec3 lamp = lamp_color * (lamp_energy * step(0.02, glow));
 	EMISSION = v_code.g * mix(weak, lamp, v_code.b) + vec3(1.0, 0.82, 0.6) * flash * 1.2;
 }

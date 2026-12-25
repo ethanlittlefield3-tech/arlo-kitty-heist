@@ -23,6 +23,7 @@ static func make(plan: CityPlan, parent: Node3D) -> Node3D:
 static func cars(places: Array, parent: Node3D) -> Array[BigCar]:
 	var out: Array[BigCar] = []
 	for p: Dictionary in places:
+		CarParts.warm(p.get("kind", &"sedan"))
 		var c := BigCar.park(p.get("kind", &"sedan"), p.xf, p.get("tint", Color.WHITE))
 		parent.add_child(c)
 		out.append(c)
@@ -33,6 +34,9 @@ static func train(line: Curve3D, parent: Node3D) -> BigTrain:
 	var t := BigTrain.new()
 	t.line = line
 	t.name = &"Train"
+	# Drawn now, while the game loads, and not when the first one comes.
+	for kind in BigTrain.MAKE_UP:
+		BigBody.make(TrainLook.parts(kind), true, &"", kind).free()
 	parent.add_child(t)
 	return t
 

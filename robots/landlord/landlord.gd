@@ -40,7 +40,11 @@ var house: LandlordHouse
 var path := LandlordPath.new()
 
 var act := Do.WALK
+var _burst := 0.0               ## seconds since the house came down on the heart
+var _shine: OmniLight3D        ## what the open heart throws on the deck
+var _next_act := -1            ## what it will do once it stands
 var _perch_t := 0.0
+var _own_mess := -99.0         ## when it last broke something itself
 var act_t := 0.0
 ## 0 shut, 1 wide open.
 var heart_open := 0.0
@@ -71,7 +75,7 @@ var _last: Array[Do] = []
 var _tripped := -99.0
 var _staggered := -99.0
 var _clock := 0.0
-var _waves: Array[Dictionary] = []
+var _waves: Array = []             ## LandlordWave, those still running or lying there
 var _blast_seen := -1
 var _falling := -1.0
 var _fall_v := 0.0
@@ -113,6 +117,14 @@ func _build() -> void:
 	tray = add_part(&"tray", 14000.0, deck, Transform3D(Basis.IDENTITY, HOUSE_AT + Vector3(0, DECK_TOP + GAP, 0)), look.of(&"tray"), look.shapes(&"tray"))
 	heart = add_part(&"heart", 2200.0, deck, Transform3D(Basis.IDENTITY, HOUSE_AT + Vector3(0, DECK_TOP, 0)), look.of(&"heart"), look.shapes(&"heart"))
 	_petals = look.petals(heart)
+	_shine = OmniLight3D.new()
+	_shine.position = Vector3(0, 2.0, 0)
+	_shine.light_color = Color(0.435, 0.953, 1.0)
+	_shine.omni_range = 9.0
+	_shine.visible = false
+	_shine.distance_fade_enabled = true
+	_shine.distance_fade_begin = 60.0
+	heart.add_child(_shine)
 	for i in 4:
 		var s := LandlordSupport.new()
 		var sx := -1.0 if i % 2 == 0 else 1.0
@@ -208,7 +220,13 @@ func has_aboard(who: Node3D) -> bool:
 	if not is_instance_valid(who):
 		return false
 	var p := on_deck(who)
-	return absf(p.x) < 7.0 and absf(p.z) < 8.0 and p.y > -0.6 and p.y < 18.0
+	if absf(p.x) > 7.0 or absf(p.z) > 8.0 or p.y < -0.6 or p.y > 18.0:
+		return false
+	# On another roof its house leans over is not on its back.
+	var on := Phys.ray(self, who.global_position + Vector3.UP * 0.6, who.global_position + Vector3.DOWN * 4.0, Layers.WORLD | Layers.ROBOTS)
+	if on.is_empty():
+		return true
+	return on.collider is RobotPart and (on.collider as RobotPart).robot == self or on.collider is BreakBody and (on.collider as BreakBody).house == house.live
 
 
 func weak_points() -> Array[Vector3]:
@@ -248,6 +266,7 @@ func _brain(dt: float) -> void:
 func _start(what: Do) -> void:
 	act = what
 	act_t = 0.0
+	_next_act = -1
 	_done = 0
 	acted.emit(act_name())
 	if what != Do.WALK:
@@ -272,8 +291,17 @@ func _walk(dt: float) -> void:
 	if is_down():
 		_want = Vector3.ZERO
 	elif is_instance_valid(target):
+		if _next_act >= 0:
+			# It knows what it wants: it stops walking and gets its feet under it first.
+			_want = _want.move_toward(Vector3.ZERO, 7.0 * dt)
+			if _steady():
+				var what := _next_act as Do
+				_next_act = -1
+				_start(what)
+			return
 		_steer(dt, walk_speed * (1.25 if is_wild() else 1.0) * (1.0 - 0.22 * lame))
-	if _rest > 0.0 or not is_instance_valid(target) or not _steady():
+	_next_act = -1
+	if _rest > 0.0 or not is_instance_valid(target) or is_down() and not _steady():
 		return
 	var aboard := has_aboard(target)
 	var flat := target.global_position - core.global_position
@@ -282,9 +310,9 @@ func _walk(dt: float) -> void:
 	var low := target.global_position.y < 5.0
 	if aboard:
 		if aboard_t > (4.0 if is_wild() else 7.0):
-			_start(Do.SHAKE)
+			_next_act = Do.SHAKE
 		elif is_wild() and _tenants() < 3 and Do.CALL not in _last and ResourceLoader.exists(Game.ROBOTS[&"crawler"]):
-			_start(Do.CALL)
+			_next_act = Do.CALL
 		return
 	var can: Array[Do] = []
 	var perched := not low and far < 30.0
@@ -293,13 +321,14 @@ func _walk(dt: float) -> void:
 		can.append(Do.STOMP)
 	if low and far > 9.0 and far < 32.0 and legs_left() >= 3 and not is_down():
 		can.append(Do.SLAM)
-	if (far > 16.0 or perched and far > 5.0) and _tubes() > 0:
+	if far < 95.0 and (far > 16.0 or perched and far > 5.0) and _tubes() > 0:
 		can.append(Do.VOLLEY)
-	can = can.filter(func(d: Do) -> bool: return _last.is_empty() or d != _last[-1] or d == Do.STOMP)
+	if can.size() > 1:
+		can = can.filter(func(d: Do) -> bool: return _last.is_empty() or d != _last[-1] or d == Do.STOMP)
 	if can.is_empty():
 		_rest = 0.4
 		return
-	_start(can.pick_random())
+	_next_act = can.pick_random()
 
 
 func _steady() -> bool:
@@ -484,8 +513,9 @@ func _do_volley() -> void:
 		Fx.play(&"landlord_mortar", from, 1.0, Vector3.UP)
 		tube.push(Vector3.DOWN * 5000.0)
 		_done += 1
-	elif _done > n and act_t > WARN + n * GAP_T + 2.4:
-		_finish(2.5)
+	elif _done > n and act_t > WARN + n * GAP_T + 1.6:
+		# From afar it mostly comes closer.
+		_finish(6.5 if is_instance_valid(target) and target.global_position.distance_to(core.global_position) > 55.0 else 2.5)
 
 
 ## Somebody on its back: it calls, then throws itself from side to side.
@@ -574,7 +604,6 @@ func _move(dt: float) -> void:
 	if still:
 		_want = Vector3.ZERO
 	_step_legs(dt)
-	_run_waves(dt)
 	_smash()
 	if (Engine.get_physics_frames() % 10) == 0:
 		_mind_hobble()
@@ -639,6 +668,8 @@ func _step_legs(dt: float) -> void:
 		var pair := 0 if i in [0, 3] else 1
 		worst[pair] = maxf(worst[pair], Vector2(l.at.x - home.x, l.at.z - home.z).length())
 	var need := 1.6 if ahead.length() > 0.6 else 0.7
+	if _next_act >= 0:
+		need = 2.8        # it stands well enough for what it is about to do
 	var pair := _pair
 	if worst[pair] < need:
 		pair = 1 - pair
@@ -657,6 +688,8 @@ func _land(l: LandlordLeg, power: float) -> void:
 	_step_no += 1
 	_bounce_v -= 0.75 * power
 	Fx.play(&"landlord_step", l.at, power)
+	if power <= 1.0:
+		LandlordMark.leave(Game.home(), l.at, 4.6, 6.0)
 	var box := Transform3D(Basis(Vector3.UP, l.yaw), l.at + Vector3.UP * 1.0)
 	_crush(Vector3(3.0, 2.6, 3.4), box, 500.0 * power, Vector3.DOWN * 12.0)
 	# Loose things that were not flattened are thrown out sideways.
@@ -667,8 +700,8 @@ func _land(l: LandlordLeg, power: float) -> void:
 	if is_instance_valid(target) and power <= 1.0:
 		var d := target.global_position - l.at
 		d.y = 0.0
-		if d.length() < 6.0 and target.global_position.y < l.at.y + 1.5:
-			_hurt(target, 6.0, l.at, d.normalized() + Vector3.UP * 0.6, 2200.0)
+		if d.length() < 5.0 and target.global_position.y < l.at.y + 1.0:
+			_hurt(target, 3.0, l.at, d.normalized() + Vector3.UP * 0.6, 2200.0)
 
 
 ## Nobody is pushed through the street: whoever is under a foot is hurt and thrown clear.
@@ -684,7 +717,8 @@ func _spare(l: LandlordLeg) -> void:
 				p.add_collision_exception_with(target)
 			d.y = 0.0
 			var way := d.normalized() if d.length() > 0.3 else (l.at - core.global_position).slide(Vector3.UP).normalized()
-			_hurt(target, 34.0 if act == Do.STOMP else 22.0, l.at, way + Vector3.UP * 0.35, 6500.0)
+			# A step is no attack: it hurts, but only what was aimed hurts badly.
+			_hurt(target, 34.0 if act == Do.STOMP else 14.0, l.at, way + Vector3.UP * 0.35, 6500.0)
 	elif _under.has(l):
 		_under[l] -= get_physics_process_delta_time()
 		if _under[l] <= 0.0 and not is_under:
@@ -699,7 +733,10 @@ func _hurt(who: Node3D, points: float, at: Vector3, dir: Vector3, push_ns: float
 
 ## What a foot or the deck goes through.
 func _crush(box: Vector3, xf: Transform3D, points: float, v: Vector3) -> int:
-	return Wreck.crush(AABB(-box * 0.5, box), xf, points, v, house.live)
+	var n := Wreck.crush(AABB(-box * 0.5, box), xf, points, v, house.live)
+	if n > 0:
+		_own_mess = _clock
+	return n
 
 
 ## Legs and deck break what they walk into. A few boxes, one after the other.
@@ -726,37 +763,8 @@ func _smash() -> void:
 
 
 func _ring(at: Vector3, far: float, points: float, power: float) -> void:
-	var w := {at = at, r = 2.0, far = far, points = points, hit = false, look = LandlordLook.wave(), power = power, dust = 0.0}
-	Game.home().add_child(w.look)
-	w.look.global_position = at + Vector3.UP * 0.1
-	_waves.append(w)
-
-
-func _run_waves(dt: float) -> void:
-	for w in _waves.duplicate():
-		var before: float = w.r
-		w.r += 27.0 * dt
-		var k := clampf(1.0 - w.r / w.far, 0.0, 1.0)
-		if is_instance_valid(w.look):
-			w.look.scale = Vector3(w.r, 1.4 * w.power * sqrt(k) + 0.05, w.r)
-			w.look.set_instance_shader_parameter(&"fade", k)
-		w.dust += w.r - before
-		if w.dust > 4.0:
-			w.dust = 0.0
-			for i in 6:
-				var a := randf() * TAU
-				Fx.hit(w.at + Vector3(cos(a), 0, sin(a)) * w.r, Vector3.UP, 0.6 * k, &"asphalt")
-		if not w.hit and is_instance_valid(target):
-			var d: Vector3 = target.global_position - w.at
-			var up := d.y
-			d.y = 0.0
-			if d.length() < w.r and d.length() >= before - 1.0 and up < 1.3 and up > -2.0:
-				w.hit = true
-				_hurt(target, w.points * (0.5 + 0.5 * k), target.global_position - d.normalized(), d.normalized() + Vector3.UP * 0.9, 4200.0 * w.power * (0.4 + 0.6 * k))
-		if w.r >= w.far:
-			if is_instance_valid(w.look):
-				w.look.queue_free()
-			_waves.erase(w)
+	_waves = _waves.filter(func(w: Variant) -> bool: return is_instance_valid(w))
+	_waves.append(LandlordWave.start(self, at, far, points, power))
 
 
 # --- the heart and the house ---------------------------------------------------------------
@@ -770,6 +778,8 @@ func _mind_heart(dt: float) -> void:
 		_petals[i].rotation.x = 1.25 * smoothstep(0.0, 1.0, heart_open)
 	var beat := pow(maxf(sin(_clock * TAU * (1.6 if is_wild() else 0.9)), 0.0), 6.0)
 	glow = 0.75 + 0.65 * beat
+	_shine.visible = heart_open > 0.05
+	_shine.light_energy = heart_open * (1.4 + 2.2 * beat)
 
 
 func _pose(dt: float) -> void:
@@ -849,6 +859,12 @@ func _part_hurt(part_hit: RobotPart, hit: Hit) -> float:
 		var id := hash([Engine.get_physics_frames(), hit.kind, hit.by.get_instance_id() if is_instance_valid(hit.by) else 0])
 		again = id == _blast_seen
 		_blast_seen = id
+	if hit.kind == Hit.CRUSH and not hit.by_player():
+		# What it brings down on itself is its own rubble and does little. A house that the player
+		# drops on it is another thing.
+		var rubble := hit.via as Debris
+		if (rubble and rubble.house == house.live) or _clock - _own_mess < 4.0:
+			hit.amount *= 0.12
 	var heavy := hit.kind in [Hit.CRUSH, Hit.BLAST, Hit.REBOUND]
 	if heavy and hit.amount < 6.0:
 		return 0.0
@@ -1028,9 +1044,9 @@ func _die(hit: Hit) -> void:
 	for l in legs:
 		if l.state != LandlordLeg.Is.STANDS:
 			l.stand(Vector3(l.at.x, _ground(l.at), l.at.z), l.yaw)
-	for w in _waves:
-		if is_instance_valid(w.look):
-			w.look.queue_free()
+	for w: Variant in _waves:
+		if is_instance_valid(w):
+			w.stop()
 	_waves.clear()
 
 
@@ -1072,6 +1088,14 @@ func _physics_process(dt: float) -> void:
 		_lean_now.y = 0.02 * sin(_clock * 40.0)
 	core.linear_velocity = core.linear_velocity.move_toward(Vector3(0, -_fall_v + _bounce_v * 0.5, 0), 40.0 * dt)
 	_turn_to(Basis(Vector3.UP, _yaw) * Basis(Vector3.RIGHT, _lean_now.x) * Basis(Vector3.BACK, _lean_now.y), dt)
+	# The heart bursts under the house: one flash through every gap, then it dies down.
+	_shine.visible = true
+	if _crushed:
+		_burst += dt
+		_shine.omni_range = 26.0
+		_shine.light_energy = 16.0 * exp(-_burst * 3.5) + (0.8 if randf() < 0.4 else 0.0)
+	else:
+		_shine.light_energy = 3.0 + 1.5 * sin(_clock * 38.0)
 	glow = maxf(1.6 - _falling * 0.9, 0.0) * (0.6 + 0.4 * sin(_clock * 45.0))
 	if _crushed and y + core.linear_velocity.y * dt <= low + 1.2:
 		_lie_down()
@@ -1093,6 +1117,8 @@ func _lie_down() -> void:
 	var at := core.global_position
 	Fx.play(&"landlord_fall", at, 4.0)
 	Fx.play(&"collapse", Vector3(at.x, 0.3, at.z), 8.0)
+	# The whole street feels it; it hurts nobody.
+	LandlordWave.start(self, Vector3(at.x, _ground(at), at.z), 48.0, 0.0, 2.2)
 	_crush(Vector3(14, 4, 16), Transform3D(core.global_basis, at), 600.0, Vector3.DOWN * 12.0)
 	# To the side it was hit from less, and never square on.
 	var lean := core.global_basis * Vector3(-signf(_fall_lean.y), 0, 0.5 * signf(_fall_lean.x)).normalized()
