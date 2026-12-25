@@ -500,6 +500,11 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 		var theirs := state.get_contact_collider_velocity_at_position(i)
 		var own := absf(mine.dot(normal))
 		var v := absf((mine - theirs).dot(normal))
+		if now >= _next_spark and mass > 300.0:
+			var along := (mine - theirs).slide(normal)
+			if along.length_squared() > SKID * SKID and _skids(normal, state.transform.basis):
+				_next_spark = now + 5
+				_skid = [at, along, normal]
 		if v < SLOWEST or (thrown and mine.dot(normal) > 0.0):
 			continue                       # Only a touch, or it was thrown away from it.
 		# A long thing lands bit by bit: each of its parts has a landing of its own.
@@ -512,7 +517,21 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 		_touched.clear()
 
 
+const SKID := 5.0             ## m/s along the ground from which steel throws sparks
+static var _next_spark := 0    # one place every few ticks, however much is sliding
+var _skid: Array = []
+
+
+## Does what touches there throw sparks? A car's tyres don't.
+func _skids(_normal: Vector3, _b: Basis) -> bool:
+	return true
+
+
 func _physics_process(_dt: float) -> void:
+	if _skid:
+		var along: Vector3 = _skid[1]
+		Fx.hit(_skid[0], (along.normalized() * 0.8 + (_skid[2] as Vector3) * 0.5).normalized(), clampf(along.length() / 9.0, 0.5, 1.6) * clampf(mass / 2500.0, 0.6, 1.4), &"metal")
+		_skid = []
 	if _todo:
 		var now := _todo
 		_todo = []

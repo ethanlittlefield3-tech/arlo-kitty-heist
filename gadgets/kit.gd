@@ -65,10 +65,15 @@ static func shove(body: Node3D, dv: Vector3) -> void:
 static func tell(body: Node3D, by: Node, kind: StringName, on: bool) -> void:
 	var r := robot_of(body)
 	if r and r.has_method(&"hooked") and r.has_method(&"unhooked"):
-		if on:
-			r.call(&"hooked", body, by, kind)
-		else:
-			r.call(&"unhooked", body, by, kind)
+		# What a robot carries (the Landlord's house and its walls) is no part of it: the part that
+		# holds it feels the pull.
+		var part: Node = body
+		while part and part != r and not part is RobotPart:
+			part = part.get_parent()
+		if not part is RobotPart:
+			part = r.get(&"core") as RobotPart
+		if part:
+			r.call(&"hooked" if on else &"unhooked", part, by, kind)
 
 
 # ------------------------------------------------------------ things
