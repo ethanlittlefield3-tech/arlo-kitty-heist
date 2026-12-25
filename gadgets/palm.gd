@@ -19,6 +19,7 @@ const SHOT_CONE := 0.85
 const MOST := 6                ## pieces
 const LOAD := 1900.0           ## kilograms in all, so one car, or a few pieces of wall
 const ROBOT_MOST := 330.0      ## kilograms: a kite, a crawler, a drone
+const ROBOT_QUICK := 150.0     ## kilograms: a living one over this comes only while it stands open
 const TUG := 3.0               ## m/s² it drags at a robot of a ton that is too heavy to come
 const TUG_REACH := 20.0        ## metres until it slips off that one
 const HOLE := 0.5              ## metres free round the crosshair
@@ -333,7 +334,8 @@ func _in_sight() -> Array[Node3D]:
 			continue
 		var kg := Phys.mass(body)
 		var score := far * 0.5 + off * 26.0
-		if GadgetKit.robot_of(body) and kg > ROBOT_MOST:
+		var robot := GadgetKit.robot_of(body)
+		if robot and (kg > ROBOT_MOST or (kg > ROBOT_QUICK and robot.has_method(&"is_open") and not robot.call(&"is_open"))):
 			if score < heavy_score and _clear(xf.origin, mid, body):
 				heavy_score = score
 				_heavy = body
