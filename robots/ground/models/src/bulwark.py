@@ -1,7 +1,7 @@
 """The BULWARK: a walking shield you can't hurt from the front, with its reactor on its back.
 
     /home/user/tools/bl/bin/python robots/ground/models/src/bulwark.py            the real thing: GLB and baked mask
-    /home/user/tools/bl/bin/python robots/ground/models/src/bulwark.py --draft D  no bake, written to folder D
+    ... bulwark.py --draft D [--bake 1024]                                        a quick look, written to folder D
 
 The idea: a crusader's great helm crossed with a dozer blade. The shield is the face (a brow, a slit, a ram down the
 middle, a tower as its coat of arms), the machine behind it is all shoulders, legs and one big glowing drum.
@@ -17,6 +17,7 @@ import sys
 import bpy  # first: it brings bmesh and mathutils along
 
 import bmesh
+import numpy as np
 from mathutils import Matrix, Vector
 from mathutils.bvhtree import BVHTree
 
@@ -351,16 +352,21 @@ def number(text, at, size, w, fr=FRONT, t=0.004):
     return out
 
 
+def compass(n):
+    """n directions, even over the sphere."""
+    out = []
+    for i in range(n):
+        z, a = 1 - 2 * (i + 0.5) / n, i * 2.399963
+        out.append(Vector((math.sqrt(1 - z * z) * math.cos(a), math.sqrt(1 - z * z) * math.sin(a), z)))
+    return out
+
+
 def hidden(ob, rays=160, step=0.06):
     """Takes away the faces nobody can ever see: from anywhere on them every ray ends on the same piece."""
     bm = bmesh.new()
     bm.from_mesh(ob.data)
     tree = BVHTree.FromBMesh(bm)
-    dirs = []
-    for i in range(rays):  # even over the sphere
-        z = 1 - 2 * (i + 0.5) / rays
-        a = i * 2.399963
-        dirs.append(Vector((math.sqrt(1 - z * z) * math.cos(a), math.sqrt(1 - z * z) * math.sin(a), z)))
+    dirs = compass(rays)
     parts = {}
     for t in bm.calc_loop_triangles():
         parts.setdefault(t[0].face, []).append([q.vert.co for q in t])
@@ -384,6 +390,39 @@ def hidden(ob, rays=160, step=0.06):
     bm.to_mesh(ob.data)
     bm.free()
     return ob
+
+
+def spill(obs, k=0.06, near=1.3):
+    """The game's light does not bounce: faces close to a glow get a little of their own, as much as they see of it."""
+    at, faces, power, lit = [], [], [], []
+    for o in obs:
+        n = len(at)
+        at += [v.co.copy() for v in o.data.vertices]
+        for f in o.data.polygons:
+            faces.append([n + i for i in f.vertices])
+            power.append(o.data.color_attributes[0].data[f.loop_start].color[1])
+            if power[-1] > 0:
+                lit.append(f.center.copy())
+    tree, dirs = BVHTree.FromPolygons(at, faces), compass(200)
+    for o in obs:
+        col = o.data.color_attributes[0].data
+        for f in o.data.polygons:
+            paint, g = col[f.loop_start].color[0], col[f.loop_start].color[1]
+            if g > 0 or min((f.center - c).length for c in lit) > near:
+                continue
+            got = every = 0.0
+            for d in dirs:
+                w = d.dot(f.normal)
+                if w > 0:
+                    every += w
+                    _, n, i, _ = tree.ray_cast(f.center + f.normal * 0.003, d)
+                    if i is not None and n.dot(d) < 0:
+                        got += w * power[i]
+            g = k * got / every
+            if g > 0.003:
+                for i in f.loop_indices:
+                    col[i].color = (paint, g, 0.0, 1.0)
+    return obs
 
 
 def repaint(ob, paint, test):
@@ -474,6 +513,11 @@ def make_shield():
     spot = lambda d: inset(turn(cut_box(-1.70, -1.00, 2.33, 2.93, 0.06), 6, (-1.35, 2.6)), d)
     patch = front(spot(0.0), 0.40, 0.48, 0.02, HULL)
     face += [arms, high, low, patch]
+    seam, bead = spot(-0.012), []
+    for a, b in zip(seam, seam[1:] + seam[:1]):
+        n = max(1, round(math.dist(a, b) / 0.085))
+        bead += [(a[0] + (b[0] - a[0]) * i / n + rnd.uniform(-0.006, 0.006), S0 + 0.424, a[1] + (b[1] - a[1]) * i / n + rnd.uniform(-0.006, 0.006)) for i in range(n)]
+    face_bolts.append(K.pipe(bead + bead[:1], 0.019, 5, STEEL, bend=1))
     face_bolts.append(studs([(x, S0 + 0.48, z) for x, z in inset(turn(cut_box(-1.70, -1.00, 2.33, 2.93), 6, (-1.35, 2.6)), 0.08)], 0.034, 0.026))
     # Small plates on the wings, beside the brow.
     face += two(front([(1.39, 4.21), (1.84, 4.24), (1.84, 4.65), (1.39, 4.82)], 0.18, 0.38, 0.035))
@@ -495,7 +539,12 @@ def make_shield():
     edge = [(0.545, 0.74), (0.595, 0.77), (0.86, 0.41), (0.83, 0.35), (0.72, 0.35)]
     for a, b in ((0.26, 0.98), (0.995, 1.535), (1.55, 2.07)):
         face += two(along_x(edge, a, b, 0.010, STEEL))
-    face_bolts += two(studs([(x, S0 + 0.70, 0.62) for x in (0.52, 0.80, 1.13, 1.40, 1.68, 1.93)], 0.044, 0.028, to=(0, 0.816, 0.578), paint=HULL))
+    for q in (-1, 1):
+        face_bolts.append(studs([(q * x, S0 + 0.70, 0.62) for x in (0.52, 0.80, 1.13, 1.40, 1.68, 1.93) if q * x != -1.40], 0.044, 0.028, to=(0, 0.816, 0.578),
+                                paint=HULL))
+    bites = [rod((-1.40, S0 + 0.62, 0.50), (-1.40, S0 + 0.78, 0.73), 0.036, 8, 0.0, RUBBER)]
+    for x, w, h in ((0.74, 0.075, 0.075), (1.30, 0.05, 0.05), (1.36, 0.035, 0.085), (-0.62, 0.06, 0.06), (-1.78, 0.10, 0.10), (-1.90, 0.05, 0.06)):
+        bites.append(convex([(x + w * a, S0 + d, 0.36 + h * b) for d in (0.66, 1.0) for a, b in ((-1.0, -0.6), (1.1, -0.6), (0.75, 0.45), (0.1, 1.0), (-0.55, 0.6))], STEEL))
     for x in (0.70, 1.28, 1.78):  # gussets under the lip
         face += two(slab([(S0 + 0.36, 1.76), (S0 + 0.54, 1.76), (S0 + 0.50, 1.66), (S0 + 0.375, 1.26), (S0 + 0.34, 1.26)], x - 0.032, x + 0.032, 0.012, 0.012, RIGHT, HULL))
     side = [(-0.05, 2.03), (0.60, 2.03), (0.66, 1.94), (0.52, 1.66), (0.455, 1.30), (0.50, 1.02), (0.64, 0.74), (0.88, 0.44), (0.80, 0.34), (-0.05, 0.92)]
@@ -535,7 +584,7 @@ def make_shield():
     scars += [pock(rnd, 1.60, 4.44, S0 + 0.38, 0.07, 0.03), pock(rnd, 1.70, 4.34, S0 + 0.38, 0.04, 0.02)]
     bite = slab([(2.34, 4.62), (2.10, 4.70), (2.05, 4.82), (1.93, 4.80), (1.88, 4.95), (1.76, 4.92), (1.70, 5.05), (1.58, 5.04), (1.52, 5.30), (2.34, 5.34)], S0 - 0.3, S0 + 1.0, 0.0,
                 paint=HULL)
-    cut(face + marks, scars + [bite] + eyes)
+    cut(face + marks, scars + [bite] + eyes + bites)
     cut(wing, [bite])
     cut(marks, flakes)
     dents = [pock(rnd, -0.98, 4.16, S0 + 0.57, 0.07, 0.03), pock(rnd, -0.88, 4.33, S0 + 0.57, 0.04, 0.02), gouge((0.98, 4.38), (0.62, 4.14), S0 + 0.57, 0.05, 0.03)]
@@ -547,7 +596,7 @@ def make_shield():
     nicks = [K.ball(1.0, (sx, S0 + d, z), (0, 0, a), scale=(0.08, 0.05, 0.05), sides=6, rings=4, paint=STEEL)
              for sx, d, z, a in ((0.05, 0.93, 3.98, 20), (-0.06, 1.06, 3.02, -30), (0.05, 1.10, 2.38, 0), (-0.04, 1.17, 1.78, 40), (0.03, 1.40, 0.52, 10))]
     cut(keel, nicks)
-    for t in scars + [bite] + eyes + flakes + dents + nicks:
+    for t in scars + [bite] + eyes + bites + flakes + dents + nicks:
         K.drop(t)
     for o in helm + helm_bolts:
         bend(o)
@@ -597,15 +646,15 @@ def make_core():
     half, whole = [], []
     c = (0, 0, REACTOR[2])
     # The chest: a hunched block, the shoulders forward and high, the back falling away.
-    whole.append(hull([chest(-0.88, 0.72, 1.06, 0.60, 5.18, 4.84, 3.94, 3.50), chest(-0.15, 0.80, 1.14, 0.66, 5.40, 5.02, 3.92, 3.46),
+    body = hull([chest(-0.88, 0.72, 1.06, 0.60, 5.18, 4.84, 3.94, 3.50), chest(-0.15, 0.80, 1.14, 0.66, 5.40, 5.02, 3.92, 3.46),
                        chest(0.50, 0.74, 1.10, 0.60, 5.34, 5.02, 4.24, 3.82), chest(1.00, 0.50, 0.74, 0.42, 5.08, 4.90, 4.54, 4.34)],
-                      FRONT, HULL, 0.055, 1, 12.0))
+                FRONT, HULL, 0.055, 1, 12.0)
     # The flange the reactor hangs in: a square plate, a round collar, clamps, a hood.
     whole.append(slab([(-0.62, 3.40), (0.62, 3.40), (1.11, 3.86), (1.11, 4.90), (0.70, 5.31), (-0.70, 5.31), (-1.11, 4.90), (-1.11, 3.86)], 0.80, 0.95,
                       0.045, fr=BACK))
     half.append(studs([(0.80, -0.95, 5.02), (0.90, -0.95, 4.92), (1.00, -0.95, 4.80), (1.00, -0.95, 3.94), (0.88, -0.95, 3.80), (0.76, -0.95, 3.69)], 0.042, 0.035,
                       (0, -1, 0)))
-    whole.append(turned([(0.71, 0.62), (0.71, 1.10), (0.75, 1.15), (0.84, 1.15), (0.89, 1.10), (0.89, 1.04), (0.93, 1.01), (0.96, 0.95), (0.96, 0.85),
+    whole.append(turned([(0.71, 0.62), (0.71, 1.06), (0.75, 1.11), (0.84, 1.11), (0.89, 1.06), (0.89, 1.02), (0.93, 1.00), (0.96, 0.95), (0.96, 0.85),
                          (0.80, 0.62)], c, (0, -1, 0), 36, HULL, closed=True))
     whole.append(turned([(0.0, 0.60), (0.73, 0.60), (0.73, 0.68), (0.0, 0.68)], c, (0, -1, 0), 24, RUBBER))
     for a in (52, 122, 152, 208, 238, 308):
@@ -619,13 +668,19 @@ def make_core():
         half.append(block((0.26, 0.22, 0.15), (0.925, -1.0, LID[2] + z), bevel=0.03, paint=HULL))
     half.append(rod((0.95, -1.0, LID[2] - 0.45), (0.95, -1.0, LID[2] + 0.45), 0.045, 10))
 
-    # Shoulder blocks with their sockets.
-    half.append(hull([(0.60, K.octa(1.24, 0.90, 0.24, 0.12, 4.92)), (1.09, K.octa(1.14, 1.06, 0.30, 0.15, 4.76)), (1.17, K.octa(1.02, 0.94, 0.28, 0.15, 4.75))],
-                     RIGHT, PLATE, 0.03, smooth=30))
+    # Shoulder blocks with their sockets, standing proud of the chest. The left one and the chest make room for the mortar.
+    mx, my, mz = MORTAR
+    block_r = hull([(0.62, K.octa(1.28, 0.98, 0.22, 0.12, 4.99)), (1.09, K.octa(1.16, 1.06, 0.30, 0.15, 4.77)), (1.17, K.octa(1.02, 0.94, 0.28, 0.15, 4.75))],
+                   RIGHT, PLATE, 0.03, smooth=30)
+    block_l = K.mirror(block_r)
+    nest = slab([(-0.72, 5.9), (-0.62, 5.02), (-0.42, 4.86), (0.30, 4.90), (0.62, 5.16), (1.2, 5.30), (1.2, 5.9)], mx - 0.325, mx + 0.325, 0.0, fr=tilted(RIGHT, (0, my, 0)), paint=RUBBER)
+    cut([body, block_l], [nest])
+    K.drop(nest)
+    whole += [body, block_r, block_l]
     half.append(turned([(0.0, 1.10), (0.47, 1.10), (0.47, 1.17), (0.43, 1.20), (0.33, 1.20), (0.31, 1.13), (0.0, 1.13)], (0, SHOULDER[1], SHOULDER[2]), (1, 0, 0), 24,
                        HULL))
     half.append(rod((1.10, SHOULDER[1], SHOULDER[2]), (1.22, SHOULDER[1], SHOULDER[2]), 0.20, 16, 0.02))
-    half.append(studs([(0.86, 0.15 + 0.36 * s, 5.355 - 0.02) for s in (-1, 1)], 0.05, 0.045, (0, 0, 1), dome=True, sides=8))
+    whole.append(studs([(0.87, 0.12 + 0.34 * s, 5.375) for s in (-1, 1)], 0.05, 0.045, (0.42, 0, 1), dome=True, sides=8))
     # Vents in the flanks.
     half.append(K.vent((0.34, 0.66, 0.10), 5, (1.13, -0.36, 4.12), (0, 90, 0)))
     # Breastplate: two leaves and a keel, belly lames under it.
@@ -647,12 +702,10 @@ def make_core():
         whole.append(aim(K.lathe([(0.085, 0.0), (0.085, 0.30), (0.118, 0.32), (0.118, 0.60), (0.108, 0.625), (0.09, 0.625), (0.08, 0.44), (0, 0.44)], 12, paint=HULL), a, b))
         whole.append(aim(K.lathe([(0.122, 0.40), (0.135, 0.41), (0.135, 0.45), (0.122, 0.46)], 12, paint=STEEL, closed=True), a, b))
     whole.append(block((0.50, 0.24, 0.18), (0.71, -0.43, 5.10), (16, 0, 0), 0.03, paint=PLATE))
-    mx, my, mz = MORTAR
-    for x in (-0.33, 0.33):
-        whole.append(slab([(-0.30, 5.02), (0.28, 5.02), (0.15, mz + 0.09), (0.06, mz + 0.15), (-0.06, mz + 0.15), (-0.15, mz + 0.09)], x - 0.045, x + 0.045, 0.015, 0.015,
-                          tilted(RIGHT, (mx, my, 0)), PLATE))
-    whole.append(rod((mx - 0.44, my, mz), (mx + 0.44, my, mz), 0.06, 12))
-    whole.append(block((0.80, 0.66, 0.16), (mx + 0.02, my, 5.04), bevel=0.03, paint=HULL))
+    for x in (-0.345, 0.345):
+        whole.append(slab([(-0.34, 5.16), (0.32, 5.16), (0.27, 5.36), (0.13, mz + 0.13), (0.06, mz + 0.18), (-0.06, mz + 0.18), (-0.13, mz + 0.13), (-0.29, 5.36)], x - 0.05, x + 0.05,
+                          0.018, 0.018, tilted(RIGHT, (mx, my, 0)), PLATE))
+    whole.append(rod((mx - 0.45, my, mz), (mx + 0.45, my, mz), 0.06, 12))
 
     # Waist, pelvis, hips.
     whole.append(turned([(0.0, 3.52), (0.58, 3.52), (0.64, 3.57), (0.58, 3.62), (0.64, 3.67), (0.58, 3.72), (0.64, 3.77), (0.58, 3.82), (0.0, 3.82)],
@@ -675,38 +728,47 @@ def make_core():
 
 
 def make_reactor():
-    """The weak spot: a glowing drum in a dark cage. Built along +Z, then laid to face backwards."""
-    obs = [K.lathe([(0.585, -0.24), (0.585, 0.30), (0.12, 0.30)], 36, paint=GLOW, glow=1.0)]
-    obs.append(K.lathe([(0.0, -0.28), (0.675, -0.28), (0.675, -0.10), (0.60, -0.08), (0.0, -0.08)], 36, paint=HULL))
-    obs.append(K.lathe([(0.50, 0.28), (0.53, 0.44), (0.635, 0.44), (0.68, 0.395), (0.68, 0.32), (0.60, 0.28)], 36, paint=PLATE, closed=True))
-    obs.append(around(block((0.105, 0.11, 0.44), (0, 0.622, 0.10), bevel=0.02, paint=HULL), 18, 10))
-    # Cage bars: wide at the rim, narrow at the hub, standing well off the light.
+    """The weak spot: a turbine over a well of light, in a dark cage. Built along +Z, then laid to face backwards."""
+    ring = lambda profile, paint, glow=0.0, sides=36: K.lathe(profile, sides, paint=paint, glow=glow, closed=True)
+    obs = [ring([(0.585, -0.24), (0.585, 0.33), (0.52, 0.33), (0.52, -0.24)], GLOW, 1.0)]  # what shows between the ribs
+    # The well: white hot in the middle, darker towards the wall.
+    for r0, z0, r1, z1, g in ((0.52, 0.325, 0.51, 0.12, 0.26), (0.51, 0.12, 0.41, 0.03, 0.55), (0.41, 0.03, 0.28, -0.01, 0.85), (0.28, -0.01, 0.10, -0.03, 1.0)):
+        obs.append(ring([(r0, z0), (r1, z1), (r1, z1 - 0.02), (r0 + 0.004, z0 - 0.02)], GLOW, g))
     fr = frame((1, 0, 0), (0, 0, 1), (0, 1, 0))
-    bar = hull([(0.12, [(-0.026, 0.27), (0.026, 0.27), (0.020, 0.42), (-0.020, 0.42)]), (0.545, [(-0.052, 0.27), (0.052, 0.27), (0.038, 0.40), (-0.038, 0.40)])], fr, HULL, 0.012)
-    obs.append(around(K.join([bar, studs([(0, 0.46, 0.40)], 0.022, 0.018, (0, 0, 1))]), 8, 22.5))
-    obs.append(K.lathe([(0.335, 0.315), (0.335, 0.375), (0.372, 0.375), (0.372, 0.315)], 36, paint=HULL, closed=True))
-    obs.append(K.lathe([(0.15, 0.24), (0.15, 0.425), (0.125, 0.465), (0.085, 0.465), (0.085, 0.495), (0.0, 0.495)], 16, paint=HULL))
-    obs.append(K.cyl(0.062, 0.05, (0, 0, 0.51), sides=6, bevel=0.012, seg=1, paint=STEEL))
-    obs.append(studs([(0.585 * math.cos(math.radians(a)), 0.585 * math.sin(math.radians(a)), 0.44) for a in range(0, 360, 30)], 0.03, 0.024, (0, 0, 1)))
+    blade = []
+    for r, half, t, a in ((0.13, 0.034, 0.011, 58), (0.33, 0.048, 0.010, 46), (0.507, 0.058, 0.008, 38)):  # twisted, wider at the tip
+        c, d = Vector((math.cos(math.radians(a)), math.sin(math.radians(a)))), Vector((-math.sin(math.radians(a)), math.cos(math.radians(a))))
+        blade.append((r, [tuple(Vector((0, 0.165)) + c * p * half + d * q * t) for p, q in ((-1, -1), (1, -1), (1, 1), (-1, 1))]))
+    obs.append(around(hull(blade, fr, STEEL, 0.0, smooth=25), 13))
+    obs.append(K.lathe([(0.0, -0.28), (0.675, -0.28), (0.675, -0.10), (0.60, -0.08), (0.0, -0.08)], 36, paint=HULL))
+    obs.append(ring([(0.515, 0.32), (0.545, 0.47), (0.635, 0.47), (0.68, 0.43), (0.68, 0.36), (0.60, 0.32)], PLATE))
+    obs.append(around(block((0.088, 0.11, 0.48), (0, 0.622, 0.10), bevel=0.02, paint=HULL), 18, 10))
+    # Cage bars: wide at the rim, narrow at the hub, standing well off the light.
+    bar = hull([(0.12, [(-0.026, 0.32), (0.026, 0.32), (0.020, 0.45), (-0.020, 0.45)]), (0.555, [(-0.050, 0.32), (0.050, 0.32), (0.036, 0.43), (-0.036, 0.43)])], fr, HULL, 0.012)
+    obs.append(around(K.join([bar, studs([(0, 0.46, 0.43)], 0.022, 0.018, (0, 0, 1))]), 6, 30))
+    obs.append(ring([(0.335, 0.355), (0.335, 0.405), (0.372, 0.405), (0.372, 0.355)], HULL))
+    obs.append(K.lathe([(0.0, -0.05), (0.13, -0.05), (0.15, 0.10), (0.15, 0.455), (0.125, 0.495), (0.085, 0.495), (0.085, 0.525), (0.0, 0.525)], 16, paint=HULL))
+    obs.append(K.cyl(0.062, 0.05, (0, 0, 0.54), sides=6, bevel=0.012, seg=1, paint=STEEL))
+    obs.append(studs([(0.585 * math.cos(math.radians(a)), 0.585 * math.sin(math.radians(a)), 0.47) for a in range(0, 360, 30)], 0.03, 0.024, (0, 0, 1)))
     for s in (-1, 1):  # handles to pull it out by
-        obs.append(rail([(-0.10, s * 0.585, 0.43), (-0.10, s * 0.60, 0.52), (0.10, s * 0.60, 0.52), (0.10, s * 0.585, 0.43)], 0.022))
+        obs.append(rail([(-0.10, s * 0.585, 0.46), (-0.10, s * 0.60, 0.55), (0.10, s * 0.60, 0.55), (0.10, s * 0.585, 0.46)], 0.022))
     return K.move(K.join(obs, "reactor all"), REACTOR, (90, 0, 0))
 
 
 def make_lid():
     """The right shutter, closed over the outer third of the drum: an oven door on two strap hinges."""
     z = LID[2]
-    path = [(1.02, -1.08), (0.975, -1.36), (0.76, -1.58), (0.25, -1.63)]
+    path = [(1.02, -1.08), (0.98, -1.39), (0.76, -1.62), (0.25, -1.67)]
     door = shell(path, [(z - 0.36, z + 0.36), (z - 0.46, z + 0.46), (z - 0.56, z + 0.56), (z - 0.56, z + 0.56)], -0.09, PLATE, 0.022)
-    slots = [block((0.25, 0.5, 0.062), (0.462, -1.58, z + dz), bevel=0.0, paint=HULL) for dz in (-0.15, 0.0, 0.15)]
+    slots = [block((0.25, 0.5, 0.075), (0.45, -1.62, z + dz), bevel=0.0, paint=HULL) for dz in (-0.16, 0.0, 0.16)]
     cut([door], slots)
     for t in slots:
         K.drop(t)
-    obs = [door, block((0.08, 0.13, 1.08), (0.268, -1.60, z), bevel=0.022, paint=HULL), block((0.03, 0.02, 0.92), (0.268, -1.672, z), bevel=0.0, paint=ACCENT)]
+    obs = [door, block((0.08, 0.13, 1.08), (0.268, -1.64, z), bevel=0.022, paint=HULL), block((0.03, 0.02, 0.92), (0.268, -1.712, z), bevel=0.0, paint=ACCENT)]
     for dz in (-0.32, 0.32):
-        strap = [(1.045, -1.02), (1.02, -1.375), (0.785, -1.63), (0.40, -1.668)]
+        strap = [(1.045, -1.02), (1.025, -1.405), (0.785, -1.67), (0.40, -1.708)]
         obs.append(shell(strap, [(z + dz - 0.065, z + dz + 0.065)] * 3 + [(z + dz - 0.045, z + dz + 0.045)], -0.05, HULL, 0.012))
-        obs.append(studs([(0.50, -1.66, z + dz), (0.68, -1.642, z + dz)], 0.03, 0.026, (0.06, -1, 0)))
+        obs.append(studs([(0.50, -1.70, z + dz), (0.68, -1.682, z + dz)], 0.03, 0.026, (0.06, -1, 0)))
         obs.append(rod((0.95, -1.0, z + dz * 0.42 - 0.095), (0.95, -1.0, z + dz * 0.42 + 0.095), 0.082, 12, 0.015, HULL))
     obs.append(block((0.10, 0.14, 0.44), (1.0, -1.05, z), bevel=0.02, paint=HULL))
     return K.join(obs, "lid all")
@@ -897,6 +959,262 @@ def make_mortar():
     return K.join(obs, "mortar all")
 
 
+# --- Paint and wear -----------------------------------------------------------------------------------------
+
+
+def islands(me):
+    """The pieces of the unwrapped mesh: lists of faces that hang together in the picture."""
+    uv = me.uv_layers[0].uv
+    up = list(range(len(me.polygons)))
+
+    def root(i):
+        while up[i] != i:
+            up[i] = up[up[i]]
+            i = up[i]
+        return i
+
+    seen = {}
+    for f in me.polygons:
+        ls = list(f.loop_indices)
+        for a, b in zip(ls, ls[1:] + ls[:1]):
+            ends = sorted((me.loops[i].vertex_index, round(uv[i].vector.x, 5), round(uv[i].vector.y, 5)) for i in (a, b))
+            k = tuple(ends)
+            if k in seen:
+                up[root(f.index)] = root(seen[k])
+            else:
+                seen[k] = f.index
+    out = {}
+    for f in me.polygons:
+        out.setdefault(root(f.index), []).append(f.index)
+    return list(out.values())
+
+
+def shown(tris, at, tree, rnd, dirs):
+    """Which part of some triangles the world can see: most of a slab lies under the plates bolted on it."""
+    see = 0
+    for t in rnd.choices(tris, [t.area + 1e-9 for t in tris], k=48):
+        a, b, c = (at[i] for i in t.vertices)
+        u, v = rnd.random(), rnd.random()
+        u, v = (1 - u, 1 - v) if u + v > 1 else (u, v)
+        n = Vector(t.normal)
+        p = a + (b - a) * u + (c - a) * v + n * 0.002
+        see += sum(tree.ray_cast(p, d)[0] is None for d in dirs if d.dot(n) > 0.05) >= 2
+    return see / 48
+
+
+def share(name, paint, n, at):
+    """How sharp a face's picture is, next to the rest: the front of the shield is what the player stares at."""
+    if paint == GLOW:
+        return 0.25  # plain light: nothing to see in its picture
+    if paint == RUBBER:
+        return 0.6
+    if name == "shield":
+        return 1.45 if n.y > 0.35 and at.y > 0.1 else (1.0 if n.y > -0.35 else 0.8)
+    if name in ("reactor", "lid_r"):
+        return 1.3
+    return 0.55 if n.z < -0.8 else 1.0
+
+
+def unwrap():
+    """In place of the kit's: a wide gap round some thousand bolts and bevels left the big plates 3 cm to a pixel.
+    Here the gap is two pixels, the left limbs share the picture of the right ones, and what is stared at gets more."""
+    own = {n: p[0] for n, p in K._parts.items() if not n.endswith("_l")}
+    bpy.ops.object.select_all(action="DESELECT")
+    for n, (o, _, _) in K._parts.items():
+        while o.data.uv_layers:
+            o.data.uv_layers.remove(o.data.uv_layers[0])
+        o.data.uv_layers.new(name="UVMap")
+        o.select_set(n in own)
+    bpy.context.view_layer.objects.active = next(iter(own.values()))
+    bpy.ops.object.mode_set(mode="EDIT")
+    bpy.ops.mesh.select_all(action="SELECT")
+    bpy.ops.uv.smart_project(angle_limit=math.radians(62), island_margin=0.0, area_weight=0.0, correct_aspect=True, scale_to_bounds=False)
+    bpy.ops.uv.select_all(action="SELECT")
+    bpy.ops.uv.average_islands_scale()
+    bpy.ops.object.mode_set(mode="OBJECT")
+    rnd, dirs = random.Random(3), compass(60)
+    for n, o in own.items():
+        me = o.data
+        uv, col = me.uv_layers[0].uv, me.color_attributes[0].data
+        at, tris = [v.co.copy() for v in me.vertices], {}
+        me.calc_loop_triangles()
+        for t in me.loop_triangles:
+            tris.setdefault(t.polygon_index, []).append(t)
+        tree = BVHTree.FromPolygons(at, [tuple(t.vertices) for t in me.loop_triangles])
+        for faces in islands(me):
+            area = sum(me.polygons[f].area for f in faces)
+            k = sum(share(n, round(col[me.polygons[f].loop_start].color[0] * 7), me.polygons[f].normal, me.polygons[f].center) * me.polygons[f].area
+                    for f in faces) / max(area, 1e-9)
+            if area > 0.03:
+                k *= 0.3 + 0.7 * shown([t for f in faces for t in tris[f]], at, tree, rnd, dirs)
+            for f in faces:
+                for i in me.polygons[f].loop_indices:
+                    uv[i].vector = uv[i].vector * k
+    bpy.ops.object.mode_set(mode="EDIT")
+    bpy.ops.uv.select_all(action="SELECT")
+    bpy.ops.uv.pack_islands(rotate=True, rotate_method="AXIS_ALIGNED", scale=True, margin_method="FRACTION", margin=2.0 / 2048, shape_method="CONCAVE")
+    bpy.ops.object.mode_set(mode="OBJECT")
+    for n in own:  # a mirrored piece has the same faces and corners, only the other way round
+        if n.endswith("_r"):
+            a, b = own[n].data, K._parts[n[:-1] + "l"][0].data
+            for f, g in zip(a.polygons, b.polygons):
+                at = {a.loops[i].vertex_index: a.uv_layers[0].uv[i].vector.copy() for i in f.loop_indices}
+                for i in g.loop_indices:
+                    b.uv_layers[0].uv[i].vector = at[b.loops[i].vertex_index]
+
+
+class Shade:
+    """Shader sums written as a script: every method makes a node and answers with its output."""
+
+    def __init__(self, tree):
+        self.tree = tree
+        tree.nodes.clear()
+        geo = self.node("NewGeometry").node
+        self.at, self.normal, self.random = (geo.outputs[k] for k in ("Position", "Normal", "Random Per Island"))
+
+    def node(self, kind, *ins, **props):
+        n = self.tree.nodes.new("ShaderNode" + kind)
+        for k, v in props.items():
+            setattr(n, k, v)
+        for s, v in zip(n.inputs, ins):
+            if isinstance(v, bpy.types.NodeSocket):
+                self.tree.links.new(v, s)
+            elif v is not None:
+                s.default_value = v
+        return n.outputs[0]
+
+    def __call__(self, op, *a):
+        return self.node("Math", *a, operation=op)
+
+    def axes(self, v):
+        return self.node("SeparateXYZ", v).node.outputs
+
+    def ramp(self, v, lo, hi):
+        """0 up to `lo`, 1 from `hi` on, soft in between (the other way round if lo > hi)."""
+        return self.node("MapRange", v, lo, hi, 0.0, 1.0, interpolation_type="SMOOTHSTEP")
+
+    def noise(self, size, detail=3.0, rough=0.55, lean=0.0, shift=0.0):
+        """Clouds round 0.5 whose lumps are `size` metres along x, y, z; `lean` tips them in the shield's plane."""
+        p = self.node("Mapping", self.at, (shift, shift * 0.7, shift * 1.3), (0.0, math.radians(lean), 0.0), size, vector_type="TEXTURE")
+        return self.node("TexNoise", p, None, 1.0, detail, rough)
+
+    def less(self, *amounts):
+        """The product of (1 - amount): layers that each take a little away."""
+        out = None
+        for a in amounts:
+            k = self("SUBTRACT", 1.0, a)
+            out = k if out is None else self("MULTIPLY", out, k)
+        return out
+
+
+def wear(tree, img):
+    """The kit's three masks and what years of being the wall have added. R: shade and dirt, G: bare metal, B: dust."""
+    q = Shade(tree)
+    x, y, z = q.axes(q.at)
+    nx, ny, nz = q.axes(q.normal)
+    slot = q("MULTIPLY", q.node("SeparateColor", q.node("VertexColor", layer_name="Col")), 7.0)
+    kind = q.node("ObjectInfo").node.outputs["Object Index"]
+    is_slot = lambda n: q("COMPARE", slot, float(n), 0.4)
+    shield, foot = q("COMPARE", kind, 1.0, 0.1), q("COMPARE", kind, 2.0, 0.1)
+    front = q("MULTIPLY", shield, q.ramp(ny, 0.45, 0.8))
+
+    def edge(radius, reach):
+        """How far a rounded surface would leave this one, on the outside of a corner only."""
+        bent = q.node("VectorMath", q.node("Bevel", radius, samples=8), q.normal, operation="DOT_PRODUCT").node.outputs["Value"]
+        inner = q.node("AmbientOcclusion", None, reach, inside=True, samples=8).node.outputs["AO"]
+        return q("MULTIPLY", q("SUBTRACT", 1.0, bent), q("SUBTRACT", 1.0, inner))
+
+    # Bare metal: the worn edges as in the kit, and paint that has flaked off next to some of them.
+    some = q.ramp(q.noise((0.8, 0.8, 0.8), 2.0, shift=3.0), 0.44, 0.60)
+    rim = q("MULTIPLY", edge(0.025, 0.0625), q("ADD", 3.6, q("MULTIPLY", some, 3.6)))
+    near = q("MINIMUM", q("MULTIPLY", edge(0.05, 0.09), 8.0), 1.0)
+    flake = q("ADD", q("ADD", q("MULTIPLY", near, 0.75), q.noise((0.12, 0.12, 0.12), 5.0, 0.62)), q("MULTIPLY", some, 0.13))
+    flake = q("MULTIPLY", q.ramp(flake, 0.87, 0.91), q.ramp(near, 0.04, 0.12))
+    # Scratches from a hundred blows, in bunches.
+    lines = None
+    for i, (lean, size) in enumerate(((24, (0.011, 1.0, 0.55)), (-41, (0.013, 1.0, 0.8)), (78, (0.011, 1.0, 0.6)))):
+        a = q("MULTIPLY", q.ramp(q.noise(size, 1.0, 0.5, lean, 5.0 + i * 4.1), 0.66, 0.72), q.ramp(q.noise((0.7, 0.7, 0.7), 1.0, shift=11.0 + i * 7.3), 0.52, 0.62))
+        lines = a if lines is None else q("MAXIMUM", lines, a)
+    lines = q("MULTIPLY", lines, front)
+    # The street has scoured the blade and the feet.
+    low = q("MULTIPLY", q.ramp(z, 1.75, 0.60), 0.24)
+    blade = q("MULTIPLY", q("MULTIPLY", q.ramp(q("ADD", q.noise((0.05, 1.0, 1.6), 5.0, 0.62, 3.0, 1.0), low), 0.62, 0.84), 0.62), front)
+    toes = q("MULTIPLY", q("MULTIPLY", q.ramp(q("ADD", q.noise((0.06, 0.06, 0.04), 5.0, 0.65), q("MULTIPLY", q.ramp(z, 0.45, 0.0), 0.16)), 0.66, 0.72), foot),
+             q.ramp(nz, -0.6, -0.2))
+    chalk = q("ADD", q.noise((0.05, 0.05, 0.05), 8.0, 0.72, shift=9.0), q("MULTIPLY", q.ramp(q.noise((0.35, 0.35, 0.35), 2.0, shift=12.0), 0.40, 0.65), 0.10))
+    chalk = q("MULTIPLY", q.ramp(chalk, 0.60, 0.64), is_slot(MARK))
+    bare = q("MULTIPLY", q("MAXIMUM", rim, flake), q("SUBTRACT", 1.0, q("MULTIPLY", is_slot(ACCENT), 0.6)))  # the red stripes stay red
+    for a in (q("MULTIPLY", lines, 0.8), blade, toes, chalk):
+        bare = q("MAXIMUM", bare, a)
+
+    # Shade: hollows, every plate a tone of its own, rain, soot at the pipes and the muzzle, stains on bare steel.
+    ao = q.node("AmbientOcclusion", None, 0.7, samples=16).node.outputs["AO"]
+    paint = q("ADD", is_slot(HULL), is_slot(PLATE))
+    tone = q("MULTIPLY", q("MULTIPLY", q.random, paint), 0.36)
+    rain = q("MULTIPLY", q("MULTIPLY", q.ramp(q.noise((0.04, 0.04, 0.9), 4.0, 0.6, shift=2.0), 0.50, 0.72), q.ramp(q.noise((1.1, 1.1, 1.1), 1.0, shift=6.0), 0.40, 0.60)),
+             q("MULTIPLY", q.ramp(q("ABSOLUTE", nz), 0.75, 0.35), 0.42))
+    soot = None
+    for at, r in (((0.58, -0.62, 5.64), 0.42), ((0.84, -0.62, 5.64), 0.42), ((-0.75, 0.50, 5.35), 0.40)):
+        d = q.node("VectorMath", q.at, at, operation="DISTANCE").node.outputs["Value"]
+        a = q("MULTIPLY", q.ramp(q("ADD", d, q("MULTIPLY", q.noise((0.12, 0.12, 0.12), 3.0), 0.2)), r, 0.12), 0.7)
+        soot = a if soot is None else q("MAXIMUM", soot, a)
+    stain = q("MULTIPLY", q("MULTIPLY", q.ramp(q.noise((0.13, 0.13, 0.13), 5.0, 0.65, shift=4.0), 0.44, 0.62), is_slot(STEEL)), 0.6)
+    shade = q("MULTIPLY", ao, q.less(tone, rain, soot, stain))
+
+    # Dust: what looks up, and all that is near the street.
+    dust = q("MAXIMUM", q.node("MapRange", nz, -0.2, 1.0, 0.0, 1.0), q("MULTIPLY", q.ramp(z, 1.5, 0.1), q.ramp(q.noise((0.3, 0.3, 0.3), 4.0, shift=8.0), 0.3, 0.6)))
+
+    out = q.node("Emission", q.node("CombineColor", shade, bare, dust))
+    tree.links.new(out, tree.nodes.new("ShaderNodeOutputMaterial").inputs["Surface"])
+    tex = q.node("TexImage").node
+    tex.image = img
+    tree.nodes.active = tex
+
+
+def bake(path, size=2048, samples=4):
+    """In place of the kit's bake: only the pieces that own a picture, the reactor lit as when its shutters are open,
+    and no black between the islands, so that the paint does not darken from afar."""
+    sc = bpy.context.scene
+    img = bpy.data.images.new("wear", size, size, alpha=False, float_buffer=True)
+    img.colorspace_settings.name = "Non-Color"
+    px = np.full(size * size * 4, -1.0, np.float32)
+    img.pixels.foreach_set(px)
+    wear(bpy.data.materials["Robot"].node_tree, img)
+    sc.render.engine, sc.cycles.device, sc.cycles.samples = "CYCLES", "CPU", samples
+    sc.render.bake.margin, sc.render.bake.use_clear = 0, False
+    parts = {n: p[0] for n, p in K._parts.items()}
+    for n, o in parts.items():
+        o.pass_index = {"shield": 1, "foot_r": 2}.get(n, 0)
+    for names in (["lid_r"], [n for n in parts if not n.endswith("_l") and n != "lid_r"]):
+        for n, o in parts.items():
+            o.select_set(n in names)
+            o.hide_render = n.startswith("lid") and "lid_r" not in names
+        bpy.context.view_layer.objects.active = parts[names[0]]
+        bpy.ops.object.bake(type="EMIT")
+    img.pixels.foreach_get(px)
+    px = px.reshape(size, size, 4)[:, :, :3]
+    done = px[:, :, 0] >= 0
+    print("BAKED", size, "covered", round(float(done.mean()), 3), "mean", px[done].mean(0))
+    # Fill the gaps from smaller and smaller copies of the picture.
+    levels = [(np.where(done[..., None], px, 0.0), done.astype(np.float32))]
+    while levels[-1][1].shape[0] > 1:
+        c, w = levels[-1]
+        n = c.shape[0] // 2
+        w4 = w.reshape(n, 2, n, 2)
+        sw = w4.sum((1, 3))
+        c = (c.reshape(n, 2, n, 2, 3) * w4[..., None]).sum((1, 3)) / np.maximum(sw, 1e-6)[..., None]
+        levels.append((c, np.minimum(sw, 1.0)))
+    fill = levels[-1][0]
+    for c, w in levels[-2::-1]:
+        fill = np.repeat(np.repeat(fill, 2, 0), 2, 1)
+        fill = np.where(w[..., None] > 0, c, fill)
+    out = bpy.data.images.new("mask", size, size, alpha=False)
+    out.colorspace_settings.name = "Non-Color"
+    out.pixels.foreach_set(np.dstack([np.clip(fill, 0, 1), np.ones((size, size), np.float32)]).astype(np.float32).ravel())
+    out.filepath_raw, out.file_format = path, "PNG"
+    out.save()
+
+
 # --- All of it ----------------------------------------------------------------------------------------------
 
 
@@ -909,14 +1227,16 @@ def pair(name, ob, at):
 
 def build():
     K.reset()
-    K.part("core", hidden(make_core()), PELVIS)
-    K.part("reactor", hidden(make_reactor()), REACTOR)
+    core, reactor = spill([hidden(make_core()), hidden(make_reactor())])
+    K.part("core", core, PELVIS)
+    K.part("reactor", reactor, REACTOR)
     pair("lid", hidden(make_lid()), LID)
     K.part("head", hidden(make_head()), HEAD)
     pair("upperarm", hidden(make_upperarm()), SHOULDER)
     pair("forearm", hidden(make_forearm()), ELBOW)
-    pair("thigh", hidden(make_thigh()), HIP)
-    pair("shin", hidden(make_shin()), KNEE)
+    thigh, shin = spill([hidden(make_thigh()), hidden(make_shin())], near=0.6)
+    pair("thigh", thigh, HIP)
+    pair("shin", shin, KNEE)
     pair("foot", hidden(make_foot()), ANKLE)
     K.part("shield", hidden(make_shield()), SHIELD)
     K.part("mortar", hidden(make_mortar()), MORTAR)
@@ -928,7 +1248,11 @@ def build():
 
 if __name__ == "__main__":
     build()
-    if "--draft" in sys.argv:
-        K.finish("bulwark", sys.argv[sys.argv.index("--draft") + 1], bake=False)
-    else:
-        K.finish("bulwark", os.path.normpath(os.path.join(HERE, "..")), size=2048)
+    K.unwrap = unwrap
+    draft = sys.argv[sys.argv.index("--draft") + 1] if "--draft" in sys.argv else None
+    folder = draft or os.path.normpath(os.path.join(HERE, ".."))
+    K.finish("bulwark", folder, size=2048, bake=False)  # the export; the mask is baked below
+    if not draft:
+        bake(os.path.join(folder, "bulwark_mask.png"))
+    elif "--bake" in sys.argv:
+        bake(os.path.join(folder, "bulwark_mask.png"), int(sys.argv[sys.argv.index("--bake") + 1]), 2)
