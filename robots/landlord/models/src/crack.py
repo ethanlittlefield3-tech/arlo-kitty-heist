@@ -1,4 +1,5 @@
-"""The cracked place in the street where the Landlord comes down: crack.png and crack_normal.png.
+"""The cracked place in the street where the Landlord comes down: crack.png and crack_normal.png,
+and the same burnt, where its shells burst: scorch.png.
 
     python3 robots/landlord/models/src/crack.py
 """
@@ -52,6 +53,14 @@ a = np.clip(line * 1.15 + soft * 0.55 + pit * (0.25 + 0.5 * grain), 0, 1) * edge
 shade = np.where(line > 0.2, 0.05, 0.13 + 0.10 * grain)
 rgb = np.stack([shade * 1.02, shade, shade * 0.98], -1)
 Image.fromarray((np.dstack([rgb, a]) * 255).astype(np.uint8), "RGBA").save(os.path.join(OUT, "crack.png"))
+
+# Soot: thick in the middle, thrown out in tongues.
+way = np.arctan2(yy - S / 2, xx - S / 2)
+tongue = sum(np.sin(way * k + rng.uniform(0, 6)) / (i + 2) for i, k in enumerate((5, 9, 14, 23, 37)))
+soot = np.clip(1.05 - r * 1.35 + tongue * 0.16 * np.clip(r * 2, 0, 1) + (grain - 0.5) * 0.25, 0, 1) ** 1.4 * edge
+both = np.clip(np.maximum(a, soot * 0.93), 0, 1)
+dark = shade * (1 - soot * 0.8)
+Image.fromarray((np.dstack([dark * 1.05, dark, dark * 0.95, both]) * 255).astype(np.uint8), "RGBA").save(os.path.join(OUT, "scorch.png"))
 
 h = -(line * 0.7 + soft * 1.6 + pit * grain * 0.5) * edge
 gy, gx = np.gradient(h * 9.0)

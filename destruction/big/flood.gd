@@ -70,18 +70,20 @@ func _measure(flat: Vector3, lean: float) -> void:
 static func _disc() -> ArrayMesh:
 	if _mesh:
 		return _mesh
-	var rings := 22
+	var rings := 30
 	var v := PackedVector3Array()
 	var uv := PackedVector2Array()
 	var idx := PackedInt32Array()
 	for r in rings + 1:
-		for s in SECTORS * 2 + 1:
-			var a := TAU * s / (SECTORS * 2.0)
+		# Most rings are where the front is: that is what one looks at.
+		var out := 1.0 - pow(1.0 - float(r) / rings, 1.8)
+		for s in SECTORS * 4 + 1:
+			var a := TAU * s / (SECTORS * 4.0)
 			v.append(Vector3(cos(a), 0, sin(a)))
-			uv.append(Vector2(float(r) / rings, float(s) / 2.0))
-	var w := SECTORS * 2 + 1
+			uv.append(Vector2(out, float(s) / 4.0))
+	var w := SECTORS * 4 + 1
 	for r in rings:
-		for s in SECTORS * 2:
+		for s in SECTORS * 4:
 			var i := r * w + s
 			idx.append_array(PackedInt32Array([i, i + 1, i + w, i + 1, i + w + 1, i + w]))
 	var arr := []

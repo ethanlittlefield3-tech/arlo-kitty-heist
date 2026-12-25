@@ -194,7 +194,12 @@ func _coming() -> bool:
 	if g == null or g.get(&"state") != ExoGrapple.State.FLYING or not exo.get(&"inp").grapple:
 		return false
 	var grip: Object = g.get(&"grip")
-	return grip != null and grip.has_method(&"is_haulable") and grip.call(&"alive") and grip.call(&"is_haulable")
+	return grip != null and grip.has_method(&"is_haulable") and grip.call(&"alive") and _will_come(grip)
+
+
+## Pulled at, it comes: it is loose, or cracked and the suit stands on its feet.
+func _will_come(grip: Grip) -> bool:
+	return grip.is_haulable() or (exo.get(&"on_foot") == true and grip.comes_out())
 
 
 func _throwing(down: bool, dt: float) -> void:
@@ -229,9 +234,14 @@ func _look_ahead() -> void:
 		var hit: Dictionary = g.get(&"can_hit")
 		if not hit.is_empty() and is_instance_valid(hit.collider):
 			var grip := Grip.from_hit(hit)
-			mark.hook = &"bring" if grip != null and grip.is_haulable() else &"go"
-			mark.hook_at = GadgetKit.middle(hit.collider) if mark.hook == &"bring" else hit.position
-			mark.hook_size = GadgetKit.radius(hit.collider) if mark.hook == &"bring" else 0.0
+			mark.hook = &"bring" if grip != null and _will_come(grip) else &"go"
+			mark.hook_at = hit.position
+			mark.hook_size = 0.0
+			if mark.hook == &"bring":
+				mark.hook_size = 0.8                     # a piece of a wall
+				if grip.is_haulable():
+					mark.hook_at = GadgetKit.middle(hit.collider)
+					mark.hook_size = GadgetKit.radius(hit.collider)
 	mark.left = &""
 	var l := _offer(&"left")
 	if not l.is_empty():
@@ -261,7 +271,11 @@ func _look_ahead() -> void:
 	var near: float = exo.get(&"tune").reach + 1.6
 	var a: Dictionary = pile.call(&"find", near + exo.get(&"tune").lunge)
 	if not a.is_empty() and pile.call(&"_worth", a):
-		mark.right = HIT if a.distance <= near else &"ram"
+		# A ram gets nearly everywhere: only say so where it matters, at a robot.
+		if a.distance <= near:
+			mark.right = HIT
+		elif GadgetKit.robot_of(a.collider) != null:
+			mark.right = &"ram"
 		mark.right_at = a.position
 
 

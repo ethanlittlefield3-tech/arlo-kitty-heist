@@ -9,7 +9,7 @@ Looks, speed, things that react, motion, and the core: moving, hitting, breaking
 | Folder | What | Thread | Calls |
 | --- | --- | --- | --- |
 | `core/`, `flow/*.gd`, `scripts/`, `project.godot` | shared rules, the story, tools, merging | lead | this page |
-| `core/controls.gd`, the scheme below | few buttons, each does the right thing | make controls simple | this page |
+| `core/controls.gd`, `core/hands.gd`, `controls/`, the scheme below | few buttons, each does the right thing; the mark in the middle, the buttons as drawings | make controls simple | `docs/calls/controls.md` |
 | `core/bench.gd`, `core/quality.gd`, `flow/pace.gd`, `tests/speed/` | speed, quality levels, warming up | make it run fast | |
 | `flow/training/`, `flow/challenges/` | the warm-up, free play, challenges | build training and challenges | `flow/mode.gd` |
 | `flow/scenes/` | title, opening, the Landlord's entry and fall, ending | make opening and ending scenes | below |
@@ -22,12 +22,18 @@ Looks, speed, things that react, motion, and the core: moving, hitting, breaking
 | `destruction/big/` | crane, water tower, cars, train as physics | build crane, tower and train | |
 | `city/plan/`, `city/kit/`, `city/street/`, `city/props/` | the block: buildings, streets, insides, force field, where things stand | build the city block | `docs/calls/city.md` |
 | `city/shaders/`, `city/textures/`, `city/sky/`, `city/make/` | materials, textures, sky, light | make materials and lighting | |
-| `robots/common/`, `robots/ground/` | Bulwark, Paver, Hive Truck, crawlers | build ground robots and boss | `docs/calls/robots.md` |
+| `robots/common/`, Bulwark and crawlers in `robots/ground/` | the base of every robot, Bulwark, crawlers | build ground robots and boss | `docs/calls/robots.md` |
+| Paver and Hive Truck in `robots/ground/` | those two | build Paver and Hive Truck | |
 | `robots/landlord/` | the Landlord | build the Landlord boss | `docs/calls/landlord.md` |
-| `robots/air/` | Kites, Balloonist, Hornet, Magpie | build air robots | `docs/calls/robots-air.md` |
-| `fx/`, `ui/` | effects, HUD, menus, settings | build effects, sound and HUD | `docs/calls/effects.md` |
+| `robots/air/` | shared flying, Kites, Hornet | build air robots | `docs/calls/robots-air.md` |
+| `robots/air/balloonist/`, `robots/air/magpie/` | those two | build Balloonist and Magpie | |
+| `fx/` | sparks, dust, smoke, fire, light flashes | build effects, sound and HUD | `docs/calls/effects.md` |
+| `ui/` | menu, HUD, settings, end card | build menu and HUD | `docs/calls/display.md` |
+| `controls/` | the mark at the crosshair, button drawings, controller feel | make controls simple | |
 | `audio/` | every sound, the music | make music and sound | |
+| insides of the buildings | rooms, stairs, what stands in them (files agreed with the city thread) | build detailed building interiors | |
 | `tests/play/` | the bot that plays the game | play-test and debug | |
+| nothing: they read `main` and send findings to the owner | bugs, speed, looks | review for bugs, review for speed, review the visuals | |
 | `tests/<area>/` | each area's tests | its owner | |
 
 Write only in your own folders. Need a change in someone else's? Send its thread the exact lines, or push a small one to your branch and tell that thread. Need something in `core/` or `project.godot`? Ask the lead and go on with a stand-in.
@@ -87,7 +93,7 @@ The city writes plans (`CityPlan`, data only), destruction makes them live (`Bre
 | `sandbox`, `menu` | Tab, Esc | View, Menu | |
 
 - What you look at decides, never a second button and never a mode. Nothing else needs to be taught. The names on screen are verbs: hit, hook, guard, tie, pull in, shake.
-- In code the actions `plate` and `palm` both listen to the guard button until they are one; `reel_in`, `reel_out` and `cut` still work but nothing may need them.
+- In code the left hand is one action, `guard`, and `exo.hands` gives every press of it and of `pile` to one job: read `exo.hands`, not the buttons. `reel_in`, `reel_out` and `cut` still work but nothing may need them.
 - Words on screen: one prompt at a time, 6 words at most; a robot's tip is one line of 8 words at most.
 
 ## Ways to play and scenes
@@ -110,6 +116,9 @@ Measured there on Dec 24 (a block of 4,500 parts, 1.5 million triangles, 4096 su
 - A freed object cannot be handed to anything that names its type: not to a typed lambda, not to a typed argument, not to a typed `for` variable ("Cannot convert argument 1 from Object to Object"), and the function ends right there. Where a body or robot may be gone, take it as `Variant` and ask `is_instance_valid` first.
 - `Performance.PHYSICS_3D_ACTIVE_OBJECTS` stays 0 with Jolt: count awake bodies yourself.
 - Physics interpolation is on: call `reset_physics_interpolation()` after placing anything by hand.
+- Moving something solid far in one tick (a respawn, a train that starts) makes Jolt shove whatever it touches at up to 500 m/s. Give it its place before `add_child`, or take its layers off for the two ticks round the move. The exo has `exo.put(transform)`.
+- What a tick may cost: 60 ticks a second are 16.7 ms each on the laptop, for everything together. A blow that needs more is spread over ticks (a few rows, shapes or meshes a tick). A tick that takes longer turns into slow motion (`max_physics_steps_per_frame` is 2), and the player feels it.
+- A mesh, material or effect that is seen for the first time in the middle of a fight makes the graphics card build a program for it: a stop of 50 to 500 ms. Whatever can turn up in play is drawn once behind the loading picture (`Fx.warm_up()`), and pieces made in play use the same few materials and mesh formats as those.
 
 ## Working together
 - Branch from `main`, push to your own branch, merge `origin/main` into it often. Only the lead merges to `main`: say when a branch is ready and what to look at. Small and often beats big and late.
