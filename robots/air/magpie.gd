@@ -10,7 +10,7 @@ extends Flyer
 ## The cargo hangs on a spring of our own (`_carry`) and not on a joint: that way we know at every
 ## moment how hard something else pulls on it.
 
-enum Mind { SEEK, TO_PERCH, PERCH, LINE_UP, SWOOP, LIFT, CARRY, BOMB, GLOAT, REAR_UP, RAKE, AWAY, SPIRAL, HOP }
+enum Mind { SEEK, TO_PERCH, PERCH, LINE_UP, SWOOP, LIFT, CARRY, BOMB, GLOAT, REAR_UP, RAKE, AWAY, SNATCH, SPIRAL, HOP }
 
 const WEIGHT := 250.0
 const HIP := Vector3(0.0, -0.32, 0.14)      ## between the hips: what the claws hold hangs from here
@@ -81,6 +81,7 @@ var _perch_dir := Vector3.FORWARD
 var _side := 1.0                  # which way round it circles
 var _angle := 0.0
 var _run := Vector3.FORWARD       # the way of its dive
+var _bump := true                 # its wings bump into things
 var _low := false                 # out cold and close to the ground
 var _is_exact := false            # flies `_exact_v` this tick, not the wishes of the base
 var _exact_v := Vector3.ZERO
@@ -100,8 +101,10 @@ var _blast_claws := -1
 var _blast_most := 0.0
 var _lost_tick := -10             # when its cargo blew up in its claws
 var _wing_side := 0.0             # which wing is left when one is gone: 1 right, -1 left
-var _belt: Node                   # the player's gadgets
-var _in_palm: RigidBody3D
+var _belt: GadgetBelt             # the player's gadgets
+var _in_puck := false
+var _thrown := 0.0                # seconds it only tumbles after a hook, a hand or the puck let go
+var _sated := 0.0                 # seconds until a puck tempts it again
 var _loop: Object
 
 
@@ -178,10 +181,6 @@ func _ready_robot() -> void:
 	_angle = randf() * TAU
 	_toward = -global_basis.z
 	_loop = Fx.loop(&"magpie_loop", core)
-	_belt = get_tree().get_first_node_in_group(&"gadget_belt")
-	if _belt and _belt.has_signal(&"palm_caught"):
-		_belt.connect(&"palm_caught", func(b: Node3D) -> void: _in_palm = b as RigidBody3D)
-		_belt.connect(&"palm_threw", func(_b: Node3D) -> void: _in_palm = null)
 	_x[DIHEDRAL] = 0.15
 	_x[BEAT] = 0.5
 	_x[SWEEP] = 0.1
@@ -205,11 +204,13 @@ func go(to: Mind) -> void:
 
 func _brain(dt: float) -> void:
 	since += dt
+	_sated -= dt
 	if cargo != null and (not is_instance_valid(cargo) or not cargo.is_inside_tree()):
 		_blown_up()
 	if is_hauled:
 		_struggle()
 		return
+	_tempted()
 	match mind:
 		Mind.SEEK: _seek()
 		Mind.TO_PERCH: _to_perch()
@@ -223,6 +224,58 @@ func _brain(dt: float) -> void:
 		Mind.REAR_UP: _rear_up()
 		Mind.RAKE: _rake()
 		Mind.AWAY: _away()
+		Mind.SNATCH: _snatch()
+
+
+## Something shiny catches its eye, whatever it is doing: a bomb that lies about, or the player's
+## gravity puck at work. It comes at once, straight from where it is.
+func _tempted() -> void:
+	if cargo or (Engine.get_physics_frames() + get_instance_id()) % 10 != 0:
+		return
+	if not mind in [Mind.SEEK, Mind.TO_PERCH, Mind.PERCH, Mind.LINE_UP, Mind.GLOAT]:
+		return
+	var here := core.global_position
+	var puck := _live_puck()
+	if puck and _sated <= 0.0 and here.distance_to(puck.at) < 45.0 and clear(here, puck.at + Vector3.UP * 0.8):
+		_sated = 18.0
+		loot = null
+		go(Mind.SNATCH)
+		call_out(1.2)
+		return
+	if mind == Mind.LINE_UP and is_instance_valid(loot) and is_shiny(loot):
+		return
+	for n in get_tree().get_nodes_in_group(&"catchable"):
+		var b := n as RigidBody3D
+		if b and _fits(b) and here.distance_to(b.global_position) < 40.0 and clear(here, _middle(b) + Vector3.UP * 0.8):
+			loot = b
+			call_out(1.2)
+			_line_up_start()
+			return
+
+
+## The player's puck while it pulls, or null.
+func _live_puck() -> GravityPuck:
+	var belt := _gadgets()
+	return belt.puck if belt and is_instance_valid(belt.puck) and belt.puck.state == GravityPuck.Is.PULL else null
+
+
+## Straight at the puck, claws first. That takes it into the pull of the thing: the player who
+## flips it now blows the bird out of the sky, the one who does not has lost it.
+func _snatch() -> void:
+	var puck := _live_puck()
+	if puck == null or since > 5.0:
+		go(Mind.AWAY)
+		return
+	var to := puck.at - core.global_transform * CLAW
+	var d := to.length()
+	_look_at_point(puck.at)
+	if d < 1.3:
+		puck.taken(self)
+		Fx.play(&"magpie_grab", puck.at, 0.8, Vector3.UP)
+		go(Mind.GLOAT)
+		return
+	_exact(to / d * clampf(6.0 + d * 1.3, 7.0, 21.0))
+	face(to)
 
 
 ## Circles the player and picks what to do next.
@@ -293,24 +346,43 @@ func _sit() -> void:
 			go(Mind.REAR_UP if randf() < 0.6 and sight else Mind.SEEK)
 
 
-## Chooses the side to dive from: the nearest one with a free run down to the loot.
+## Chooses the side to dive from: right here if it can, or else the nearest one with a free run
+## down to the loot.
 func _line_up_start() -> void:
-	go(Mind.LINE_UP)
 	var g := _loot_top()
 	var from := core.global_position - g
+	var high := from.y
 	from.y = 0.0
+	var far := from.length()
+	if far > 9.0 and far < 26.0 and high > 5.0 and _room(core.global_position, g, from / far):
+		_run = -from / far
+		go(Mind.SWOOP)
+		return
+	go(Mind.LINE_UP)
 	var base := atan2(from.z, from.x)
 	_start = Vector3.INF
 	for i in 8:
 		var a := base + (i / 2 + (i % 2)) * (PI / 4.0) * (1.0 if i % 2 else -1.0) * _side
 		var dir := Vector3(cos(a), 0.0, sin(a))
 		var up := g + dir * 15.0 + Vector3.UP * 11.0
-		if clear(up, g + dir * 2.0 + Vector3.UP * 1.2) and clear(g - dir * 9.0 + Vector3.UP * 8.0, g + Vector3.UP * 1.2) \
-				and Phys.around(self, up, reach + 0.8, Layers.WORLD, 1).is_empty():
+		if _room(up, g, dir):
 			_start = up
 			break
 	if not _start.is_finite():
 		_give_up()
+
+
+## Room for its wings all the way from `from` down to the loot at `g`, and up again behind it.
+## `out`: level, from the loot to where it comes from.
+func _room(from: Vector3, g: Vector3, out: Vector3) -> bool:
+	if not Phys.around(self, from, reach + 0.4, Layers.WORLD, 1).is_empty():
+		return false
+	var side := out.cross(Vector3.UP) * 2.6
+	for k: float in [0.0, 1.0, -1.0]:
+		var low := g + Vector3.UP * 1.2 + side * k * 0.4
+		if not clear(from + side * k, low) or not clear(g - out * 9.0 + Vector3.UP * 8.0 + side * k, low):
+			return false
+	return true
 
 
 func _line_up() -> void:
@@ -427,7 +499,9 @@ func _bring() -> void:
 	var spot := feet + (v * t).limit_length(13.0)
 	spot.y = feet.y
 	_look_at_point(aim_point())
-	fly_to(spot + Vector3.UP * (h + 1.6), _cruise(), 1.5)
+	# Over the roofs on its way with what hangs under it.
+	var roof := ground_at(core.global_position + velocity() * 0.5)
+	fly_to(Vector3(spot.x, maxf(spot.y + h + 1.6, roof + 4.5), spot.z), _cruise(), 1.5)
 	var gap := (spot - cargo.global_position) * Vector3(1, 0, 1)
 	var high := cargo.global_position.y - spot.y
 	if gap.length() < _cruise() * t * 0.75 and high > h * 0.72 and may_attack():
@@ -579,34 +653,26 @@ func _look_at_point(p: Vector3) -> void:
 # --- what it steals ------------------------------------------------------------------------
 
 
-## The best thing to steal within 60 m: what the player holds with the magnet palm, then shiny
+## The best thing to steal within 60 m: what the player holds in the magnet palm, then shiny
 ## things, then what is close and of a good weight.
 func _find_loot() -> RigidBody3D:
 	var here := core.global_position
-	var player := target.global_position if is_instance_valid(target) else Vector3.INF
-	var in_palm := _palm()
+	var in_hand := _in_hand()
 	var best: Array[RigidBody3D] = []
 	var score: Array[float] = []
-	for group: StringName in [&"loose", &"catchable", &"puck", &"resonator", &"gadget"]:
+	for group: StringName in [&"loose", &"catchable", &"gadget"]:
 		for n in get_tree().get_nodes_in_group(group):
 			var b := n as RigidBody3D
-			if b == null or b.mass < LEAST or b.mass > MOST or b.freeze or best.has(b):
+			if b == null or best.has(b) or (b != in_hand and not _fits(b)):
 				continue
 			var d := b.global_position.distance_to(here)
-			var tried: int = _tries.get(b.get_instance_id(), 0)
-			if d > 60.0 or tried >= 2 or Phys.robot_of(b):
+			if d > 60.0:
 				continue
-			if b != in_palm:
-				if b.linear_velocity.length_squared() > 9.0 or b.has_meta(&"stolen") or _swung(b):
-					continue
-				if player.is_finite():
-					var near := b.global_position.distance_to(player)
-					if near < 2.8 or near > 75.0:
-						continue
+			var tried: int = _tries.get(b.get_instance_id(), 0)
 			var s: float = 60.0 - d - absf(b.mass - 220.0) * 0.05 - tried * 15.0
 			if is_shiny(b):
 				s += 60.0
-			if b == in_palm:
+			if b == in_hand:
 				s += 200.0
 			var i := 0
 			while i < score.size() and score[i] > s:
@@ -625,35 +691,69 @@ func _find_loot() -> RigidBody3D:
 	return null
 
 
+## Loose, of the right weight, lying still, and nothing the player stands on.
+func _fits(b: RigidBody3D) -> bool:
+	if b.mass < LEAST or b.mass > MOST or b.freeze or b.linear_velocity.length_squared() > 9.0:
+		return false
+	if b.has_meta(&"stolen") or int(_tries.get(b.get_instance_id(), 0)) >= 2 or Phys.robot_of(b) or _swung(b):
+		return false
+	if is_instance_valid(target):
+		var near := b.global_position.distance_to(target.global_position)
+		return near > 2.8 and near < 75.0
+	return true
+
+
 static func is_shiny(b: Node) -> bool:
-	return b.has_meta(&"shiny") or b.is_in_group(&"catchable") or b.is_in_group(&"puck") or b.is_in_group(&"resonator") \
-		or b.is_in_group(&"gadget") or (b.get_script() != null and (b.get_script() as Script).get_global_name() == &"AirBomb")
+	return b.has_meta(&"shiny") or b.is_in_group(&"catchable") or b.is_in_group(&"gadget") or (b.get_script() != null and (b.get_script() as Script).get_global_name() == &"AirBomb")
 
 
-## What hangs in the player's magnet palm, or null.
-func _palm() -> RigidBody3D:
-	if _in_palm != null and (not is_instance_valid(_in_palm) or not _in_palm.is_inside_tree() or not is_instance_valid(target) \
-			or _in_palm.global_position.distance_to(target.global_position) > 7.0):
-		_in_palm = null
-	return _in_palm
+func _gadgets() -> GadgetBelt:
+	if not is_instance_valid(_belt):
+		_belt = get_tree().get_first_node_in_group(&"gadget_belt") as GadgetBelt
+	return _belt
+
+
+## The heaviest thing in the player's magnet palm that it could carry, or null.
+func _in_hand() -> RigidBody3D:
+	var belt := _gadgets()
+	if belt == null or not is_instance_valid(belt.palm):
+		return null
+	var best: RigidBody3D = null
+	for h in belt.palm.held:
+		if not is_instance_valid(h.body) or h.robot:
+			continue
+		var b := h.body as RigidBody3D
+		if b and b.mass >= LEAST and b.mass <= MOST and (best == null or b.mass > best.mass):
+			best = b
+	return best
+
+
+## Out of the player's hand with it. The palm does not get it back for a moment.
+func _out_of_hand(b: RigidBody3D) -> void:
+	var belt := _gadgets()
+	if belt == null or not is_instance_valid(belt.palm) or not belt.palm.has(b):
+		return
+	var palm := belt.palm
+	for h in palm.held.duplicate():
+		if h.body == b:
+			palm.held.erase(h)
+			palm._free(h)
+	palm._sent[b] = 2.0
 
 
 ## The player swings it on the grapple: too wild to take.
 func _swung(b: RigidBody3D) -> bool:
-	if not is_instance_valid(_belt):
-		return false
-	var haul: Variant = _belt.get(&"haul")
-	if not haul is Node or not haul.has_method(&"is_active") or not haul.call(&"is_active"):
-		return false
-	var grip: Variant = haul.get(&"grip")
-	return grip is Object and grip.get(&"body") == b
+	var belt := _gadgets()
+	return belt != null and is_instance_valid(belt.haul) and belt.haul.is_active() and belt.haul.grip.body == b
 
 
 func _still_good(b: Variant) -> bool:
 	if not is_instance_valid(b):
 		return false
 	var r := b as RigidBody3D
-	return r.is_inside_tree() and not r.freeze and (r == _in_palm or (r.linear_velocity.length() < 7.0 and not _swung(r)))
+	if not r.is_inside_tree() or r.freeze:
+		return false
+	return r == _in_hand() or (r.linear_velocity.length() < 7.0 and not _swung(r))
 
 
 ## About how big a body is across.
@@ -691,8 +791,11 @@ func _grab(b: RigidBody3D) -> void:
 	held_back = Vector3.ZERO
 	_cargo_damp = b.angular_damp
 	b.angular_damp = 2.0
+	_out_of_hand(b)
 	b.set_meta(&"by", self)
 	b.set_meta(&"stolen", true)
+	if b.has_method(&"caught"):
+		b.call(&"caught", self)     # a bomb: its fuse stops
 	Wreck.keep(b, true)
 	if b.has_signal(&"gone") and not b.is_connected(&"gone", _blown_up):
 		b.connect(&"gone", _blown_up)
@@ -730,8 +833,11 @@ func _drop(extra: Vector3) -> void:
 	b.set_meta(&"by", self)
 	Wreck.keep(b, false)
 	if extra != Vector3.ZERO:
-		b.apply_central_impulse(extra * b.mass)
 		core.apply_central_impulse((-extra * b.mass).limit_length(core.mass * 3.0))
+	if b.has_method(&"let_go"):
+		b.call(&"let_go", b.linear_velocity + extra, self)
+	elif extra != Vector3.ZERO:
+		b.apply_central_impulse(extra * b.mass)
 	_free.append([b, Engine.get_physics_frames() + 45])
 	let_go.emit(b)
 
@@ -791,13 +897,19 @@ func _move(dt: float) -> void:
 		if is_instance_valid(f[0]) and f[0] != cargo:
 			_touch(f[0], true)
 	var power := 1.0 - clampf((_dragged.length() - 700.0) / 6000.0, 0.0, 0.55)
-	flung = stun_left > 0.0 or is_hauled
+	if _thrown > 0.0:
+		var fast := core.linear_velocity.length()
+		if fast > 14.0 and _thrown > 1.3:
+			stun(0.9)
+		_thrown = _thrown - dt if fast > 8.0 or _thrown > 1.3 else 0.0
+	flung = stun_left > 0.0 or is_hauled or _in_puck or _thrown > 0.0
 	_low = false
 	if stun_left > 0.0:
 		power = 0.12
-	elif is_hauled:
+	elif is_hauled or _in_puck:
 		power = 0.35
 	control = move_toward(control, power, dt * (6.0 if power < control else 1.6))
+	_wings_bump((stun_left <= 0.0 or _thrown > 0.0) and mind != Mind.PERCH and mind != Mind.HOP)
 	match mind:
 		Mind.SPIRAL: _spiral(dt)
 		Mind.HOP: _hopping(dt)
@@ -814,6 +926,18 @@ func _move(dt: float) -> void:
 	if cargo:
 		_carry(dt)
 	_was = core.linear_velocity
+
+
+## Limp or folded wings give way to the ground and to rubble instead of being pushed off their
+## shoulders. What hits them still hits them.
+func _wings_bump(on: bool) -> void:
+	if on == _bump:
+		return
+	_bump = on
+	for id: StringName in _hands:
+		var w := part(id)
+		if w and not w.loose:
+			w.collision_mask = Layers.ROBOT_MASK if on else 0
 
 
 ## How hard the world pulls on the body: what its speed did in the last step, less what we did.
@@ -1073,6 +1197,7 @@ func _blasted(hit: Hit) -> float:
 	_blast_most = points
 	core.push(hit.dir * hit.push * 0.7, hit.at)
 	_drop(Vector3.ZERO)
+	stun(hit.stun)
 	var lost := _lose(more, Hit.BLAST, hit.at, hit.dir, hit.by)
 	if not dead:
 		if points > 40.0:
@@ -1089,8 +1214,18 @@ func hauled(on: bool) -> void:
 	if on:
 		_drop(Vector3.ZERO)
 		call_out(1.5)
-	elif not dead and mind < Mind.SPIRAL:
-		go(Mind.AWAY)
+	elif not dead:
+		_thrown = 1.4
+		if mind < Mind.SPIRAL:
+			go(Mind.AWAY)
+
+
+## In the puck's lump it beats about but cannot steer; when that lets go or flips it is thrown.
+func caught_by_puck(on: bool) -> void:
+	super(on)
+	_in_puck = on
+	if not on:
+		_thrown = 1.4
 
 
 func _hooked(_part: RobotPart, _by: Node, _kind: StringName) -> void:
@@ -1111,6 +1246,7 @@ func _shaken(p: RobotPart, at: Vector3, power: float, dt: float) -> void:
 
 func _on_broken(p: RobotPart) -> void:
 	p.mass = p.get_meta(&"loose_mass", p.mass)
+	p.collision_mask = Layers.ROBOT_MASK
 	if _hands.has(p.id):
 		_hands[p.id].disabled = false
 	if p.id != &"wing_l" and p.id != &"wing_r" or dead:
@@ -1266,7 +1402,7 @@ func _posture(dt: float) -> void:
 	var s := v.length()
 	var flat := Vector2(v.x, v.z).length()
 	var need := clampf((_acc.y + 3.0) / 12.0 + _load() * 0.75 + clampf((6.0 - flat) / 9.0, 0.0, 0.6), 0.0, 1.4)
-	var wild := stun_left > 0.0 or is_hauled or _greed > 0.1 or _dragged.length() > 1800.0
+	var wild := stun_left > 0.0 or is_hauled or _in_puck or _greed > 0.1 or _dragged.length() > 1800.0
 	_calling = maxf(_calling - dt, 0.0)
 	# Flying: beats when it needs lift, holds still and glides when it does not.
 	var beat := clampf(need * 0.62, 0.0, 0.80)
@@ -1322,6 +1458,12 @@ func _posture(dt: float) -> void:
 				_want[THIGH] = 1.35
 				_want[SHIN] = -0.95
 				_want[TOES] = 0.35
+		Mind.SNATCH:
+			beat = maxf(beat, 0.35)
+			_want[THIGH] = 1.35
+			_want[SHIN] = -0.95
+			_want[TOES] = 0.35
+			_want[FAN] = 0.12
 		Mind.REAR_UP:
 			if since > 99.0:
 				rate = 3.2

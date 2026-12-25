@@ -10,11 +10,20 @@ var m: Magpie
 
 func run() -> void:
 	seed(7)
+	if Game.args.has("rule"):
+		await call(str(Game.args.rule))    # --rule=_greed: just that one
+		return
 	await _steals_and_drops()
 	await _misses_a_runner()
 	await _greed()
+	await _holds_on()
 	await _real_cable()
 	await _bomb()
+	await _shiny_first()
+	await _out_of_the_hand()
+	await _bait()
+	await _into_a_wall()
+	await _real_rubble()
 	await _wing()
 	await _pulled_down()
 	await _weight()
@@ -44,6 +53,13 @@ func _start(at := Vector3(0, 15, -20)) -> void:
 ## A loose block lying on the ground.
 func _block(kg: float, at: Vector3) -> RigidBody3D:
 	var b := throw(kg, at + Vector3.UP * pow(kg / 2000.0, 1.0 / 3.0) * 0.6, at, 0.0)
+	return b
+
+
+## The exo's belt with the real gadgets, on the stand-in player.
+func _belt() -> GadgetBelt:
+	var b: GadgetBelt = (load("res://gadgets/belt.tscn") as PackedScene).instantiate()
+	exo.add_child(b)
 	return b
 
 
@@ -144,6 +160,22 @@ func _greed() -> void:
 	check(m.global_position.y < 2.5, "And it falls out of the sky (from %.1f m to %.1f m)" % [high, m.global_position.y])
 
 
+## A pull it can bear it bears as long as its greed lasts.
+func _holds_on() -> void:
+	await _start()
+	var b := _block(200.0, Vector3(8, 0, 16))
+	await _carrying()
+	exo.global_position = Vector3(0, 0, 70)
+	await ticks(30)
+	var held := 0.0
+	while m.cargo == b and held < 6.0:
+		Phys.pull(b, Vector3(0.3, -1.0, 0.0).normalized() * 3500.0, b.global_position, DT)
+		held += DT
+		await ticks(1)
+	check(held > 2.2 and held < 3.6 and m.stun_left > 2.0,
+		"A pull of 3.5 kN it bears for 2.5 s, out of greed; then it is torn out all the same (%.1f s)" % held)
+
+
 ## The same with the exo's own cable.
 func _real_cable() -> void:
 	await _start()
@@ -167,6 +199,114 @@ func _bomb() -> void:
 	await ticks(2)
 	check(hull - m.hull > 120.0 and not m.dead, "A blast in its claws nearly kills it (%.0f of 200 points)" % (hull - m.hull))
 	check(m.cargo == null and m.stun_left > 1.0, "And it lets go and falls stunned")
+
+
+## A bomb of the Balloonist, as far as the bird can tell.
+class Shiny extends RigidBody3D:
+	var in_hands := 0
+	func caught(_by: Node) -> void:
+		in_hands += 1
+	func let_go(v: Vector3, _by: Node = null, _armed_in := 0.0) -> void:
+		in_hands -= 1
+		linear_velocity = v
+
+
+func _shiny_first() -> void:
+	await _start()
+	_block(220.0, Vector3(9, 0, 9))
+	var b := Shiny.new()
+	b.mass = 90.0
+	var c := CollisionShape3D.new()
+	var s := SphereShape3D.new()
+	s.radius = 0.5
+	c.shape = s
+	b.add_child(c)
+	b.add_to_group(&"catchable")
+	ground.add_child(b)
+	b.global_position = Vector3(-16, 0.6, 14)
+	Wreck.adopt(b, &"metal")
+	var got := await until(func() -> bool: return m.cargo != null, 12.0)
+	check(got and m.cargo == b and b.in_hands == 1, "A bomb comes before any rubble, and it is told that it is held")
+	await until(func() -> bool: return m.cargo == null, 30.0)
+	check(b.in_hands == 0 and b.linear_velocity.y < -6.0, "It is armed again when it falls")
+
+
+func _out_of_the_hand() -> void:
+	await _start()
+	var belt := _belt()
+	var b := _block(150.0, Vector3(2, 0, -3))
+	_block(220.0, Vector3(14, 0, 12))
+	await ticks(5)
+	belt.palm.take(b)
+	await ticks(40)
+	var held := belt.palm.has(b)
+	await until(func() -> bool: return m.cargo != null, 30.0)
+	check(held and m.cargo == b and not belt.palm.has(b), "What the player holds in the magnet palm it takes first, right out of the hand")
+
+
+func _bait() -> void:
+	for flips: bool in [true, false]:
+		await _start()
+		var belt := _belt()
+		await ticks(5)
+		exo.cam.look_at(Vector3(12, 5, 8))
+		belt.puck.press()
+		await ticks(14)
+		belt.puck.press()    # it hangs in the air there
+		var hull := m.hull
+		var came := await until(func() -> bool: return belt.puck.state == GravityPuck.Is.PULL and m._in_puck, 5.0)
+		if flips:
+			check(came, "The player's gravity puck tempts it into the puck's own pull")
+			await until(func() -> bool: return m.global_position.distance_to(belt.puck.at) < 6.0, 2.0)
+			belt.puck.press()
+			await ticks(3)
+			check(hull - m.hull > 10.0 and m.stun_left > 0.3, "Flipped at that moment, the puck blows it out of the sky (%.0f points)" % (hull - m.hull))
+		else:
+			var took := await until(func() -> bool: return m.mind == Magpie.Mind.GLOAT and belt.puck.state != GravityPuck.Is.PULL, 4.0)
+			check(came and took, "Left alone, the bird steals the puck")
+
+
+func _into_a_wall() -> void:
+	await _start(Vector3(0, 12, -12))
+	var belt := _belt()
+	await ticks(30)
+	belt.haul.begin(Grip.on(m.core, m.core.global_position))
+	await ticks(100)
+	var far := m.global_position.distance_to(exo.global_position + Vector3.UP * 2.35)
+	var bird := m
+	var hull := m.hull
+	belt.haul.drop()
+	GadgetKit.shove(m.core, (Vector3(0, 9, -33) - m.global_position).normalized() * 42.0)
+	await ticks(90)
+	var lost: float = hull - bird.hull if is_instance_valid(bird) else hull
+	check(far < belt.haul.length + 2.5, "The grapple yanks it down and swings it (%.1f m from the exo)" % far)
+	check(not is_instance_valid(bird) or bird.dead or lost > 40.0 or bird.wings < 2,
+		"Thrown into a wall it is hurt badly (%.0f points, %d wings left)" % [lost, bird.wings if is_instance_valid(bird) else 0])
+
+
+## What it steals in the game: a piece of a house, from the pool.
+func _real_rubble() -> void:
+	await _start()
+	exo.global_position = Vector3(0, 0, -24)
+	Breakable.build(ToyBuilding.plan(3, 3, 3), ground)
+	Wreck.prepare()
+	await ticks(10)
+	for x: float in [-8.75, -4.25, 2.25]:
+		var from := Vector3(x, 2.0, -14.0)
+		var r := Phys.ray(ground, from, from + Vector3(0, 0, 8), Layers.AIM)
+		if r:
+			var h := Hit.make(Hit.PILE, 160.0, r.position, Vector3(0, 0.1, -1))
+			h.shape = r.shape
+			Hit.deal(r.collider, h)
+	await until(func() -> bool: return m.cargo is Debris, 40.0)
+	var got := m.cargo is Debris
+	var kg := m.cargo.mass if got else 0.0
+	check(got and kg <= Magpie.MOST, "It steals real pieces of a house (%.0f kg)" % kg)
+	if got:
+		await ticks(50)
+		Wreck.retire(m.cargo as Debris)
+		await ticks(2)
+		check(m.cargo == null and not m.dead, "When the piece crumbles in its claws it just flies on")
 
 
 func _wing() -> void:
