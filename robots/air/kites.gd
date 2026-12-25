@@ -73,6 +73,7 @@ class Kite extends RobotPart:
 	var floor_y := 0.0
 	var sink := 0.0  ## metres its nose still goes into what it hit
 	var sink_way := Vector3.DOWN
+	var lane := 0.0  ## metres it flies higher in the trawl, for what stands in its way
 	var shaken := 0.0  ## points a Resonator has worked into it, not yet dealt
 	var brake := 0.0  ## seconds it still stops,
 	var brakes := 3.6  ## and with how many of its thrusts
@@ -147,6 +148,9 @@ var _tangle_wait := 0.0
 var _tangle_time := 0.0
 var _clock := 0.0
 # Ring
+var _disc := CylinderShape3D.new()
+var _ring_wide := 9.0
+var _ring_high := 1.25
 var _mid := Vector3.ZERO
 var _angle := 0.0
 var _spin := 1.0
@@ -408,7 +412,7 @@ func _choose() -> void:
 		least = minf(least, far)
 	var can: Array[Doing] = []
 	if _live.size() >= 4 and low:
-		if least >= 9.5:
+		if least >= 7.0 and _ring_fits(here, floor_y):
 			can.append_array([Doing.RING, Doing.RING])
 		if _find_street(here, floor_y, room):
 			can.append_array([Doing.TRAWL, Doing.TRAWL])
@@ -425,7 +429,8 @@ func attack(what: Doing) -> void:
 	var here := aim_point()
 	if what == Doing.RING:
 		_mid = Vector3(here.x, ground_at(here), here.z)
-		_radius = 9.0
+		_ring_fits(here, _mid.y)
+		_radius = _ring_wide
 	elif what == Doing.TRAWL and _line_far <= 0.0:
 		var room := PackedFloat32Array()
 		for i in 8:
@@ -554,6 +559,27 @@ func _feel_puck(dt: float) -> void:
 # --- ring ------------------------------------------------------------------------------------
 
 
+## A ring needs a free disc round the player. A narrower one will do, and it can fly a little
+## higher, over the wall round a roof.
+func _ring_fits(here: Vector3, floor_y: float) -> bool:
+	var q := PhysicsShapeQueryParameters3D.new()
+	q.shape = _disc
+	q.collision_mask = Layers.WORLD | Layers.FIELD
+	_disc.height = 0.7
+	var space := get_world_3d().direct_space_state
+	for wide: float in [9.0, 7.5, 6.0]:
+		for high: float in [1.25, 1.95]:
+			_disc.radius = wide + 1.3
+			q.transform.origin = Vector3(here.x, floor_y + high, here.z)
+			if space.intersect_shape(q, 1).is_empty():
+				_ring_wide = wide
+				_ring_high = high
+				return true
+	_ring_wide = 9.0
+	_ring_high = 1.25
+	return false
+
+
 func _ring(dt: float) -> void:
 	var lead_kite := _leader()
 	var n := _live.size()
@@ -575,7 +601,7 @@ func _ring(dt: float) -> void:
 					return
 				_angle = atan2(out.z, out.x)
 				_spin = 1.0 if Vector3.UP.cross(out).dot(lead_kite.linear_velocity) < 0.0 else -1.0
-				_radius = 9.0
+				_radius = _ring_wide
 				_next()
 			return
 		1:
@@ -586,7 +612,7 @@ func _ring(dt: float) -> void:
 		2:
 			# The wire has to glow for a while before anything closes.
 			if step_time > HEAT_UP:
-				_radius = lerpf(9.0, 3.2, smoothstep(0.0, 1.0, (step_time - HEAT_UP) / 1.6))
+				_radius = lerpf(_ring_wide, 3.2, smoothstep(0.0, 1.0, (step_time - HEAT_UP) / 1.6))
 			if step_time > HEAT_UP + 1.6:
 				_next()
 				Fx.play(&"kite_dive", _mid + Vector3.UP * 1.5, 0.8)
@@ -616,7 +642,7 @@ func _ring(dt: float) -> void:
 		var k := _live[i]
 		var a := _angle - _spin * part_angle * (k.place - lead_kite.place)
 		var out := Vector3(cos(a), 0.0, sin(a))
-		k.to = _mid + out * _radius + Vector3.UP * (1.25 + 0.10 * i)
+		k.to = _mid + out * _radius + Vector3.UP * (_ring_high + 0.08 * i)
 		k.to_v = Vector3(-out.z, 0.0, out.x) * (_spin * w * _radius if step < 3 else 0.0)
 		if step == 3:
 			k.to_v = out * -14.0
@@ -695,6 +721,7 @@ func _trawl(_dt: float) -> void:
 				# The end the leader is nearer to is its end.
 				_line_flip = 1.0 if off.dot(side) > 0.0 else -1.0
 				_next()
+				_lay_lanes(side)
 			return
 		1:
 			if (step_time > 1.2 and _ready01(2.5) > 0.8) or step_time > 2.6:
@@ -716,25 +743,44 @@ func _trawl(_dt: float) -> void:
 				_line_far = 0.0
 				_go(Doing.SOAR)
 				return
+	for i in _live.size():
+		var k := _live[i]
+		var at := _in_line(i)
+		var y := at.y + k.lane
+		if step == 1:
+			y += 1.5
+		elif step == 4:
+			y += 11.0 * step_time
+		k.to = _line_from + side * at.x + _line_dir * gone + Vector3.UP * y
+		k.to_v = _line_dir * (18.0 if step == 3 else 0.0)
+		k.hurry = 9.0
+		k.push01 = 1.6 if step == 3 else 1.25
+		k.looks = _line_dir
+
+
+## Where the kite flies in the line: metres to the side and up. Low, high, low: the player goes
+## over it in the low places and under it in the high ones.
+func _in_line(i: int) -> Vector2:
 	var n := _live.size()
 	var wide := minf(_line_left + _line_right, STEP * 0.93 * (n - 1))
 	var centre := clampf(0.0, -_line_left + wide * 0.5, _line_right - wide * 0.5)
 	var gap := wide / maxf(n - 1, 1)
 	var rise := clampf(sqrt(maxf(LINK * LINK * 0.92 - gap * gap, 0.0)), 0.0, 2.2)
-	for i in n:
+	return Vector2(centre + _line_flip * (wide * 0.5 - gap * i), 1.25 + (rise if (i + n / 2) % 2 == 1 else 0.0))
+
+
+## A kite with a car or a low wall in its lane flies that much higher: next to those the line
+## has a gap.
+func _lay_lanes(side: Vector3) -> void:
+	_query.collision_mask = Layers.WORLD | Layers.FIELD | Layers.LOOSE
+	for i in _live.size():
 		var k := _live[i]
-		var x := centre + _line_flip * (wide * 0.5 - gap * i)
-		# Low, high, low: over it in the low places, under it in the high ones.
-		var y := 1.25 + (rise if (i + n / 2) % 2 == 1 else 0.0)
-		if step == 1:
-			y += 1.5
-		elif step == 4:
-			y += 11.0 * step_time
-		k.to = _line_from + side * x + _line_dir * gone + Vector3.UP * y
-		k.to_v = _line_dir * (18.0 if step == 3 else 0.0)
-		k.hurry = 9.0
-		k.push01 = 1.6 if step == 3 else 1.25
-		k.looks = _line_dir
+		var at := _in_line(i)
+		var from := _line_from + side * at.x + Vector3.UP * at.y
+		k.lane = 0.0
+		while k.lane < 4.5 and not _way_free(from + Vector3.UP * k.lane, from + Vector3.UP * k.lane + _line_dir * _line_run, 0.75):
+			k.lane += 1.3
+	_query.collision_mask = Layers.WORLD | Layers.FIELD
 
 
 # --- dart ------------------------------------------------------------------------------------
@@ -1328,7 +1374,9 @@ func _part_hit(part_: RobotPart, other: Node3D, impulse: float, at: Vector3, spe
 		brushes += 1
 	if other.is_in_group(&"loose"):
 		return
-	var slam := pow(maxf(speed - 7.0, 0.0), 2.0) * 0.4
+	# One that is in control has its own wings under it; swung, thrown or limp it takes it all.
+	var helpless := k.daze > 0.0 or k.held() or _tied > 0.0 or _flung_time > 0.0 or is_hauled
+	var slam := pow(maxf(speed - 7.0, 0.0), 2.0) * 0.4 if helpless else pow(maxf(speed - 12.0, 0.0), 2.0) * 0.25
 	if slam < 1.0:
 		return
 	# The whole chain is the player's doing while it is swung or has just been thrown.
