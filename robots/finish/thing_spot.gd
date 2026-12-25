@@ -107,6 +107,10 @@ func draw_out(far: float, twist: float) -> void:
 	_loose.global_transform = bent
 
 
+func tie() -> RipCords:
+	return _tie_up(_loose, on) if is_instance_valid(_loose) else null
+
+
 func let_go() -> void:
 	if not is_instance_valid(_loose):
 		return

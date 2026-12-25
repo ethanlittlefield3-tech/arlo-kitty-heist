@@ -12,6 +12,7 @@ extends Node3D
 
 signal changed
 signal tied(a: Node3D, b: Node3D)
+signal let_go                  ## the end in the hand was dropped: nothing was tied
 
 const REACH := 60.0
 const MOST := 8
@@ -20,6 +21,9 @@ const PULL := 95000.0          ## newtons it can reel in with
 const REEL := 26.0             ## metres a second
 const REEL_SLOW := 9.0         ## by the wheel
 const SPARE := 28.0            ## metres it can be drawn out by what is stronger than it
+const HOLDS := 0.3             ## of a robot's weight: what weighs less on the other end just comes along
+const TIGHT := 0.2             ## seconds of a hard pull that throw it out of step
+const TIED := 2.2              ## seconds it stands open then
 
 
 ## One end on its way. It homes, so it always lands on what was aimed at.
@@ -44,6 +48,7 @@ class Link extends RefCounted:
 	var still := 0.0           ## seconds in which it came no nearer
 	var long := INF            ## drawn out further than this, it snaps
 	var tripped := {}          ## robot -> when, so one line trips it once
+	var tight := {}            ## robot -> seconds it has pulled hard at it, so one line ties it once
 	var hobble := 0.0          ## seconds a robot has walked with its own legs tied together
 	var loop: RefCounted
 	var ring := 0.0            ## a Resonator's shaking runs along it, 0..1, and dies away slowly
@@ -59,16 +64,13 @@ var open: Link
 var _flying: Array[Link] = []  ## both ends are on their way, or one still is
 
 
-func ready01() -> float:
-	return 1.0
-
-
 func ready_in() -> float:
 	return 0.0
 
 
-func left() -> int:
-	return MOST - links.size()
+## Does the next press take a charge? The second end belongs to the first.
+func pays() -> bool:
+	return open == null
 
 
 ## A press: the first end, or the second one. It never has to wait for the end before it.
@@ -311,6 +313,7 @@ func _mind(l: Link, delta: float) -> void:
 	if l.a.is_robot() and l.a.robot == l.b.robot:
 		_hobble(l, delta)
 	else:
+		_hold_tight(l, delta)
 		_trip(l, gap)
 
 
@@ -324,6 +327,26 @@ func _hobble(l: Link, delta: float) -> void:
 	var mid := (l.a.pos() + l.b.pos()) * 0.5
 	l.a.robot.call(&"trip", mid, v.normalized(), 1.0)
 	snap(l, mid)
+
+
+## Pulled tight to a wall, a truck or another robot it tears a robot out of its step: that one stands
+## open for a moment. A crate on the other end just comes along. One cable does it once.
+func _hold_tight(l: Link, delta: float) -> void:
+	if not l.cable.taut:
+		return
+	for g: Grip in [l.a, l.b]:
+		if not g.is_robot():
+			continue
+		var kg := g.mass()
+		var so_far: float = l.tight.get(g.robot, 0.0)
+		if so_far >= TIGHT or (l.b if g == l.a else l.a).mass() < kg * HOLDS:
+			continue
+		var hard := minf(l.cable.tension / minf(kg * 10.0, 60000.0), 1.0)
+		l.tight[g.robot] = maxf(so_far + (hard - 0.3) * delta, 0.0)
+		if l.tight[g.robot] >= TIGHT:
+			l.cable.shake = 0.16
+			Fx.play(&"tether_link", g.pos(), 2.0, g.normal())
+			GadgetKit.open_up(g.robot, TIED, &"tied")
 
 
 ## How hard the winch pulls now: with all it has while they come nearer, or something holds one back.
@@ -444,6 +467,7 @@ func _drop_open() -> void:
 		_free(open)
 		open = null
 		changed.emit()
+		let_go.emit()
 
 
 func _free(l: Link) -> void:

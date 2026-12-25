@@ -57,7 +57,7 @@ func _write() -> void:
 
 
 func _grab() -> void:
-	Fx.play(&"grapple_hit", Seen.at(robot.core) * _collar, 1.4, _to)
+	Fx.hit(Seen.at(robot.core) * _collar, _to, 1.3, &"metal")
 	Fx.play(&"metal_groan", robot.center(), 0.7, _to)
 	Game.hitstop(0.035)
 	exo.eye.push(Vector3(0, -0.1, -0.6), Vector3(-0.25, 0.1, 0.2))
@@ -70,8 +70,8 @@ func _bend(_dt: float) -> void:
 	var two := knock(SECOND, 6.0)
 	var back := puppet.core().basis.inverse() * _to
 	var under := puppet.core().basis.inverse() * Vector3.UP
-	puppet.lean = Transform3D(Basis(a, 0.40 * down - 0.2 * one - 0.35 * two),
-		back * (0.3 * down - 0.16 * one - 0.4 * two) - under * 0.3 * down)
+	sway(Transform3D(Basis(a, 0.40 * down - 0.2 * one - 0.35 * two),
+		back * (0.3 * down - 0.16 * one - 0.4 * two) - under * 0.3 * down))
 	rattle(_axis, 0.25 * down + 0.5 * one + 0.9 * two)
 
 

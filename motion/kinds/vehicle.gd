@@ -72,7 +72,11 @@ func stance(dt: float) -> Vector3:
 		to = _asks
 		hz = _asks_hz
 	_asked -= dt
-	if robot.stun_left > 0.0 or robot.dead:
+	if _wild > 0.3 and not robot.dead:
+		# Out of step: its nose goes up, and it rocks from one side to the other on its springs.
+		to = Vector3(0.10 + 0.035 * sin(_round), 0.05, 0.085 * cos(_round)) * _wild * reels
+		hz = 2.3
+	elif robot.stun_left > 0.0 or robot.dead:
 		to = Vector3(-0.03, -0.12, 0.035)
 		hz = 1.1
 	else:
@@ -106,7 +110,9 @@ func _more(dt: float) -> void:
 	if robot.dead or robot.flung or robot.is_hauled:
 		return
 	var much := lerpf(rumble, rumble_fast, minf(revs * 1.6, 1.0)) if revs < 0.62 else lerpf(rumble_fast, rumble_hard, (revs - 0.62) / 0.38)
-	if robot.stun_left > 0.0:
+	if _wild > 0.3:
+		much = 0.9 * _wild                   # the engine races against nothing
+	elif robot.stun_left > 0.0:
 		# It has stalled: now and then it coughs.
 		much = 0.7 if fmod(_t, 0.85) < 0.12 else 0.0
 	shiver(much)

@@ -10,21 +10,18 @@ const PUSH := Color(1.0, 0.45, 0.12)
 static var _made := {}
 
 
-static func paint(tint: Color, rough := 0.46, metal := 0.0) -> StandardMaterial3D:
+static func paint(tint: Color, rough := 0.46, metal := 0.0) -> Material:
 	var key := "p%s%s%s" % [tint, rough, metal]
 	if not _made.has(key):
 		var m := StandardMaterial3D.new()
 		m.albedo_color = tint
 		m.roughness = rough
 		m.metallic = metal
-		m.clearcoat_enabled = metal < 0.1
-		m.clearcoat = 0.25
-		m.clearcoat_roughness = 0.35
-		_made[key] = m
+		_made[key] = LookPaint.like(m)             # lit by its place, also in a dark room
 	return _made[key]
 
 
-static func steel() -> StandardMaterial3D:
+static func steel() -> Material:
 	return paint(STEEL, 0.38, 0.85)
 
 

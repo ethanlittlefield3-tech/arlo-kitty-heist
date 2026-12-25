@@ -866,7 +866,7 @@ func _thrust(accel: Vector3, dt: float) -> void:
 	for p in POD_AT:
 		xx += (p.x - com.x) * (p.x - com.x)
 		zz += (p.z - com.z) * (p.z - com.z)
-	var power := control * (1.0 if stun_left <= 0.0 else 0.45)
+	var power := control * (0.45 if out_cold() else 1.0)
 	var top := weight * ROTOR_PUSH * power
 	var yaw_grip := 0.0
 	for i in 4:

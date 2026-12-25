@@ -23,9 +23,14 @@ func _ready() -> void:
 		n += 1
 	get_tree().quit()
 
+## Waits without drawing: in software a picture of the whole block takes half a second.
 func _frames(n: int) -> void:
+	RenderingServer.render_loop_enabled = n < 3
 	for i in n:
+		if i == n - 2:
+			RenderingServer.render_loop_enabled = true
 		await get_tree().process_frame
+	RenderingServer.render_loop_enabled = true
 
 func _press(action: StringName) -> void:
 	for down: bool in [true, false]:
@@ -40,9 +45,10 @@ func _title() -> void:
 	Menu.wall.open(true)
 	await _frames(12)
 
-## A strip of pictures of the moment the wall breaks and the game begins: --mode=story
+## A strip of pictures of the moment the wall breaks and the game begins: --mode=story --from=110 --every=20 (frames)
 func _through() -> void:
 	Menu.play(StringName(str(Game.args.get("mode", "free"))))
+	await _frames(int(str(Game.args.get("from", "0"))))
 	for i in 8:
 		await _frames(int(str(Game.args.get("every", "5"))))
 		await RenderingServer.frame_post_draw
@@ -63,9 +69,51 @@ func _free() -> void:
 	Game.spawn(&"hornet", Story.spot("air"))
 	await _frames(45)
 
+## Free play straight away, looking about: --yaw=90 --hull=0.4. The last picture is a sharp one.
+func _inside() -> void:
+	Menu.play(&"free")
+	await _frames(12)
+	Menu.wall.visible = false
+	var exo: Node3D = Game.exo
+	var eye: Object = exo.get(&"eye")
+	eye.set(&"yaw", deg_to_rad(float(Game.args.get("yaw", rad_to_deg(float(eye.get(&"yaw")))))))
+	exo.set(&"hull", 100.0 * float(Game.args.get("hull", 1.0)))
+	await _frames(16)
+	get_viewport().scaling_3d_scale = 1.0
+	await _frames(2)
+
 func _story() -> void:
 	Menu.play(&"story")
 	await _frames(150)
+
+## From the first fight straight to the ending, the card after it, and back up the wall for another round.
+func _ending() -> void:
+	Game.args["from"] = "fight1"
+	Menu.play(&"story")
+	await _frames(24)
+	var game := get_tree().current_scene
+	for id: StringName in [&"building", &"spike", &"car", &"train", &"swing", &"finish", &"arm"]:
+		game.ways.add(id)
+	game.game.over.emit(true)
+	var n := 0
+	while not Menu.wall.coming() and n < 1500:
+		await _frames(5)
+		n += 5
+	print("REAL the ending took ", n, " frames")
+	for step: int in [2, 5, 24, 60, 90]:
+		await _frames(step)
+		await _keep("ending")
+	Menu.again()
+	for step: int in [4, 4, 5, 20]:
+		await _frames(step)
+		await _keep("ending")
+
+var _kept := 0
+
+func _keep(name_: String) -> void:
+	await RenderingServer.frame_post_draw
+	get_viewport().get_texture().get_image().save_jpg("%s/%s_%02d.jpg" % [_out, name_, _kept], 0.9)
+	_kept += 1
 
 func _pause() -> void:
 	await _press(&"menu")

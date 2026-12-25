@@ -10,7 +10,8 @@ extends RigidBody3D
 ## A hit of 40 points sets it off, and any blast that is close (`NEAR` points or more of it). The piledriver and the Rebound Plate do not: they
 ## send it flying, for the player from then on. On the rack a spike or the pile only cuts it
 ## loose, and it drops straight down; something heavy that flies into it there sets it off.
-## The Magnet Palm may take it out of the air or off the rack: it is quiet as long as it is held.
+## The Magnet Palm may take it out of the air, or off the rack while the Balloonist stands open (its
+## `no_palm` says no until then): it is quiet as long as it is held.
 
 signal went_off(at: Vector3)
 
@@ -128,6 +129,7 @@ func let_go(v: Vector3, who: Node = null, armed_in := ARM) -> void:
 
 func _fly(armed_in: float) -> void:
 	state = State.AIR
+	remove_meta(&"no_palm")      # off its clamps: whoever has a palm may have it
 	_armed_in = armed_in
 	_fuse = INF
 	_age = 0.0

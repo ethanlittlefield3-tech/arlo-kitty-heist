@@ -18,6 +18,7 @@ func _deck(y: Node3D, x0: float, x1: float) -> StaticBody3D:
 	return d
 
 func run() -> void:
+	_from_afar()
 	var y := yard()
 	var line := Curve3D.new()
 	line.add_point(Vector3(-150, 5, 0))
@@ -171,3 +172,13 @@ func run() -> void:
 	t3.wait = 1.0
 	await ticks(90)
 	check(t3.running and t3.wagons.size() == 6, "And the one after is whole again")
+
+
+func _from_afar() -> void:
+	var m := TrainLook._mesh(&"engine")
+	var a := MeshCut.arrays(m)
+	for l: PackedInt32Array in m.get_meta(&"simpler", []):
+		var glass := 0
+		for i in l:
+			glass += int(int((a[Mesh.ARRAY_TEX_UV2] as PackedVector2Array)[i].x + 0.5) == BigShape.GLASS)
+		check(glass > 0 and l.size() < (a[Mesh.ARRAY_INDEX] as PackedInt32Array).size() / 2, "From afar the engine is much lighter and keeps its windows (%d triangles)" % (l.size() / 3))

@@ -3,6 +3,10 @@ extends RefCounted
 ## The right arm: the piledriver. Cocking is three clicks of the hammer, each a jolt; the blow is
 ## out within two frames, as far as there is something to hit; then the arm takes the recoil and
 ## the breech closes on the next spike.
+##
+## Quick punches come in threes. After the second the arm draws back high by itself, its lamps count
+## one, two, and at the third it clicks: that is the moment. Pressed there the big one comes over the
+## top and across the picture; mashed, the third is a slap with nothing behind it.
 
 const TIP := 0.735                       ## the spike's tip ahead of the elbow, at rest
 const ABOVE := 0.168                     ## the pile over the forearm
@@ -35,6 +39,12 @@ var _lit := [0.0, 0.0, 0.0]
 var _push := 0.0                         ## metres the whole arm is thrown forward
 var _gift := 0.0                         ## 1: a caught blow sits in the pile, the next one is a full ram
 var _pump := 9.0                         ## since it tried its hammer, for want of anything to do
+var _wind := 0.0                         ## 0 to 1: drawn back high for the third punch
+var _count := 0                          ## lamps lit on the way to the moment for it
+var _click := 0.0                        ## 1 as that moment comes, then it dies away
+var _big := 9.0                          ## seconds since a third punch in its moment
+var _slap := 9.0                         ## seconds since one that was only mashed
+var _deep := 0.0                         ## seconds the pile stays in what stood open
 
 
 func _init(arms: ExoArms) -> void:
@@ -85,8 +95,15 @@ func think(dt: float) -> void:
 	_empty -= dt
 	_shot += dt
 	_pump += dt
+	_big += dt
+	_slap += dt
+	if _deep > 0.0:
+		_deep -= dt
+		if _deep <= 0.0:
+			_tear_out()
 	var w := arm.want
 	_loaded(dt)
+	_rhythm(dt)
 	match s:
 		PileDriver.State.COCK:
 			a.quiet = 0.0
@@ -108,7 +125,10 @@ func think(dt: float) -> void:
 					o.shiver = 0.0012 * c
 		PileDriver.State.LUNGE:
 			a.quiet = 0.0
-			w.shift(Vector3(-0.075, 0.085, 0.06), Vector3(-0.02, 0.17, -0.26))
+			if _big < 1.0:
+				w.take(_high())                      # it flies there with the arm still up
+			else:
+				w.shift(Vector3(-0.075, 0.085, 0.06), Vector3(-0.02, 0.17, -0.26))
 			w.grip = 1.0
 			w.thumb = 1.0
 			arm.hz = 10.0
@@ -128,15 +148,31 @@ func think(dt: float) -> void:
 				a.l.shiver = 0.005
 		PileDriver.State.STRIKE:
 			a.quiet = 0.0
+			if _big < 1.0:
+				w.take(_across())
+			elif _slap < 1.0:
+				w.shift(Vector3(-0.05, -0.02, 0.05), Vector3(-0.16, -0.06, 0.34))
+			elif pile.combo == 2:
+				# The second comes from the other side of the fist: one, two.
+				w.shift(Vector3(-0.15, 0.13, 0.0), Vector3(-0.02, 0.16, -0.62))
+			else:
+				w.shift(Vector3(-0.17, 0.10, 0.0), Vector3(0.03, 0.10, 0.0))
 			w.grip = 1.0
 			w.thumb = 1.0
-			w.shift(Vector3(-0.17, 0.10, 0.0), Vector3(0.03, 0.10, 0.0))
 			arm.hz = 16.0
 		PileDriver.State.BACK:
 			a.quiet = 0.0
 			w.grip = 1.0
 			w.thumb = 1.0
-			_recover(dt)
+			if _deep > 0.0:
+				w.take(_across())
+				arm.hz = 16.0
+			elif _big < 1.0:
+				_follow()
+			elif _slap < 1.0:
+				_droop()
+			else:
+				_recover(dt)
 	_blow(dt)
 
 
@@ -161,6 +197,83 @@ func _loaded(dt: float) -> void:
 	arm.shiver = maxf(arm.shiver, 0.0042 * k)
 
 
+# --- one, two, and the third in its moment ------------------------------------
+
+## Drawn back beside the head, the pile over the shoulder and its lamps to the eye.
+func _high() -> ArmPose:
+	return ArmPose.make(Vector3(0.295, -0.085, -0.68), Vector3(0.36, 0.28, 0.40), Vector3(-0.25, 0.0, 0.0), 1.0, 0.0, 1.0, 1.0)
+
+
+## Over the top and across: where the big one lands.
+func _across() -> ArmPose:
+	return ArmPose.make(Vector3(0.055, -0.115, -0.80), Vector3(-0.10, 0.30, -0.42), Vector3(0.10, 0.0, 0.0), 1.0, 0.0, 1.0, 0.5)
+
+
+func _rhythm(dt: float) -> void:
+	var s := pile.state
+	var idle := s == PileDriver.State.READY or s == PileDriver.State.BACK
+	var open := pile.beat_left > 0.0
+	var waits := idle and (open or pile.beat_in < INF) and (s == PileDriver.State.READY or _t > 0.05)
+	_click = move_toward(_click, 0.0, dt * 4.5)
+	if not waits:
+		_count = 0
+		_wind = move_toward(_wind, 0.0, dt * (5.0 if idle else 30.0))
+	else:
+		_wind = move_toward(_wind, 1.0, dt * 7.0)
+		var n := 3 if open else (2 if pile.beat_in < 0.11 else (1 if pile.beat_in < 0.22 else 0))
+		if n > _count:
+			_count = n
+			_needle.v.x += 5.0
+			if n == 3:
+				# Now.
+				_click = 1.0
+				_ram.v.x = 3.6
+				arm.knock(Vector3(0.012, 0.030, 0.050), Vector3(0.10, -0.03, 0.16), Vector3(-0.22, 0.0, 0.0))
+				a.l.knock(Vector3(0.0, 0.012, 0.012), Vector3(0.04, 0.0, 0.0))
+			else:
+				arm.knock(Vector3(0.0, 0.006, 0.012), Vector3(0.02, 0.0, 0.03))
+	if _wind <= 0.0:
+		return
+	a.quiet = 0.0
+	var k := smoothstep(0.0, 1.0, _wind)
+	arm.want.mix(_high(), k)
+	arm.hz = lerpf(arm.hz, 6.0, k)
+	arm.damp = 0.62
+	if open:
+		# It wants to go; in the last moment it sinks.
+		var left_ := smoothstep(0.0, 0.10, pile.beat_left)
+		arm.shiver = 0.0042 * left_
+		arm.want.shift(Vector3(0.0, -0.05, 0.0) * (1.0 - left_), Vector3(-0.12, 0.0, 0.0) * (1.0 - left_))
+	if a.l.held_w <= 0.0 and exo.busy_l == &"" and exo.left_pose == &"":
+		# The other hand goes out in front and takes the measure.
+		a.l.want.mix(ArmPose.make(Vector3(0.34, -0.29, -0.90), Vector3(0.06, 0.18, 0.42), Vector3(0.45, 0.0, 0.0), 0.10, 0.85, 0.05), k * 0.8)
+
+
+## The big one goes on through what it hit, down and across the body; then the arm comes up from
+## below and shows its breech.
+func _follow() -> void:
+	var w := arm.want
+	if _t < 0.05:
+		w.take(_across())
+		arm.hz = 16.0
+		return
+	var k := clampf(_t / _back, 0.0, 1.0)
+	var home := smoothstep(0.42, 0.85, k)
+	var rest := ArmPose.new().take(w)
+	w.take(ArmPose.make(Vector3(-0.09, -0.40, -0.66), Vector3(-0.34, 0.62, -0.55), Vector3(0.15, 0.0, 0.0), 1.0, 0.0, 1.0, 0.9)).mix(rest, home)
+	arm.hz = lerpf(7.0, 5.5, home)
+	arm.damp = 0.66
+
+
+## Nothing behind it: the fist drops off its line and wobbles home.
+func _droop() -> void:
+	var k := clampf(_t / _back, 0.0, 1.0)
+	var off := 1.0 - smoothstep(0.45, 1.0, k)
+	arm.want.shift(Vector3(0.02, -0.085, 0.05) * off, Vector3(-0.24, -0.08, 0.30) * off, Vector3(-0.35, 0.0, 0.0) * off)
+	arm.hz = 4.2
+	arm.damp = 0.34
+
+
 ## Out and back. The way out is two frames long; the picture then stands for as long as the game
 ## stops on the blow, and the arm comes home with the recoil in it.
 func _blow(dt: float) -> void:
@@ -170,7 +283,7 @@ func _blow(dt: float) -> void:
 	if s == PileDriver.State.STRIKE:
 		goal = 1.0
 		fast = 85.0
-	elif s == PileDriver.State.BACK and _t < 0.035 + 0.03 * _hard:
+	elif s == PileDriver.State.BACK and (_t < 0.035 + 0.03 * _hard or _deep > 0.0):
 		goal = 1.0
 		fast = 85.0
 	elif _shot < 0.075:
@@ -182,7 +295,7 @@ func _blow(dt: float) -> void:
 	_out = lerpf(_out, goal * _reach, 1.0 - exp(-(fast * 1.15) * dt))
 	if goal == 0.0:
 		_out = move_toward(_out, 0.0, dt * 1.6)
-	var f := _push * lerpf(0.30, 0.42, _hard)
+	var f := _push * (lerpf(0.30, 0.42, _hard) + (0.12 if _deep > 0.0 else 0.0)) * (0.55 if _slap < 1.0 else 1.0)
 	arm.extra = Transform3D(Basis.IDENTITY, Vector3(-0.05 * _push, 0.05 * _push, -f)) * arm.extra
 
 
@@ -207,7 +320,17 @@ func _on_stage(stage: int) -> void:
 
 
 func _on_fired(level: float) -> void:
+	_deep = 0.0
+	_big = 0.0 if pile.timed and pile.combo == 3 else 9.0
+	_slap = 0.0 if pile.combo == 3 and not pile.timed else 9.0
 	fire(-1.0, 0.0 if not pile.ram else lerpf(0.35, 1.0, level))
+	if _big < 1.0:
+		_hard = maxf(_hard, 0.8)
+		_reach = maxf(_reach, 0.45)
+		exo.eye.push(Vector3(-0.35, -0.45, -0.7), Vector3(-0.75, 0.45, 0.95))      # the shoulder goes with it
+	elif _slap < 1.0:
+		_reach *= 0.45
+		_heat = 0.0
 
 
 ## The picture of a blow: `far` metres of pile, or as far as there is something in front.
@@ -229,12 +352,27 @@ func fire(far: float, hard: float) -> void:
 	_needle.v.x -= 10.0
 
 
-func _on_hit(_h: Hit) -> void:
+func _on_hit(h: Hit) -> void:
 	_hit = true
 	var k := 0.35 + _hard
+	if h.in_opening:
+		# Right through: the arm is in it to the elbow, and stays there for a moment.
+		_deep = 0.10
+		_hard = 1.0
+		exo.eye.smash()
+		return
 	arm.knock(Vector3(0.012, 0.050, 0.11) * k, Vector3(0.17, -0.07, 0.10) * k, Vector3(-0.2, 0.0, 0.0) * k)
 	if _hard > 0.05 and exo.busy_l == &"":
 		a.l.knock(Vector3(0.03, -0.02, 0.05) * k, Vector3(0.06, -0.10, 0.0) * k)
+
+
+## Out of it again: that takes the whole body.
+func _tear_out() -> void:
+	arm.hz = 6.5
+	arm.knock(Vector3(0.03, 0.085, 0.20), Vector3(0.34, -0.12, 0.26), Vector3(-0.4, 0.0, 0.0))
+	if exo.busy_l == &"":
+		a.l.knock(Vector3(0.07, -0.03, -0.05), Vector3(0.08, -0.18, 0.0))
+	exo.eye.push(Vector3(0.15, 0.30, 1.5), Vector3(0.95, -0.20, -0.45))
 
 
 func _on_slam(level: float) -> void:
@@ -246,7 +384,7 @@ func _on_slam(level: float) -> void:
 ## The moving parts of the pile, after the arm has moved.
 func show(dt: float) -> void:
 	var c := pile.level if pile.state == PileDriver.State.COCK else 0.0
-	var stage := pile.stage if pile.state == PileDriver.State.COCK else 0
+	var stage := maxi(pile.stage if pile.state == PileDriver.State.COCK else 0, _count)
 	var ahead := _out / maxf(_reach, 0.01)
 	if pile.state == PileDriver.State.COCK:
 		_ram.goal.x = 0.045 if c <= 0.0 else 0.05 * stage
@@ -254,6 +392,8 @@ func show(dt: float) -> void:
 		_ram.goal.x = 0.15
 	elif _gift > 0.0:
 		_ram.goal.x = 0.15 * _gift
+	elif _wind > 0.0:
+		_ram.goal.x = 0.05 * _count
 	elif pile.state == PileDriver.State.BACK and _hard > 0.05:
 		var k := clampf(_t / _back, 0.0, 1.0)
 		_ram.goal.x = 0.13 * smoothstep(0.22, 0.40, k) * (1.0 - smoothstep(0.62, 0.70, k))
@@ -288,7 +428,7 @@ func show(dt: float) -> void:
 		var flick := 1.0
 		if stage == 3 or _gift > 0.0:
 			flick = 0.72 + 0.28 * sin(a._clock * 38.0)
-		gauges[i].emission_energy_multiplier = 0.08 + 2.1 * float(_lit[i]) * flick
+		gauges[i].emission_energy_multiplier = 0.08 + (2.1 + 5.0 * _click) * float(_lit[i]) * flick
 		gauges[i].emission = ExoParts.GLOW.lerp(Color(1.0, 0.72, 0.36), 0.6 if stage == 3 or _gift > 0.0 else 0.0)
 
 

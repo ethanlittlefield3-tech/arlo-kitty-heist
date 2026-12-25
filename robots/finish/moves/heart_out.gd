@@ -61,7 +61,7 @@ func _at_heart() -> Vector3:
 
 func _reach_in() -> void:
 	Fx.play(&"glass_break", _at_heart(), 0.7, _to)
-	Fx.play(&"grapple_hit", _at_heart(), 1.2, _to)
+	Fx.hit(_at_heart(), _to, 1.1, &"metal")
 	Game.hitstop(0.035)
 	exo.eye.push(Vector3(0, 0, -0.6), Vector3(-0.2, 0.2, 0.1))
 
@@ -79,7 +79,7 @@ func _bend(_dt: float) -> void:
 	var pull := rise(IN, OUT)
 	var arch := pull * (1.0 - rise(OUT, OUT + 0.08))
 	var fall := rise(OUT + 0.04, FALL + 0.1)
-	puppet.lean = Transform3D(Basis(a, 0.3 * arch - 0.75 * fall), back * (0.12 * arch - 0.5 * fall) - Vector3.UP * 0.35 * fall)
+	sway(Transform3D(Basis(a, 0.3 * arch - 0.75 * fall), back * (0.12 * arch - 0.5 * fall) - Vector3.UP * 0.35 * fall))
 	rattle(_axis, -0.55 * arch + 0.35 * sin(t * 47.0) * arch + 0.2 * fall)
 	if is_instance_valid(_heart) and not _heart.loose:
 		# It comes a hand's width with every cable.
@@ -106,7 +106,6 @@ func _loose_heart() -> RigidBody3D:
 	if is_instance_valid(_heart) and not _heart.loose:
 		var s := RipSpot.new()
 		s.on = _heart
-		s._rest = _heart.rest
 		s.at = _heart.center_of_mass
 		return s.take_out()
 	return null

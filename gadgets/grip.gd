@@ -2,14 +2,18 @@ class_name Grip
 extends RefCounted
 ## A place on something that a cable, a puck, a resonator or a hand holds on to: a body and a
 ## point on it. A wall, a car, a chunk of rubble, a robot and the exo all answer the same few
-## questions, so every gadget works on all of them.
+## questions, so every gadget works on all of them. What was freed answers too: it is gone (null).
 
 const SPIKED := 2.6          ## how much better a rail spike holds than a claw
 
-var body: Node3D
-var rb: RigidBody3D          ## the same body, when physics moves it
-var actor: Node              ## who answers for it: the nearest one that can take a hit
-var robot: Node3D            ## the robot it is a part of, when it is
+var body: Node3D:
+	get: return body if is_instance_valid(body) else null
+var rb: RigidBody3D:         ## the same body, when physics moves it
+	get: return rb if is_instance_valid(rb) else null
+var actor: Node:             ## who answers for it: the nearest one that can take a hit
+	get: return actor if is_instance_valid(actor) else null
+var robot: Node3D:           ## the robot it is a part of, when it is
+	get: return robot if is_instance_valid(robot) else null
 var shape := 0
 var local := Vector3.ZERO    ## the point, in the body's own space
 var local_normal := Vector3.UP
@@ -81,7 +85,7 @@ static func on_exo(node: Node3D, exo: Node3D) -> Grip:
 ## Still in the scene. A piece that broke or went back to the pool leaves it a moment before anybody
 ## is told: then the last place it was is the answer, never the middle of the map.
 func here() -> bool:
-	return is_instance_valid(body) and body.is_inside_tree()
+	return body != null and body.is_inside_tree()
 
 
 func alive() -> bool:
@@ -152,7 +156,7 @@ func is_haulable() -> bool:
 
 
 func is_robot() -> bool:
-	return is_instance_valid(robot) and robot.is_in_group(&"robots") and body.get(&"loose") != true
+	return body != null and robot != null and robot.is_in_group(&"robots") and body.get(&"loose") != true
 
 
 ## A part of a building that comes out at one pull: it has cracks there, or only stands there. A
@@ -170,7 +174,7 @@ func push(impulse: Vector3) -> void:
 ## A taut cable pulls here with this force (newtons) for this long. Something that stands still
 ## feels it as a tearing blow: a cracked wall comes loose, and much pull takes a sound one too.
 func strain(force: Vector3, delta: float, by: Node = null) -> void:
-	if not is_fixed() or _rider:
+	if not is_fixed() or _rider or not here():
 		return
 	_torn += maxf(force.length() - 20000.0 * firm, 0.0) / firm * delta
 	if _torn > 9000.0:

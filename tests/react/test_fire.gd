@@ -6,6 +6,7 @@ func run() -> void:
 	await _from_a_car()
 	await _it_spreads()
 	await _water()
+	await _flames_are_seen()
 
 
 func _from_a_car() -> void:
@@ -62,4 +63,29 @@ func _water() -> void:
 	check(r.react.fire <= 0.0, "Water puts a robot out")
 	r.react.burn(6.0)
 	check(r.react.fire <= 0.0 and r.react.wet > 5.0, "A wet one does not catch fire again")
+	await done()
+
+
+func _flames_are_seen() -> void:
+	await set_up()
+	var r := walker(Vector3(0, 0.1, -20))
+	await ticks(10)
+	r.react.burn(6.0)
+	var on := r.react._flames
+	check(on.size() >= 2, "On a robot this big it burns in more than one place (%d)" % on.size())
+	var hidden := 0
+	var places := {}
+	for i in 60:
+		for f in on:
+			var box: AABB = f[2]
+			var l: Vector3 = (f[0].offset - box.get_center()) / (box.size * 0.5)
+			if maxf(absf(l.x), maxf(l.y, absf(l.z))) < 0.9:
+				hidden += 1
+			places[f[0].offset.snappedf(0.2)] = true
+		await ticks(1)
+	check(hidden == 0, "Every flame comes out of its outside, none stays inside its body")
+	check(places.size() > 8, "And always somewhere else (%d places in a second)" % places.size())
+	var loops := on.map(func(f: Array) -> Object: return f[0])
+	r.react.soak()
+	check(r.react._flames.is_empty() and loops.all(func(l: Object) -> bool: return l.over), "Water puts all of them out")
 	await done()

@@ -74,6 +74,7 @@ func a_cable_on_its_door_holds_it_shut_or_tears_it_off() -> void:
 	await set_up()
 	await truck(Vector3(2, 0.05, -16), Vector3(2, 0, -60))
 	var latch := h.part(&"door").global_position + Vector3(-0.6, 1.2, 0.2)
+	var on_it := h.part(&"door").to_local(latch)
 	post(Vector3(-7, 3, -27), Vector3(2, 6, 2))
 	post(Vector3(-9, 3, -6), Vector3(2, 6, 2))
 	await ticks(5)
@@ -86,7 +87,8 @@ func a_cable_on_its_door_holds_it_shut_or_tears_it_off() -> void:
 	check(h.has(&"door"), "And the door stays on")
 	belt.tether.cut_all()
 	await ticks(10)
-	await link(h.part(&"door").global_position + Vector3(-0.6, 1.2, 0.2), Vector3(-8.4, 1.4, -5))
+	# The first cable has dragged the truck round a little.
+	await link(h.part(&"door").to_global(on_it), Vector3(-8.4, 1.4, -5))
 	await ticks(30)
 	check(not h.has(&"door"), "A cable to something behind it tears the door off")
 	await ticks(5)

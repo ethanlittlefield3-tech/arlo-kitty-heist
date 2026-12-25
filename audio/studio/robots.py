@@ -15,6 +15,7 @@ from scipy import signal as sg
 from dsp import *
 from maker import sound
 from real import rec, big, scatter, dense, felt, cutout, pick, STONE, BREAKS, POUR, GLASS, CLANG, SHEET, JUNK, WOOD, BLAST, SHOT, DEEP, IRON, RING, CREAK, TWANG
+from breaking import close, gone, rain
 import dsp
 
 
@@ -253,50 +254,55 @@ def far_of(x, wet=2.0, cut=1300, where="far"):
     return hp(y, 45)
 
 
-SHARED = "".join(inspect.getsource(f) for f in (n1, around, closed, restless, air, ringing, slips, groan, arc, engine, rotor, throat, down, servo_move, windows, weight, small, boom, even, blend, still, clang, clatter, debris, far_of))
+def metal(name, rate, t60, push=7):
+    """A recorded blow on steel, slowed until it is as big as the thing, pushed until it stands, with an end."""
+    return gone(dense(rec(name, rate), push), t60, 0.012)
+
+
+SHARED = "".join(inspect.getsource(f) for f in (n1, around, closed, restless, air, ringing, slips, groan, arc, engine, rotor, throat, down, servo_move, windows, weight, small, boom, even, blend, still, clang, clatter, debris, far_of, metal))
 
 
 # ---------------------------------------------------------------- hits on any robot
 
 @sound("robots/hit", n=6, lufs=-16, push=5)
 def hit(i):
-    """The shell takes it: a solid clang with loose things inside."""
-    t = 0.65
+    """The shell takes it: thick plate gives a little, and what is loose inside answers."""
+    t = 0.7
     return drive(blend(
-        (clang(t, uni(145, 225), 2800, 0.55), 0),
-        (weight(t, uni(230, 270), uni(86, 100), 0.014, 0.17), -2),
-        (slap(t, 900, 9000, 0.028), -4),
-        (struck(t, "bar", uni(520, 760), "iron", 6500, 10, 0.35), -9),
-        (clatter(t, 4, "robot", (0.04, 0.2), (0.03, 0.14)), -13)), 5)
+        (metal(pick(CLANG, i), uni(0.60, 0.70), 0.62, 6), 0),
+        (metal(pick(IRON, i), uni(0.74, 0.84), 0.40, 7), -1),
+        (weight(t, uni(230, 270), uni(86, 100), 0.014, 0.17), -3),
+        (slap(t, 900, 9000, 0.028), -5),
+        (gone(hp(rec(pick(JUNK, i), uni(0.95, 1.2)), 600), 0.70, 0.05), -7, 0.035)), 5)
 
 
 @sound("robots/hit_big", n=3, lufs=-15, push=5)
 def hit_big(i):
-    t = 1.4
+    t = 1.5
     return small(drive(blend(
-        (clang(t, uni(86, 116), 2100, 1.0), 0),
+        (metal(pick(CLANG, i + 2), 0.36, 0.95, 8), 0),
+        (metal(pick(IRON, i), 0.46, 0.70, 9), 0),
         (weight(t, 190, uni(60, 68), 0.03, 0.42), -1),
         (crunch(0.4, 2600, 300, 6000, 0.22), -7, 0.004),
         (slap(t, 700, 9000, 0.04), -4),
-        (debris(t, "robot", 0.4, 0.5), -11, 0.03)), 6), -3, 1, 1)
+        (gone(rec(pick(JUNK, i + 1), 0.62), 1.1, 0.1), -9, 0.05)), 6), -3, 1, 1)
 
 
 @sound("robots/weak", n=6, lufs=-14, push=6)
 def weak(i):
     """The glowing spot: glass, a bright wet crack, and the current gets out."""
-    t = 0.85
+    t = 0.9
     f = uni(1400, 1800)
     cry = np.sin(2 * np.pi * turn(glide(t, (0, f), (0.05, f * 1.25), (0.32, f * 0.34), (t, f * 0.2))) + 2.2 * sine(uni(140, 180), t)) * decay(t, 0.42, 0.002)
     wet = svf(white(t), glide(t, (0, 6500), (0.07, 1300), (0.16, 3000), (0.3, 700), (t, 420)), 3.5, "bp") * decay(t, 0.34, 0.001)
-    glass = rubble(0.6, "glass", env(0.6, (0, 900), (0.05, 420), (0.3, 60), (0.6, 0)), (0.02, 0.28))
     return punch(drive(blend(
-        (slap(t, 1500, 14000, 0.035), -1),
-        (glass, -5, 0.002),
-        (wet, -4, 0.004),
+        (slap(t, 1500, 14000, 0.035), -2),
+        (gone(rec(pick(GLASS, i), uni(0.72, 0.9)), 0.55, 0.02), -2, 0.001),
+        (metal(pick(CLANG, i + 1), uni(0.72, 0.85), 0.32, 6), -2),
+        (wet, -6, 0.004),
         (arc(0.36, uni(95, 140)) * decay(0.36, 0.32), -4, 0.014),
         (cry, -8, 0.006),
-        (weight(t, 290, uni(96, 112), 0.016, 0.22), -2),
-        (clang(t, uni(200, 270), 3600, 0.5), -6)), 5), 3, 0)
+        (weight(t, 290, uni(96, 112), 0.016, 0.22), -2)), 5), 3, 0)
 
 
 @sound("robots/blocked", n=6, lufs=-18, push=4)
@@ -306,11 +312,65 @@ def blocked(i):
     f = uni(1300, 2300)
     ping = sine(glide(t, (0, f), (0.2, f * uni(1.4, 1.8)), (t, f * 1.8))) * decay(t, uni(0.14, 0.26), 0.004)
     return drive(blend(
-        (struck(t, "plate", (112, 151, 126, 168, 138, 119)[i], "robot", uni(800, 1250), 18, uni(0.34, 0.5)), 0),
+        (lp(metal(pick(IRON, i + 2), uni(0.86, 1.0), 0.20, 7), 2600), 0),
+        (struck(t, "plate", (112, 151, 126, 168, 138, 119)[i], "robot", uni(800, 1250), 18, uni(0.34, 0.5)), -3),
         (weight(t, 215, uni(102, 122), 0.012, 0.11), -1),
         (slap(t, 350, 2600, 0.03), -5),
-        (struck(t, "bar", uni(270, 420), "iron", 1500, 6, 0.24), -7),
+        (gone(hp(rec(pick(SHEET, i), 1.25), 900), 0.16), -11, 0.012),
         (ping, -18, 0.01)), 5)
+
+
+@sound("robots/open", n=3, lufs=-13.5, push=6)
+def opened(i):
+    """Its armour springs open: two hard clacks, steam, and a whine that climbs and stays up. It says: now."""
+    t = 1.2
+    whine = glide(t, (0, 620), (0.05, 700), (0.34, 2300), (0.42, 2350), (t, 2350))
+    sing = (sine(whine) + 0.5 * sine(whine * 1.5, start=0.3) + 0.35 * fm(whine * 2.0, 0.503, 1.1)) * (0.75 + 0.25 * sine(11, t))
+    steam = bp(white(t), 2300, 9500, 1) * env(t, (0, 0), (0.07, 0), (0.09, 1), (0.30, 0.55), (0.9, 0.05), (t, 0))
+    return drive(blend(
+        (gone(dense(rec(pick(["key_open_02", "tools_01", "switch_02"], i), 0.55), 7), 0.14), -2),
+        (metal(pick(IRON, i), 0.95, 0.12, 6), -3),
+        (metal(pick(CLANG, i + 3), 0.92, 0.26, 6), 2, 0.075),
+        (metal(pick(SHEET, i), 0.80, 0.30, 5), -2, 0.078),
+        (weight(0.5, 260, 104, 0.014, 0.16), -2, 0.075),
+        (slap(0.3, 1500, 13000, 0.03), -3, 0.075),
+        (steam, -3),
+        (sing * env(t, (0, 0), (0.06, 0.1), (0.34, 1), (0.6, 0.6), (t, 0)), -4),
+        (arc(0.3, 130) * decay(0.3, 0.25), -8, 0.10)), 5)
+
+
+@sound("robots/open_on", loop=True, lufs=-21, cut=90)
+def open_on():
+    """As long as it stands open: the same high tone, trembling, over crackle and steam."""
+    t = 3.0
+    f = np.full(secs(t), 2350.0)
+    sing = (sine(f) + 0.5 * sine(f * 1.5) + 0.35 * sine(f * 2.0)) * (0.55 + 0.45 * sine(8, t))
+    spit = zeros(t)
+    for k in range(13):
+        a = arc(uni(0.05, 0.16), uni(90, 150))
+        spit = add(spit, gone(a, uni(0.06, 0.16)), (k + uni(0.1, 0.8)) / 13 * (t - 0.2), uni(0.35, 1.0))
+    leak = around(lambda v: bp(v, 2600, 8800, 1), air(t, white)) * (0.7 + 0.3 * restless(t, 1.0, 0.9))
+    return blend((fit(spit, t), 0), (leak, -7), (sing, -7))
+
+
+@sound("robots/open_hit", n=3, lufs=-10.5, push=9)
+def open_hit(i):
+    """The one heavy blow into the opening: nothing hits harder but a falling house."""
+    t = 3.0
+    y = blend(
+        (slap(0.4, 900, 14000, 0.05), -1),
+        (gone(hp(rec(pick(SHOT, i), 0.8), 600), 0.22), -1),
+        (metal(pick(CLANG, i), 0.34, 1.05, 9), 1),
+        (metal(pick(IRON, i + 1), 0.42, 0.85, 10), 1),
+        (gone(dense(rec(pick(BLAST, i), 0.46), 9), 0.95, 0.03), 0, 0.008),
+        (weight(1.6, 185, 47, 0.05, 0.85), 1),
+        (gone(rec(pick(SHEET, i + 1), 0.45), 0.8, 0.08), -5, 0.03),
+        (arc(0.7, 88) * decay(0.7, 0.55), -7, 0.05),
+        (down(1.5, 520, 40, 8, 4600), -17, 0.10),
+        (lp(rain(2.6, STONE, env(2.6, (0, 0), (0.1, 26), (0.8, 10), (2.6, 0)), (0.22, 0.6)), 1800), -8, 0.12),
+        (gone(rec(pick(JUNK, i), 0.55), 1.7, 0.2), -7, 0.16),
+        (gone(hp(rec(pick(JUNK, i + 2), 0.95), 500), 1.2, 0.2), -12, 0.42))
+    return close(drive(felt(fit(y, t), -4, -3), 6), t, 0.5)
 
 
 @sound("robots/stagger", n=4, lufs=-17, push=4)
@@ -322,10 +382,11 @@ def stagger(i):
     y = bp(saw(lines) * 0.5 + square(lines * 1.98, width=0.3) * 0.3 + fm(lines * 5.2, 1.0, 1.3) * 0.25, 150, 7000, 1) * env(t, (0, 0), (0.03, 1), (0.8, 0.6), (t, 0))
     body = struck(1.0, "plate", uni(130, 170), "robot", 1800, 22, 1.0)
     return drive(blend(
-        (y * (0.65 + 0.35 * (sine(23, t) > 0)), -1),
-        (groan(t, glide(t, (0, 46), (0.5, 17), (t, 9)), body, 0.25) * env(t, (0, 0.3), (0.2, 1), (t, 0)), 0),
+        (y * (0.65 + 0.35 * (sine(23, t) > 0)), -3),
+        (metal(pick(CLANG, i + 1), 0.50, 0.60, 7), 0),
+        (groan(t, glide(t, (0, 46), (0.5, 17), (t, 9)), body, 0.25) * env(t, (0, 0.3), (0.2, 1), (t, 0)), -3),
         (weight(0.5, 170, 72, 0.03, 0.26), -3, 0.02),
-        (clatter(t, 9, "robot", (0.05, 0.4), (0.02, 0.8)), -7),
+        (gone(rec(pick(JUNK, i), 0.8), 1.3, 0.2), -4, 0.06),
         (arc(0.25) * decay(0.25, 0.2), -9, uni(0.25, 0.5)),
         (arc(0.18) * decay(0.18, 0.15), -11, uni(0.6, 0.9))), 5)
 
@@ -333,17 +394,17 @@ def stagger(i):
 @sound("robots/part_off", n=4, lufs=-15, push=6)
 def part_off(i):
     """A piece is torn out: steel gives, cables snap, the current jumps after it."""
-    t = 1.6
+    t = 1.8
     body = clang(0.7, uni(190, 280), 4200, 0.6)
     tear = groan(0.5, glide(0.5, (0, 60), (0.26, 260), (0.5, 90)), body, 0.3, bite=0.8) * env(0.5, (0, 0.15), (0.24, 1), (0.5, 0))
     return drive(blend(
-        (tear, -2),
-        (slap(0.4, 700, 13000, 0.045), 0, 0.24),
-        (clang(1.1, uni(230, 320), 5200, 0.7), -3, 0.24),
-        (struck(1.1, "bar", uni(330, 440), "steel", 7000, 16, 0.5, 0.04), -9, 0.24),
+        (tear, -3),
+        (slap(0.4, 700, 13000, 0.045), -1, 0.24),
+        (metal(pick(SHEET, i), 0.62, 0.55, 7), 0, 0.225),
+        (metal(pick(CLANG, i + 2), 0.55, 0.60, 7), -1, 0.24),
         (weight(0.6, 240, 80, 0.02, 0.28), -1, 0.24),
         (arc(0.45, uni(90, 130)) * decay(0.45, 0.4), -6, 0.26),
-        (clatter(1.3, 8, "robot", (0.06, 0.6), (0.12, 0.55)), -6, 0.28)), 5)
+        (gone(rec(pick(JUNK, i + 1), 0.85), 1.5, 0.2), -4, 0.42)), 5)
 
 
 @sound("robots/part_off_big", n=2, lufs=-14, push=6)
@@ -352,56 +413,65 @@ def part_off_big(i):
     body = clang(1.4, uni(80, 98), 2600, 1.4)
     tear = groan(0.8, glide(0.8, (0, 30), (0.5, 130), (0.8, 50)), body, 0.3, bite=0.7) * env(0.8, (0, 0.2), (0.42, 1), (0.8, 0))
     return drive(blend(
-        (tear, -1), (slap(0.6, 500, 12000, 0.07), 0, 0.42), (weight(1.4, 160, 52, 0.05, 0.8), 0, 0.42), (boom(1.8, 1.2, 0.8, 0.8), -3, 0.43),
-        (clang(2.4, uni(100, 120), 3000, 1.4), -4, 0.42), (arc(0.8, 84) * decay(0.8, 0.7), -9, 0.46),
-        (clatter(2.6, 12, "robot", (0.1, 1.0), (0.2, 1.1)), -5, 0.5)), 5)
+        (tear, -2), (slap(0.6, 500, 12000, 0.07), -1, 0.42), (weight(1.4, 160, 52, 0.05, 0.8), 0, 0.42), (boom(1.8, 1.2, 0.8, 0.8), -4, 0.43),
+        (metal(pick(SHEET, i + 2), 0.36, 1.1, 8), 0, 0.40), (metal(pick(CLANG, i), 0.32, 1.3, 8), 0, 0.42),
+        (arc(0.8, 84) * decay(0.8, 0.7), -9, 0.46),
+        (gone(rec(pick(JUNK, i), 0.48), 2.4, 0.3), -3, 0.75), (gone(rec(pick(JUNK, i + 2), 0.7), 1.8, 0.2), -6, 1.25)), 5)
 
 
 # ---------------------------------------------------------------- how they end
 
 @sound("robots/die_small", n=5, lufs=-15, push=6)
 def die_small(i):
-    t = 1.3
+    t = 1.4
     return drive(blend(
-        (boom(0.8, 0.28, 1.3, 0.5), 0),
-        (slap(t, 1200, 14000, 0.03), -3),
-        (down(0.7, uni(900, 1300), 120, 7, 5200), -6, 0.03),
+        (gone(dense(rec(pick(BLAST, i), uni(0.85, 1.0)), 8), 0.45, 0.02), 0),
+        (boom(0.8, 0.28, 1.3, 0.5), -2),
+        (metal(pick(SHEET, i), 0.95, 0.30, 6), -3),
+        (slap(t, 1200, 14000, 0.03), -4),
+        (down(0.7, uni(900, 1300), 120, 7, 5200), -11, 0.03),
         (arc(0.3, uni(110, 160)) * decay(0.3, 0.26), -6, 0.02),
-        (weight(0.5, 260, 90, 0.02, 0.2), -4),
-        (clatter(t, 7, "robot", (0.04, 0.35), (0.08, 0.5)), -8)), 5)
+        (weight(0.5, 260, 90, 0.02, 0.2), -3),
+        (gone(hp(rec(pick(JUNK, i), uni(1.1, 1.3)), 300), 0.9, 0.15), -6, 0.12)), 5)
 
 
 @sound("robots/die", n=4, lufs=-14, push=7)
 def die(i):
+    """It blows, the power runs out of it, and a ton of machine comes down."""
     t = 3.2
     fall = uni(0.75, 0.9)
-    return drive(blend(
-        (boom(2.0, 0.9, 1.1, 0.9), 0),
-        (slap(0.5, 800, 13000, 0.05), -2),
-        (boom(1.2, 0.45, 1.2, 0.6), -4, uni(0.16, 0.24)),
+    return drive(felt(blend(
+        (gone(dense(rec(pick(BLAST, i), 0.50), 9), 1.1, 0.03), 1),
+        (boom(2.0, 0.9, 1.1, 0.9), -1),
+        (slap(0.5, 800, 13000, 0.05), -3),
+        (gone(dense(rec(pick(BLAST, i + 2), 0.74), 8), 0.6, 0.02), -3, uni(0.16, 0.24)),
         (down(1.6, uni(360, 440), 46, 8, 4200), -8, 0.08),
         (arc(0.7, 105) * decay(0.7, 0.6), -10, 0.12),
         (weight(1.0, 180, 58, 0.04, 0.55), -2),
-        (weight(0.8, 150, 62, 0.03, 0.4), -4, fall),
-        (clang(1.6, uni(92, 118), 2200, 1.0), -4, fall),
-        (clatter(2.6, 12, "robot", (0.06, 0.7), (0.15, 1.3)), -7),
-        (debris(2.4, "robot", 0.4, 0.4), -11, fall)), 5)
+        (weight(0.8, 150, 62, 0.03, 0.4), -3, fall),
+        (metal(pick(CLANG, i), 0.38, 1.0, 8), -1, fall),
+        (metal(pick(IRON, i), 0.50, 0.60, 8), -1, fall),
+        (gone(rec(pick(JUNK, i), 0.62), 1.8, 0.3), -3, fall + 0.02),
+        (gone(hp(rec(pick(JUNK, i + 1), 1.0), 300), 1.2, 0.2), -8, 0.30)), -3, -6), 5)
 
 
 @sound("robots/die_big", n=2, lufs=-13, push=7)
 def die_big(i):
     """Something that weighed as much as a house stops for good."""
     y = blend(
-        (boom(3.0, 2.2, 1.0, 1.1), 0),
+        (gone(dense(rec(pick(BLAST, i), 0.34), 10), 2.0, 0.05), 1),
+        (boom(3.0, 2.2, 1.0, 1.1), -1),
         (slap(0.8, 500, 12000, 0.08), -3),
-        (boom(2.0, 1.1, 1.2, 0.8), -3, 0.34 + 0.05 * i),
-        (boom(2.4, 1.5, 0.9, 0.9), -1, 0.92 + 0.06 * i),
+        (gone(dense(rec(pick(BLAST, i + 1), 0.52), 9), 1.1, 0.03), -2, 0.34 + 0.05 * i),
+        (gone(dense(rec(pick(BLAST, i + 3), 0.42), 9), 1.5, 0.03), 0, 0.92 + 0.06 * i),
         (down(3.0, 210, 28, 9, 3400), -7, 0.15),
         (groan(2.6, glide(2.6, (0, 40), (1.2, 16), (2.6, 7)), clang(1.6, 74, 1900, 1.6), 0.25) * env(2.6, (0, 0), (0.4, 1), (2.6, 0.2)), -4, 0.3),
-        (weight(2.0, 130, 42, 0.09, 1.3), 0, 2.35),
-        (clang(2.4, 68, 1900, 1.4), -4, 2.35),
+        (weight(2.0, 130, 42, 0.09, 1.3), 1, 2.35),
+        (metal(pick(CLANG, i), 0.26, 1.9, 9), 0, 2.35),
+        (metal(pick(IRON, i), 0.34, 1.3, 9), 0, 2.35),
         (crunch(1.0, 2800, 180, 5200, 0.6), -5, 2.36),
-        (clatter(3.6, 22, "robot", (0.08, 1.0), (0.3, 2.9)), -7, 0.5),
+        (gone(rec(pick(JUNK, i), 0.42), 2.6, 0.5), -2, 2.42),
+        (gone(rec(pick(JUNK, i + 2), 0.75), 2.0, 0.3), -7, 1.2),
         (debris(2.6, "concrete", 1.0, 0.8), -7, 2.4))
     return drive(small(in_room(y, "street", -17), -5, 1, 1), 5)
 

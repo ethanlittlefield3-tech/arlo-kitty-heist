@@ -3,6 +3,7 @@ shader_type spatial;
 render_mode world_vertex_coords, cull_back, depth_draw_never;
 
 #include "res://destruction/moving.gdshaderinc"
+#include "res://look/light.gdshaderinc"
 
 uniform vec4 albedo : source_color = vec4(0.6, 0.75, 0.8, 0.35);
 uniform sampler2D tex_albedo : source_color, hint_default_white;
@@ -20,4 +21,5 @@ void fragment() {
 	ROUGHNESS = roughness;
 	METALLIC = metallic;
 	EMISSION = emission;
+	LOOK_LIGHT;
 }

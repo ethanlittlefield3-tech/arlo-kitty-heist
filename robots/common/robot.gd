@@ -66,6 +66,7 @@ var _wave_by := 0
 var _wave_kind: StringName = &""
 var _wave_paid := 0.0           # what its hull lost by that one
 var _down_used := false         # it lies there, and its opening has been used
+var _spent := 0.0               # seconds in which a fall is still the work of the big blow, not a new opening
 var _was_open := false
 var _wary := 0.0
 var _from_pile := false         # the stun that comes now is the piledriver's own
@@ -161,7 +162,7 @@ func _part_hurt(part: RobotPart, hit: Hit) -> float:
 	if hit.push > 0.0 and not again:
 		part.push(hit.dir * hit.push, hit.at)
 	if hit.stun > 0.0:
-		_from_pile = hit.kind == Hit.PILE
+		_from_pile = hit.kind == Hit.PILE or hit.kind == Hit.SPIKE
 		stun(hit.stun)
 		_from_pile = false
 	var share := part.weak_scale if part.weak else part.armor
@@ -264,17 +265,19 @@ func _in_the_opening(part: RobotPart, hit: Hit, share: float) -> float:
 func _use_opening() -> void:
 	open_left = 0.0
 	_down_used = is_down()
+	_spent = 1.5
 	_was_open = false
-	Fx.play(&"robot_weak_hit", center(), 3.0)
-	Game.slowmo(0.3, 0.16)
 	closed_up.emit(true)
 
 
 func _mind_opening(dt: float) -> void:
 	open_left = maxf(open_left - dt, 0.0)
 	_wary = maxf(_wary - dt, 0.0)
+	_spent = maxf(_spent - dt, 0.0)
 	if not is_down():
 		_down_used = false
+	elif _spent > 0.0:
+		_down_used = true
 	elif not _was_open and is_open():
 		_say_open(&"down", 1.0)
 	if _was_open and not is_open():
@@ -429,7 +432,7 @@ func stun(seconds: float) -> void:
 		Fx.play(&"robot_stagger", center(), size)
 	stun_left = maxf(stun_left, seconds)
 	stunned.emit(seconds)
-	if not _from_pile and seconds >= OPENS_FROM:       # or one ram would open it for the next
+	if not _from_pile and seconds >= OPENS_FROM:       # or one ram, or its spike, would open it for the next
 		open_up(seconds, &"stun")
 
 

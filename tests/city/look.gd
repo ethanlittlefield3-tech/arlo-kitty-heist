@@ -31,6 +31,7 @@ func _ready() -> void:
 	add_child(city)
 	var cam := Camera3D.new(); cam.far = 1500.0; cam.near = 0.08; cam.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	add_child(cam); cam.make_current()
+	if a.has("lod"): get_viewport().mesh_lod_threshold = float(a.lod)      # --lod=0: every shape in full, however far; 4: simple ones early
 	var list := []
 	for v in str(a.get("views", "")).split(",", false): list.append([v] + VIEWS[v])
 	var n := 0
@@ -60,7 +61,50 @@ func _ready() -> void:
 		await RenderingServer.frame_post_draw
 		get_viewport().get_texture().get_image().save_jpg("%s_%s.jpg" % [a.get("out", "/tmp/look"), v[0]], 0.9)
 		print(v[0], "  draw calls ", RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME), "  triangles ", RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME), "  at ", Time.get_ticks_msec() / 1000.0)
+		if a.has("cost"): cost(cam, int(a.get("top", "30")))
+		if a.has("without"): await left_out(city)
 	get_tree().quit()
+
+## --without: what each part of the city costs this view, by leaving it out for a picture: seen and shadow triangles, draw calls.
+func left_out(city: City) -> void:
+	var vp := get_viewport(); var rows := []; var kinds := [Viewport.RENDER_INFO_TYPE_VISIBLE, Viewport.RENDER_INFO_TYPE_SHADOW]
+	var all := kinds.map(func(t: int) -> int: return vp.get_render_info(t, Viewport.RENDER_INFO_PRIMITIVES_IN_FRAME)); var calls := vp.get_render_info(kinds[0], Viewport.RENDER_INFO_DRAW_CALLS_IN_FRAME)
+	for c in city.get_children() + get_tree().root.get_children():
+		if not c is Node3D or not (c as Node3D).visible or c == self or c.name == &"Sky": continue
+		(c as Node3D).visible = false
+		for i in 2: await get_tree().process_frame
+		await RenderingServer.frame_post_draw
+		rows.append([all[0] - vp.get_render_info(kinds[0], Viewport.RENDER_INFO_PRIMITIVES_IN_FRAME), all[1] - vp.get_render_info(kinds[1], Viewport.RENDER_INFO_PRIMITIVES_IN_FRAME), calls - vp.get_render_info(kinds[0], Viewport.RENDER_INFO_DRAW_CALLS_IN_FRAME), c.name])
+		(c as Node3D).visible = true
+	rows.sort_custom(func(x: Array, y: Array) -> bool: return x[0] + x[1] > y[0] + y[1])
+	print("   all: seen %d, shadow %d, calls %d" % [all[0], all[1], calls])
+	for r in rows: if r[0] + r[1] > 1500: print("   %8d seen %8d shadow %4d calls  %s" % r)
+
+## --cost: what this view draws, by kind of piece, most triangles first. Shadows are counted by the engine alone.
+func cost(cam: Camera3D, top: int) -> void:
+	var vp := get_viewport()
+	for t: Array in [["seen", Viewport.RENDER_INFO_TYPE_VISIBLE], ["shadow", Viewport.RENDER_INFO_TYPE_SHADOW]]:
+		print("   ", t[0], "  ", vp.get_render_info(t[1], Viewport.RENDER_INFO_DRAW_CALLS_IN_FRAME), " calls  ", vp.get_render_info(t[1], Viewport.RENDER_INFO_PRIMITIVES_IN_FRAME), " triangles")
+	var planes := cam.get_frustum(); var by := {}; var groups := {}; var all := 0
+	for g: GeometryInstance3D in get_tree().root.find_children("*", "GeometryInstance3D", true, false):
+		if not g.is_visible_in_tree() or g.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY: continue
+		var n := 0
+		if g is MultiMeshInstance3D and (g as MultiMeshInstance3D).multimesh:
+			var mm := (g as MultiMeshInstance3D).multimesh; n = tris(mm.mesh) * (mm.visible_instance_count if mm.visible_instance_count >= 0 else mm.instance_count)
+		elif g is MeshInstance3D: n = tris((g as MeshInstance3D).mesh)
+		if n == 0: continue
+		var box := g.global_transform * g.get_aabb(); var mid := box.get_center()
+		if g.visibility_range_end > 0.0 and cam.global_position.distance_to(mid) > g.visibility_range_end: continue
+		var out := false
+		for p in planes:
+			if p.distance_to(box.get_support(-p.normal)) > 0.0: out = true; break
+		if out: continue
+		var path := str(get_path_to(g)).split("/"); var house := "/".join(path.slice(0, 2)); var key := house + " " + (path[-1] if path.size() > 2 else "")
+		by[key] = by.get(key, 0) + n; groups[house] = groups.get(house, 0) + n; all += n
+	print("   counted here: ", all)
+	for d: Dictionary in [groups, by]:
+		var keys := d.keys(); keys.sort_custom(func(x: String, y: String) -> bool: return d[x] > d[y])
+		for k in keys.slice(0, top): print("   %8d  %s" % [d[k], k])
 
 static func tris(m: Mesh) -> int:
 	var n := 0

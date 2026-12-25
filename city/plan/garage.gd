@@ -86,5 +86,6 @@ static func make() -> CityPlan:
 	# landings between the ramp and the decks
 	var land := CityKit.slab(3.2, 6.8, &"concrete", CityKit.DIM, &"bare")
 	for l in range(1, LV + 1): f.p.add(land, Transform3D(Basis.IDENTITY, Vector3(-NX * B / 2 - 0.9, f.ys[l], RC.z)), CityPart.SLAB, l, PackedInt32Array([f.slab[Vector3i(0, l, 3)], f.slab[Vector3i(0, l, 4)]]), 1)
+	CityDraft.add(f.p, RC + Vector3.UP * 0.12, 2.5, LV * H + 4.6)                             # the middle of the ramp: a way up to the roof
 	f.p.insides.append(AABB(Vector3(-20.8, 0.2, -17.3), Vector3(41.6, LV * H - 0.6, 34.6)))
 	return f.done()

@@ -61,6 +61,7 @@ func run() -> void:
 	f.open(1.0)
 	check(Phys.ray(self, Vector3(60, 14, 100), Vector3(60, 14, 160), Layers.FIELD).is_empty(), "once the field is open nothing holds you")
 	f.open(0.0)
+	check((f.get_node(^"Skin") as VisualInstance3D).sorting_offset < -200.0, "smoke, dust and glass are drawn over the field, which is farther away than any of them")
 	check(not Phys.ray(self, Vector3(60, 14, 100), Vector3(60, 14, 160), Layers.FIELD).is_empty(), "and it closes again")
 	var rail := CityPlans.rail()
 	check(absf(rail.get_point_position(0).x) > CityLayout.EDGE and absf(rail.get_point_position(rail.point_count - 1).x) > CityLayout.EDGE, "the rail goes out past the field at both ends")

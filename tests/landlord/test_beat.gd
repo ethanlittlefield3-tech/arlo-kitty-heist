@@ -43,11 +43,14 @@ func run() -> void:
 	Hit.deal(r.core, Hit.make(Hit.CRUSH, 300.0, r.core.global_position, Vector3.DOWN, null, s))
 	await ticks(1)
 	check(was - r.hull < 40.0, "Its own support lying about on its deck does little to it (%.0f)" % (was - r.hull))
-	await ticks(260)
+	await ticks(420)
 	check(r._tilt.length() > 0.05, "Its house leans to the corner that is gone (%.2f)" % r._tilt.length())
 	var s1 := r.supports[1]
-	for i in 6:
-		Hit.deal(s1, Hit.make(Hit.PILE, 80.0, s1.global_position, Vector3.FORWARD, exo))
+	var weak := Hit.make(Hit.PILE, 12.0, s1.global_position, Vector3.FORWARD, exo, exo)
+	Hit.deal(s1, weak)
+	check(s1.slid < 0.02, "Quick punches hardly move a support (%.3f)" % s1.slid)
+	for i in 8:
+		Hit.deal(s1, Hit.make(Hit.PILE, 160.0, s1.global_position, Vector3.FORWARD, exo, exo))
 		await ticks(3)
 	check(s1.loose, "The piledriver knocks one out")
 	check(r.is_wild(), "With two gone it gets wild")
