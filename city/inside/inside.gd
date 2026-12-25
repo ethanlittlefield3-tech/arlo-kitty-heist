@@ -5,6 +5,7 @@ class_name CityInside extends Node3D
 ##   near        its real mesh, one draw call for all of a kind
 ##   close by    also what lies on desks, and plain boxes for the shadows
 ##   in reach    a real body as well: asleep, one of Wreck's loose things once it is touched
+##   shaken      what hangs swings, and lamps flicker (InsideSway)
 ## `put` adds a thing while the city is built. What each kind is: InsideKit. What it does when it
 ## breaks: InsideActs. The rooms: InsideTower, InsideExchange, InsideHalden, InsideGarage, InsideLot9.
 
@@ -32,6 +33,7 @@ static var me: CityInside
 class Cell:
 	var box: AABB
 	var items := PackedInt32Array()
+	var hangs := PackedInt32Array()   # those of them that swing or shine
 	var house := 0
 	var number := 0
 	var look := NOTHING
@@ -69,6 +71,7 @@ var resting: Array[InsideThing] = []
 var awake: Array[InsideThing] = []
 var now := 0.0
 var spent := 0                        ## microseconds of script so far, for the tests
+var sway := InsideSway.new(self)
 
 var _rows := {}                       # kind id -> InsideRows
 var _spare := {}                      # kind id -> bodies not in use
@@ -99,6 +102,8 @@ var _doubt := {}                      # things whose support may be gone
 var _going: Array[Array] = []         # [thing, seconds left]: pieces that shrink away
 var _drying: Array[Array] = []        # [body, when it may be used again]
 var _bedtime := 0.0
+var _felt := 0.0                      # how hard the picture shook a moment ago
+var _exo: Node3D                      # whose landings are listened to
 
 func _enter_tree() -> void: me = self
 func _exit_tree() -> void:
@@ -123,6 +128,7 @@ func _ready() -> void:
 		Wreck.broke.connect(_on_broke)
 		Wreck.building_down.connect(_on_down)
 		Wreck.blasted.connect(_on_blast)
+		Wreck.landed.connect(_on_landed)
 	print("Rooms filled in %d ms: %d things of %d kinds in %d cells" % [Time.get_ticks_msec() - t0, _bits_from, counts.size(), cells.size()])
 
 # ================================================================ filling the rooms
@@ -170,6 +176,7 @@ func _into_cell(i: int, h: int) -> void:
 		c = Cell.new(); c.house = h; c.box = b; c.number = cells.size(); _by_cell[key] = c; cells.append(c)
 	else: c.box = c.box.merge(b)
 	c.items.append(i); cell[i] = c.number
+	if k.hold == InsideKind.CEILING or not k.lamp.is_empty(): c.hangs.append(i)
 	if c.from >= 0: c.from = 0
 
 func _finish() -> void:
@@ -330,6 +337,9 @@ func _process(dt: float) -> void:
 		if row[i] >= 0: (_rows[t.kind.id] as InsideRows).mm.set_instance_transform(row[i], x)
 		if shade_row[i] >= 0: _shade.lay(shade_row[i], t.kind.stand, x)
 	_shrink(dt)
+	if Fx._trauma > _felt + 0.12: _shudder(Fx._trauma - _felt)
+	_felt = Fx._trauma
+	sway.draw(dt)
 	spent += Time.get_ticks_usec() - t0
 
 # ================================================================ bodies
@@ -342,12 +352,15 @@ func _physics_process(dt: float) -> void:
 	if is_instance_valid(exo):
 		var v: Vector3 = exo.velocity if exo is CharacterBody3D else Vector3.ZERO
 		_feet = exo.global_position + v * 0.3
+		if exo != _exo: _exo = exo; if exo.has_signal(&"landed"): exo.connect(&"landed", _on_exo_landed)
+		if Engine.get_physics_frames() % 6 == 0: _rush(exo.global_position, v)
 	for n in range(_hot.size() - 1, -1, -1): if now > _hot[n][2]: _hot.remove_at(n)
 	while not _drying.is_empty() and now > _drying[0][1]: _pool((_drying[0][0] as InsideThing).kind).append(_drying[0][0]); _drying.pop_front()
 	_robots_too()
 	_check_doubt()
 	_look_round()
 	_watch(dt)
+	sway.follow()
 	spent += Time.get_ticks_usec() - t0
 
 ## Robots inside a building push things about too.
@@ -364,7 +377,47 @@ func hot(where: Vector3, reach: float, secs: float) -> void:
 	if _hot.size() < 10: _hot.append([where, reach, now + secs])
 
 func _on_broke(where: Vector3, _role: int, _stuff: StringName, size: float, who: Node) -> void:
-	if not who is InsideThing and _house_at(where) >= 0: hot(where, 4.5 + minf(size, 3.0), 1.2)
+	if who is InsideThing or _house_at(where) < 0: return
+	hot(where, 4.5 + minf(size, 3.0), 1.2)
+	if size > 0.7: jolt(where, 5.0 + minf(size, 4.0) * 1.5, 0.5 + minf(size, 4.0) * 0.5)
+
+# ================================================================ what hangs swings
+
+## Everything that hangs near a place swings away from it, `power` m/s fast right beside it.
+func jolt(where: Vector3, reach: float, power: float) -> void:
+	for c in _close:
+		if c.hangs.is_empty() or not c.box.grow(reach).has_point(where): continue
+		for i in c.hangs:
+			if row[i] < 0: continue
+			var d := at[i].origin - where; var near := 1.0 - d.length() / reach
+			if near <= 0.0: continue
+			d.y = 0.0
+			sway.push(i, (d.normalized() if d.length_squared() > 0.01 else Vector3.RIGHT) * (power * near))
+			if power * near > 1.8: sway.flicker(i, randf_range(0.3, 0.6) + power * near * 0.15)
+
+## Something shook the picture: a robot's step, a blow. It shakes the lamps as well.
+func _shudder(much: float) -> void:
+	for c in _close:
+		if c.hangs.is_empty() or not c.box.grow(16.0).has_point(_eye): continue
+		for i in c.hangs:
+			if row[i] < 0: continue
+			sway.push(i, Vector3(randf_range(-1, 1), 0, randf_range(-1, 1)) * (much * 3.0))
+			if much > 0.3 and randf() < much: sway.flicker(i, randf_range(0.2, 1.0))
+
+## The exo rushes by: what hangs over it swings after it.
+func _rush(feet: Vector3, v: Vector3) -> void:
+	if v.length_squared() < 36.0: return
+	for c in _close:
+		if c.hangs.is_empty() or not c.box.grow(4.0).has_point(feet + Vector3.UP * 2.0): continue
+		for i in c.hangs:
+			var d := at[i].origin - feet
+			if row[i] >= 0 and d.y > -0.5 and d.y < 5.6 and d.x * d.x + d.z * d.z < 9.0: sway.push(i, Vector3(v.x, 0, v.z) * 0.04)
+
+func _on_exo_landed(speed: float) -> void:
+	if speed > 7.0: jolt(_exo.global_position, 10.0, minf(speed * 0.1, 2.6))
+
+func _on_landed(where: Vector3, kg: float, speed: float) -> void:
+	if kg > 250.0 and speed > 3.0 and _house_at(where) >= 0: jolt(where, clampf(kg / 250.0, 5.0, 16.0), clampf(kg * speed / 5000.0, 0.5, 3.5))
 
 func _wants(p: Vector3, k: InsideKind, more := 0.0) -> bool:
 	var d := p - _feet; d.y *= 1.6 if k.hold == InsideKind.CEILING else 2.2
@@ -443,7 +496,8 @@ func _give(i: int, stir_it: bool) -> void:
 
 func _take_body(t: InsideThing) -> void:
 	var i := t.item
-	at[i] = t.transform; hurt[i] = t.kind.hp - t.hp; hung[i] = 1 if t.freeze else 0
+	if not t.freeze: at[i] = t.transform               # what hangs may be in the middle of a swing
+	hurt[i] = t.kind.hp - t.hp; hung[i] = 1 if t.freeze else 0
 	_part_from(t); _shelve(t); state[i] = REST
 	if i < _bits_from: _show(i, cells[cell[i]].look)
 
@@ -515,13 +569,16 @@ func _on_changed(area: AABB) -> void:
 func _on_blast(where: Vector3, radius: float, _amount: float, _push: float, _by: Node) -> void:
 	if _house_at(where) < 0: return
 	hot(where, minf(radius + 1.0, 9.0), 1.0)
+	jolt(where, radius * 2.0 + 3.0, 4.5)
 	for c in _close:                                   # it comes now: everything near it at once
 		if c.box.grow(radius).has_point(where):
 			for i in c.items:
 				if state[i] == REST and not kind[i].ghost and at[i].origin.distance_squared_to(where) < radius * radius and _new < 40: give_body(i)
 
 func _on_down(b: Node) -> void:
-	for q in houses: if q.node == b: _shaken.append(q.box)
+	for q in houses:
+		if q.node != b: continue
+		_shaken.append(q.box); jolt(q.box.get_center(), q.box.size.length(), 5.0)
 
 func _check_doubt() -> void:
 	for n in mini(3, _shaken.size()):
@@ -561,7 +618,7 @@ func _held(i: int) -> bool:
 func remove(i: int) -> void:
 	if state[i] == GONE: return
 	var t := body[i]
-	state[i] = GONE; until[i] = 0.0
+	state[i] = GONE; until[i] = 0.0; sway.forget(i)
 	_drop_row(i); _box_out(i); _shade_out(i)
 	if t:
 		t.gone = true; t.collision_layer = 0; t.collision_mask = 0
@@ -572,6 +629,11 @@ func remove(i: int) -> void:
 			if body[n]: body[n].sleeping = false
 			elif state[n] == REST: _doubt[n] = true
 		tops.erase(i)
+
+## Somebody else freed its body: the thing is gone, and this body never comes back to the pool.
+func swallowed(t: InsideThing) -> void:
+	var i := t.item
+	t.gone = true; t.hush(); _part_from(t); remove(i)
 
 func crumble(t: InsideThing, dir: Vector3, power: float, by: Node) -> void:
 	if t.gone: return

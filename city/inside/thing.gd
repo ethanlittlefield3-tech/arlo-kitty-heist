@@ -21,13 +21,17 @@ var _jet: Object                      # the sound and the cloud of an extinguish
 
 func push_mass() -> float: return mass
 
+## Somebody did away with it and never asked the rooms: the Paver's hopper swallowed it.
+func _exit_tree() -> void:
+	if item >= 0 and is_queued_for_deletion(): inside.swallowed(self)
+
 func push(impulse: Vector3, at := Vector3.INF) -> void:
 	if gone: return
 	var kick := impulse.length() / mass
 	if freeze:
 		var tick := Engine.get_physics_frames()
 		_strain = kick + maxf(0.0, _strain - float(tick - _strain_at) * 0.2); _strain_at = tick
-		if _strain < 1.6: return
+		if _strain < kind.cling: inside.sway.push(item, impulse * 0.3 / mass); return
 		let_go()
 	if kick > KICK: impulse *= KICK / kick
 	sleeping = false
@@ -38,6 +42,7 @@ func push(impulse: Vector3, at := Vector3.INF) -> void:
 func let_go() -> void:
 	if not freeze: return
 	freeze = false; sleeping = false
+	inside.hung[item] = 0; inside.sway.forget(item)
 	Fx.play(&"metal_snap" if kind.stuff == &"metal" else &"crack", global_position, 0.4)
 	inside.stir(self)
 
