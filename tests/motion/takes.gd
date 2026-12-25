@@ -67,6 +67,27 @@ func take_jabs(f: Node) -> void:
 	for i in 4:
 		f.press(&"pile", i * 0.3, i * 0.3 + 0.05)
 
+## One, two, and the third in its moment.
+func take_third(f: Node) -> void:
+	f.robot(Vector3(0, 0, -4.4))
+	f.press(&"pile", 0.0, 0.05)
+	f.press(&"pile", 0.28, 0.33)
+	f.press(&"pile", 0.84, 0.89)
+
+## One, two, three, with no ear for it.
+func take_mash(f: Node) -> void:
+	f.robot(Vector3(0, 0, -4.4))
+	for i in 5:
+		f.press(&"pile", i * 0.2, i * 0.2 + 0.05)
+
+## A full ram into a robot that stands open.
+func take_through(f: Node) -> void:
+	var r: Robot = (load("res://tests/motion/strider.gd") as GDScript).new()
+	r.position = Vector3(0, 0, -9.0)
+	f.yard.add_child(r)
+	f.at(0.9, func() -> void: r.open_up(3.0, &"trip"))
+	f.press(&"pile", 0.0, 1.15)
+
 func take_ram(f: Node) -> void:
 	f.robot(Vector3(0, 0, -10.0))
 	f.press(&"pile", 0.0, 1.15)

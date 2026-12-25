@@ -19,6 +19,7 @@ var _state: StringName = &"free"       ## free, hook, swing
 var _anchor := Vector3.ZERO
 var _look := Vector3.ZERO
 var _look_hook := false                ## keep looking at the hook (all pull) or at the ring (a swing)
+var _aimed := false
 var _t := 0.0
 var _left := 0.0
 var _think := 0.0
@@ -55,8 +56,13 @@ func think(inp: ExoInput, dt: float) -> void:
 	match _state:
 		&"free": _free(inp, goal, p, v)
 		&"hook":
-			inp.grapple = true
 			_look = _anchor
+			# Looks first, then presses: the hook bites what is under the crosshair right then.
+			if not _aimed:
+				_aimed = exo.eye.forward().angle_to(_anchor - exo.eye.eye_now()) < 0.03
+				if _aimed:
+					_t = 0.0
+			inp.grapple = _aimed
 			if exo.grapple.state == ExoGrapple.State.HELD:
 				_state = &"swing"
 				_t = 0.0
@@ -196,6 +202,7 @@ func _free(inp: ExoInput, goal: Dictionary, p: Vector3, v: Vector3) -> void:
 		if high.is_finite():
 			_count("climb")
 			_state = &"hook"
+			_aimed = false
 			_climb = true
 			_anchor = high
 			_t = 0.0
@@ -210,6 +217,7 @@ func _free(inp: ExoInput, goal: Dictionary, p: Vector3, v: Vector3) -> void:
 	match best.do:
 		&"hook":
 			_state = &"hook"
+			_aimed = false
 			_climb = false
 			_anchor = best.at
 			_look_hook = best.look

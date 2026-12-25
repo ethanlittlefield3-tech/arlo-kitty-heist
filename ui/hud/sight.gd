@@ -57,7 +57,7 @@ func tick(dt: float, s: Dictionary) -> void:
 	_mark.modulate.a = hud.woke(0.2)
 	_mark.quiet = hud.words.asks()
 	gift = player_gift()
-	var key := "%.3f %.3f %s %d %s" % [left, right, up, _hits.size(), size]
+	var key := "%.3f %.3f %s %d %s %.2f" % [left, right, up, _hits.size(), size, k()]
 	if key != _last or not _hits.is_empty() or _l_full < 0.4 or _r_full < 0.4 or hud.woke(0.2) < 1.0:
 		_last = key
 		queue_redraw()
@@ -68,7 +68,8 @@ func player_gift() -> bool:
 
 func _draw() -> void:
 	ink.clear()
-	var c := mid()
+	draw_set_transform(mid(), 0.0, Vector2.ONE * k())
+	var c := Vector2.ZERO
 	var w: float = hud.woke(0.2)
 	if up or left > 0.01:
 		_half(c, PI, left, _l_full, up, w)

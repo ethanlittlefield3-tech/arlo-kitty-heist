@@ -423,7 +423,7 @@ func _skip() -> Array[RID]:
 func _throw() -> void:
 	var ve: Vector3 = exo.get(&"velocity")
 	var fast := maxf(_throw_speed(), minf(speed * 1.12, _throw_speed() * 1.35))
-	var v := GadgetKit.throw_at(exo, _middle(), fast, _skip()) + ve * 0.35
+	var v := GadgetKit.throw_at(exo, _middle(), fast, _skip(), GadgetKit.gravity(), grip.body) + ve * 0.35
 	_shove(v - _speed())
 	if grip.is_rigid():
 		grip.rb.angular_velocity += v.cross(Vector3.UP).normalized() * -lerpf(7.0, 2.5, _heft)

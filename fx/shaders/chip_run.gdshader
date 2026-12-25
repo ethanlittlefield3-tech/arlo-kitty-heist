@@ -1,5 +1,5 @@
 shader_type particles;
-render_mode keep_data;
+render_mode keep_data, disable_velocity;
 // Chips: hand-sized pieces of concrete, brick, glass and steel that fly, tumble, bounce once or twice and lie still.
 
 vec4 turn(vec4 q, vec3 w, float dt) {
@@ -10,8 +10,8 @@ vec4 turn(vec4 q, vec3 w, float dt) {
 }
 
 void start() {
-	USERDATA1 = vec4(TRANSFORM[0].xyz, 0.0);       // size on its three sides | age
-	USERDATA2 = vec4(TRANSFORM[1].xyz, COLOR.a);   // seconds, bounce, floor | what it is
+	USERDATA1 = vec4(TRANSFORM[0].xyz, -floor(COLOR.a) * 0.001);   // size on its three sides | age
+	USERDATA2 = vec4(TRANSFORM[1].xyz, fract(COLOR.a) * 2.0);      // seconds, bounce, floor | what it is
 	USERDATA3 = vec4(TRANSFORM[2].xyz, 0.0);       // spin
 	USERDATA4 = normalize(CUSTOM - 0.5 + 0.0001);  // how it is turned
 	TRANSFORM[0] = vec4(0.0001, 0.0, 0.0, 0.0);
@@ -26,19 +26,26 @@ void process() {
 		ACTIVE = false;
 	} else {
 		float rest = USERDATA2.z + min(USERDATA1.x, min(USERDATA1.y, USERDATA1.z)) * 0.5;
-		VELOCITY.y -= 14.0 * DELTA;
-		VELOCITY *= exp(-0.25 * DELTA);
-		if (TRANSFORM[3].y <= rest && VELOCITY.y < 0.0) {
-			TRANSFORM[3].y = rest;
-			if (VELOCITY.y < -1.2) {
-				VELOCITY = vec3(VELOCITY.x * 0.62, -VELOCITY.y * USERDATA2.y, VELOCITY.z * 0.62);
-				USERDATA3.xyz = USERDATA3.zxy * 0.7;
-			} else {
-				VELOCITY = VELOCITY * vec3(max(1.0 - DELTA * 7.0, 0.0), 0.0, max(1.0 - DELTA * 7.0, 0.0));
-				USERDATA3.xyz *= max(1.0 - DELTA * 9.0, 0.0);
+		float left = min(DELTA, USERDATA1.w);
+		float step_ = max(0.034, left / 48.0);
+		for (int i = 0; i < 48 && left > 0.0001; i++) {
+			float d = min(left, step_);
+			left -= d;
+			VELOCITY.y -= 14.0 * d;
+			VELOCITY *= exp(-0.25 * d);
+			TRANSFORM[3].xyz += VELOCITY * d;
+			if (TRANSFORM[3].y <= rest && VELOCITY.y < 0.0) {
+				TRANSFORM[3].y = rest;
+				if (VELOCITY.y < -1.2) {
+					VELOCITY = vec3(VELOCITY.x * 0.62, -VELOCITY.y * USERDATA2.y, VELOCITY.z * 0.62);
+					USERDATA3.xyz = USERDATA3.zxy * 0.7;
+				} else {
+					VELOCITY = VELOCITY * vec3(max(1.0 - d * 7.0, 0.0), 0.0, max(1.0 - d * 7.0, 0.0));
+					USERDATA3.xyz *= max(1.0 - d * 9.0, 0.0);
+				}
 			}
+			USERDATA4 = turn(USERDATA4, USERDATA3.xyz, d);
 		}
-		USERDATA4 = turn(USERDATA4, USERDATA3.xyz, DELTA);
 		vec4 q = USERDATA4;
 		mat3 m = mat3(
 			vec3(1.0 - 2.0 * (q.y * q.y + q.z * q.z), 2.0 * (q.x * q.y + q.z * q.w), 2.0 * (q.x * q.z - q.y * q.w)),

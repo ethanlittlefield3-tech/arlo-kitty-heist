@@ -1,5 +1,6 @@
 shader_type spatial;
 render_mode blend_mix, depth_draw_opaque, cull_disabled, diffuse_burley, specular_schlick_ggx;
+#include "res://look/light.gdshaderinc"
 // The wave of a burst tank: a wheel of 48 spokes, each as long as the water gets that way. A
 // broken front that rolls over itself, streaks of foam running down its face, a sheet of brown
 // water behind it, and a wet street in the end.
@@ -97,4 +98,5 @@ void fragment() {
 	NORMAL = normalize(NORMAL + (VIEW_MATRIX * vec4(g.x, (lump - 0.5) * face, g.y, 0.0)).xyz * 0.9 * live);
 	float torn = step(along + (lump - 0.5) * 0.045, 0.985);
 	ALPHA = mix(film * 0.42, torn * mix(0.86, 1.0, foam), live);
+	LOOK_LIGHT;
 }

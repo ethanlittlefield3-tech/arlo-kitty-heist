@@ -32,9 +32,13 @@ A press belongs to its job until it is let go. A press up to 0.25 s early, or wh
 
 A full left hand keeps what it has: a car just caught stays in it when a door passes the crosshair. Only scraps under 400 kg fall for the arm of a robot that reels, and they fall, they are not thrown.
 
+The guard alone wins no fight: what a robot holds on to, and a flying one over 150 kg, comes into the hand only while that robot stands open. What it shoots, throws or drops can always be caught.
+
 The guard stops what comes from where you look. What comes up out of the street or down on the head has no side of its own: there it counts who dealt it (`Hit.by`), so looking at him is enough. A blow that shall be blocked needs its `by`.
 
 A throw goes to what is under the crosshair (`GadgetKit.throw_at`), whatever the thing leans on. What hangs behind the wall you look at flies on, away from you.
+
+**A hole to throw things into** (`controls/drop_in.gd`): a robot that has one answers `mouth(on, thing) -> {at, wide}`: where it has to come down (in the world), and how many metres round that the eye may be; `{}` while it is shut, when `on` (the part under the crosshair) is rather meant itself, or when `thing` does not fit in. The mark, the arc of the throw and the little steering on its way follow from that, off the hook, out of the hand and out of the fist. The Paver's throat is the pattern (`robots/ground/paver.gd`).
 
 **A new move for a hand**: answer `offer(hand)` as `robots/finish/hands.gd` does: `{what, body, at, name}` or `{}`; then `go(offer)` gets the press and `busy()` says how long both hands are taken.
 
@@ -48,9 +52,14 @@ A throw goes to what is under the crosshair (`GadgetKit.throw_at`), whatever the
 | solid wedge, right | a blow reaches. Orange: a blow you just caught makes the next one a full ram |
 | hollow wedge | a robot that only a ram gets to |
 | arrow | something hangs on the hook or is in the hand: it will fly |
+| arrow falling into a bowl | what you hold goes down the open mouth you look at: one click, it sails over the edge and drops in |
 | four wedges round the point | a robot at its end: finish it |
 | claw on a part | it can be torn off |
+| four thick orange arcs | a robot stands open (INTERFACES, "Openings"). Big, round the point: a ram gets there, now, with everything. Small, on the robot or at the rim where it is: it is open, get there |
+| the wedge draws back and shoots in | two punches landed: the third counts as heavy while wedge and point are orange (`exo.pile.beat_in`, `beat_left`) |
 | three flames under the point | the dashes that are left: for a second after each dash. Shaking, all out: a press asked for one and there is none |
+
+The arcs (`OpenMark`) close in by 46 pixels a second, always, and touch the ring of the pile when the time is up. So their size says how long there is: a quarter of a second to see it, one second for a full ram and a third for the leap to it need the arcs 135 pixels out. A robot that lies there keeps them wide until it gets up. Whoever makes openings only calls `Robot.open_up(seconds, why)`; everything here follows from the signals.
 
 Left hand left, right hand right, inside 34 pixels (at 1080 lines). The button stands beside its sign until it was used three times (`user://hands.cfg`).
 
@@ -69,4 +78,5 @@ A prompt: 6 words at most, 3 are better, no "press" and no "hold" (the drawing s
 - `HandsCase` (tests/controls/hands_case.gd) presses the real buttons in an empty yard: `press`, `down`, `up`, `aim_at`.
 - `bash tests/exo/drive.sh ../../controls/city_course /tmp/out --from=warmup_1 [--dry]` plays them in the real city, with pictures or without.
 - `../../controls/dash_course` shows the three flames.
-- `bash scripts/shot.sh res://tests/controls/mark_look.tscn out.png --state=hit --play=1.6` shows one sign (go, bring, hit, ram, throw, tear, finish, take).
+- `bash scripts/shot.sh res://tests/controls/mark_look.tscn out.png --state=hit --play=1.6` shows one sign (go, bring, hit, ram, throw, tear, finish, take, open, open_late, open_far, open_side).
+- `../../controls/robot_course --who=paver --part=open`: does a person's hand land the heavy blow inside an opening, from 5, 9 and 13 m.

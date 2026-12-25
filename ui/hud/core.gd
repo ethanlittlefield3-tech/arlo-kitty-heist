@@ -1,22 +1,38 @@
 class_name HudCore
 extends HudPart
-## The strip at the bottom: the hull as ten plates, thrust on its left, the three gadgets on its
-## right. A lost plate breaks off and falls out of the picture, as everything else here does; a
-## repaired one is pushed back in from below.
+## The row at the bottom, on the helmet's console: the hull as ten plates, the dashes on its left; on its
+## right what the gadgets can still fire, and the three gadgets. A lost plate breaks off and falls out of the picture, as everything
+## else here does; a repaired one is pushed back in from below.
 
 const PLATES := 10
 const PLATE := Vector2(33, 26)
 const GAP := 5.0
 const LEAN := 9.0
 const FOOT := 54.0               ## from the lower edge of the picture
+const FOOT_ON := 39.0            ## the same on the console
+const BOX := Vector2(51, 38)     ## a gadget's
+const APART := 58.0              ## from one gadget to the next
+const BESIDE := 28.0             ## between the hull and what stands on its right
+const CELL := Vector2(19, 32)    ## one shot of the gadgets, with the room beside it
+const SHAKE := 0.28              ## seconds what is empty shakes when it is asked for
 const GADGETS: Array[StringName] = [&"tether", &"puck", &"resonator"]
 
 var hull := 1.0
 var shown := 1.0                 ## the hull as drawn: runs after the real one
 var thrust := 3.0
 var thrust_max := 3
+var still := false               ## in free flight nothing comes back: the next dash waits
+var shots := 0.0                 ## what the gadgets can still fire; what is after the point is the next one on its way
+var shots_most := 0              ## 0: this exo does not count them
 var _was_thrust := 3.0
-var _kick: Array[float] = []     # seconds since a charge came back or went
+var _refused := 9.0
+var _foot := FOOT
+var _hole := Color(Look.SOOT, 0.55)      # where something could be
+var _was_shots := 0.0
+var _no_shot := 9.0
+var _belt: Node
+var _kick: Array[float] = []     # seconds since a dash came back or went
+var _shot: Array[float] = []     # and a shot
 var _back: Array[float] = []     # 0 to 1: how far a repaired plate has come in
 var _bits: Array[Dictionary] = []   # plates that fall: at, v, turn, spin, t
 var _low := 0.0
@@ -28,11 +44,19 @@ func _init() -> void:
 		_back.append(1.0)
 	for i in 8:
 		_kick.append(9.0)
+		_shot.append(9.0)
 	for id in GADGETS:
 		_g[id] = {ready = 1.0, left = 1, on = false, pop = 9.0, press = 9.0}
 
+func _ready() -> void:
+	if is_instance_valid(hud.player) and hud.player.has_signal(&"thrust_refused"):
+		hud.player.connect(&"thrust_refused", func() -> void: _refused = 0.0)
+
 func tick(dt: float, s: Dictionary) -> void:
 	var busy: bool = hud.woke(0.0) < 1.0
+	var on: bool = hud.helmet.framed()
+	_foot = FOOT_ON if on else FOOT
+	_hole = Color(Look.INK, 0.10) if on else Color(Look.SOOT, 0.55)
 	var now := clampf(float(s.get("hull", hull)), 0.0, 1.0)
 	if now < hull - 0.001:
 		_lose(hull, now)
@@ -68,8 +92,15 @@ func tick(dt: float, s: Dictionary) -> void:
 			_kick[i] = 0.0
 		busy = busy or _kick[i] < 0.4
 	_was_thrust = thrust
+	still = float(s.get("thrust_wait", 0.0)) < 0.0 and thrust < thrust_max
+	_refused += dt
+	busy = busy or _refused < SHAKE
 
+	var most := 0
 	for g: Variant in s.get("gadgets", []):
+		if g is Dictionary and g.get("id") == &"charges":
+			most = clampi(int(g.get("most", 3)), 0, _shot.size())
+			shots = clampf(float(g.get("left", 0)) + (float(g.get("ready", 0.0)) if int(g.get("left", 0)) < most else 0.0), 0.0, most)
 		if not (g is Dictionary) or not _g.has(g.get("id")):
 			continue
 		var mine: Dictionary = _g[g.id]
@@ -79,6 +110,18 @@ func tick(dt: float, s: Dictionary) -> void:
 		mine.ready = ready
 		mine.left = int(g.get("left", 1))
 		mine.on = bool(g.get("on", false))
+	if most != shots_most:
+		shots_most = most
+		_was_shots = shots
+	for i in shots_most:
+		_shot[i] += dt
+		if (shots >= i + 1.0) != (_was_shots >= i + 1.0):
+			_shot[i] = 0.0
+		busy = busy or _shot[i] < 0.4
+	_was_shots = shots
+	_listen()
+	_no_shot += dt
+	busy = busy or _no_shot < SHAKE
 	for id in GADGETS:
 		var mine: Dictionary = _g[id]
 		mine.pop += dt
@@ -86,10 +129,32 @@ func tick(dt: float, s: Dictionary) -> void:
 		if Controls.tapped(id):
 			mine.press = 0.0
 		busy = busy or mine.pop < 0.4 or mine.press < 0.25
-	var key := "%.3f %.2f %d %s %s %.2f" % [shown, thrust, thrust_max, _g, size, k()] + str(Controls.pad)
+	var key := "%.3f %.2f %d %.2f %s %s %.2f %s %s %s" % [shown, thrust, thrust_max, shots, _g, size, k(), Controls.pad, still, on]
 	if busy or key != _last:
 		_last = key
 		queue_redraw()
+
+## The gadgets say when one was asked for and there was nothing to fire. They come and go with the exo.
+func _listen() -> void:
+	if is_instance_valid(_belt) or shots_most == 0:
+		return
+	_belt = get_tree().get_first_node_in_group(&"gadget_belt")
+	if _belt and _belt.has_signal(&"refused"):
+		_belt.connect(&"refused", func(_what: Variant = null) -> void: _no_shot = 0.0)
+
+func shaking() -> bool:
+	return _no_shot < SHAKE
+
+## Seconds since shot `i` was fired or came back.
+func shot_age(i: int) -> float:
+	return _shot[i]
+
+## Where the signs of the gadgets begin, from the middle.
+func signs_x() -> float:
+	return hull_end() + (shots_most * CELL.x + 13.0 if shots_most > 0 else 0.0)
+
+func hull_end() -> float:
+	return _plate_at(PLATES - 1).x + PLATE.x + BESIDE
 
 ## 0 to 1: how much of plate `i` a hull of `h` fills.
 static func _full(h: float, i: int) -> float:
@@ -97,7 +162,7 @@ static func _full(h: float, i: int) -> float:
 
 func _plate_at(i: int) -> Vector2:
 	var wide := PLATES * PLATE.x + (PLATES - 1) * GAP
-	return Vector2(-wide * 0.5 + i * (PLATE.x + GAP), -FOOT - PLATE.y)
+	return Vector2(-wide * 0.5 + i * (PLATE.x + GAP), -_foot - PLATE.y)
 
 ## The plates that went fly off, the way loose things do.
 func _lose(from: float, to: float) -> void:
@@ -114,6 +179,7 @@ func _draw() -> void:
 	draw_set_transform_matrix(o)
 	_draw_hull()
 	_draw_thrust()
+	_draw_shots()
 	_draw_gadgets()
 	ink.put(self)
 	_letters()
@@ -126,7 +192,7 @@ func _draw_hull() -> void:
 		if into <= 0.0:
 			continue
 		var r := Rect2(_plate_at(i) + Vector2(0, (1.0 - into) * 30.0), PLATE)
-		ink.box(r, 5.0, Color(Look.SOOT, 0.55 * into), 0.0, LEAN)
+		ink.box(r, 5.0, Color(_hole, _hole.a * into), 0.0, LEAN)
 		var f := _full(shown, i)
 		if f <= 0.02:
 			continue
@@ -144,28 +210,52 @@ func _draw_hull() -> void:
 func _draw_thrust() -> void:
 	var w: float = hud.woke(0.5)
 	var x := _plate_at(0).x - 34.0
+	var no := maxf(0.0, 1.0 - _refused / SHAKE)
 	for i in thrust_max:
 		var full := clampf(thrust - i, 0.0, 1.0)
 		var pop := maxf(0.0, 1.0 - _kick[i] / 0.3) if i < _kick.size() else 0.0
-		var c := Vector2(x - (thrust_max - 1 - i) * 31.0, -FOOT - 13.0 + (1.0 - w) * 30.0)
+		var c := Vector2(x - (thrust_max - 1 - i) * 31.0, -_foot - 13.0 + (1.0 - w) * 30.0)
+		if full < 1.0:
+			c.x += sin(_refused * 72.0) * 6.0 * no
 		var big := 1.0 + 0.35 * pop * pop
 		var tri := func(h: float) -> PackedVector2Array:
 			# a nozzle's flame: flat on top, filled from the top down
 			return [c + Vector2(-12, -13) * big, c + Vector2(12, -13) * big, c + Vector2(lerpf(12.0, 3.5, h), lerpf(-13.0, 15.0, h)) * big, c + Vector2(lerpf(-12.0, -3.5, h), lerpf(-13.0, 15.0, h)) * big]
-		ink.poly(tri.call(1.0), Color(Look.SOOT, 0.55 * w))
-		if full > 0.04:
-			ink.poly(tri.call(full), Color(Look.HOT if full >= 1.0 else Look.HOT.lerp(Look.STONE, 0.55), w), 1.5)
+		ink.poly(tri.call(1.0), Color(_hole.lerp(Look.HURT, no * 0.8) if full < 1.0 else _hole, lerpf(_hole.a, 0.9, no if full < 1.0 else 0.0) * w))
+		if full >= 1.0:
+			ink.poly(tri.call(1.0), Color(Look.HOT, w), 1.5)
+		elif full > 0.04:                       # on its way; in free flight it waits, and is only a shadow
+			ink.poly(tri.call(full), Color(Look.STONE, (0.30 if still else 0.75) * w), 1.5)
+
+## Three cells that all gadgets draw from: the counterpart of the dashes on the other side.
+func _draw_shots() -> void:
+	var w: float = hud.woke(0.8)
+	var x := hull_end()
+	var no := maxf(0.0, 1.0 - _no_shot / SHAKE)
+	for i in shots_most:
+		var full := clampf(shots - i, 0.0, 1.0)
+		var pop := maxf(0.0, 1.0 - _shot[i] / 0.3)
+		var c := Vector2(x + (i + 0.5) * CELL.x, -_foot - CELL.y * 0.5 - 1.0 + (1.0 - w) * 30.0)
+		if full < 1.0:
+			c.x += sin(_no_shot * 72.0) * 6.0 * no
+		var r := Rect2(c - Vector2(CELL.x - 5.0, CELL.y) * 0.5, Vector2(CELL.x - 5.0, CELL.y)).grow(3.5 * pop * pop)
+		ink.box(r, 4.0, Color(_hole.lerp(Look.HURT, no * 0.8) if full < 1.0 else _hole, lerpf(_hole.a, 0.9, no if full < 1.0 else 0.0) * w))
+		if full >= 1.0:
+			ink.box(r, 4.0, Color(Look.HOT, w), 1.5)
+		elif full > 0.04:
+			var high := r.size.y * full
+			ink.box(Rect2(r.position.x, r.end.y - high, r.size.x, high), 4.0, Color(Look.STONE, 0.75 * w), 1.5)
 
 func _draw_gadgets() -> void:
 	var w: float = hud.woke(1.0)
-	var x := _plate_at(PLATES - 1).x + PLATE.x + 34.0
+	var x := signs_x()
 	for i in GADGETS.size():
 		var g: Dictionary = _g[GADGETS[i]]
-		var r := Rect2(x + i * 62.0, -FOOT - 40.0 + (1.0 - w) * 30.0, 52.0, 40.0)
+		var r := Rect2(Vector2(x + i * APART, -_foot - BOX.y + (1.0 - w) * 30.0), BOX)
 		var pop := maxf(0.0, 1.0 - g.pop / 0.35)
 		var press := maxf(0.0, 1.0 - g.press / 0.2)
 		r = r.grow(5.0 * pop * pop - 4.0 * press)
-		ink.box(r, 9.0, Color(Look.SOOT, 0.55 * w))
+		ink.box(r, 9.0, Color(_hole, _hole.a * w))
 		var can: bool = g.ready >= 1.0 and g.left > 0
 		if g.on:
 			ink.path(Ink.box_points(r.grow(-1.5), 8.0), 3.0, Color(Look.HOT, w), 0.0, true)
@@ -194,7 +284,7 @@ func _icon(id: StringName, c: Vector2, col: Color) -> void:
 
 func _letters() -> void:
 	var w: float = hud.woke(1.0)
-	var x := _plate_at(PLATES - 1).x + PLATE.x + 34.0
+	var x := signs_x()
 	for i in GADGETS.size():
-		var c := Vector2(x + i * 62.0 + 26.0, -FOOT + 24.0 + (1.0 - w) * 30.0)
+		var c := Vector2(x + i * APART + BOX.x * 0.5, -_foot + (24.0 if _foot == FOOT else 19.0) + (1.0 - w) * 30.0)
 		Look.write(self, Controls.key(GADGETS[i]), c, 20, Color(Look.INK, 0.9 * w), 0.5)

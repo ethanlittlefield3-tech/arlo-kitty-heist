@@ -189,6 +189,15 @@ static func cable(ln: float, sag: float, lit := true) -> StringName:
 
 # ---- where
 
+## Vents that blow you up: x, y, z, how wide, how high. In the middle of the square; behind Halden Court,
+## up to its gate; beside the railway, up to the line; in the alley between the shops, up to the roofs.
+const VENTS := [[-2.0, 0.12, 22.0, 2.7, 14.0], [79.5, 0.12, 25.0, 2.5, 17.4], [62.5, 0.12, -17.6, 2.2, 12.6], [82.5, 0.12, 95.0, 2.0, 14.6]]
+## Stalls on the square, a running jump apart: x, z, turn, what is sold, stripes.
+const MARKET := [
+	[-9.5, 46.0, PI, 0, Color(0.10, 0.34, 0.16)], [0.0, 46.4, PI, 1, Color(0.86, 0.50, 0.05)], [9.5, 46.0, PI, 2, Color(0.60, 0.09, 0.06)],
+	[-19.5, -3.4, 0.0, 2, Color(0.12, 0.26, 0.42)], [-10.0, -3.8, 0.0, 0, Color(0.70, 0.16, 0.07)], [9.5, -3.8, 0.0, 1, Color(0.10, 0.36, 0.34)], [19.0, -3.4, 0.0, 0, Color(0.86, 0.50, 0.05)],
+]
+
 static func put(piece: StringName, x: float, z: float, turn := 0.0, tint := Color.WHITE, y := 0.12, role := CityPart.PROP) -> int:
 	return p.add(piece, Transform3D(Basis(Vector3.UP, turn), Vector3(x, y, z)), role, 0, PackedInt32Array(), 1, tint)
 
@@ -226,6 +235,8 @@ static func make() -> CityPlan:
 	for i in 9: put(small(&"bollard"), -26 + i * 6.5, 57.0)
 	for i in 6: put(small(&"bollard"), 32.2, -6.0 + i * 2.4); put(small(&"bollard"), -32.2, -10.0 + i * 2.4)
 	put(kiosk(CityKit.SIGNAL), 23.5, 22.5, w); put(kiosk(CityKit.TEAL), -20, 49.5, PI * 0.8)
+	for q in VENTS: CityDraft.add(p, Vector3(q[0], q[1], q[2]), q[3], q[4])
+	for q in MARKET: CityCloths.add_stall(p, q[0], q[1], q[2], q[3], q[4])
 	put(shelter(), 57.4, 41, w); put(shelter(), -57.4, -6, e)
 	# trees elsewhere
 	for q in [[-22, 92], [-14, 97], [-24, 104], [-10, 108], [-18, 113], [-8, 89], [10, 90], [19, 95], [26, 103], [12, 106], [22, 114], [8, 115], [-112, -120], [-100, -116], [-88, -121], [-76, -115], [-66, -120], [-112, -94], [-106, -84], [-113, -78], [83.6, 0], [83.6, -10], [83.6, 26], [83.6, 40], [83.6, 50], [-58, -100], [-58, -88], [-112, 60.0 - 6], [62, 112], [80, 116], [104, 112]]: put(tree(int(absf(q[0])) % 3), q[0], q[1], q[0] * 3 + q[1], LEAF[int(absf(q[0] * 2 + q[1])) % 4])

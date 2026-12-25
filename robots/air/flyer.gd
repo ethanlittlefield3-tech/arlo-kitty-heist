@@ -16,6 +16,8 @@ var lift := 2.4
 ## m/s2 it can change its speed with, sideways and up or down.
 var agility := 9.0
 var climb := 7.0
+## m/s it sinks with while it stands open.
+var sags := 5.0
 ## How hard it goes for the speed it wants: m/s2 for each m/s that is missing.
 var gain := 2.0
 ## Metres from its middle to where it would touch, and where that middle is on the core.
@@ -33,6 +35,9 @@ var steers_itself := false
 var control := 1.0
 ## It can see the player. Looked up a few times a second.
 var sight := false
+## Seconds that it stays where it is while it is out cold, instead of sinking to the street: free
+## play's robots that are asleep.
+var dozes := 0.0
 ## What the brain wants: metres a second, and the way its front should point.
 var want_vel := Vector3.ZERO
 var want_dir := Vector3.FORWARD
@@ -41,10 +46,6 @@ var want_dir := Vector3.FORWARD
 const _FLY_WAYS: Array[Vector2] = [Vector2(0.45, 0.0), Vector2(-0.45, 0.0), Vector2(0.9, 0.0), Vector2(-0.9, 0.0),
 	Vector2(1.4, 0.0), Vector2(-1.4, 0.0), Vector2(2.0, 0.0), Vector2(-2.0, 0.0), Vector2(0.0, 0.7), Vector2(0.0, 1.3)]
 const _FLY_LOOK := 7           ## ticks between two looks for a way
-const _FLY_TURN := 540         ## ticks one may keep its turn
-
-## Whose turn it is: robot -> the tick it began.
-static var _fly_turns: Dictionary = {}
 
 var _fly_wait := 0
 var _fly_goal := Vector3.INF
@@ -143,6 +144,20 @@ func clear(a: Vector3, b: Vector3) -> bool:
 	return Phys.ray(self, a, b, Layers.WORLD).is_empty()
 
 
+## The same for its eyes: a pane of glass hides nobody, and the first shot takes it out.
+func sees(a: Vector3, b: Vector3) -> bool:
+	var from := a
+	for n in 6:
+		var r := Phys.ray(self, from, b, Layers.WORLD)
+		if r.is_empty():
+			return true
+		var w := r.collider as BreakBody
+		if w == null or w.house == null or int(r.shape) >= w.el.size() or w.house.role[w.el[r.shape] >> 6] != Breakable.GLASS:
+			return false
+		from = (r.position as Vector3) + (b - a).normalized() * 0.15
+	return false
+
+
 ## No house within `free` metres of a place: it can be there.
 func fits(at: Vector3, free: float) -> bool:
 	var q := _fly_ball(free)
@@ -157,24 +172,6 @@ func room_to(from: Vector3, way: Vector3, far: float, thick: float) -> float:
 	q.transform.origin = from
 	q.motion = way * far
 	return get_world_3d().direct_space_state.cast_motion(q)[0] * far
-
-
-## Asks for a turn to attack: only two of them come at the player at once, the others wait, so there
-## is always somebody to watch and somebody to go after. Give it back with `attack_over`.
-func may_attack() -> bool:
-	var now := Engine.get_physics_frames()
-	for r: Variant in _fly_turns.keys():
-		if not is_instance_valid(r) or r.dead or now - _fly_turns[r] > _FLY_TURN:
-			_fly_turns.erase(r)
-	if not _fly_turns.has(self):
-		if _fly_turns.size() >= 2:
-			return false
-		_fly_turns[self] = now
-	return true
-
-
-func attack_over() -> void:
-	_fly_turns.erase(self)
 
 
 ## What the target lost.
@@ -204,7 +201,7 @@ func _physics_process(dt: float) -> void:
 		_fly_eye -= dt
 		if _fly_eye <= 0.0 and is_instance_valid(core):
 			_fly_eye = 0.15
-			sight = is_instance_valid(target) and clear(core.global_position, aim_point())
+			sight = is_instance_valid(target) and sees(core.global_position, aim_point())
 	super(dt)
 
 
@@ -213,12 +210,22 @@ func _move(dt: float) -> void:
 		control = move_toward(control, 0.0 if is_hauled else 1.0, dt * (9.0 if is_hauled else 1.0))
 		flung = is_hauled or control < 0.6
 	var want := want_vel * react.pace
+	dozes = maxf(dozes - dt, 0.0)
 	if stun_left > 0.0 and not is_hauled:
-		want = _reel()
+		want = _reel() if out_cold() else Vector3.ZERO
+	var grip := 1.0
+	if stun_left <= 0.0 and is_open() and not is_hauled:
+		want = _falter(want)
+		grip = 0.5
 	var a := (want - core.linear_velocity) * gain
-	var flat := Vector3(a.x, 0.0, a.z).limit_length(agility)
+	var flat := Vector3(a.x, 0.0, a.z).limit_length(agility * grip)
 	_thrust(Vector3(flat.x, clampf(a.y, -climb, climb), flat.z), dt)
 	_turn(dt)
+
+
+## It cannot hold itself up there: stunned, and not just asleep.
+func out_cold() -> bool:
+	return stun_left > 0.0 and dozes <= 0.0
 
 
 ## Out cold it sinks until it nearly touches the street and staggers about there: low enough for
@@ -227,6 +234,14 @@ func _reel() -> Vector3:
 	var me := core.global_position
 	var t := Engine.get_physics_frames() / 60.0
 	return Vector3(sin(t * 2.3) * 1.3, clampf((ground_at(me) + reach * 0.4 + 1.6 - me.y) * 1.4, -6.0, 3.0), cos(t * 1.7) * 1.3)
+
+
+## Out of step (`open_up`) it lurches about and loses height, down into reach of somebody who stands
+## in the street. That is how a flyer shows it, and what makes the moment worth something.
+func _falter(want: Vector3) -> Vector3:
+	var me := core.global_position
+	var t := Engine.get_physics_frames() / 60.0
+	return Vector3(want.x * 0.3 + sin(t * 5.3) * 1.5, clampf((ground_at(me) + reach * 0.4 + 2.2 - me.y) * 1.3, -sags, 1.0), want.z * 0.3 + cos(t * 4.1) * 1.5)
 
 
 ## m/s2 it has to hold itself up against.

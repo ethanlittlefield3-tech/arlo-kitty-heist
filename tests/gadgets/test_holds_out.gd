@@ -180,6 +180,7 @@ func _at_the_end_of_it() -> void:
 	l.cable.rest = l.cable.gap() + 2.0
 	await ticks(30)
 	l.tight.clear()
+	r.open_left = 0.0            # it has torn at the cable once: that opening is over
 	r.walk = Vector3(-9, 0, 0)
 	while l.cable.tension < 5000.0 and r.center().x > -8.0:
 		await ticks(1)

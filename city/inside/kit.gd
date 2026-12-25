@@ -5,7 +5,7 @@ static var _k := {}
 
 static func kinds() -> Dictionary:
 	if _k.is_empty():
-		InsideOffice.make(); InsideHome.make(); InsideStation.make(); InsideWorks.make()
+		InsideOffice.make(); InsideHome.make(); InsideStation.make(); InsideWorks.make(); InsideGlow.make(); InsidePlay.make(); InsideShop.make()
 	return _k
 
 static func kind(id: StringName) -> InsideKind:

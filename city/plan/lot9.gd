@@ -10,6 +10,7 @@ const LV := 9
 const STEEL := 5                      # steel from this storey up
 const GAPS := {1: [[1, 2]], 2: [[1, 2], [3, 0]], 3: [[1, 2], [0, 3]], 4: [[1, 2], [2, 3]], 5: [[1, 2], [3, 3]], 6: [[0, 0], [0, 1], [1, 2], [2, 3], [3, 3]], 7: [[0, 0], [0, 1], [0, 2], [1, 2], [2, 3], [3, 1], [3, 3]], 8: [[0, 0], [0, 1], [0, 2], [0, 3], [1, 2], [1, 3], [2, 3], [3, 2], [3, 3]], 9: [[0, 0], [0, 1], [0, 2], [0, 3], [1, 0], [1, 2], [1, 3], [2, 0], [2, 1], [2, 2], [2, 3], [3, 0], [3, 1], [3, 2], [3, 3]]}
 
+const NETS := [[3, 4, 0, CityFrame.N], [2, 4, 0, CityFrame.N], [0, 2, 0, CityFrame.N], [1, 2, 0, CityFrame.N], [0, 3, 1, CityFrame.W], [0, 3, 2, CityFrame.W], [2, 3, 3, CityFrame.S], [3, 1, 3, CityFrame.S]]      # bay, storey, bay, side: where no scaffolding stands
 const DECK := 8                       # the work platform where the game begins: open to the sky, the sun behind it
 
 static func core(i: int, k: int) -> bool: return i == 2 and k == 2
@@ -45,6 +46,9 @@ static func make() -> CityPlan:
 			var y := l * H; var a: float = [0.0, PI / 2, PI, -PI / 2][s]; var b := Basis(Vector3.UP, a)
 			under[s] = f.p.add(cd if s == 0 else cw, Transform3D(b, f.mid(2, 2, y) + b.z * 3.3), CityPart.CORE, l, on)
 			if l == LV + 1: f.p.add(form(), Transform3D(b, f.mid(2, 2, y) + b.z * 3.48), CityPart.PROP, l, PackedInt32Array([under[s]]))
+	# safety nets: whoever falls off the site, or down the gap in the middle of it, comes back up
+	for q in NETS: CityCloths.add_fan(f, q[0], q[1], q[2], q[3])
+	CityCloths.add_over(f.p, f.mid(1, 2, f.ys[1] - 0.1), 6.1, PackedInt32Array([f.col[Vector3i(1, 0, 2)], f.col[Vector3i(2, 0, 2)], f.col[Vector3i(1, 0, 3)], f.col[Vector3i(2, 0, 3)]]), 1)
 	f.p.insides.append(AABB(Vector3(-13.6, 0.2, -13.6), Vector3(27.2, STEEL * H - 0.6, 27.2)))
 	return f.done()
 

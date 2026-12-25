@@ -10,6 +10,12 @@ func run() -> void:
 	await _playing()
 
 
+func _wait(seconds: float) -> void:
+	var t := Time.get_ticks_msec() + int(seconds * 1000.0)
+	while Time.get_ticks_msec() < t:
+		await get_tree().process_frame
+
+
 ## Every name written in a call to Fx or Sfx, anywhere in the game's own scripts.
 func _names() -> void:
 	var called := {}
@@ -105,6 +111,19 @@ func _playing() -> void:
 		if v.node.playing and (loudest == null or v.loud > loudest.loud):
 			loudest = v
 	check(loudest != null and str(loudest.node.stream.resource_path).contains("blast"), "A blast is heard through any amount of small noise")
+
+	# Blow after blow, four a second.
+	s.hush()
+	await _wait(1.5)
+	var heard := 0
+	for i in 9:
+		s.cue(&"plate_catch", null, 1.0)
+		for v: Object in s._ear:
+			if v.node.playing and v.id == &"plate_catch" and v.began == s._now and not v.leaving:
+				heard += 1
+				break
+		await _wait(0.25)
+	check(heard == 9, "However fast one blow follows the other, each is heard (%d of 9)" % heard)
 
 	var n := Node3D.new()
 	add_child(n)
