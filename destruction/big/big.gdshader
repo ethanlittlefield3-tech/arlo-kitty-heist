@@ -142,8 +142,19 @@ void fragment() {
 		rough = mix(rough, 0.95, clamp(dust * 1.2, 0.0, 0.8));
 	}
 	float burn = smoothstep(0.0, 0.7, scorch * (1.2 + 0.5 * broad) - (1.0 - scorch) * fine * 0.6);
-	col = mix(col, mix(vec3(0.018), vec3(0.10, 0.055, 0.035), smoothstep(0.5, 0.75, fine)), burn);
-	rough = mix(rough, 0.95, burn);
+	if (burn > 0.0) {
+		// Soot, rust that shows through it in soft clouds, pale ash on what faces up.
+		float cloud = noise(p * 2.3) * 0.5 + noise(p * 6.1) * 0.3 + noise(p * 17.0) * 0.2;
+		float grain = noise(p * 55.0);
+		vec3 burnt = mix(vec3(0.020, 0.018, 0.017), vec3(0.105, 0.052, 0.030), smoothstep(0.42, 0.78, cloud) * (0.55 + 0.35 * grain));
+		float ash = smoothstep(0.25, 0.9, own_n.y) * smoothstep(0.30, 0.62, 1.0 - cloud) * (0.5 + 0.5 * grain);
+		burnt = mix(burnt, vec3(0.20, 0.19, 0.18), ash * 0.6);
+		// The windows are gone: black holes with a rest of glass in them.
+		burnt *= k == 3 ? 0.35 : 1.0;
+		SPECULAR = mix(SPECULAR, k == 3 ? 0.1 : 0.35, burn);
+		col = mix(col, burnt, burn);
+		rough = mix(rough, 0.95, burn);
+	}
 	metal *= 1.0 - burn;
 	float ember = smoothstep(0.35, 0.6, scorch) * smoothstep(1.0, 0.75, scorch) * smoothstep(0.62, 0.8, fine);
 	EMISSION += vec3(1.0, 0.28, 0.05) * ember * 2.0;
