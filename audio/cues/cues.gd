@@ -7,7 +7,7 @@ const STUFF := {
 	&"concrete": "concrete", &"asphalt": "concrete", &"stone": "concrete", &"brick": "concrete", &"plaster": "concrete",
 	&"metal": "metal", &"steel": "metal", &"iron": "metal", &"robot": "metal", &"car": "metal",
 	&"glass": "glass", &"wood": "wood", &"dirt": "dirt", &"soil": "dirt", &"grass": "dirt", &"sand": "dirt",
-	&"water": "water", &"field": "metal",
+	&"water": "water", &"field": "field",
 }
 
 

@@ -1,6 +1,7 @@
 """Pictures of sounds, for a maker who cannot hear: waveform, spectrogram and numbers.
 
-python3 audio/studio/look.py out.png exo/driver exo/foot_1 ...     (name starts)
+python3 audio/studio/look.py out.png exo/pile_hit exo/foot ...     (name starts; a path shows a file)
+python3 audio/studio/look.py out.png -1 breaking/                  (only the first take of each)
 """
 import glob
 import os
@@ -66,24 +67,46 @@ def numbers(x):
     a = np.abs(m)
     env = np.convolve(a, np.ones(240) / 240, "same")
     t60 = np.nonzero(env > env.max() * 0.03)[0]
-    return dict(s=len(m) / dsp.SR, lufs=dsp.loud(x), small=dsp.loud(small), peak=20 * np.log10(a.max() + 1e-9),
+    rms = lambda a0, b0: 20 * np.log10(np.sqrt(np.mean(m[int(a0 * dsp.SR):int(b0 * dsp.SR)] ** 2) + 1e-12)) if len(m) > b0 * dsp.SR else -99.0
+    return dict(front=max(rms(k * 0.01, k * 0.01 + 0.03) for k in range(4)) - rms(0.25, 0.5), s=len(m) / dsp.SR, lufs=dsp.loud(x), small=dsp.loud(small), peak=20 * np.log10(a.max() + 1e-9),
                 sub=part(0, 80), low=part(80, 250), mid=part(250, 2000), high=part(2000, 20000),
                 mid_f=np.exp((np.log(np.maximum(f[1:], 1)) * P[1:]).sum() / tot), live=(t60[-1] / dsp.SR if len(t60) else 0))
 
 
+def fetch(a):
+    """The numbers of a recipe's take, made afresh, or of a file."""
+    import build
+    import maker
+    if a[1] is None:
+        return sf.read(a[0])[0]
+    build.load()
+    return maker.make(*a)
+
+
 if __name__ == "__main__":
+    import build
+    import maker
+    from concurrent.futures import ProcessPoolExecutor
+    build.load()
     out, words = sys.argv[1], sys.argv[2:]
-    files = []
+    takes = 99
+    if words[0].startswith("-"):              # -2: two takes of each
+        takes = int(words.pop(0)[1:])
+    todo = []
     for w in words:
-        files += [p for p in sorted(glob.glob(os.path.join(SOUNDS, "**", "*.ogg"), recursive=True)) if os.path.relpath(p, SOUNDS).startswith(w)] if not os.path.exists(w) else [w]
-    seen = [sf.read(p) for p in files]
-    longest = max(len(x) for x, _ in seen) / dsp.SR
+        if os.path.exists(w):
+            todo.append((w, None))
+        else:
+            todo += [(n, i) for n, s in maker.SOUNDS.items() if n.startswith(w) for i in range(min(takes, s["n"]))]
+    with ProcessPoolExecutor(4) as ex:
+        seen = list(ex.map(fetch, todo))
+    longest = max(len(x) for x in seen) / dsp.SR
     tiles = []
-    for p, (x, _) in zip(files, seen):
+    for (p, i), x in zip(todo, seen):
         k = numbers(x)
-        name = os.path.relpath(p, SOUNDS)[:-4]
-        print("%-28s %5.2fs live %4.2f  %6.1f LUFS  small %6.1f  peak %5.1f  sub %3.0f low %3.0f mid %3.0f high %3.0f  middle %5.0f Hz" % (
-            name, k["s"], k["live"], k["lufs"], k["small"], k["peak"], k["sub"], k["low"], k["mid"], k["high"], k["mid_f"]))
+        name = os.path.basename(p)[:-4] if i is None else "%s_%d" % (p, i + 1)
+        print("%-28s %5.2fs live %4.2f  %6.1f LUFS  small %6.1f  peak %5.1f  sub %3.0f low %3.0f mid %3.0f high %3.0f  middle %5.0f Hz  front %4.1f" % (
+            name, k["s"], k["live"], k["lufs"], k["small"], k["peak"], k["sub"], k["low"], k["mid"], k["high"], k["mid_f"], k["front"]))
         tiles.append(tile(x, 420, 200, min(longest, 4.0), "%s  %.2fs %.0f LUFS" % (name, k["s"], k["lufs"])))
     cols = min(4, len(tiles))
     W, H = tiles[0].size
