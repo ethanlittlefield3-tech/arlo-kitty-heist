@@ -23,6 +23,7 @@ class Torn extends StaticBody3D:
 
 func run() -> void:
 	await _gone()
+	await _freed()
 	await _shaken_to_pieces()
 	await _on_a_spike()
 
@@ -41,6 +42,28 @@ func _gone() -> void:
 	check(g.normal().dot(Vector3.RIGHT) > 0.99 and g.seen_normal().dot(Vector3.RIGHT) > 0.99, "and which way it faced")
 	check(Grip.from_hit({"collider": b, "position": at, "normal": Vector3.UP}) == null, "It cannot be taken hold of")
 	b.free()
+	await done()
+
+
+## Others look through the cables too (the mains, the robots' heads), at any moment of a tick, also
+## when what a cable hung on was freed in that very tick.
+func _freed() -> void:
+	await set_up()
+	var b := box(Vector3(3, 1, -8), Vector3.ONE, 200.0)
+	var r := robot(Vector3(-4, 0.1, -14))
+	await ticks(3)
+	for g: Grip in [Grip.on(b, Vector3(3.5, 1, -8), Vector3.RIGHT), Grip.on(r.part(&"leg1"), r.part(&"leg1").global_position, Vector3.RIGHT)]:
+		if g.body == b:
+			b.free()
+		else:
+			r.free()
+		var told := [g.alive(), g.same(), g.is_rigid(), g.is_robot(), g.is_haulable(), g.comes_out()]
+		check(not told.has(true) and g.is_fixed() and g.mass() == INF and g.robot == null, "Something freed answers every question: it is gone and nothing moves it")
+		g.vel()
+		g.pos()
+		g.normal()
+		g.push(Vector3.UP)
+		g.strain(Vector3.UP * 90000.0, 0.5)
 	await done()
 
 
