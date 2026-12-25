@@ -17,6 +17,7 @@ func run() -> void:
 	await battery()
 	await rockets()
 	await flies_well()
+	await against_the_exo()
 
 
 ## A new Hornet in an empty yard. `calm`: it only hovers.
@@ -294,3 +295,68 @@ func flies_well() -> void:
 		await ticks(1)
 	t = used
 	check(float(t) / n < 350.0, "Its script takes under 0.35 ms a tick (%.3f ms)" % (t / 1000.0 / n))
+
+
+# --- the real exo, played by script ---------------------------------------------------------
+
+
+var exo: Exo
+var plate := false
+var grapple := false
+
+
+func look_at_it() -> void:
+	var to := h.core.global_position - exo.eye.eye_now()
+	exo.eye.yaw = atan2(-to.x, -to.z)
+	exo.eye.pitch = atan2(to.y, Vector2(to.x, to.z).length())
+
+
+func against_the_exo() -> void:
+	h.queue_free()
+	yard_here.queue_free()
+	await ticks(3)
+	yard_here = yard(false)
+	exo = (load("res://exo/exo.tscn") as PackedScene).instantiate()
+	yard_here.add_child(exo)
+	exo.brain = func(i: ExoInput, _dt: float) -> void:
+		i.plate = plate
+		i.grapple = grapple
+
+	h = put(&"hornet", Vector3(0, 13, -24))
+	plate = true
+	var eaten: Array[float] = [0.0]
+	exo.plate_ate.connect(func(amount: float, _at: Vector3, _perfect: bool) -> void: eaten[0] += amount)
+	for i in 60 * 14:
+		look_at_it()
+		await ticks(1)
+		if h.doing == Hornet.Do.COOL and h.since > 0.6:
+			break
+	check(eaten[0] > 20.0 and exo.hull > 99.0, "The Rebound Plate eats its burst (%d points, hull %d)" % [eaten[0], exo.hull])
+	plate = false
+	h.queue_free()
+	await ticks(30)
+
+	var wall := StaticBody3D.new()
+	wall.collision_layer = Layers.WORLD
+	wall.set_meta(&"surface", &"concrete")
+	var c := CollisionShape3D.new()
+	var b := BoxShape3D.new()
+	b.size = Vector3(4, 30, 20)
+	c.shape = b
+	wall.add_child(c)
+	yard_here.add_child(wall)
+	wall.global_position = Vector3(8.5, 15, 0)
+	h = put(&"hornet", Vector3(0, 12, -20))
+	h.calm = true
+	await ticks(20)
+	for i in 80:
+		look_at_it()
+		grapple = i > 3
+		await ticks(1)
+	check(h.is_hauled and h.core.global_position.distance_to(exo.global_position) < 15.0, "The grapple pulls it out of the sky")
+	exo.eye.yaw = -PI / 2.0
+	exo.eye.pitch = 0.25
+	await ticks(60)
+	check(not alive() or (h.hull < 160.0 and h.rotors_left() < 4), "Swung into a wall it loses a rotor and a good part of its hull (%d of 260)" % (h.hull if alive() else 0.0))
+	grapple = false
+	await ticks(60)

@@ -27,6 +27,10 @@ const BATTERY_AT := Vector3(0, 0.50, 0.30)
 const TUBE_AT := Vector3(0.72, -0.24, -0.35)
 
 const POD_HP := 60.0
+## One crash (0.6 s of it, however many walls and lumps of rubble) costs at most this much hull
+## and one rotor: two good slams end it, not one.
+const CRASH_MOST := 115.0
+const CRASH_TIME := 0.6
 ## Each rotor can push this share of the whole weight.
 const ROTOR_PUSH := 0.55
 const AIM_TIME := 0.9
@@ -91,6 +95,9 @@ var _burning: Variant
 var _fall := 0.0
 var _was_v := Vector3.ZERO
 var _tied := 0             # cables on it
+var _crashed := 9.0        # seconds since the last crash began
+var _crash_left := 0.0     # what this crash may still cost the hull
+var _crash_pod := false    # it already cost a rotor
 
 
 func _init() -> void:
@@ -677,6 +684,7 @@ func _turn(_dt: float) -> void:
 
 func _move(dt: float) -> void:
 	super(dt)
+	_crashed += dt
 	# Nothing in this city can throw it faster than this (two bodies that overlap might).
 	core.linear_velocity = core.linear_velocity.limit_length(75.0)
 	if is_hauled or flung:
@@ -735,7 +743,9 @@ func _gravity() -> float:
 
 func _part_hurt(part: RobotPart, hit: Hit) -> float:
 	var amount := hit.amount
-	if POD_IDS.has(part.id):
+	if hit.kind == Hit.CRUSH:
+		hit.amount = _of_crash(part, amount)
+	elif POD_IDS.has(part.id):
 		# A rotor takes only what it has: losing it is worse than the hull it costs.
 		hit.amount = minf(amount, maxf(part.hp, 1.0))
 	elif part == _battery and part.weak:
@@ -744,6 +754,24 @@ func _part_hurt(part: RobotPart, hit: Hit) -> float:
 	var lost := super(part, hit)
 	hit.amount = amount
 	return lost
+
+
+## What a part takes of a crash that is going on, or starts now.
+func _of_crash(part: RobotPart, amount: float) -> float:
+	if _crashed > CRASH_TIME:
+		_crashed = 0.0
+		_crash_left = CRASH_MOST
+		_crash_pod = false
+	var share := part.weak_scale if part.weak else part.armor
+	if POD_IDS.has(part.id):
+		amount = minf(amount, maxf(part.hp, 1.0))
+		if amount >= part.hp:
+			if _crash_pod:
+				amount = maxf(part.hp - 6.0, 0.0)
+			_crash_pod = true
+	amount = minf(amount, _crash_left / maxf(share, 0.05))
+	_crash_left -= amount * share
+	return amount
 
 
 ## Hard knocks: rubble in a rotor stops it or breaks it off, a wall at speed hurts whatever

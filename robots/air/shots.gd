@@ -22,7 +22,7 @@ var _was := PackedVector3Array()
 var _vel := PackedVector3Array()
 var _amount := PackedFloat32Array()
 var _left := PackedFloat32Array()
-var _by: Array[Node] = []
+var _by := PackedInt64Array()   # who fired it, as an instance id: a robot may be gone before its rounds
 var _skip: Array[Array] = []
 var _passed := PackedByteArray()
 var _mm := MultiMesh.new()
@@ -75,7 +75,7 @@ func add(from: Vector3, velocity: Vector3, amount: float, by: Node) -> void:
 	_vel.append(velocity)
 	_amount.append(amount)
 	_left.append(LIFE)
-	_by.append(by)
+	_by.append(by.get_instance_id() if by else 0)
 	_passed.append(0)
 	var skip: Array[RID] = []
 	if by is Robot:
@@ -124,7 +124,7 @@ func _physics_process(dt: float) -> void:
 
 
 func _land(i: int, r: Dictionary, v: Vector3) -> void:
-	var by := _by[i] if is_instance_valid(_by[i]) else null
+	var by := instance_from_id(_by[i]) as Node if _by[i] != 0 and is_instance_id_valid(_by[i]) else null
 	var dir := v.normalized()
 	var h := Hit.make(Hit.SHOT, _amount[i], r.position, dir, by, null, _amount[i] * 9.0)
 	h.speed = v.length()
