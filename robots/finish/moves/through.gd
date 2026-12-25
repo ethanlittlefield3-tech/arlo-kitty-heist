@@ -70,8 +70,8 @@ func _bend(_dt: float) -> void:
 	var two := knock(SECOND, 6.0)
 	var back := puppet.core().basis.inverse() * _to
 	var under := puppet.core().basis.inverse() * Vector3.UP
-	puppet.lean = Transform3D(Basis(a, 0.40 * down - 0.2 * one - 0.35 * two),
-		back * (0.3 * down - 0.16 * one - 0.4 * two) - under * 0.3 * down)
+	sway(Transform3D(Basis(a, 0.40 * down - 0.2 * one - 0.35 * two),
+		back * (0.3 * down - 0.16 * one - 0.4 * two) - under * 0.3 * down))
 	rattle(_axis, 0.25 * down + 0.5 * one + 0.9 * two)
 
 

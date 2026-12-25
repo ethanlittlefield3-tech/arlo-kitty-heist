@@ -79,7 +79,7 @@ func _bend(_dt: float) -> void:
 	var pull := rise(IN, OUT)
 	var arch := pull * (1.0 - rise(OUT, OUT + 0.08))
 	var fall := rise(OUT + 0.04, FALL + 0.1)
-	puppet.lean = Transform3D(Basis(a, 0.3 * arch - 0.75 * fall), back * (0.12 * arch - 0.5 * fall) - Vector3.UP * 0.35 * fall)
+	sway(Transform3D(Basis(a, 0.3 * arch - 0.75 * fall), back * (0.12 * arch - 0.5 * fall) - Vector3.UP * 0.35 * fall))
 	rattle(_axis, -0.55 * arch + 0.35 * sin(t * 47.0) * arch + 0.2 * fall)
 	if is_instance_valid(_heart) and not _heart.loose:
 		# It comes a hand's width with every cable.

@@ -25,9 +25,14 @@ enum Is { FREE, REACH, PULL, THROW, FINISH }
 const THROUGH := preload("res://robots/finish/moves/through.gd")
 const HEART_OUT := preload("res://robots/finish/moves/heart_out.gd")
 const DRIVE_DOWN := preload("res://robots/finish/moves/drive_down.gd")
-## And robots with an end of their own, by their class. A static `at_hand(robot, exo) -> Vector3` says
-## where he would take hold (INF: not from here).
-const OWN := {&"Landlord": preload("res://robots/finish/moves/evict.gd")}
+## And robots with ends of their own, by their class. A static `at_hand(robot, exo) -> Vector3` says
+## where he would take hold (INF: not from here); the first that can be had from here counts.
+const OWN := {
+	&"Landlord": [preload("res://robots/finish/moves/evict.gd")],
+	&"Paver": [preload("res://robots/finish/moves/feed.gd")],
+}
+## These end in no other way.
+const ONLY: Array[StringName] = [&"Landlord"]
 
 
 ## For the loading picture (core/warm.gd): all there is to draw, before the first tear needs it.
@@ -57,6 +62,7 @@ const GRIP := {HeldPiece.Kind.PLATE: 0.85, HeldPiece.Kind.CLUB: 0.5, HeldPiece.K
 const END := 0.2                   ## share of its hull at which a robot is at its end
 const REELS := 3.5                 ## seconds it reels then, once
 const FINISH_REACH := 5.0          ## metres from the eye to its nearest side
+const SAFE := 0.4                  ## seconds after it in which nothing that falls off it hurts him
 const HULL_BACK := 30.0            ## points of hull for finishing one by hand
 const HULL_BACK_ARM := 10.0        ## and for an arm torn off
 
@@ -66,6 +72,7 @@ var t := 0.0                       ## seconds in this state
 var spot: RipSpot                  ## what the left hand is at
 var held: HeldPiece                ## what is in the left fist
 var move: FinishMove               ## the finishing move under way, or the last one
+var trailing: Array[FinishMove] = []    ## those that still go on by themselves
 
 var _seen: RipSpot
 var _seen_for := 0.0
@@ -79,6 +86,7 @@ var _hold_on_at := Vector3.ZERO    ## where the robot at its end is taken hold o
 var _brace_on: Node3D              ## the pile is set against this while the left hand pulls
 var _brace := Transform3D.IDENTITY ## the tip of the pile, in its space
 var _ghosts: Array[RobotPart] = [] ## parts he does not bump into meanwhile
+var _safe := 0.0                   ## seconds that nothing hurts him yet
 
 
 func _ready() -> void:
@@ -136,7 +144,11 @@ func holding() -> RigidBody3D:
 func tick(dt: float) -> bool:
 	t += dt
 	_seen_for -= dt
+	_safe -= dt
 	_watch()
+	for m: FinishMove in trailing.duplicate():
+		if not m.trail(dt, state == Is.FREE and m == move):
+			trailing.erase(m)
 	match state:
 		Is.REACH:
 			return _reach(dt)
@@ -149,6 +161,9 @@ func tick(dt: float) -> bool:
 		Is.FINISH:
 			if move.step(dt):
 				return true
+			if move.sealed:
+				trailing.append(move)
+			_safe = SAFE
 			_go(Is.FREE)
 	if held != null:
 		_hold(dt)
@@ -158,7 +173,7 @@ func tick(dt: float) -> bool:
 ## Nobody can hurt the pilot while he has both hands in a robot, and what is in his fist stops
 ## what comes from the front until it is used up.
 func eat(h: Hit, dir: Vector3) -> bool:
-	if state == Is.REACH or state == Is.PULL or state == Is.FINISH:
+	if state == Is.REACH or state == Is.PULL or state == Is.FINISH or _safe > 0.0:
 		return true
 	if holding() == null or not held.covers(dir, exo.eye.forward()):
 		return false
@@ -422,31 +437,47 @@ func _at_hand() -> Robot:
 		var r := n as Robot
 		if r == null or not can_finish(r, exo):
 			continue
-		var own := own_end(r)
+		var at := Vector3.INF
+		var own := own_end(r, exo)
 		if own != null:
-			var at: Vector3 = own.call(&"at_hand", r, exo)
-			var off := f.angle_to(at - eye) if at != Vector3.INF else INF
+			at = own.call(&"at_hand", r, exo)
+			var off := f.angle_to(at - eye)
 			if off < 0.45 and off * 0.5 < least:
 				least = off * 0.5
 				best = r
 				_hold_on_at = at
+		if _kind_of(r) in ONLY or _walled_off(eye, at if own != null else r.center()):
 			continue
 		for p in r.parts:
 			var to := p.global_transform * p.center_of_mass - eye
 			var d := to.length()
 			var wide := HeldPiece.half_of(p).length() * 0.7
-			if d - wide > FINISH_REACH:
+			if own == null and d - wide > FINISH_REACH:
 				continue
 			var off := maxf(f.angle_to(to) - atan2(wide, d), 0.0)
 			if off < least:
 				least = off
 				best = r
-				_hold_on_at = r.center()
+				_hold_on_at = at if own != null else r.center()
 	return best
 
 
-static func own_end(r: Robot) -> GDScript:
-	return OWN.get((r.get_script() as Script).get_global_name())
+## Something of the block stands between his eye and that place.
+func _walled_off(eye: Vector3, at: Vector3) -> bool:
+	var hit := exo.ray(eye, at, Layers.WORLD)
+	return not hit.is_empty() and (hit.position as Vector3).distance_to(at) > 0.8
+
+
+static func _kind_of(r: Robot) -> StringName:
+	return (r.get_script() as Script).get_global_name()
+
+
+## The end of its own that he can give it from where he is, or null.
+static func own_end(r: Robot, who: Exo) -> GDScript:
+	for end: GDScript in OWN.get(_kind_of(r), []):
+		if end.call(&"at_hand", r, who) != Vector3.INF:
+			return end
+	return null
 
 
 func _finish(r: Robot) -> void:
@@ -465,7 +496,7 @@ func _finish(r: Robot) -> void:
 
 ## Which move: from above, from behind, or from the front.
 func _way_in(r: Robot) -> FinishMove:
-	var own := own_end(r)
+	var own := own_end(r, exo)
 	if own != null:
 		return own.new()
 	var mid := r.center()
@@ -479,7 +510,7 @@ func _way_in(r: Robot) -> FinishMove:
 
 
 func _done_for(_h: Hit, r: Robot, by: FinishMove) -> void:
-	if by != move or state != Is.FINISH or r.get_meta(&"way", &"") != &"finish":
+	if not by.sealed and (by != move or state != Is.FINISH or r.get_meta(&"way", &"") != &"finish"):
 		return
 	_mend(HULL_BACK)
 	exo.charges = minf(exo.tune.charges, exo.charges + 1.0)
@@ -514,6 +545,7 @@ func _hold(dt: float) -> void:
 		elif _guarding and not exo.raw.plate:
 			throw_it()
 	held.up = move_toward(held.up, 1.0 if down and state == Is.FREE else 0.0, dt / HeldPiece.LEAN)
+	held.led = move_toward(held.led, 0.0, dt / HeldPiece.LEAN)
 
 
 ## Winds up; it leaves the hand a few ticks later.
@@ -625,6 +657,8 @@ func _process(dt: float) -> void:
 	if holding() == null:
 		return
 	held.draw(exo.palm_l.global_transform)
+	if state == Is.FINISH and move.has_left():
+		return      # the move leads the hand, and what is in it comes along
 	var to := held.want(exo.eye.turn_rate, dt)
 	# Hanging low it goes with the run and the fall of the arm; held up or thrown it is firm.
 	var firm := maxf(maxf(held.up, held.back), held.fresh)

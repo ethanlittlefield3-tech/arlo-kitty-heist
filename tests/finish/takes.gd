@@ -170,3 +170,37 @@ func take_paverhead(f: Node) -> void:
 
 func take_paverstack(f: Node) -> void:
 	_machine(f, &"paver", &"stack_r", Vector3(3.8, 0, 3.4))
+
+## The Paver at its end: he leaps up, tears a flap off and rams it down its throat.
+func _feed(f: Node, from: Vector3) -> Robot:
+	var r := (load("res://robots/ground/paver.tscn") as PackedScene).instantiate() as Robot
+	f.lead = 1.5
+	f.exo.position = from
+	f.yard.add_child(r)
+	r.call(&"begin_nothing")
+	f.at(-0.5, func() -> void: r.hull = r.max_hull * 0.12)
+	f.at(-0.1, func() -> void: f.look(r.part(&"throat").global_position))
+	f.press(&"pile", 0.0, 0.05)
+	return r
+
+func take_feed(f: Node) -> void:
+	_feed(f, Vector3(4.8, 0, -2.0))
+
+func take_feedleft(f: Node) -> void:
+	_feed(f, Vector3(-4.8, 0, 0.0))
+
+## The same with a robot's arm in his fist already: that goes down its throat.
+func take_feedarm(f: Node) -> void:
+	_feed(f, Vector3(4.8, 0, -2.0))
+	_arm_in_fist(f)
+
+func _arm_in_fist(f: Node) -> void:
+	var b := f.brute(Vector3(14, 0, 9)) as TestBrute
+	f.at(-1.1, func() -> void:
+		var s := RipSpot.new()
+		s.on = b.part(&"arm_r")
+		s.out = Vector3.RIGHT
+		s.lay_hand(b.center() + Vector3(0, 0.4, 3.0))
+		var piece := s.take_out()
+		f.exo.moves.take(piece, s.palm_on_piece(), &"torn")
+		b.queue_free())

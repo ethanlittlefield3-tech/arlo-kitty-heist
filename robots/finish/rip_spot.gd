@@ -86,7 +86,7 @@ func lay_hand(eye: Vector3) -> void:
 	var part := on as RobotPart
 	var h := HeldPiece.half_of(part)
 	if HeldPiece.kind_of(h) == HeldPiece.Kind.PLATE:
-		_by_the_edge(part, h, eye)
+		by_the_edge(part.global_transform, eye)
 		return
 	var com := part.center_of_mass
 	var long := h.max_axis_index()
@@ -121,10 +121,13 @@ func lay_hand(eye: Vector3) -> void:
 ## Something flat is taken by a free edge: the palm on the edge, the fingers round it. Where the
 ## part's own origin lies, there it hangs. He bends it best by the edge across from there, only not
 ## by one that is far over his head; else by the nearest.
-func _by_the_edge(part: RobotPart, h: Vector3, eye: Vector3) -> void:
-	var mid := HeldPiece.box_round(part).get_center()
+## `stands`: where it will be as the hand closes.
+func by_the_edge(stands: Transform3D, eye: Vector3) -> void:
+	var box := HeldPiece.box_round(on as RobotPart)
+	var h := box.size * 0.5
+	var mid := box.get_center()
 	var thin := h.min_axis_index()
-	var e := part.global_transform.affine_inverse() * eye
+	var e := stands.affine_inverse() * eye
 	var wrist := HeldPiece.unit(thin, -1.0 if e[thin] < mid[thin] else 1.0)
 	var hangs := (mid.abs() - h * 0.6)
 	hangs[thin] = -INF
@@ -142,9 +145,9 @@ func _by_the_edge(part: RobotPart, h: Vector3, eye: Vector3) -> void:
 			p[along] = clampf(e[along], mid[along] - h[along] * 0.55, mid[along] + h[along] * 0.55)
 			var back := HeldPiece.unit(axis, s)
 			var thumb := back.cross(wrist)
-			var far := p.distance_to(e) + maxf((part.global_transform * p).y - eye.y - 0.4, 0.0)
+			var far := p.distance_to(e) + maxf((stands * p).y - eye.y - 0.4, 0.0)
 			# A left hand with its thumb down is a hand that nobody has.
-			far += maxf(-(part.global_basis * thumb).y, 0.0) * 1.2
+			far += maxf(-(stands.basis * thumb).y, 0.0) * 1.2
 			if hinged and axis != hangs.max_axis_index():
 				far += 0.8
 			if far < least:

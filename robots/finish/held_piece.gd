@@ -58,6 +58,7 @@ var palm := Transform3D.IDENTITY
 
 var up := 0.0                      ## 0 hangs low, 1 held up in front
 var back := 0.0                    ## 1: drawn back for the throw
+var led := 0.0                     ## 1: a finishing move leads the hand, and it lies straight in there
 var fresh := 1.0                   ## 1 as it comes off, 0 when it has settled in the hand
 var settle := SETTLE               ## seconds that takes: what is long and heavy comes round slowly
 
@@ -238,7 +239,7 @@ func draw(at: Transform3D) -> void:
 
 ## How the piece lies in the palm right now.
 func in_palm() -> Transform3D:
-	var t := Transform3D(Basis(Vector3.RIGHT, deg_to_rad(_mix(3))), Vector3.ZERO) * palm.affine_inverse()
+	var t := Transform3D(Basis(Vector3.RIGHT, deg_to_rad(_mix(3)) * (1.0 - led)), Vector3.ZERO) * palm.affine_inverse()
 	return _palm.affine_inverse().interpolate_with(t, _settled()) if fresh > 0.0 else t
 
 
@@ -290,6 +291,25 @@ func spear(way: Vector3) -> Basis:
 ## How far it reaches from its middle to its end.
 func reach() -> float:
 	return half[half.max_axis_index()]
+
+
+## The way it goes on from the palm, in the palm's space: what he strikes with is at that end.
+func beyond() -> Vector3:
+	match kind:
+		Kind.CLUB:
+			return Vector3.RIGHT
+		Kind.RAM:
+			return Vector3.FORWARD
+	return Vector3.DOWN
+
+
+## Metres from the palm to that end.
+func length() -> float:
+	var box := box_round(body)
+	var far := 0.0
+	for i in 8:
+		far = maxf(far, beyond().dot(palm.affine_inverse() * box.get_endpoint(i)))
+	return far
 
 
 ## Does it stand in the way of a blow that travels along `dir`, for someone who looks along `look`?
