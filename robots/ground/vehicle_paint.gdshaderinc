@@ -32,8 +32,8 @@ struct Coat {
 	vec3 light;
 };
 
-// high: metres over the street.
-Coat paint(vec3 code, float high, vec3 at3, vec3 n3, vec2 uv, float facing) {
+// high: metres over the street. middle: 1 where it would bulge most, 0 at its ends.
+Coat paint(vec3 code, float high, vec3 at3, vec3 n3, vec2 uv, float facing, float middle) {
 	int slot = int(code.r * 7.0 + 0.5);
 	vec3 m = texture(mask, uv).rgb;
 	// The side the surface faces most decides which way the noise is laid on it.
@@ -90,7 +90,8 @@ Coat paint(vec3 code, float high, vec3 at3, vec3 n3, vec2 uv, float facing) {
 	vec3 weak = mix(glow_color * glow_color * 0.55, glow_color * 1.15, clamp(pow(facing, 2.5) * 0.8 + (swirl - 0.45) * 1.5, 0.0, 1.3)) * (glow * glow_energy);
 	vec3 lamp = lamp_color * (lamp_energy * step(0.02, glow));
 	c.light = code.g * mix(weak, lamp, code.b) + vec3(1.0, 0.82, 0.6) * flash * 1.2;
-	// Red hot: first where it is thin.
-	c.light += vec3(1.0, 0.16, 0.025) * (heat * heat * (1.6 + 2.6 * m.g + 1.4 * (fine.r - 0.4)));
+	// Red hot, first where it is thin; a box that swells where it bulges, and along its ribs.
+	float hot = heat * heat * middle * (middle * (0.25 + 0.9 * big.r + 0.5 * fine.r) + m.g * 2.2);
+	c.light += vec3(1.0, 0.16 + 0.10 * clamp(hot - 0.8, 0.0, 1.0), 0.025) * hot;
 	return c;
 }

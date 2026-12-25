@@ -16,16 +16,19 @@ varying flat vec3 v_code;
 varying float v_high;
 varying vec3 v_at;
 varying vec3 v_n;
+varying float v_middle;
 
 void vertex() {
 	v_code = COLOR.rgb;
 	v_high = stands + VERTEX.y * (1.0 - even);
 	v_at = VERTEX;
 	v_n = NORMAL;
+	v_middle = 1.0;
 	if (swell > 0.0) {
 		// Most in its middle, nothing at its floor and at its two ends, which are frames.
 		float along = clamp((VERTEX.z - swells.z) / swells.w, -1.0, 1.0);
 		float most = (1.0 - along * along) * smoothstep(-0.9, 0.3, (VERTEX.y - swells.y) / max(swells.y, 0.1));
+		v_middle = most;
 		float throb = 1.0 + 0.35 * swell * sin(TIME * (6.0 + 22.0 * swell) + VERTEX.z * 2.3 + VERTEX.y * 1.7);
 		VERTEX.xy += normalize(vec2(VERTEX.x, max(VERTEX.y - swells.y, 0.0) + 0.001)) * (swell * swells.x * most * throb);
 	}
@@ -36,7 +39,7 @@ void vertex() {
 }
 
 void fragment() {
-	Coat c = paint(v_code, v_high, v_at, v_n, UV, clamp(dot(NORMAL, VIEW), 0.0, 1.0));
+	Coat c = paint(v_code, v_high, v_at, v_n, UV, clamp(dot(NORMAL, VIEW), 0.0, 1.0), v_middle);
 	ALBEDO = c.albedo;
 	METALLIC = c.metal;
 	ROUGHNESS = c.rough;

@@ -182,12 +182,13 @@ func _hang_in() -> void:
 		_hang(&"swing_flap", Vector3(s * 1.42, 0.16, 4.24))
 		_hang(&"swing_chain", Vector3(s * 0.5, -0.3, 4.7))
 	_lantern = SpotLight3D.new()
-	# Deep in the box, looking out of the door: down the ramp and over the street behind it.
-	_lantern.transform = Transform3D(Basis(Vector3.UP, PI) * Basis(Vector3.RIGHT, -0.22), Vector3(0, 0.5, -1.7))
-	_lantern.spot_range = 11.0
-	_lantern.spot_angle = 38.0
-	_lantern.spot_angle_attenuation = 0.8
-	_lantern.spot_attenuation = 0.9
+	# In the box, looking out of the door: down the ramp and over the street behind it. It throws no
+	# shadow, so it hangs where little of it goes through the floor.
+	_lantern.transform = Transform3D(Basis(Vector3.UP, PI) * Basis(Vector3.RIGHT, -0.36), Vector3(0, 1.7, 0.4))
+	_lantern.spot_range = 13.0
+	_lantern.spot_angle = 36.0
+	_lantern.spot_angle_attenuation = 0.7
+	_lantern.spot_attenuation = 0.8
 	_lantern.light_color = Color(0.435, 0.953, 1.0)
 	_lantern.light_specular = 0.3
 	_lantern.shadow_enabled = false
@@ -807,7 +808,7 @@ func _pose(dt: float) -> void:
 		# It breathes, always.
 		var box := h.get_child(0) as GeometryInstance3D
 		box.set_instance_shader_parameter(&"swell", maxf(swell, 0.07 + 0.05 * sin(Engine.get_physics_frames() * 0.03)))
-		box.set_instance_shader_parameter(&"heat", smoothstep(0.35, 1.0, swell) * 0.75)
+		box.set_instance_shader_parameter(&"heat", smoothstep(0.25, 1.0, swell))
 		if has(&"door"):
 			part(&"door").goal = h.goal * Transform3D(Basis(Vector3.RIGHT, RAMP * _fall(door)), part(&"door").rest.origin)
 	for id: StringName in [&"jack_l", &"jack_r"]:
@@ -824,7 +825,7 @@ func _pose(dt: float) -> void:
 		_eye_yaw = lerp_angle(_eye_yaw, clampf(bearing(to), -2.6, 2.6) if can_act() else sin(t * 2.3) * 0.5, 1.0 - exp(-8.0 * dt))
 		e.goal = core.goal * Transform3D(Basis(Vector3.UP, _eye_yaw), e.rest.origin)
 	if has(&"hive"):
-		var shines := maxf(clampf(door * 1.3 - 0.1, 0.0, 1.0), 1.0 if not has(&"door") else swell * 0.5) * glow
+		var shines := (clampf(door * 1.3 - 0.1, 0.0, 1.0) if has(&"door") else 1.0) * glow
 		_lantern.visible = shines > 0.02
 		_lantern.light_energy = shines * 6.0
 	if _hum:
