@@ -21,13 +21,16 @@ const FIGHTS := {
 		"title": "Clear the street",
 		"waves": [
 			[[&"paver", "ground"]],
-			[[&"hive_truck", "ground"]],
+			[[&"hornet", "air"]],
+			[[&"hive_truck", "ground"], [&"kites", "air"]],
 		],
 	},
 	&"fight2": {
 		"title": "They brought more",
 		"waves": [
-			[[&"paver", "ground"], [&"hive_truck", "ground"]],
+			[[&"balloonist", "air"], [&"paver", "ground"]],
+			[[&"magpie", "air"], [&"hornet", "air"]],
+			[[&"hive_truck", "ground"], [&"kites", "air"], [&"hornet", "air"]],
 		],
 	},
 }
