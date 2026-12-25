@@ -5,11 +5,13 @@ extends Node
 ## little wider than the piece, so a throw that looks good is good.
 
 const LAST := 2.5                  ## seconds; after that it is only something that rolls about
+const BLAST_WIDE := 5.0            ## metres a hot piece reaches when it bursts (its meta `rip_blast`)
 
 var body: RigidBody3D
 var by: Node3D
 var kind: StringName = &"torn"
-var fat := 0.35                    ## metres round its middle that count as the piece
+var fat := 0.35                    ## metres round its middle that count as the piece, for a robot or a car
+var slim := 0.2                    ## and for the ground and the walls: it flies where he aimed
 var least := 45.0                  ## points at the least
 var most := 260.0
 var t := 0.0
@@ -23,6 +25,8 @@ static func start(b: RigidBody3D, who: Node3D, way: StringName) -> PieceFlight:
 	f.by = who
 	f.kind = way
 	f.fat = clampf(GadgetKit.radius(b) * 0.45, 0.25, 0.7)
+	var h := GadgetKit.half(b)
+	f.slim = clampf(minf(h.x, minf(h.y, h.z)) * 0.8, 0.08, f.fat)
 	b.add_child(f)
 	return f
 
@@ -40,13 +44,21 @@ func _physics_process(dt: float) -> void:
 
 
 func _ahead(from: Vector3, way: Vector3) -> Dictionary:
+	var a := _cast(fat, Layers.ROBOTS | Layers.LOOSE, from, way)
+	var b := _cast(slim, Layers.WORLD, from, way)
+	if a.is_empty() or (not b.is_empty() and b.far < a.far):
+		return b
+	return a
+
+
+func _cast(wide: float, mask: int, from: Vector3, way: Vector3) -> Dictionary:
 	var ball := SphereShape3D.new()
-	ball.radius = fat
+	ball.radius = wide
 	var q := PhysicsShapeQueryParameters3D.new()
 	q.shape = ball
 	q.transform = Transform3D(Basis.IDENTITY, from)
 	q.motion = way
-	q.collision_mask = Layers.WORLD | Layers.ROBOTS | Layers.LOOSE
+	q.collision_mask = mask
 	q.exclude = [body.get_rid(), (by as CollisionObject3D).get_rid()]
 	var space := body.get_world_3d().direct_space_state
 	var part := space.cast_motion(q)
@@ -59,7 +71,7 @@ func _ahead(from: Vector3, way: Vector3) -> Dictionary:
 	if rest.is_empty():
 		return {}
 	var on := instance_from_id(rest.collider_id) as Node3D
-	return {on = on, at = rest.point, normal = rest.normal, shape = rest.shape} if on else {}
+	return {on = on, at = rest.point, normal = rest.normal, shape = rest.shape, far = part[1]} if on else {}
 
 
 func _land(hit: Dictionary, v: Vector3) -> void:
@@ -81,7 +93,20 @@ func _land(hit: Dictionary, v: Vector3) -> void:
 	Fx.thud(hit.at, body.mass, speed, on)
 	Fx.hit(hit.at, hit.normal, 1.6, on)
 	struck.emit(on, h)
+	var hot: float = body.get_meta(&"rip_blast", 0.0)
+	if hot > 0.0:
+		_burst(hit.at + hit.normal * 0.3, hot)
 	_done()
+
+
+## A robot's heart does not survive the throw, and neither does what is near.
+func _burst(at: Vector3, points: float) -> void:
+	body.collision_layer = 0
+	body.collision_mask = 0
+	body.hide()
+	Game.slowmo(0.35, 0.08)
+	Wreck.blast(at, body.get_meta(&"rip_wide", BLAST_WIDE), points, points * 40.0, by)
+	body.queue_free()
 
 
 func _done() -> void:
