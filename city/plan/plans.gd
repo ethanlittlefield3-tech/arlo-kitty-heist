@@ -14,6 +14,7 @@ static func all() -> Array[CityPlan]:
 			CityRail.make(),
 			_at(CityCrane.make(), CityLayout.CRANE, 0.0),
 			_at(CityWater.make(), CityLayout.WATER_TOWER, 0.0),
+			CityStreet.make(),
 		]
 	return _all
 

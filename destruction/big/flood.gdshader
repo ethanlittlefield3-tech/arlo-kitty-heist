@@ -26,7 +26,7 @@ float way(float s) {
 
 float high(float u, float r, vec2 at) {
 	float live = 1.0 - smoothstep(0.55, 1.25, age);
-	float edge = smoothstep(1.0, 0.93, u);                         // a steep face in front
+	float edge = smoothstep(1.0, 0.955, u);                        // a steep face in front
 	float hump = edge * (0.25 + 1.5 * smoothstep(0.55, 0.95, u));
 	float chop = noise(at * 0.9 - TIME * 1.5) * 0.5 + noise(at * 2.3 + TIME * 2.0) * 0.22;
 	float h = hump * (1.5 - 0.9 * front) + chop * edge * 0.7;
@@ -45,7 +45,7 @@ void vertex() {
 	VERTEX = vec3(at.x, h, at.y);
 	float slope = (h2 - h) / max(0.03 * r * front, 0.05);
 	NORMAL = normalize(vec3(-d.x * slope, 1.0, -d.y * slope));
-	crest = smoothstep(0.80, 0.98, u);
+	crest = smoothstep(0.82, 0.94, u);
 	along = u;
 	spot = VERTEX;
 }
@@ -58,5 +58,5 @@ void fragment() {
 	ALBEDO = mix(vec3(0.035, 0.075, 0.08), vec3(0.78, 0.84, 0.84), foam);
 	ROUGHNESS = mix(0.05, 0.75, foam);
 	SPECULAR = 0.6;
-	ALPHA = mix(film * 0.42, smoothstep(1.0, 0.97, along) * mix(0.72, 0.95, foam), live);
+	ALPHA = mix(film * 0.42, smoothstep(1.0, 0.992, along) * mix(0.72, 0.95, foam), live);
 }

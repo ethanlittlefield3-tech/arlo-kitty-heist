@@ -67,11 +67,36 @@ func petals(on: RobotPart) -> Array[Node3D]:
 			b.size = Vector3(1.9, 2.2, 0.16)
 			b.material = _plain(false)
 			hinge.mesh = b
-			hinge.mesh = b
 		hinge.position = Vector3(0, 0.3, 1.35)
 		turn.add_child(hinge)
 		out.append(hinge)
 	return out
+
+
+## Loose bits by part: [mesh, where it hangs, turned by]. Each hangs down from its own origin.
+const HANGS := {
+	&"deck": [
+		[&"swing_lamp", Vector3(-3.4, -1.1, -5.9), 0.0], [&"swing_lamp", Vector3(3.4, -1.1, -5.9), 0.6],
+		[&"swing_lamp", Vector3(-3.4, -1.1, 5.9), 0.3], [&"swing_lamp", Vector3(3.4, -1.1, 5.9), 0.9],
+		[&"swing_chain", Vector3(0.0, -1.4, 5.4), 0.4], [&"swing_chain", Vector3(-1.9, -1.35, -3.6), 1.1],
+		[&"swing_hose", Vector3(2.6, -1.4, 1.2), 0.0], [&"swing_hose", Vector3(-2.6, -1.4, -0.6), 0.2],
+		[&"swing_hose", Vector3(-0.2, -1.4, 3.0), 1.4],
+	],
+}
+
+
+## Lamps, chains and hoses under a part. They only hang there: motion/ may swing them.
+func hang(on: RobotPart, id: StringName) -> void:
+	for h: Array in HANGS.get(id, []):
+		if not _meshes.has(h[0]):
+			continue
+		var m := MeshInstance3D.new()
+		m.name = h[0]
+		m.mesh = _meshes[h[0]]
+		m.position = h[1]
+		m.rotation.y = h[2]
+		m.visibility_range_end = 110.0
+		on.add_child(m, true)
 
 
 static func _plain(lit: bool) -> Material:

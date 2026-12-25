@@ -44,7 +44,7 @@ func _ready() -> void:
 		add_child(scenes)
 	if Fx.has_method(&"warm_up"):
 		await Fx.call(&"warm_up")
-	await _frames(1)
+	await Quality.settle()               # picks how rich the picture is, only the first time
 	Menu.connect(&"start", _on_start)
 	Menu.connect(&"resume", _on_resume)
 	Menu.connect(&"restart", func() -> void: _again(mode))
@@ -88,11 +88,31 @@ func _build_city() -> void:
 		Game.arena.add_child((load(CITY) as PackedScene).instantiate())
 		if is_instance_valid(Game.city) and Game.city.has_method(&"spawn_point"):
 			_start = Game.city.call(&"spawn_point", &"start")
+		if get_tree().get_nodes_in_group(&"field").is_empty():
+			_plain_field()
 	else:
 		var yard: Node3D = (load("res://core/standins/yard.gd") as GDScript).new()
 		yard.set(&"with_exo", false)
 		Game.arena.add_child(yard)
 		Game.arena = $Play
+
+## Four walls and a lid nobody sees, until the city brings its force field (group "field").
+func _plain_field() -> void:
+	var b := StaticBody3D.new()
+	b.collision_layer = Layers.FIELD
+	b.collision_mask = 0
+	b.set_meta(&"surface", &"field")
+	b.set_meta(&"no_hook", true)
+	b.add_to_group(&"field")
+	for w: Array in [[Vector3(118.5, 48, 0), Vector3(1, 96, 238)], [Vector3(-118.5, 48, 0), Vector3(1, 96, 238)],
+			[Vector3(0, 48, 118.5), Vector3(238, 96, 1)], [Vector3(0, 48, -118.5), Vector3(238, 96, 1)], [Vector3(0, 96.5, 0), Vector3(238, 1, 238)]]:
+		var c := CollisionShape3D.new()
+		var box := BoxShape3D.new()
+		box.size = w[1]
+		c.shape = box
+		c.position = w[0]
+		b.add_child(c)
+	Game.arena.add_child(b)
 
 # ---------------------------------------------------------------- title
 
@@ -112,7 +132,7 @@ func _title() -> void:
 		_title_cam.make_current()
 	Menu.call(&"title")
 	if Menu.get_child_count() == 0:      # the menu is not merged yet
-		_on_start(&"free")
+		_on_start(&"story")
 
 func _process(dt: float) -> void:
 	if is_instance_valid(_title_cam):
@@ -251,7 +271,9 @@ func _notification(what: int) -> void:
 		_pause()
 
 func _pause() -> void:
-	if Menu.get_child_count() == 0:
+	if Menu.get_child_count() == 0:      # no menu yet: Esc lets go of the mouse, Esc again leaves
+		if Input.mouse_mode == Input.MOUSE_MODE_VISIBLE and Input.is_action_pressed(&"menu"):
+			get_tree().quit()
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 		return
 	get_tree().paused = true

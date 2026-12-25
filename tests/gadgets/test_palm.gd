@@ -108,11 +108,11 @@ func _rockets() -> void:
 
 func _wall_and_drone() -> void:
 	await set_up()
-	var w := wall(Vector3(0, 0, -9))
+	var w := wall(Vector3(0, 0, -6))
 	for i: int in w.hp:
 		w.hp[i] = 60.0
 	await ticks(10)
-	look(Vector3(0, 3, -9))
+	look(Vector3(0, 3, -6))
 	Input.action_press(&"palm")
 	await ticks(120)
 	check(belt.palm.held.size() >= 1, "With nothing loose in sight it pulls a piece out of the wall you look at (%d)" % belt.palm.held.size())
@@ -151,14 +151,25 @@ func _limits() -> void:
 	await ticks(90)
 	check(belt.palm.held.size() == MagnetPalm.MOST, "It holds six pieces at most (%d)" % belt.palm.held.size())
 	check(belt.palm.weight() <= MagnetPalm.LOAD, "And not more than it can carry (%.0f kg)" % belt.palm.weight())
-	exo.busy_l = &"plate"
+	Input.action_press(&"pile")
+	await ticks(2)
+	Input.action_release(&"pile")
+	check(belt.hand_full() and belt.palm.held.size() == MagnetPalm.MOST - 1, "The pile button throws one of them, the rest stay (%d)" % belt.palm.held.size())
+	exo.input_on = false
 	await ticks(3)
-	check(belt.palm.held.is_empty() and not belt.palm.on, "With the plate up it drops everything")
-	exo.busy_l = &""
+	check(belt.palm.held.is_empty() and not belt.palm.on, "When the exo is down it drops everything")
+	exo.input_on = true
 	Input.action_release(&"palm")
 	await ticks(60)
 	var free_ := true
 	for b in list:
 		free_ = free_ and not b.get_collision_exceptions().has(exo)
 	check(free_, "What was dropped is solid again")
+	var arm := box(Vector3(0, 1.5, -3), Vector3(0.5, 0.5, 2.2), 600.0)
+	belt.palm.take(arm)
+	await ticks(40)
+	check(belt.palm.has(arm), "Something put into the hand from outside stays there, button or not")
+	look(Vector3(0, 3, -40))
+	await tap(&"pile")
+	check(not belt.palm.has(arm) and arm.linear_velocity.length() > 30.0, "Until the pile button throws it (%.0f m/s)" % arm.linear_velocity.length())
 	await done()
