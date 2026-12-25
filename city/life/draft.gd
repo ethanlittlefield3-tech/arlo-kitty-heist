@@ -203,6 +203,7 @@ static func vent(r: float) -> StringName:
 	m.mat(&"concrete", CityKit.PALE).lathe(PackedVector2Array([Vector2(o, 0.0), Vector2(o, 0.27), Vector2(o - 0.07, 0.34), Vector2(r + 0.06, 0.34), Vector2(r, 0.28), Vector2(r, 0.02)]), 32)
 	m.mat(&"metal", CityKit.SAFETY).lathe(PackedVector2Array([Vector2(r + 0.30, 0.345), Vector2(r + 0.14, 0.345)]), 32)
 	m.mat(&"plaster", Color(1.0, 0.30, 0.05), 0.75).lathe(PackedVector2Array([Vector2(r, 0.02), Vector2(0.0, 0.02)]), 24)
+	m.lamps.append([Vector3(0, 0.36, 0), Vector3(r * 1.7, 0.1, r * 1.7), Color(1.0, 0.30, 0.05), 2, 1.4])
 	m.mat(&"metal", CityKit.DARK)
 	var n := int(r / 0.24)
 	for i in range(-n, n + 1):
@@ -222,6 +223,35 @@ static func vent(r: float) -> StringName:
 		if i % 2 == 0:
 			m.solid(Vector3(0, 0.17, 0), Vector3(o * 1.95, 0.34, o * 0.72), turn)
 	return CityKit.put(m.piece(id, &"steel", 2600.0, 230.0, Vector3i(4, 1, 4)))
+
+
+## Light round the walls of a shaft, one for each storey: who is carried up flies past them.
+static func ring(w: float, tint := Color(1.0, 0.62, 0.28)) -> StringName:
+	var id := StringName("cv_ring_%d" % roundi(w * 10))
+	if CityKit.has(id):
+		return id
+	var m := CityMesher.new()
+	var h := w * 0.5
+	for i in 4:
+		m.push(Transform3D(Basis(Vector3.UP, PI / 2 * i), Vector3.ZERO))
+		m.mat(&"metal", CityKit.DARK).box(Vector3(0, 0, -h + 0.05), Vector3(w, 0.26, 0.10), 0.0)
+		m.mat(&"plaster", tint, 2.6).box(Vector3(0, 0, -h + 0.11), Vector3(w - 0.3, 0.09, 0.04), 0.0)
+		m.pop()
+	return CityKit.put(m.piece(id, &"steel", 60.0, 12.0, Vector3i(2, 1, 2), 120.0), &"none")
+
+
+## Over the way into a shaft: an arrow up, and where it goes.
+static func sign_() -> StringName:
+	if CityKit.has(&"cv_sign"):
+		return &"cv_sign"
+	var m := CityMesher.new()
+	m.mat(&"metal", CityKit.DARK).block(Vector3(0, 0, 0.07), Vector3(2.9, 0.78, 0.14), 0.03)
+	m.mat(&"plaster", Color(1.0, 0.45, 0.10), 3.0)
+	for s: float in [-1.0, 1.0]:
+		m.bar(Vector3(-0.98, 0.26, 0.15), Vector3(-0.98 + s * 0.26, -0.02, 0.15), 0.11, 0.03)
+	m.box(Vector3(-0.98, -0.06, 0.15), Vector3(0.11, 0.52, 0.03), 0.0)
+	CityWords.write(m, "ROOF", Vector3(0.36, 0, 0.15), 0.46, 0.18)
+	return CityKit.put(m.piece(&"cv_sign", &"steel", 40.0, 12.0, Vector3i(2, 1, 1), 90.0), &"none")
 
 
 ## Puts a vent into a plan, on what carries it, with the air over it. `high` counts from the vent.
