@@ -35,8 +35,6 @@ var _mass := ExoSpring.new(2.3, 0.46)    ## and stay behind when the suit speeds
 var _swing := 0.0                        ## how much of the run is in the arms
 var _was_v := Vector3.ZERO
 var _clock := 0.0
-var _kick := 0.0                         ## seconds left of a hand pushing off a wall
-var _kick_side := 1.0
 var _wake := 9.0                         ## seconds since it was switched on
 var _carry_r := ArmPose.new()
 var _carry_l := ArmPose.new()
@@ -157,7 +155,7 @@ func _feel(dt: float) -> void:
 	# A change of speed leaves the arms behind. A knock far beyond what legs can do counts less.
 	var dv := (look.inverse() * (v - _was_v)).limit_length(16.0)
 	_was_v = v
-	_mass.v -= dv * Vector3(0.11, 0.13, 0.10)
+	_mass.v -= dv * Vector3(0.20, 0.24, 0.20)
 	_mass.step(dt)
 	_mass.x = _mass.x.limit_length(0.17)
 	var turning := exo.eye.turn_rate
@@ -204,8 +202,8 @@ func _carry(dt: float) -> void:
 		var c := cos(ph)
 		var w := _swing
 		var lift := absf(c)
-		a.shift(Vector3(-0.030 * s, -0.022 + 0.040 * lift - 0.020 * s, 0.085 * s + 0.03) * w, Vector3(-0.10 * s, 0.06 * s, 0.05 * c) * w)
-		b.shift(Vector3(0.030 * s, -0.022 + 0.040 * lift + 0.020 * s, -0.085 * s + 0.03) * w, Vector3(0.10 * s, -0.06 * s, -0.05 * c) * w)
+		a.shift(Vector3(0.036 * s, -0.030 + 0.045 * lift - 0.034 * s, 0.135 * s + 0.03) * w, Vector3(-0.13 * s, -0.07 * s, 0.06 * c) * w)
+		b.shift(Vector3(-0.042 * s, -0.030 + 0.045 * lift + 0.040 * s, -0.150 * s + 0.03) * w, Vector3(0.17 * s, 0.10 * s, -0.08 * c) * w)
 		a.grip = lerpf(a.grip, 0.85, w)
 		b.grip = lerpf(b.grip, 0.75, w)
 	if skid:
@@ -246,7 +244,6 @@ func to_view(at: Transform3D) -> Transform3D:
 
 
 func _on_the_world(dt: float) -> void:
-	_kick -= dt
 	if exo.mantling:
 		_grab = minf(1.0, _grab + dt * 16.0)
 		_climb()
@@ -271,7 +268,11 @@ func _climb() -> void:
 			continue
 		var at := edge + side * 0.36 * arm.side + Vector3.UP * 0.055
 		var b := Basis.looking_at((f - side * 0.25 * arm.side).normalized(), Vector3.UP)
-		arm.held = to_view(Transform3D(b, at))
+		var seen := to_view(Transform3D(b, at))
+		# The edge soon lies under the chin: the hands are drawn just inside the picture instead.
+		seen.origin.z = minf(seen.origin.z, -0.52)
+		seen.origin.y = maxf(seen.origin.y, seen.origin.z * -0.0 - 0.62 * absf(seen.origin.z) + 0.04)
+		arm.held = seen
 		arm.held_w = _grab * (1.0 - let)
 		arm.want.grip = 0.30
 		arm.want.thumb = 0.0
@@ -310,34 +311,33 @@ func _slide() -> void:
 
 # --- knocks -------------------------------------------------------------------
 
+func _both(by: Vector3, way := Vector3.ZERO, wrist := Vector3.ZERO) -> void:
+	r.knock(by, way, wrist)
+	l.knock(by * 1.12, way * 1.12, wrist)
+
+
 func _on_jump(kind: StringName) -> void:
 	quiet = 0.0
 	match kind:
 		&"jump":
-			r.knock(Vector3(0.05, -0.75, 0.10), Vector3(-1.6, 0.0, 0.0))
-			l.knock(Vector3(0.05, -0.75, 0.10), Vector3(-1.6, 0.0, 0.0))
+			_both(Vector3(0.015, -0.055, 0.01), Vector3(-0.10, 0.0, 0.0))
 		&"double":
 			# Thrusters under the hands: both arms are driven down and out, then come up.
-			r.knock(Vector3(0.85, -1.55, 0.55), Vector3(-3.6, -1.6, 0.0))
-			l.knock(Vector3(0.95, -1.65, 0.55), Vector3(-3.8, -2.0, 0.0), Vector3(4.0, 0.0, 0.0))
+			_both(Vector3(0.11, -0.17, 0.05), Vector3(-0.30, -0.20, -0.10), Vector3(0.55, 0.0, 0.0))
 		&"wall":
 			var n: Vector3 = exo.wall.get("normal", Vector3.ZERO)
 			var s := n.dot(Basis(Vector3.UP, exo.eye.yaw).x)
-			_kick = 0.16
-			_kick_side = signf(-s) if absf(s) > 0.3 else 0.0
 			for arm: ExoArm in [r, l]:
-				var near := 1.0 if _kick_side == 0.0 or arm.side == _kick_side else 0.25
-				arm.knock(Vector3(2.4 * near if _kick_side != 0.0 else 0.4, -0.5, -1.6 * near), Vector3(1.2 * near, -3.0 * near, 0.0), Vector3(6.0 * near, 0.0, 0.0))
+				var near := 1.0 if absf(s) < 0.3 or signf(-s) == arm.side else 0.25
+				arm.knock(Vector3(0.17 if absf(s) >= 0.3 else 0.03, -0.03, -0.13) * near, Vector3(0.10, -0.32, 0.0) * near, Vector3(0.7, 0.0, 0.0) * near)
 		&"leap", &"pile":
-			r.knock(Vector3(0.3, -1.1, 0.4), Vector3(-2.0, 0.0, 0.0))
-			l.knock(Vector3(0.3, -1.1, 0.4), Vector3(-2.0, 0.0, 0.0))
+			_both(Vector3(0.03, -0.12, 0.03), Vector3(-0.20, -0.05, 0.0))
 
 
 func _on_land(fall: float) -> void:
 	quiet = 0.0
-	var k := clampf(fall / 16.0, 0.10, 1.9)
-	r.knock(Vector3(0.10, -1.7, -0.25) * k, Vector3(-3.4, 0.5, 0.0) * k, Vector3(-3.0, 0.0, 0.0) * k)
-	l.knock(Vector3(0.16, -1.9, -0.25) * k, Vector3(-3.8, 0.6, 0.0) * k, Vector3(-5.0, 0.0, 0.0) * k)
+	var k := clampf(fall / 15.0, 0.08, 1.9)
+	_both(Vector3(0.02, -0.12, -0.03) * k, Vector3(-0.21, 0.05, 0.0) * k, Vector3(-0.28, 0.0, 0.0) * k)
 
 
 func _on_step(foot: int, _speed: float, _at: Vector3) -> void:
@@ -345,23 +345,23 @@ func _on_step(foot: int, _speed: float, _at: Vector3) -> void:
 	var k := clampf(pace, 0.3, 1.0)
 	var here := r if foot == 1 else l
 	var there := l if foot == 1 else r
-	here.knock(Vector3(0.0, -0.30, 0.0) * k, Vector3(-0.9, 0.0, 0.0) * k, Vector3(-1.6, 0.0, 0.0) * k)
-	there.knock(Vector3(0.0, -0.15, 0.0) * k, Vector3(-0.4, 0.0, 0.0) * k)
+	here.knock(Vector3(0.0, -0.020, 0.004) * k, Vector3(-0.040, 0.0, 0.012) * k, Vector3(-0.10, 0.0, 0.0) * k)
+	there.knock(Vector3(0.0, -0.010, 0.0) * k, Vector3(-0.018, 0.0, 0.0) * k)
 
 
 func _on_thrust(dir: Vector3, _n: int) -> void:
 	quiet = 0.0
 	var way := exo.eye.basis_now().inverse() * dir
-	r.knock(Vector3(-way.x * 1.2, -way.y * 1.0, -way.z * 1.5), Vector3(way.y * -1.5 + way.z * 1.4, 0.0, 0.0))
-	l.knock(Vector3(way.x * 1.2, -way.y * 1.0, -way.z * 1.6), Vector3(way.y * -1.5 + way.z * 1.4, 0.0, 0.0))
+	r.knock(Vector3(-way.x * 0.08, -way.y * 0.08, -way.z * 0.07), Vector3(way.y * -0.12 + way.z * 0.12, 0.0, way.x * -0.10))
+	l.knock(Vector3(way.x * 0.08, -way.y * 0.08, -way.z * 0.09), Vector3(way.y * -0.12 + way.z * 0.12, 0.0, way.x * 0.10))
 
 
 func _on_hurt(h: Hit) -> void:
 	quiet = 0.0
 	var k := clampf(h.amount / 30.0, 0.25, 1.6)
 	var way := exo.eye.basis_now().inverse() * (h.dir if h.dir != Vector3.ZERO else Vector3.DOWN)
-	r.knock(Vector3(way.x, way.y - 0.4, way.z) * 1.7 * k, Vector3(randf_range(-3.0, 3.0), randf_range(-3.0, 3.0), randf_range(-4.0, 4.0)) * k)
-	l.knock(Vector3(-way.x, way.y - 0.4, way.z) * 1.7 * k, Vector3(randf_range(-3.0, 3.0), randf_range(-3.0, 3.0), randf_range(-4.0, 4.0)) * k)
+	r.knock(Vector3(way.x, way.y - 0.3, way.z) * 0.10 * k, Vector3(randf_range(-0.2, 0.2), randf_range(-0.2, 0.2), randf_range(-0.3, 0.3)) * k)
+	l.knock(Vector3(-way.x, way.y - 0.3, way.z) * 0.10 * k, Vector3(randf_range(-0.2, 0.2), randf_range(-0.2, 0.2), randf_range(-0.3, 0.3)) * k)
 
 
 # --- off and on ---------------------------------------------------------------

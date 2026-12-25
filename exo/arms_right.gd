@@ -95,16 +95,16 @@ func think(dt: float) -> void:
 			var c := pile.level
 			if c > 0.0:
 				# Coiled: the elbow goes back and up, the pile comes in front of the eye.
-				w.shift(Vector3(-0.025, 0.055, 0.14) * smoothstep(0.0, 0.8, c), Vector3(-0.02, 0.05, -0.16) * smoothstep(0.0, 0.8, c))
+				w.shift(Vector3(-0.045, 0.062, -0.015) * smoothstep(0.0, 0.8, c), Vector3(-0.03, 0.10, -0.20) * smoothstep(0.0, 0.8, c))
 				arm.shiver = 0.0004 + 0.0042 * c * c
 				var o := a.l
 				if exo.busy_l == &"" and exo.left_pose == &"":
 					# The other hand reaches for the target, like a boxer's.
-					o.want.mix(ArmPose.make(Vector3(0.26, -0.215, -0.84), Vector3(0.20, 0.13, 0.32), Vector3(0.42, 0.0, 0.0), 0.12, 0.75, 0.1), smoothstep(0.0, 0.5, c))
+					o.want.mix(ArmPose.make(Vector3(0.36, -0.30, -0.92), Vector3(0.05, 0.16, 0.45), Vector3(0.50, 0.0, 0.0), 0.10, 0.85, 0.05), smoothstep(0.0, 0.5, c))
 					o.shiver = 0.0012 * c
 		PileDriver.State.LUNGE:
 			a.quiet = 0.0
-			w.shift(Vector3(-0.045, 0.10, 0.30), Vector3(0.0, 0.14, -0.18))
+			w.shift(Vector3(-0.075, 0.085, 0.06), Vector3(-0.02, 0.17, -0.26))
 			w.grip = 1.0
 			w.thumb = 1.0
 			arm.hz = 10.0
@@ -112,7 +112,7 @@ func think(dt: float) -> void:
 			a.l.want.shift(Vector3(0.10, 0.04, 0.16), Vector3(-0.10, -0.2, 0.0))
 		PileDriver.State.SLAM:
 			a.quiet = 0.0
-			w.shift(Vector3(-0.05, 0.24, 0.26), Vector3(0.30, 0.12, -0.22))
+			w.shift(Vector3(-0.08, 0.17, 0.08), Vector3(0.16, 0.15, -0.26))
 			w.grip = 1.0
 			w.thumb = 1.0
 			arm.hz = 7.0
@@ -177,7 +177,7 @@ func _on_stage(stage: int) -> void:
 	# A click: the hammer drops into its next notch and the arm feels it.
 	_ram.x.x = maxf(_ram.x.x, 0.05 * (stage - 1))
 	_ram.v.x = 2.2
-	arm.knock(Vector3(0.05, 0.10, 0.42) * (0.7 + 0.25 * stage), Vector3(0.5, -0.3, 0.9), Vector3(0.0, 0.0, 0.0))
+	arm.knock(Vector3(0.004, 0.012, 0.030) * (0.7 + 0.3 * stage), Vector3(0.045, -0.02, 0.06))
 	_needle.v.x += 6.0
 
 
@@ -189,9 +189,9 @@ func _on_fired(level: float) -> void:
 func fire(far: float, hard: float) -> void:
 	_hard = hard
 	_hit = false
-	var most := lerpf(0.95, 1.9, clampf(hard * 1.6, 0.0, 1.0))
+	var most := lerpf(2.2, 2.6, clampf(hard * 1.6, 0.0, 1.0))
 	if far < 0.0:
-		far = most * 0.8
+		far = lerpf(0.75, 1.3, hard)
 		var there := exo.aim(5.0)
 		if not there.is_empty():
 			# From the tip of the arm that is thrown forward to what stands there.
@@ -207,15 +207,15 @@ func fire(far: float, hard: float) -> void:
 func _on_hit(_h: Hit) -> void:
 	_hit = true
 	var k := 0.35 + _hard
-	arm.knock(Vector3(0.18, 0.55, 1.35) * k, Vector3(2.8, -1.1, 1.8) * k, Vector3(-3.0, 0.0, 0.0) * k)
+	arm.knock(Vector3(0.012, 0.050, 0.11) * k, Vector3(0.17, -0.07, 0.10) * k, Vector3(-0.2, 0.0, 0.0) * k)
 	if _hard > 0.05 and exo.busy_l == &"":
-		a.l.knock(Vector3(0.3, -0.2, 0.7) * k, Vector3(0.8, -1.2, 0.0) * k)
+		a.l.knock(Vector3(0.03, -0.02, 0.05) * k, Vector3(0.06, -0.10, 0.0) * k)
 
 
 func _on_slam(level: float) -> void:
 	fire(1.1, 0.7 + 0.3 * level)
-	arm.knock(Vector3(0.2, -1.2, 1.0), Vector3(2.0, 0.0, 1.0))
-	a.l.knock(Vector3(0.6, -1.4, 0.3), Vector3(-2.0, -1.0, 0.0))
+	arm.knock(Vector3(0.02, -0.08, 0.06), Vector3(0.12, 0.0, 0.08))
+	a.l.knock(Vector3(0.08, -0.14, 0.03), Vector3(-0.22, -0.10, 0.0))
 
 
 ## The moving parts of the pile, after the arm has moved.
@@ -243,8 +243,9 @@ func show(dt: float) -> void:
 	var load_in := clampf(1.0 - (_empty + 0.10) / 0.10, 0.0, 1.0) if _empty > -0.10 else 1.0
 	spike.position = Vector3(0, ABOVE, -first + clampf(back, 0.0, 0.2) * 0.55 + (1.0 - load_in) * 0.22)
 	if inner.visible:
-		var rest := _out - STROKE
-		inner.transform = Transform3D(Basis.from_scale(Vector3(0.78, 0.78, 1.0 + maxf(0.0, rest - 0.55) * 1.4)), Vector3(0, ABOVE, -STROKE - rest))
+		# Its foot stays in the first length, its tip is where the blow lands.
+		var long := maxf((_out - 0.435) / TIP, 0.3)
+		inner.transform = Transform3D(Basis.from_scale(Vector3(0.78, 0.78, long)), Vector3(0, ABOVE, -TIP - _out + TIP * long))
 	_needle.goal.x = c + (0.12 * sin(a._clock * 47.0) * c * c)
 	_needle.step(dt)
 	needle.transform = Transform3D(ExoParts.place(&"dial_needle").basis * Basis(Vector3.UP, 2.1 - 4.2 * clampf(_needle.x.x, -0.08, 1.12)), ExoParts.place(&"dial_needle").origin)
@@ -257,8 +258,8 @@ func show(dt: float) -> void:
 		var flick := 1.0
 		if stage == 3:
 			flick = 0.72 + 0.28 * sin(a._clock * 38.0)
-		gauges[i].emission_energy_multiplier = 0.10 + 5.5 * float(_lit[i]) * flick
-		gauges[i].emission = Color(1.0, 0.46, 0.14).lerp(Color(1.0, 0.86, 0.62), 0.7 if stage == 3 else 0.0)
+		gauges[i].emission_energy_multiplier = 0.08 + 2.1 * float(_lit[i]) * flick
+		gauges[i].emission = ExoParts.GLOW.lerp(Color(1.0, 0.72, 0.36), 0.6 if stage == 3 else 0.0)
 
 
 ## The tip of the pile, in the arms' space.

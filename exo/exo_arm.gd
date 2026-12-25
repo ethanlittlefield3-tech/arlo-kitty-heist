@@ -89,11 +89,13 @@ func jump() -> void:
 	_place()
 
 
-## A knock: metres a second and radians a second, for this arm outward (+X) like the poses.
+## A knock throws the arm this far (metres, radians), and the springs bring it back. Outward is +X,
+## like in the poses. However stiff the arm is just then, it goes as far as it says here.
 func knock(by: Vector3, way := Vector3.ZERO, wrist := Vector3.ZERO) -> void:
-	at.v += _mirror(by)
-	turn.v += _mirror_turn(way)
-	bend.v += _mirror_turn(wrist)
+	var k := TAU * hz * 2.1
+	at.v += _mirror(by) * k
+	turn.v += _mirror_turn(way) * k * 0.94
+	bend.v += _mirror_turn(wrist) * TAU * bend.hz * 1.9
 
 
 func _mirror(p: Vector3) -> Vector3:
