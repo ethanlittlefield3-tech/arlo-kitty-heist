@@ -31,6 +31,7 @@ const WALK := 5.0
 const RUN := 10.5
 const CHOKES := 260.0                  ## Kilograms in its throat that stop it.
 const LEAST := 40.0                    ## Lighter bits it grinds up and never feels.
+const BITE := 1.3                      ## Metres round: what is larger lies on top and keeps the flaps open.
 const LINE := 8                        ## Slabs in a wave.
 
 var doing := PROWL
@@ -155,14 +156,6 @@ func _add(id: StringName, kg: float, on: StringName, shapes: Array, color := Veh
 	return add_part(id, kg, h, Transform3D(Basis.IDENTITY, rest), _look.of(id, shapes, color, lit), shapes)
 
 
-## Where a hand takes hold of a part, and the way it comes out.
-func _grip(p: RobotPart, at: Vector3, out: Vector3) -> void:
-	var m := Marker3D.new()
-	m.name = &"grip"
-	m.transform = Transform3D(Basis.IDENTITY, at).looking_at(at + out, Vector3.BACK if absf(out.y) > 0.9 else Vector3.UP)
-	p.add_child(m)
-
-
 func _ready() -> void:
 	super()
 	react.ran_into.connect(_on_ran_into)
@@ -197,10 +190,7 @@ func begin_jam() -> void:
 	flaps = 1.0
 	choke(part(&"throat").global_position, CHOKES)
 func begin_crash() -> void: _crash()
-func begin_nothing() -> void:
-	_lay_wait = 1e9
-	_wave_wait = 1e9
-	_charge_wait = 1e9
+func begin_nothing() -> void: idle = true
 
 
 func _begin(what: int) -> void:
@@ -240,7 +230,7 @@ func _prowl(dt: float) -> void:
 	var to := target_at()
 	var d := far(to)
 	var b := bearing(to)
-	if not is_instance_valid(target):
+	if not is_instance_valid(target) or idle:
 		stop()
 		return
 	var high := to.y - (core.global_position.y - 1.9)
@@ -622,7 +612,10 @@ func _mind_throat() -> void:
 	q.collision_mask = Layers.LOOSE
 	for r in get_world_3d().direct_space_state.intersect_shape(q, 12):
 		var b := r.collider as RigidBody3D
-		if b == null or b.freeze or Wreck.is_kept(b) or b.mass > 1600.0:
+		if b == null or b.freeze or Wreck.is_kept(b) or b.mass > 1600.0 or GadgetKit.radius(b) > BITE:
+			continue
+		# What its own slam throws up does not choke it, unless somebody caught that and threw it back.
+		if doing == WAVE and (not b.has_meta(&"by") or b.get_meta(&"by") == self):
 			continue
 		var kg: float = (b as Debris).kg if b is Debris else b.mass
 		var at := b.global_position
