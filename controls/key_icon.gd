@@ -74,6 +74,14 @@ func _draw() -> void:
 
 # ------------------------------------------------------------ for everybody
 
+## How a button is pressed most of the time: held for the hook and the left hand, tapped for the rest.
+static func usual(what: StringName) -> int:
+	match what:
+		&"grapple", &"guard", &"plate", &"palm": return HOLD
+		&"move", &"look": return STILL
+	return TAP
+
+
 ## How wide the icon is at this height.
 static func width(what: StringName, height: float) -> float:
 	var b := _button(what)
