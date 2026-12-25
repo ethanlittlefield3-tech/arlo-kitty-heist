@@ -163,6 +163,9 @@ static func make() -> CityPlan:
 			var ni: int = i + [0, 1, 0, -1][s]; var nk: int = k + [1, 0, -1, 0][s]
 			if bay(i, k, LV - 1) and not bay(ni, nk, LV - 1) and not shaft(i, k): f.side(i, LV, k, s, roof_piece())
 			if bay(i, k, STEP - 1) and not bay(i, k, STEP) and not bay(ni, nk, STEP - 1): f.side(i, STEP, k, s, roof_piece())
+	CityDraft.add(f.p, f.mid(3, 1, 0.12), 2.5, LV * H + 1.4)                    # the shaft: a way up to the house on the roof
+	for l in range(1, LV): f.p.add(CityDraft.ring(6.6), Transform3D(Basis.IDENTITY, f.mid(3, 1, f.ys[l] - 0.35)), CityPart.PROP, l, PackedInt32Array([f.wall[Vector4i(3, l - 1, 1, CityFrame.N)], f.wall[Vector4i(3, l - 1, 1, CityFrame.E)], f.wall[Vector4i(3, l - 1, 1, CityFrame.W)]]), 2)
+	f.p.add(CityDraft.sign_(), f.side_xf(3, 0, 1, CityFrame.S, 0.18, 4.02), CityPart.PROP, 0, PackedInt32Array([f.wall[Vector4i(3, 0, 1, CityFrame.S)]]))
 	f.p.insides.append(AABB(Vector3(-17, 0.2, -13.6), Vector3(34, H * STEP - 0.4, 27.2)))
 	return f.done()
 
