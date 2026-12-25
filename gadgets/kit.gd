@@ -438,8 +438,12 @@ const RISE_AT := 0.5
 ## The speed that takes something from where it is now to what is under the crosshair. Too far off
 ## for that, or nothing there at all, it still goes through the crosshair, as far out as it gets
 ## without a high arc: what is thrown down a street flies down the street.
-static func throw_at(exo: Node3D, from: Vector3, fast: float, skip: Array[RID] = [], g := gravity()) -> Vector3:
+## Is it a hole in a robot that he looks at (`mouth()`, controls/drop_in.gd), `thing` goes down there.
+static func throw_at(exo: Node3D, from: Vector3, fast: float, skip: Array[RID] = [], g := gravity(), thing: Node3D = null) -> Vector3:
 	var hit := pick(exo, 160.0, Layers.WORLD | Layers.LOOSE | Layers.ROBOTS, 1.3, skip)
+	var down := DropIn.aim(exo, hit, from, thing, g, skip)
+	if down != Vector3.INF:
+		return down
 	var xf := eye(exo)
 	var goal := xf.origin - xf.basis.z * 160.0
 	var most := RISE
