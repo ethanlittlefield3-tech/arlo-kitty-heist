@@ -249,7 +249,10 @@ func _say_open(why: StringName, seconds: float) -> void:
 
 ## A blow of the pile, or a spike driven home: how much of it counts.
 func _in_the_opening(part: RobotPart, hit: Hit, share: float) -> float:
-	var punch := hit.kind == Hit.PILE and hit.via == hit.by
+	var own := hit.via == hit.by                # his fist or his body, not something he threw
+	if own and hit.kind == Hit.SLAM and not hit.heavy and hit.by_player():
+		return share if is_open() or hit.radius > 0.0 else share * SHUT_JAB
+	var punch := hit.kind == Hit.PILE and own
 	if not (punch or hit.kind == Hit.SPIKE) or not hit.by_player():
 		return share
 	if hit.heavy or hit.amount >= HEAVY_BLOW:
