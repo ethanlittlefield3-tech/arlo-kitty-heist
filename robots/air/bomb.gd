@@ -24,6 +24,8 @@ const HEAVY := 170.0        ## What robots and walls feel there on top of that.
 const NEAR := 12.0
 const HARD := 7.0           ## m/s that set an armed one off,
 const HARD_RACK := 10.0     ## and one that still hangs, when something flies into it.
+const TOUCH := 2.4          ## Metres from another blast that set one off on the rack. Farther away
+                            ## its clamp lets go at most.
 const ARM := 0.25           ## Seconds after it was let go.
 const LUG := Vector3(0, 0.66, 0)
 const RED := Color(1.0, 0.10, 0.04)
@@ -77,7 +79,7 @@ func _init() -> void:
 
 
 func _ready() -> void:
-	_look = AirModel.pieces(&"balloonist").get(&"Bomb") as MeshInstance3D
+	_look = AirModel.one(&"balloonist", &"Bomb")
 	if _look == null:
 		return
 	if _skin == null:
@@ -153,10 +155,18 @@ func set_off(seconds := 0.0, who: Node = null) -> void:
 func caught(who: Node) -> void:
 	if state == State.GONE:
 		return
+	var was := state
 	state = State.HELD
+	_taken_from(by, who, was)
 	by = who
 	_fuse = INF
 	_palm = Wreck.is_kept(self)
+
+
+## Caught or struck on its way down: that throws whoever dropped it out of step.
+func _taken_from(whose: Variant, who: Node, was: State) -> void:
+	if was == State.AIR and is_instance_valid(whose) and whose is Balloonist and is_instance_valid(who) and who.is_in_group(&"player"):
+		(whose as Balloonist).robbed()
 
 
 ## In the ring of the Magnet Palm? It does not tell a bomb that it pulled off the rack.
@@ -181,6 +191,11 @@ func take_hit(hit: Hit) -> float:
 				_cut(hit)
 			else:
 				_batted(hit)
+			return hit.amount
+		Hit.BLAST when hit.amount >= NEAR and state == State.RACK and hit.at.distance_to(global_position) * 2.0 > TOUCH:
+			# `hit.at` is half way to where it went off.
+			if is_instance_valid(by) and by is Balloonist and (by as Balloonist).bomb_count() > Balloonist.KEEPS:
+				_cut(hit)
 			return hit.amount
 		Hit.BLAST when hit.amount >= NEAR:
 			set_off(randf_range(0.04, 0.11), hit.by)
@@ -207,6 +222,8 @@ func _cut(hit: Hit) -> void:
 
 ## Struck by the pile or the shockwave: it flies off that way and is live.
 func _batted(hit: Hit) -> void:
+	if is_instance_valid(hit.by):
+		_taken_from(by, hit.by, state)
 	var speed := clampf(maxf(hit.push, hit.amount * 14.0) / KG, 12.0, 34.0)
 	var way := (hit.dir + Vector3.UP * 0.18).normalized() if hit.dir != Vector3.ZERO else Vector3.UP
 	if hit.by:
