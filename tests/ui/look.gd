@@ -89,6 +89,20 @@ func _title() -> void:
 	Menu.title()
 	await _frames(40)
 
+## The title from its first moment: a strip of pictures, --at=2,20,30 (frames).
+func _film() -> void:
+	Menu.title()
+	var n := 0
+	for f in str(Game.args.get("at", "6,24,27,31,40,60,80")).split(","):
+		await _frames(int(f) - n)
+		n = int(f)
+		if n == int(str(Game.args.get("play", "-1"))):
+			Menu.play(&"free")
+			await _frames(6)
+			n += 6
+		await RenderingServer.frame_post_draw
+		get_viewport().get_texture().get_image().save_jpg("%s/film_%03d.jpg" % [str(Game.args.get("out", "/tmp/ui")), n], 0.9)
+
 func _pause() -> void:
 	Menu.pause()
 	await _frames(40)

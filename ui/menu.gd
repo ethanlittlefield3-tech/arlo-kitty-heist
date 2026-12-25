@@ -74,7 +74,7 @@ func close() -> void:
 	_here = Callable()
 	_place = &""
 	if is_instance_valid(page):
-		page.leave()
+		page.leave(true)
 	page = null
 	Hud.dim(1.0)
 
