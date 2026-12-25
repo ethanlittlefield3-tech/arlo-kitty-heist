@@ -30,6 +30,7 @@ var stage: StringName = &"title":  ## title, warmup, fight1, fight2, landlord, w
 		if v != stage:
 			stage = v
 			stage_changed.emit(v)
+var next_mode: StringName = &""   ## What flow/main starts after the scene is loaded again.
 var headless := false
 var args := {}                     ## Words after `--` on the command line: --key=value or --key.
 
