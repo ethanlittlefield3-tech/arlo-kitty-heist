@@ -11,7 +11,8 @@ func run() -> void:
 	for row: Array in Controls.MANUAL:
 		check(Controls.ACTIONS.has(String(row[0])) and _count(row[1]) <= 4, "The manual explains %s in 4 words at most" % row[0])
 	check(Controls.MANUAL.size() == 8, "The whole manual is eight lines")
-	var ask := RegEx.create_from_string("(?:Hud\\.prompt|_learn)\\(\\s*&?\"(\\w+)\",\\s*\"([^\"]*)\"")
+	# Hud.prompt(&"pile", "Throw it"), _learn(&"pile", "Throw it", and the lessons' _ask(&"throw", &"pile", "Throw it".
+	var ask := RegEx.create_from_string("(?:Hud\\.prompt\\(|_learn\\(|_ask\\(\\s*&\"\\w+\",)\\s*&?\"(\\w+)\",\\s*\"([^\"]*)\"")
 	var seen := 0
 	var long: Array[String] = []
 	var old: Array[String] = []
@@ -26,10 +27,16 @@ func run() -> void:
 				old.append(here)
 			if not Controls.ACTIONS.has(m.get_string(1)):
 				strange.append(here)
-	check(seen >= 10, "The prompts of the warm-up were found (%d)" % seen)
+	check(seen >= 20, "The prompts of the warm-up and of the lessons were found (%d)" % seen)
 	check(long.is_empty(), "A prompt is 6 words at most %s" % "\n".join(long))
 	check(old.is_empty(), "A prompt for the left hand names the guard button %s" % "\n".join(old))
 	check(strange.is_empty(), "A prompt names a button that exists %s" % "\n".join(strange))
+
+	check(KeyIcon.for_words(&"pile", "Ram the wall") == KeyIcon.LET_GO and KeyIcon.for_words(&"guard", "Let go: give it back") == KeyIcon.LET_GO,
+		"The icon of a ram plays a button that is held and let go")
+	check(KeyIcon.for_words(&"grapple", "Hook the car") == KeyIcon.HOLD and KeyIcon.for_words(&"guard", "Catch the barrel") == KeyIcon.HOLD,
+		"The icon of the hook and of the guard is held")
+	check(KeyIcon.for_words(&"pile", "Throw it") == KeyIcon.TAP and KeyIcon.for_words(&"jump", "Jump, twice") == KeyIcon.TAP, "The icon of a throw and of a jump is tapped")
 
 func _count(text: String) -> int:
 	var n := 0
