@@ -78,12 +78,13 @@ func _warm() -> void:
 	var under := Node3D.new()
 	under.position = Vector3(0, -30, 0)
 	add_child(under)
-	for m: Array in [[WaterJet.column(), WaterJet.look()], [WaterJet.column(), Arc.look()], [WaterJet.column(), Arc.halo()], [FirePatch.flames(), FirePatch.look()]]:
+	for m: Array in [[WaterJet.column(), WaterJet.look()], [FirePatch.flames(), FirePatch.look()]]:
 		var mi := MeshInstance3D.new()
 		mi.mesh = m[0]
 		mi.material_override = m[1]
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		under.add_child(mi)
+	Arc.warm(under.position)
 	get_tree().create_timer(1.0).timeout.connect(under.queue_free)
 
 

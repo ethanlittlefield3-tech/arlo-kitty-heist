@@ -9,6 +9,7 @@ func run() -> void:
 	await a_car_on_its_wheel_throws_it_round()
 	await a_cable_on_its_door_holds_it_shut_or_tears_it_off()
 	await a_spike_through_a_wheel_blocks_it()
+	await thrown_on_its_side_it_gets_up_again()
 	await a_soaked_truck_slides()
 	await a_fork_on_the_box_shakes_them_all_out()
 	await a_burning_truck_drives_to_water()
@@ -90,6 +91,25 @@ func a_cable_on_its_door_holds_it_shut_or_tears_it_off() -> void:
 	check(not h.has(&"door"), "A cable to something behind it tears the door off")
 	await ticks(5)
 	check(h.part(&"nest").weak, "And there hangs the nest")
+	await done()
+
+
+func thrown_on_its_side_it_gets_up_again() -> void:
+	await set_up()
+	await truck(Vector3(0, 0.05, -20), Vector3(0, 0, -60))
+	var fast := [0.0]
+	h.hurt_taken.connect(func(hit: Hit) -> void: fast[0] = maxf(fast[0], hit.speed))
+	h.core.push(Vector3(1, 0.4, 0) * h.core.mass * 6.0, h.center() + Vector3.UP * 1.3)
+	await ticks(40)
+	check(h.core.global_basis.y.y < 0.75, "A hard blow throws it over (%.2f)" % h.core.global_basis.y.y)
+	var n := await until(func() -> bool: return h.core.global_basis.y.y > 0.9 and not h.react.feet.off(), 420)
+	check(n >= 0, "It gets up again by itself (%.1f s)" % (n / 60.0))
+	check(fast[0] < 12.0, "It crashes as fast as its body falls, not as fast as what swings on it (%.1f m/s)" % fast[0])
+	check(h.hull > h.max_hull * 0.8, "Falling over costs it a little, not most of its hull (%d of %d)" % [h.hull, h.max_hull])
+	var wheels := 0
+	for i in 6:
+		wheels += int(h.has(StringName("wheel_%d" % i)))
+	check(wheels == 6, "It can lie on its own wheels without losing them (%d left)" % wheels)
 	await done()
 
 

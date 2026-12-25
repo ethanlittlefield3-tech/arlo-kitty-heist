@@ -120,3 +120,11 @@ func paver_cable() -> void:
 	for k in 2:
 		var l := w._laps(p.part(&"drum"), Paver.DRUM_R, -0.7 + k * 1.5)
 		l.multimesh.visible_instance_count = 14 - k * 8
+
+
+## Flashes of current, in the sun and in the shade.
+func arcs() -> void:
+	see(Vector3(49, 2.4, 14), Vector3(54, 1.8, 6))
+	for i in 5:
+		Arc.between(Vector3(50.5 + i, 0.4, 9.0 - i * 2.4), Vector3(52.0 + i, 1.0 + i * 0.7, 8.0 - i * 2.4))
+	await get_tree().physics_frame
