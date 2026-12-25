@@ -12,6 +12,8 @@ extends Robot
 
 signal support_out(which: int, left: int)
 signal acted(what: StringName)
+## It lies: the end of the fall.
+signal down
 
 enum Do { WALK, STOMP, SLAM, VOLLEY, SHAKE, CALL, KNEEL, STRAIN }
 
@@ -93,6 +95,7 @@ func _init() -> void:
 func _build() -> void:
 	var look := LandlordLook.new()
 	var deck := add_part(&"deck", 40000.0, null, Transform3D.IDENTITY, look.of(&"deck"), look.shapes(&"deck"))
+	look.hang(deck, &"deck")
 	for i in 4:
 		var l := LandlordLeg.new()
 		var sx := -1.0 if i % 2 == 0 else 1.0
@@ -742,7 +745,7 @@ func _mind_heart(dt: float) -> void:
 	heart_open = move_toward(heart_open, 1.0 if open else 0.0, dt * 2.2)
 	heart.weak = heart_open > 0.5
 	for i in _petals.size():
-		_petals[i].rotation.x = -1.25 * smoothstep(0.0, 1.0, heart_open)
+		_petals[i].rotation.x = 1.25 * smoothstep(0.0, 1.0, heart_open)
 	var beat := pow(maxf(sin(_clock * TAU * (1.6 if is_wild() else 0.9)), 0.0), 6.0)
 	glow = 0.75 + 0.65 * beat
 
@@ -1069,3 +1072,4 @@ func _lie_down() -> void:
 		p.break_off((away.normalized() * 2.0 + Vector3.DOWN) * p.mass)
 		p.linear_velocity.y = maxf(p.linear_velocity.y, -6.0)
 		Wreck.keep(p, true)
+	down.emit()
