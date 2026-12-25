@@ -67,3 +67,8 @@ func _move(dt: float) -> void:
 func trip(at: Vector3, dir: Vector3, power: float) -> void:
 	trips += 1
 	super.trip(at, dir, power)
+
+
+## Off its feet, or just getting up.
+func feet_off() -> bool:
+	return react != null and react.feet.off()
