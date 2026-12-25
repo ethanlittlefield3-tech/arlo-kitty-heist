@@ -19,6 +19,8 @@ const SHOT_CONE := 0.85
 const MOST := 6                ## pieces
 const LOAD := 1900.0           ## kilograms in all, so one car, or a few pieces of wall
 const ROBOT_MOST := 330.0      ## kilograms: a kite, a crawler, a drone
+const TUG := 3.0               ## m/s² it drags at a robot of a ton that is too heavy to come
+const TUG_REACH := 20.0        ## metres until it slips off that one
 const HOLE := 0.5              ## metres free round the crosshair
 const TEAR_REACH := 8.0        ## metres it pulls pieces out of a wall from
 const TEAR_AFTER := 0.45       ## seconds of nothing else to catch before it does
@@ -51,6 +53,8 @@ var held: Array[Held] = []
 var leave: Callable
 ## Calls the rail spikes back that stand in things.
 var spikes: SpikeCall
+## The robot it drags at (its core): too heavy to lift, but the magnet pulls its aim aside.
+var tug: RigidBody3D
 
 var _t := 0.0
 var _scan := 0
@@ -69,6 +73,7 @@ var _loop: RefCounted
 var _arcs: GadgetArcs
 var _would: Node3D             ## what it would take now, asked every third step
 var _would_at := -9
+var _heavy: Node3D             ## the robot in sight that is too heavy for it
 
 
 ## Call it every physics step: is the button down?
@@ -89,6 +94,7 @@ func hold(down: bool) -> void:
 		_pose(&"palm")
 	elif on and not down:
 		on = false
+		_tug_at(null)
 		_stop_loop()
 		if held.is_empty():
 			_pose(&"")
@@ -121,6 +127,7 @@ func throw_one() -> bool:
 func take(body: Node3D) -> void:
 	if not is_instance_valid(body) or has(body):
 		return
+	_tug_at(null)
 	var kg := Phys.mass(body)
 	held.sort_custom(func(a: Held, b: Held) -> bool: return a.kg > b.kg)
 	while not held.is_empty() and (weight() + kg > LOAD * 1.3 or held.size() >= MOST):
@@ -147,6 +154,7 @@ func hand_over(body: Node3D) -> bool:
 ## Let everything fall: the exo is down.
 func drop() -> void:
 	_stays = false
+	_tug_at(null)
 	if on:
 		on = false
 		_stop_loop()
@@ -212,6 +220,8 @@ func _physics_process(delta: float) -> void:
 		if _scan <= 0:
 			_scan = 3
 			_look_for_more()
+	if tug:
+		_drag(delta)
 	for h in held.duplicate():
 		if not _still_there(h):
 			held.erase(h)
@@ -222,7 +232,8 @@ func _physics_process(delta: float) -> void:
 
 ## The lines of force, from the hand to everything that hangs on it.
 func _process(_delta: float) -> void:
-	if held.is_empty():
+	var pulls := is_instance_valid(tug) and tug.is_inside_tree()
+	if held.is_empty() and not pulls:
 		if _arcs and _arcs.visible:
 			_arcs.clear()
 			_arcs.done()
@@ -232,6 +243,12 @@ func _process(_delta: float) -> void:
 		add_child(_arcs)
 	_arcs.clear()
 	var hand := _palm()
+	if pulls:
+		# Two thin lines that end in the air before it: it feels the hand, it does not come.
+		var goal := tug.get_global_transform_interpolated() * tug.center_of_mass
+		for side: float in [-1.0, 1.0]:
+			var end := hand.lerp(goal + tug.global_basis.x * side * 0.8, 0.8)
+			_arcs.add(hand, end, 0.4, 2, _t * 0.5 + side)
 	for h in held:
 		if not is_instance_valid(h.body) or not h.body.is_inside_tree():
 			continue
@@ -262,13 +279,14 @@ func _look_for_more() -> void:
 			_take(body, true)
 		elif best == null:
 			best = body
+	_tug_at(_heavy if best == null and held.is_empty() else null)
 	if best:
 		_take(best, false)
 	elif _dry > TEAR_AFTER and held.size() < MOST and LOAD - weight() > 150.0 and not _under_fire():
 		# Rail spikes first, then the wall.
 		if spikes and spikes.call_back():
 			_dry = TEAR_AFTER - 0.12
-		elif spikes == null or spikes.flying() == 0:
+		elif tug == null and (spikes == null or spikes.flying() == 0):
 			_tear_out(GadgetKit.eye(exo))
 
 
@@ -279,6 +297,8 @@ func _in_sight() -> Array[Node3D]:
 	var shots: Array[Node3D] = []
 	var best: Node3D = null
 	var best_score := INF
+	var heavy_score := INF
+	_heavy = null
 	var room := LOAD - weight()
 	for body in Phys.around(self, xf.origin + look * REACH * 0.55, REACH * 0.62, Layers.LOOSE | Layers.SHOTS | Layers.ROBOTS, 96):
 		if not is_instance_valid(body) or has(body) or _sent.has(body) or (leave.is_valid() and leave.call(body)):
@@ -298,15 +318,46 @@ func _in_sight() -> Array[Node3D]:
 		if off > CONE or far > REACH or held.size() >= MOST or body.has_meta(&"no_palm") or not Phys.movable(body):
 			continue
 		var kg := Phys.mass(body)
-		if kg > room or (GadgetKit.robot_of(body) and kg > ROBOT_MOST):
-			continue
 		var score := far * 0.5 + off * 26.0
+		if GadgetKit.robot_of(body) and kg > ROBOT_MOST:
+			if score < heavy_score and _clear(xf.origin, mid, body):
+				heavy_score = score
+				_heavy = body
+			continue
+		if kg > room:
+			continue
 		if score < best_score and _clear(xf.origin, mid, body):
 			best_score = score
 			best = body
 	if best:
 		shots.append(best)
 	return shots
+
+
+## It takes hold of a robot that is too heavy to come, or lets it go.
+func _tug_at(body: Node3D) -> void:
+	var core := GadgetKit.heart(body) as RigidBody3D if is_instance_valid(body) else null
+	if core == tug:
+		return
+	if is_instance_valid(tug):
+		GadgetKit.tell(tug, self, &"palm", false)
+	tug = core
+	if tug:
+		GadgetKit.tell(tug, self, &"palm", true)
+
+
+func _drag(delta: float) -> void:
+	var who := GadgetKit.robot_of(tug) if is_instance_valid(tug) else null
+	if who == null or who.get(&"dead") == true:
+		tug = null
+		return
+	var mid := GadgetKit.middle(tug)
+	var to := _palm() - mid
+	if to.length() > TUG_REACH:
+		_tug_at(null)
+		return
+	var kg := Phys.mass(tug)
+	Phys.push(tug, to.normalized() * kg * TUG * clampf(1000.0 / kg, 0.1, 1.0) * delta, mid)
 
 
 ## The plate is busy with blows: no time to pull at walls.

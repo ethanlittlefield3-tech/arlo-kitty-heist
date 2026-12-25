@@ -42,6 +42,8 @@ var _lamp: MeshInstance3D
 var _field: GadgetField
 var _loop: RefCounted
 var _bite := 0.0
+var _saved := 0.0              ## what is left of its pull after somebody threw it on
+var _thrower: Array[RID] = []  ## it does not stick to that one's hand again at once
 
 
 ## One thing it pulls. What stays the same is asked once and not sixty times a second: a heap of a
@@ -130,6 +132,8 @@ func _throw() -> void:
 			goal += GadgetKit.speed(hit.collider) * from.distance_to(goal) / THROW
 		_v = GadgetKit.lob(from, goal, THROW, FALL)
 	_t = 0.0
+	_saved = 0.0
+	_thrower.clear()
 	grip = null
 	state = Is.FLY
 	_make()
@@ -143,7 +147,8 @@ func _settle(g: Grip, normal: Vector3) -> void:
 		at = g.pos() + g.normal() * 0.08
 		GadgetKit.keep(g.body, true)
 	state = Is.PULL
-	left = LIFE
+	left = _saved if _saved > 0.0 else LIFE
+	_saved = 0.0
 	_t = 0.0
 	_bite = 0.0
 	_look = 0
@@ -163,6 +168,25 @@ func taken(_by: Node) -> bool:
 		return false
 	Fx.play(&"puck_end", at)
 	_finish()
+	return true
+
+
+## Plucked off what it sat on and thrown on, by the robot it sat on. It sticks to the next thing it
+## meets and pulls there for the rest of its time: what hung on it comes after it.
+func tossed(v: Vector3) -> bool:
+	if state != Is.PULL:
+		return false
+	_thrower.clear()
+	if grip and grip.alive():
+		for b in GadgetKit.bodies(grip.body):
+			_thrower.append(b.get_rid())
+	_saved = maxf(left, 1.5)
+	_let_all_go()
+	state = Is.FLY
+	_v = v
+	_t = 0.0
+	_lamp.material_override = GadgetModels.lamp(GadgetModels.PULL, 2.0)
+	Fx.play(&"puck_throw", at, 1.0, v)
 	return true
 
 
@@ -259,8 +283,13 @@ func _touch(from: Vector3, to: Vector3) -> Dictionary:
 	var skip: Array[RID] = []
 	if exo is CollisionObject3D:
 		skip.append((exo as CollisionObject3D).get_rid())
+	var mask := Layers.WORLD | Layers.LOOSE | Layers.ROBOTS
+	if _t < 0.25 and not _thrower.is_empty():
+		# Out of the hand of the one it sat on, and through what still hangs round him.
+		skip.append_array(_thrower)
+		mask &= ~Layers.LOOSE
 	var dir := (to - from).normalized()
-	return Phys.ray(self, from, to + dir * 0.15, Layers.WORLD | Layers.LOOSE | Layers.ROBOTS, skip)
+	return Phys.ray(self, from, to + dir * 0.15, mask, skip)
 
 
 func _pull(delta: float) -> void:
@@ -409,7 +438,8 @@ func _let_go_of(who: Variant) -> void:
 		who.call(&"unhooked", who.get(&"core"), self, &"puck")
 
 
-func _finish() -> void:
+## It pulls no more: whatever it had is on its own again.
+func _let_all_go() -> void:
 	for who: Variant in _caught:
 		_let_go_of(who)
 	_caught = {}
@@ -424,6 +454,10 @@ func _finish() -> void:
 	if _field:
 		_field.queue_free()
 		_field = null
+
+
+func _finish() -> void:
+	_let_all_go()
 	if _view:
 		_view.queue_free()
 		_view = null

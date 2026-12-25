@@ -35,7 +35,7 @@ static func park(a_kind: StringName, at: Transform3D, a_color := Color.WHITE) ->
 	c.color = a_color
 	c.transform = at
 	c._look = CarLook.of(a_kind)
-	var p := BigPart.make(0, &"car", _with_wheels(a_kind, c._look), Transform3D.IDENTITY, c._look.mass, 100.0 * clampf(c._look.mass / 2000.0, 1.0, 2.6))
+	var p := BigPart.make(0, &"car", with_wheels(a_kind, c._look), Transform3D.IDENTITY, c._look.mass, 100.0 * clampf(c._look.mass / 2000.0, 1.0, 2.6))
 	for b: Array in c._look.boxes:
 		p.box(b[0], b[1])
 	# It stands on its wheels: one block for each axle.
@@ -49,6 +49,7 @@ static func park(a_kind: StringName, at: Transform3D, a_color := Color.WHITE) ->
 	c.tough = 1.0
 	c._whole.set_instance_shader_parameter(&"paint", a_color)
 	c._whole.set_instance_shader_parameter(&"seed", randf())
+	c._whole.set_instance_shader_parameter(&"gloss", 1.0)
 	c.add_to_group(&"car")
 	c.let_go()
 	c.sleeping = true
@@ -58,7 +59,7 @@ static func park(a_kind: StringName, at: Transform3D, a_color := Color.WHITE) ->
 static var _whole_meshes := {}
 
 ## Body and wheels as one mesh: a parked car is one draw call.
-static func _with_wheels(a_kind: StringName, look: Dictionary) -> Mesh:
+static func with_wheels(a_kind: StringName, look: Dictionary) -> Mesh:
 	if not _whole_meshes.has(a_kind):
 		var all: Array[BigPart] = [BigPart.make(0, &"", look.body, Transform3D.IDENTITY, 1.0, 1.0)]
 		for w: Vector3 in look.wheels:
@@ -197,7 +198,7 @@ func rip_off(id: StringName, by: Node = null) -> RigidBody3D:
 		body.set_meta(&"by", by)
 	Game.home().add_child(body)
 	body.reset_physics_interpolation()
-	for u: StringName in [&"paint", &"seed", &"scorch"]:
+	for u: StringName in [&"paint", &"seed", &"scorch", &"gloss"]:
 		body._whole.set_instance_shader_parameter(u, _whole.get_instance_shader_parameter(u))
 	body.add_collision_exception_with(self)
 	add_collision_exception_with(body)
@@ -211,19 +212,9 @@ func rip_off(id: StringName, by: Node = null) -> RigidBody3D:
 
 
 func _panel_off(id: StringName, kg: float) -> BigBody:
-	var car := _bent_arrays()
-	var piece: Array
-	var back: Array
-	var room: Array
 	var boxes: Array = []
 	if id == &"hood":
 		var h: Dictionary = _look.hood
-		piece = CarParts.cut_hood(car, _look)
-		back = CarParts.hood_back(kind, _look)
-		if not _gone.has(&"bay"):
-			_gone[&"bay"] = true
-			CarParts.open_up(car, _look, h.z0, h.z1)
-			room = CarParts.bay(kind, _look)
 		var ys: Array = h.y
 		var y0: float = ys[0].y
 		var y1: float = ys[-1].y
@@ -232,12 +223,6 @@ func _panel_off(id: StringName, kg: float) -> BigBody:
 	else:
 		var d: Dictionary = _look.door
 		var x := -1.0 if id == &"door_l" else 1.0
-		piece = CarParts.cut_door(car, _look, x)
-		back = CarParts.door_back(kind, _look, x)
-		if not _gone.has(&"cabin"):
-			_gone[&"cabin"] = true
-			CarParts.open_up(car, _look, _look.cabin.z0, _look.cabin.z1)
-			room = CarParts.cabin(kind, _look)
 		var r := Rect2(d.side[0], Vector2.ZERO)
 		for q: Vector2 in d.side:
 			r = r.expand(q)
@@ -249,25 +234,18 @@ func _panel_off(id: StringName, kg: float) -> BigBody:
 			boxes.append([Vector3(0.06, r.end.y - top, 0.07), Vector3(x * (d.house.call((r.end.y + top) * 0.5) - 0.02), (r.end.y + top) * 0.5, r.end.x - 0.04), Basis.IDENTITY])
 		if r.end.y > top + 0.1:
 			Fx.play(&"glass_break", global_transform * Vector3(x * out, top + 0.2, r.get_center().x), 0.5, global_basis * Vector3(x, 0, 0))
-	# What was hidden until now has to be as crumpled as the skin around it.
-	MeshCut.add(piece, _with_dents(back))
-	if room:
-		MeshCut.add(car, _with_dents(room))
+	var room := &"bay" if id == &"hood" else &"cabin"
+	var got: Dictionary
+	if _dents.is_empty() and _fresh.is_empty() and _gone.size() == 1:
+		got = CarParts.whole_cut(kind, id)
+	else:
+		var car := _bent_arrays()
+		got = CarParts.cut(car, kind, id, not _gone.has(room), _dents)
+	_gone[room] = true
 	var mat := BigShape.material()
-	_whole.mesh = MeshCut.mesh(car, mat)
+	_whole.mesh = MeshCut.mesh(got.car, mat)
 	mass = maxf(mass - kg, 200.0)
-	return _loose(MeshCut.mesh(piece, mat), boxes, kg, id)
-
-
-## The dents in something that was hidden. `from` is kept for every car, so it is copied first.
-func _with_dents(from: Array) -> Array:
-	if _dents.is_empty():
-		return from
-	var a := []
-	for x: Variant in from:
-		a.append(null if x == null else x.duplicate())
-	BigShape.press(a, _dents)
-	return a
+	return _loose(MeshCut.mesh(got.piece, mat), boxes, kg, id)
 
 
 ## A body of its own for a piece whose mesh is still in the car's space. `boxes`: [size, middle, turn].

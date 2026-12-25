@@ -162,7 +162,7 @@ func _bring(kind: StringName, where: String) -> Node3D:
 	var r := Game.spawn(kind, spot(where))
 	if not _met.has(kind) and Tips.ROBOTS.has(kind):
 		_met[kind] = true
-		Hud.say("%s. %s" % Tips.ROBOTS[kind], 7.0)
+		Hud.meet(Tips.ROBOTS[kind][0], Tips.ROBOTS[kind][1])
 	return r
 
 static func spot(where: String) -> Vector3:
