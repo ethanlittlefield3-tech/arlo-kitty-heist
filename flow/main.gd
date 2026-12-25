@@ -141,8 +141,12 @@ func _process(dt: float) -> void:
 		_title_cam.global_position = Vector3(cos(a) * 96.0, 40.0 + sin(_turn * 1.7) * 9.0, sin(a) * 96.0)
 		_title_cam.look_at(Vector3(0, 16, 0))
 
+## From the title the block is still whole. From anywhere else it is built again first.
 func _on_start(m: StringName) -> void:
-	_play(m)
+	if mode == &"title":
+		_play(m)
+	else:
+		_again(m)
 
 # ---------------------------------------------------------------- play
 

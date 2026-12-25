@@ -167,6 +167,8 @@ func title(yes: bool) -> void:
 	elif not yes and _title:
 		_title.queue_free()
 		_title = null
+		if is_instance_valid(cradle):
+			cradle.body.visible = false        # the player stands in it now, whatever is played
 
 ## Into the suit, and the suit wakes. At the end the player stands on the roof.
 func opening() -> void:
