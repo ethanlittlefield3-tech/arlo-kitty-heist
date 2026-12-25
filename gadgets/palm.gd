@@ -18,6 +18,7 @@ const SHOT_REACH := 15.0       ## rockets and bombs: nearer, but nearly all of t
 const SHOT_CONE := 0.85
 const MOST := 6                ## pieces
 const LOAD := 1900.0           ## kilograms in all, so one car, or a few pieces of wall
+const ROBOT_MOST := 330.0      ## kilograms: a kite, a crawler, a drone
 const HOLE := 0.5              ## metres free round the crosshair
 const TEAR_REACH := 8.0        ## metres it pulls pieces out of a wall from
 const TEAR_AFTER := 0.45       ## seconds of nothing else to catch before it does
@@ -37,6 +38,7 @@ class Held extends RefCounted:
 	var t := 0.0
 	var here := false          ## has reached its place
 	var turn := 0.0            ## its place on the ring
+	var club := false          ## long, and put into the hand: held upright at the left
 	var way: StringName = &""  ## for the list of ways to win
 	var life := 0.0            ## which piece it is (GadgetKit.life)
 	var lost := 0.0
@@ -59,6 +61,8 @@ var _next := 0.0
 var _sent := {}                ## what was just thrown is not caught again -> seconds
 var _ghosts := {}
 var _loop: RefCounted
+var _would: Node3D             ## what it would take now, asked every third step
+var _would_at := -9
 
 
 ## Call it every physics step: is the button down?
@@ -116,12 +120,22 @@ func take(body: Node3D) -> void:
 	while not held.is_empty() and (weight() + kg > LOAD * 1.3 or held.size() >= MOST):
 		_free(held.pop_back())
 	_sent.erase(body)
-	_take(body, body.is_in_group(&"catchable"))
+	var h := _take(body, body.is_in_group(&"catchable"))
+	h.club = h.size > h.tall * 2.2 and not h.robot and held.size() == 1
 	if not on:
 		on = true
 		_stays = true
 		_loop = Fx.loop(&"magnet_hold", exo.get(&"palm_l"))
 		_pose(&"palm")
+
+
+## The hook lets go of this: the open palm has it if it can. False when it is shut, or too full.
+func hand_over(body: Node3D) -> bool:
+	if not on or _stays or held.size() >= MOST or weight() + Phys.mass(body) > LOAD \
+			or (GadgetKit.robot_of(body) and Phys.mass(body) > ROBOT_MOST):
+		return false
+	take(body)
+	return true
 
 
 ## Let everything fall: the exo is down.
@@ -197,14 +211,38 @@ func _physics_process(delta: float) -> void:
 
 # ------------------------------------------------------------ catching
 
+## What the palm would take next, held or not: for the mark at the crosshair. Null for nothing.
+func would_take() -> Node3D:
+	var now := Engine.get_physics_frames()
+	if now - _would_at >= 3 or now < _would_at:
+		_would_at = now
+		var seen := _in_sight()
+		_would = seen[0] if not seen.is_empty() else null
+	return _would if is_instance_valid(_would) else null
+
+
 func _look_for_more() -> void:
+	var best: Node3D = null
+	for body in _in_sight():
+		if body.is_in_group(&"catchable"):
+			_take(body, true)
+		elif best == null:
+			best = body
+	if best:
+		_take(best, false)
+	elif _dry > TEAR_AFTER and held.size() < MOST and LOAD - weight() > 150.0 and not _under_fire():
+		_tear_out(GadgetKit.eye(exo))
+
+
+## Everything it could take now: shots first, then the loose thing it wants most.
+func _in_sight() -> Array[Node3D]:
 	var xf := GadgetKit.eye(exo)
 	var look := -xf.basis.z
-	var near := Phys.around(self, xf.origin + look * REACH * 0.55, REACH * 0.62, Layers.LOOSE | Layers.SHOTS | Layers.ROBOTS, 96)
+	var shots: Array[Node3D] = []
 	var best: Node3D = null
 	var best_score := INF
 	var room := LOAD - weight()
-	for body in near:
+	for body in Phys.around(self, xf.origin + look * REACH * 0.55, REACH * 0.62, Layers.LOOSE | Layers.SHOTS | Layers.ROBOTS, 96):
 		if not is_instance_valid(body) or has(body) or _sent.has(body) or (leave.is_valid() and leave.call(body)):
 			continue
 		var shot := body.is_in_group(&"catchable")
@@ -216,22 +254,21 @@ func _look_for_more() -> void:
 		var wide := asin(clampf(GadgetKit.radius(body) / far, 0.0, 0.95))
 		var off := maxf(look.angle_to(to) - wide * 0.7, 0.0)
 		if shot:
-			if far < SHOT_REACH and off < SHOT_CONE and held.size() < MOST + 3 and _clear(xf.origin, mid, body):
-				_take(body, true)
+			if far < SHOT_REACH and off < SHOT_CONE and held.size() + shots.size() < MOST + 3 and _clear(xf.origin, mid, body):
+				shots.append(body)
 			continue
 		if off > CONE or far > REACH or held.size() >= MOST or body.has_meta(&"no_palm") or not Phys.movable(body):
 			continue
 		var kg := Phys.mass(body)
-		if kg > room or (GadgetKit.robot_of(body) and kg > 330.0):
+		if kg > room or (GadgetKit.robot_of(body) and kg > ROBOT_MOST):
 			continue
 		var score := far * 0.5 + off * 26.0
 		if score < best_score and _clear(xf.origin, mid, body):
 			best_score = score
 			best = body
 	if best:
-		_take(best, false)
-	elif _dry > TEAR_AFTER and held.size() < MOST and room > 150.0 and not _under_fire():
-		_tear_out(xf.origin, look)
+		shots.append(best)
+	return shots
 
 
 ## The plate is busy with blows: no time to pull at walls.
@@ -246,22 +283,37 @@ func _clear(from: Vector3, to: Vector3, body: Node3D) -> bool:
 	return hit.is_empty() or hit.collider == body or hit.position.distance_to(to) < GadgetKit.radius(body) + 0.3
 
 
-## Nothing loose in sight: a piece of the wall under the crosshair will do.
-func _tear_out(from: Vector3, look: Vector3) -> void:
+## Nothing loose in sight: a piece of the wall under the crosshair will do, or of what is left of
+## it round the hole that the last piece left.
+func _tear_out(xf: Transform3D) -> void:
 	var skip: Array[RID] = []
 	for h in held:
-		if h.body is CollisionObject3D:
-			skip.append((h.body as CollisionObject3D).get_rid())
-	var hit := Phys.ray(self, from, from + look * TEAR_REACH, Layers.WORLD | Layers.LOOSE, skip)
-	if hit.is_empty() or not hit.collider.has_method(&"rip") or hit.collider is RigidBody3D:
-		return
-	_dry = 0.0
-	var chunk: RigidBody3D = hit.collider.call(&"rip", hit.position, _palm())
-	if chunk:
-		_take(chunk, false)
+		for b in GadgetKit.bodies(h.body):
+			skip.append(b.get_rid())
+	var tries := 0
+	var asked := {}
+	for i in 15:
+		var ring := 0.0 if i == 0 else (0.1 if i < 7 else 0.2)
+		var turn := i * TAU / 6.0 if i < 7 else i * TAU / 8.0
+		var look := (-xf.basis.z + (xf.basis.x * cos(turn) + xf.basis.y * sin(turn)) * ring).normalized()
+		var hit := Phys.ray(self, xf.origin, xf.origin + look * TEAR_REACH, Layers.WORLD | Layers.LOOSE, skip)
+		if hit.is_empty() or hit.collider is RigidBody3D or not hit.collider.has_method(&"rip"):
+			continue
+		var part := [hit.collider, hit.shape]
+		if asked.has(part):
+			continue
+		asked[part] = true
+		_dry = 0.0
+		var chunk: RigidBody3D = hit.collider.call(&"rip", hit.position, _palm())
+		if chunk:
+			_take(chunk, false)
+			return
+		tries += 1
+		if tries >= 3:
+			return
 
 
-func _take(body: Node3D, shot: bool) -> void:
+func _take(body: Node3D, shot: bool) -> Held:
 	var h := Held.new()
 	h.body = body
 	h.life = GadgetKit.life(body)
@@ -303,6 +355,7 @@ func _take(body: Node3D, shot: bool) -> void:
 		r.call(&"hauled", true)
 	GadgetKit.tell(body, exo, &"palm", true)
 	caught.emit(body)
+	return h
 
 
 func _still_there(h: Held) -> bool:
@@ -317,13 +370,22 @@ func _still_there(h: Held) -> bool:
 
 # ------------------------------------------------------------ holding
 
-## Keeps everything in its place on the ring.
-func _carry(list: Array[Held], delta: float) -> void:
-	if list.is_empty():
+## Keeps everything in its place: on the ring, or at the left like a club.
+func _carry(all: Array[Held], delta: float) -> void:
+	if all.is_empty():
 		return
 	var xf := GadgetKit.eye(exo)
 	var look := -xf.basis.z
 	var ve: Vector3 = exo.get(&"velocity")
+	var list: Array[Held] = []
+	for h in all:
+		if h.club:
+			var side := xf.origin + look * (1.7 + h.size * 0.3) - xf.basis.x * (0.95 + h.tall) - xf.basis.y * 0.25
+			_steer(h, _off_ground(side, h), ve, look, (xf.basis.y - xf.basis.x * 0.28 + look * 0.3).normalized(), delta)
+		else:
+			list.append(h)
+	if list.is_empty():
+		return
 	_spin += delta * 0.22
 	# How much of the ring each one needs.
 	var sum := 0.0
@@ -348,7 +410,7 @@ func _carry(list: Array[Held], delta: float) -> void:
 		if look.y < -0.1:
 			deep = clampf((xf.origin.y - exo.global_position.y - 0.5) / -look.y, 1.9, deep)
 		var place := xf.origin + look * deep + out * (HOLE + h.tall) * spread
-		_steer(h, _off_ground(place, h), ve, out, look, delta)
+		_steer(h, _off_ground(place, h), ve, look, look.cross(out), delta)
 		ang += w * 0.5
 
 
@@ -365,7 +427,8 @@ func _width(h: Held) -> float:
 	return 2.0 * atan2(h.size + 0.12, HOLE + h.tall)
 
 
-func _steer(h: Held, place: Vector3, ve: Vector3, out: Vector3, look: Vector3, delta: float) -> void:
+## To its place, with its thin side towards `look` and its long one along `along`.
+func _steer(h: Held, place: Vector3, ve: Vector3, look: Vector3, along: Vector3, delta: float) -> void:
 	h.t += delta
 	var rb := GadgetKit.heart(h.body) as RigidBody3D
 	if rb == null:
@@ -399,10 +462,9 @@ func _steer(h: Held, place: Vector3, ve: Vector3, out: Vector3, look: Vector3, d
 	GadgetKit.shove(h.body, (a - st.total_gravity) * delta)
 	if h.robot:
 		return
-	# Flat side outwards, the long side along the ring.
 	var turn := Vector3(0.5, 0.9, 0.3) * 0.8
 	if not h.even:
-		turn = _to_face(h, st.transform.basis, look, look.cross(out)) * 9.0
+		turn = _to_face(h, st.transform.basis, look, along) * 9.0
 	rb.angular_velocity = st.angular_velocity.lerp(turn.limit_length(9.0), 1.0 - exp(-10.0 * delta))
 
 
@@ -441,7 +503,7 @@ func _throw(h: Held) -> void:
 			skip.append(b.get_rid())
 	var from := GadgetKit.middle(h.body)
 	var ve: Vector3 = exo.get(&"velocity")
-	var fast := lerpf(60.0, 36.0, h.heft) * (1.0 + 0.5 * _charge)
+	var fast := lerpf(60.0, 36.0, h.heft) * (1.0 + 0.6 * _charge)
 	var goal := GadgetKit.far_point(exo, 160.0, skip)
 	var hit := GadgetKit.pick(exo, 160.0, Layers.WORLD | Layers.LOOSE | Layers.ROBOTS, 1.3, skip)
 	if not hit.is_empty() and GadgetKit.moves(hit.collider):

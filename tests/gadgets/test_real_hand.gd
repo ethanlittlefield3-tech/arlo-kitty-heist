@@ -1,0 +1,131 @@
+extends GadgetReal
+## The left hand of the real exo: the plate and the palm behind one button.
+
+
+func run() -> void:
+	await _catch_behind_plate()
+	await _charge_goes_into_the_throw()
+	await _hook_to_hand()
+	await _rocket()
+	await _a_little_early()
+	await all_done()
+
+
+func _row(n: int, z: float) -> Array[RigidBody3D]:
+	var out: Array[RigidBody3D] = []
+	for i in n:
+		out.append(crate(Vector3((i - n * 0.5) * 1.5, 0.5, z), 160.0, 0.8))
+	return out
+
+
+func _catch_behind_plate() -> void:
+	await start()
+	var list := _row(4, -10.0)
+	await ticks(20)
+	look(Vector3(0, 0.6, -10))
+	press(&"guard")
+	await ticks(70)
+	check(exo.plate.up, "Guard held: the plate is up")
+	check(belt.palm.held.size() == 4, "and what lies in front is in the hand (%d)" % belt.palm.held.size())
+	check(exo.velocity.length() < 0.6, "The pieces do not push the exo about (%.1f m/s)" % exo.velocity.length())
+	check(exo.hull == exo.tune.hull, "nor hurt it")
+	exo.eye.pitch = 0.0
+	want.move = Vector2(0, 1)
+	await ticks(60)
+	check(exo.velocity.length() > 4.0, "It walks behind them (%.1f m/s)" % exo.velocity.length())
+	want.move = Vector2.ZERO
+	await ticks(20)
+	check(belt.palm.held.size() == 4, "and keeps them all while it walks (%d)" % belt.palm.held.size())
+	await click(&"pile")
+	await ticks(4)
+	check(belt.palm.held.size() == 3, "The pile button throws one (%d left)" % belt.palm.held.size())
+	check(exo.pile.state == PileDriver.State.READY, "and does not strike")
+	press(&"guard", false)
+	var quick := 0.0
+	for i in 20:
+		await ticks(1)
+		for b in list:
+			quick = maxf(quick, b.linear_velocity.length())
+	check(belt.palm.held.is_empty() and quick > 30.0, "Guard let go: the rest flies (%.0f m/s)" % quick)
+
+
+func _charge_goes_into_the_throw() -> void:
+	await start()
+	var b := crate(Vector3(0, 0.5, -9.0), 200.0, 0.8)
+	b.set_script(load("res://tests/gadgets/bench_hurt.gd"))
+	await ticks(20)
+	look(b.global_position)
+	press(&"guard")
+	await ticks(50)
+	check(belt.palm.has(b), "A crate is in the hand")
+	exo.eye.pitch = 0.05
+	exo.take_hit(Hit.make(Hit.SLAM, 80.0, exo.chest() + Vector3(0, 0, -1), Vector3.BACK, null, null, 200.0))
+	await ticks(10)
+	check(exo.plate.level() > 0.3, "A blow from the front is stored in the plate (%.2f)" % exo.plate.level())
+	check(belt.palm.has(b), "and knocks nothing out of the hand")
+	press(&"guard", false)
+	var quick := 0.0
+	for i in 20:
+		await ticks(1)
+		quick = maxf(quick, b.linear_velocity.length())
+	check(quick > 58.0, "The throw takes the charge along (%.0f m/s)" % quick)
+	check(b.get(&"hurt") == 0.0, "The wave does not smash what the hand throws (%.0f points)" % b.get(&"hurt"))
+
+
+func _hook_to_hand() -> void:
+	await start()
+	var c := car(Vector3(0, 0.0, -14.0), 0.3)
+	await ticks(20)
+	look(c.global_position + Vector3.UP * 0.7)
+	press(&"grapple")
+	await ticks(70)
+	check(belt.haul.is_active(), "A real car hangs on the hook")
+	press(&"guard")
+	await ticks(20)
+	check(belt.haul.is_active() and not belt.palm.has(c), "Guard up: it stays on the hook")
+	var was := c.global_position.distance_to(exo.chest())
+	var far := 0.0
+	press(&"grapple", false)
+	for i in 40:
+		await ticks(1)
+		far = maxf(far, c.global_position.distance_to(exo.chest()))
+	check(not belt.haul.is_active() and belt.palm.has(c), "The hook let go behind the plate: the car goes into the hand")
+	check(far < was + 0.8, "without flying off first (from %.1f to %.1f m)" % [was, far])
+	check(c.state == BigCar.FINE, "and is still whole")
+	press(&"guard", false)
+	await ticks(30)
+	check(c.linear_velocity.length() > 15.0 or c.global_position.z < exo.global_position.z - 12.0, "and is thrown from there")
+
+
+func _rocket() -> void:
+	await start()
+	var r := (load("res://tests/gadgets/bench_rocket.gd") as GDScript).new() as Node3D
+	r.position = Vector3(1.0, 2.0, -26.0)
+	place.add_child(r)
+	press(&"guard")
+	await ticks(2)
+	r.set(&"fly", (exo.chest() - r.global_position).normalized() * 34.0)
+	var got := false
+	for i in 90:
+		await ticks(1)
+		got = got or (is_instance_valid(r) and belt.palm.has(r))
+	check(got, "A rocket that flies at the plate is caught by the hand behind it")
+	check(exo.hull == exo.tune.hull, "and hurts nobody")
+	press(&"guard", false)
+	await ticks(5)
+
+
+func _a_little_early() -> void:
+	await start()
+	look(Vector3(0, 0, -14))
+	await click(&"puck")
+	await ticks(40)
+	check(belt.puck.state == GravityPuck.Is.PULL, "The puck pulls")
+	await click(&"puck")
+	check(belt.puck.state == GravityPuck.Is.REST, "and has burst")
+	while belt.puck.ready_in() > 0.12:
+		await ticks(1)
+	await click(&"puck")
+	check(belt.puck.state == GravityPuck.Is.REST, "A press a moment before it is back")
+	await ticks(12)
+	check(belt.puck.state == GravityPuck.Is.FLY or belt.puck.state == GravityPuck.Is.PULL, "still throws it")
