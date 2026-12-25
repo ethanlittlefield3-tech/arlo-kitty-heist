@@ -2,17 +2,29 @@ extends Node3D
 ## The whole game: builds the city, shows the title, runs the story or free play, pause, death
 ## and starting over. Whatever is not merged yet is a stand-in, so this scene always starts.
 ##
-## Command line (after `--`): --story, --free, --from=fight1|fight2|landlord, --stats,
-## --spawn=bulwark,hornet (free play with these), --quit=30 (ends by itself, for tests).
+## Command line (after `--`): --story, --free, --training, --challenge=<id>, --stats,
+## --from=fight1|fight2|landlord, --spawn=bulwark,hornet (free play with these), --noscenes,
+## --quit=30 (ends by itself, for tests).
 
 const CITY := "res://city/city.tscn"
 const EXO := "res://exo/exo.tscn"
 const RESPAWN := 2.4            ## Seconds between losing the hull and the next exo.
+## The ways to play (flow/mode.gd). One whose file is not there yet starts plain free play.
+const MODES := {
+	&"story": "res://flow/story.gd",
+	&"free": "res://flow/training/free_play.gd",
+	&"training": "res://flow/training/training.gd",
+	&"challenge": "res://flow/challenges/challenges.gd",
+}
+const SCENES := "res://flow/scenes/scenes.gd"
 
 var mode: StringName = &"title"
 var exo: Node3D
-var story: Story
+var game: Mode
+var story: Story:
+	get: return game as Story
 var ways: Ways
+var scenes: Node
 var _cover: CanvasLayer
 var _title_cam: Camera3D
 var _turn := 0.0
@@ -25,7 +37,11 @@ func _ready() -> void:
 	_cover_up()
 	await _frames(2)
 	_build_city()
-	await _frames(1)
+	await _frames(3)           # the buildings cut their pieces in the frames after they went up
+	if ResourceLoader.exists(SCENES):
+		scenes = (load(SCENES) as GDScript).new()
+		scenes.set(&"main", self)
+		add_child(scenes)
 	if Fx.has_method(&"warm_up"):
 		await Fx.call(&"warm_up")
 	await _frames(1)
@@ -42,9 +58,11 @@ func _ready() -> void:
 	var want := Game.next_mode
 	Game.next_mode = &""
 	if want == &"":
-		for m: StringName in [&"story", &"free"]:
+		for m: StringName in [&"story", &"free", &"training"]:
 			if Game.args.has(m):
 				want = m
+		if Game.args.has("challenge"):
+			want = StringName("challenge/" + str(Game.args.challenge))
 		if Game.args.has("from"):
 			want = &"story"
 		if Game.args.has("spawn"):
@@ -83,12 +101,15 @@ func _title() -> void:
 	Game.stage = &"title"
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	Sfx.music(&"title")
-	_title_cam = Camera3D.new()
-	_title_cam.fov = 58.0
-	_title_cam.far = 1500.0
-	_title_cam.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
-	add_child(_title_cam)
-	_title_cam.make_current()
+	if scenes and scenes.has_method(&"title"):
+		scenes.call(&"title", true)
+	else:
+		_title_cam = Camera3D.new()
+		_title_cam.fov = 58.0
+		_title_cam.far = 1500.0
+		_title_cam.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+		add_child(_title_cam)
+		_title_cam.make_current()
 	Menu.call(&"title")
 	if Menu.get_child_count() == 0:      # the menu is not merged yet
 		_on_start(&"free")
@@ -110,6 +131,8 @@ func _play(m: StringName) -> void:
 	if is_instance_valid(_title_cam):
 		_title_cam.queue_free()
 		_title_cam = null
+	if scenes and scenes.has_method(&"title"):
+		scenes.call(&"title", false)
 	if Menu.has_method(&"close"):
 		Menu.call(&"close")
 	if ResourceLoader.exists(EXO):
@@ -129,31 +152,52 @@ func _play(m: StringName) -> void:
 	ways = Ways.new()
 	add_child(ways)
 	ways.found.connect(func(_id: StringName, title: String) -> void:
-		Hud.say("New way: %s" % title, 3.5)
+		Hud.say(title, 3.0)
 		Sfx.ui(&"task_done"))
-	if m == &"story":
-		story = Story.new()
-		story.process_mode = Node.PROCESS_MODE_PAUSABLE
-		story.ways = ways
-		add_child(story)
-		story.over.connect(_on_over)
-		story.start(StringName(str(Game.args.get("from", "warmup"))))
+	var word := String(m).get_slice("/", 0)
+	var arg := String(m).get_slice("/", 1) if "/" in String(m) else ""
+	var path: String = MODES.get(StringName(word), "")
+	if path != "" and ResourceLoader.exists(path):
+		game = (load(path) as GDScript).new()
+		game.main = self
+		game.exo = exo
+		game.ways = ways
+		game.process_mode = Node.PROCESS_MODE_PAUSABLE
+		add_child(game)
+		game.over.connect(_on_over)
+		if word == "story":
+			arg = str(Game.args.get("from", ""))
+			if arg == "":
+				await scene(&"opening")
+		if is_instance_valid(game):
+			game.start(StringName(arg))
 	else:
-		Game.stage = &"freeplay"
-		Sfx.music(&"calm")
-		Hud.say("Free play. %s opens the robot list." % Controls.key(&"sandbox"), 6.0)
-		for k in str(Game.args.get("spawn", "")).split(",", false):
-			Game.spawn(StringName(k), Story.spot("air" if k in ["kites", "balloonist", "hornet", "magpie"] else ("boss" if k == "landlord" else "ground")))
+		_plain_free_play()
+
+func _plain_free_play() -> void:
+	Game.stage = &"freeplay"
+	Sfx.music(&"calm")
+	Hud.say("Free play. %s opens the robot list." % Controls.key(&"sandbox"), 6.0)
+	for k in str(Game.args.get("spawn", "")).split(",", false):
+		Game.spawn(StringName(k), Story.spot("air" if k in ["kites", "balloonist", "hornet", "magpie"] else ("boss" if k == "landlord" else "ground")))
+
+## Plays one of the scenes in flow/scenes and waits for it. False when there is none (or none
+## wanted), so the caller can do something small instead.
+func scene(which: StringName, about: Array = []) -> bool:
+	if scenes == null or not scenes.has_method(which) or Game.headless or Game.args.has("noscenes"):
+		return false
+	await scenes.callv(which, about)
+	return true
 
 func _on_spawn(kind: StringName) -> void:
 	var air := kind in [&"kites", &"balloonist", &"hornet", &"magpie"]
 	Game.spawn(kind, Story.spot("air" if air else ("boss" if kind == &"landlord" else "ground")))
 
 func _on_died() -> void:
-	if story:
-		story.deaths += 1
 	Game.slowmo(0.3, 1.2)
 	Sfx.ui(&"lose")
+	if game and game.died():
+		return
 	await get_tree().create_timer(RESPAWN, true, false, true).timeout
 	if not is_instance_valid(exo):
 		return
@@ -179,10 +223,12 @@ func _safe_spot() -> Transform3D:
 	return best
 
 func _on_over(won: bool) -> void:
-	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	var numbers := game.numbers()
 	exo.set(&"input_on", false)
 	Hud.call(&"finish")
-	Menu.call(&"end_card", won, story.numbers())
+	await scene(&"ending", [won, numbers])
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	Menu.call(&"end_card", won, numbers)
 
 # ---------------------------------------------------------------- pause and starting over
 
@@ -192,8 +238,8 @@ func _unhandled_input(e: InputEvent) -> void:
 	if e.is_action_pressed(&"menu") and not get_tree().paused:
 		_pause()
 	elif e.is_action_pressed(&"sandbox"):
-		if story:
-			story.skip = true
+		if game:
+			game.panel()
 		elif Menu.has_method(&"sandbox"):
 			Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 			Menu.call(&"sandbox")
@@ -222,8 +268,8 @@ func _take_mouse() -> void:
 
 ## The block breaks for good, so starting over builds everything again.
 func _again(m: StringName) -> void:
-	if story:
-		story.stop()
+	if game:
+		game.stop()
 	get_tree().paused = false
 	Engine.time_scale = 1.0
 	Game.next_mode = m
