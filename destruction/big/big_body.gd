@@ -7,6 +7,7 @@ extends RigidBody3D
 ## It does its own crashes in both directions (meta `own_crash`): what it hits takes the energy as
 ## a CRUSH hit, and the part of it that touched takes its share. Everybody else only pushes it.
 
+signal hurt(part: BigPart, amount: float, hit: Hit)
 signal part_cut(part: BigPart, hit: Hit)
 signal pieces_made(pieces: Array[BigBody])
 signal crashed(points: float, at: Vector3, other: Node3D)
@@ -71,6 +72,7 @@ func _ready() -> void:
 func take_parts(some: Array[BigPart]) -> void:
 	for p in some:
 		parts.append(p)
+		p.holder = weakref(self)
 		_add_shapes(p)
 	_draw_whole()
 	_weigh()
@@ -194,16 +196,37 @@ func part_tagged(tag: StringName) -> BigPart:
 	return null
 
 
+## What moves a thing that stands but gives way (a crane's top, a train): set by its owner.
+var on_push: Callable         ## (impulse, at)
+var on_velocity: Callable     ## (at) -> Vector3
+var push_as := INF            ## How heavy it feels while it stands, kg.
+var cutter: Callable          ## (part, hit) -> bool: true when the owner did the breaking itself
+
+
+func push(impulse: Vector3, at: Vector3) -> void:
+	if standing:
+		if on_push.is_valid():
+			on_push.call(impulse, at)
+		return
+	sleeping = false
+	apply_impulse(impulse, at - global_position)
+
+
+func push_mass() -> float:
+	return push_as if standing else mass
+
+
 func velocity_at(at: Vector3) -> Vector3:
+	if standing:
+		return on_velocity.call(at) if on_velocity.is_valid() else Vector3.ZERO
 	return linear_velocity + angular_velocity.cross(at - global_transform * center_of_mass)
 
 
 # ---------------------------------------------------------------- being hurt
 
 func take_hit(hit: Hit) -> float:
-	if not standing and hit.push > 0.0:
-		sleeping = false
-		apply_impulse(hit.dir * hit.push, hit.at - global_position)
+	if hit.push > 0.0:
+		push(hit.dir * hit.push, hit.at)
 	if hit.by and not standing:
 		set_meta(&"by", hit.by)
 	var p := _part_of_shape(hit.shape) if hit.shape >= 0 else null
@@ -226,6 +249,7 @@ func take_hit(hit: Hit) -> float:
 func _hurt(p: BigPart, amount: float, hit: Hit) -> void:
 	var before := p.hp
 	p.hp -= amount
+	hurt.emit(p, amount, hit)
 	if p.hp > 0.0:
 		if p.hp < p.max_hp * 0.5 and before >= p.max_hp * 0.5:
 			Fx.play(&"metal_groan", hit.at, clampf(p.mass / 1500.0, 0.5, 3.0), hit.dir)
@@ -263,6 +287,8 @@ func rip(at: Vector3, toward: Vector3) -> RigidBody3D:
 ## Takes one part out. What no longer hangs on the ground (or on the biggest piece) falls as
 ## bodies of its own. Answers the body of the part that was cut out.
 func _cut(p: BigPart, hit: Hit) -> BigBody:
+	if cutter.is_valid() and cutter.call(p, hit):
+		return null
 	if parts.size() < 2:
 		part_cut.emit(p, hit)
 		return null
@@ -288,7 +314,10 @@ func _cut(p: BigPart, hit: Hit) -> BigBody:
 	var out: Array = [one]
 	for g in groups:
 		if not g.all(func(q: BigPart) -> bool: return stays.has(q)):
-			out.append(g)
+			if g.all(func(q: BigPart) -> bool: return q.box_xf.is_empty()):
+				one.append_array(g)      # braces and wires go with what carried them
+			else:
+				out.append(g)
 	for g: Array[BigPart] in out:
 		for q in g:
 			_drop_part(q)
@@ -320,12 +349,15 @@ func _new_piece(g: Array[BigPart], v: Vector3, w: Vector3) -> BigBody:
 	for q in g:
 		mid += (q.xf * q.middle()) * q.mass
 	mid /= maxf(kg, 1.0)
+	if not mid.is_finite():
+		return null
 	for q in g:
 		q.xf.origin -= mid
 		q.grounded = false
 	var b := BigBody.new()
 	b.way = way
 	b.crash_radius = crash_radius if kg > 4000.0 else 0.0
+	b.max_contacts_reported = 16 if kg > 8000.0 else 8
 	b.tough = tough
 	b.take_parts(g)
 	if has_meta(&"by"):
@@ -406,12 +438,13 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 		var v := absf((mine - theirs).dot(normal))
 		if v < SLOWEST:
 			continue
-		var key := other.get_instance_id()
+		# A long thing lands bit by bit: each of its parts has a landing of its own.
+		var key := hash([other.get_instance_id(), _part_of_shape(state.get_contact_local_shape(i)).n if parts.size() > 1 else 0])
 		if now - int(_touched.get(key, -1000)) < AGAIN * 60.0:
 			continue
 		_touched[key] = now
-		_todo.append({"other": other, "at": at, "own": own, "v": v, "dir": mine.normalized(), "n": normal, "shape": state.get_contact_collider_shape(i)})
-	if _touched.size() > 40:
+		_todo.append({"other": other, "at": at, "own": own, "v": v, "dir": (mine - theirs).normalized(), "n": normal, "shape": state.get_contact_collider_shape(i), "mine": _part_of_shape(state.get_contact_local_shape(i))})
+	if _touched.size() > 80:
 		_touched.clear()
 
 
@@ -432,8 +465,9 @@ func _crash(c: Dictionary) -> void:
 		return
 	var other_kg := Phys.mass(other)
 	# What it falls on has the ground under it and cannot get out of the way.
-	var pinned: bool = (c.dir as Vector3).y < -0.6 and absf((c.n as Vector3).y) > 0.6
-	var kg := mass if other_kg == INF or pinned else mass * other_kg / (mass + other_kg)
+	var kg := mass if other_kg == INF else mass * other_kg / (mass + other_kg)
+	if other_kg < INF and absf((c.dir as Vector3).y) > 0.6 and absf((c.n as Vector3).y) > 0.6:
+		kg = mass if c.dir.y < 0.0 else other_kg
 	var points: float = Hit.crush_points(kg, c.v)
 	Fx.thud(c.at, mass, c.v, other)
 	if points < 5.0:
@@ -457,13 +491,16 @@ func _crash(c: Dictionary) -> void:
 	# Rubble that is not ours tells us itself (Wreck does that for it).
 	if other.is_in_group(&"loose") and not other is BigBody:
 		return
-	_crashed(points * (0.4 if broke else 1.0), c.at, c.dir, other, by)
+	_crashed(points * (0.4 if broke else 1.0), c.at, c.dir, other, by, c.mine)
 
 
 ## What its own crash does to it.
-func _crashed(points: float, at: Vector3, dir: Vector3, other: Node3D, by: Node) -> void:
-	var p := part_near(at)
+func _crashed(points: float, at: Vector3, dir: Vector3, other: Node3D, by: Node, p: BigPart) -> void:
+	if p == null or not parts.has(p):
+		p = part_near(at)
 	if p:
+		if Game.args.has("crashes"):
+			print("%d %s %s took %.0f of %.0f" % [Engine.get_physics_frames(), name, p.tag, points * tough, p.hp])
 		var h := Hit.make(Hit.CRUSH, points * tough, at, -dir, by, other)
 		_hurt(p, h.amount, h)
 

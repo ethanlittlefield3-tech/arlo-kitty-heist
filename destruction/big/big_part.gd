@@ -15,6 +15,7 @@ var max_hp := 300.0
 var links := PackedInt32Array()           ## Numbers of the parts it is bolted to.
 var grounded := false                     ## Stands on the ground by itself.
 var tint := Color.WHITE
+var holder: WeakRef                       ## The BigBody it is on now.
 
 static func make(a_n: int, a_tag: StringName, a_mesh: Mesh, a_xf: Transform3D, kg: float, a_hp: float) -> BigPart:
 	var p := BigPart.new()
@@ -37,6 +38,15 @@ func link(other: BigPart) -> BigPart:
 		links.append(other.n)
 		other.links.append(n)
 	return self
+
+## The body it is on now, or null.
+func body() -> BigBody:
+	return holder.get_ref() if holder else null
+
+## A point of the part (in the part's own space) in the world.
+func world(at: Vector3) -> Vector3:
+	var b := body()
+	return b.global_transform * (xf * at) if b else at
 
 ## Middle of its boxes, in its own space.
 func middle() -> Vector3:
