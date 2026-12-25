@@ -4,7 +4,7 @@ class_name City extends Node3D
 @export var still := false             ## true: buildings that only stand there (for looking)
 
 const SPAWNS := {                      # name: [place, looks towards]
-	&"start": [Vector3(72.5, 23.4, -72.0), Vector3(-60, 40, 30)],
+	&"start": [Vector3(-72.1, 36.92, 19.4), Vector3(60, 40, 10)],
 	&"warmup_1": [Vector3(44, 0.1, -58), Vector3(0, 10, -30)],
 	&"warmup_2": [Vector3(27, 0.1, -20), Vector3(0, 10, 25)],
 	&"warmup_3": [Vector3(-26, 0.1, -12), Vector3(-83, 20, 30)],
