@@ -190,6 +190,8 @@ func _init() -> void:
 	climb = 9.0
 	reach = 2.0
 	lowest = 5.0
+	# Seven small ones: no finishing move ends them all at once, and none makes them reel.
+	set_meta(&"no_finish", true)
 	_query.shape = _ball
 	_query.collision_mask = Layers.WORLD | Layers.FIELD
 
@@ -206,6 +208,8 @@ func _ready() -> void:
 	react.arms = 0.0
 	react.patience = INF
 	react.stumbles = false
+	react.falls = false
+	react.limps_at = 0.0
 	react.fireproof = true
 	react.top_speed = CRUISE
 	# As big as one kite, however long the chain is just now.
@@ -1622,6 +1626,13 @@ func _die(_hit: Hit) -> void:
 	if _attacking:
 		_attacking = false
 		attack_over()
+	# Whoever ends the swarm and not its kites ends them all.
+	for k: Kite in _live.duplicate():
+		k.alive = false
+		k.set_scorch(0.85)
+		k.freeze = k.freeze and k.pinned
+		k.break_off()
+	_live.clear()
 	for h: Variant in _hum:
 		if h:
 			h.stop()

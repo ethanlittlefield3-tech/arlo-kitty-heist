@@ -511,6 +511,16 @@ func _last_two() -> void:
 	check(k.dead and gone[0] == 1 and k.hull01() <= 0.0, "With the last kite the swarm is dead, once")
 	check(not k.is_in_group(&"robots"), "And is no robot any more")
 	await done()
+	# Whatever ends the swarm itself.
+	await fly()
+	k.die(Hit.make(Hit.BLAST, 10.0, k.center(), Vector3.UP))
+	await ticks(150)
+	var up := 0
+	for q in k.kites:
+		if q.alive or not q.loose or q.global_position.y > 3.0:
+			up += 1
+	check(up == 0 and k.living().is_empty(), "Ended all at once, nothing is left flying (%d)" % up)
+	await done()
 
 
 func _round_the_block() -> void:
