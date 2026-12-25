@@ -64,7 +64,8 @@ const GRIP := {HeldPiece.Kind.PLATE: 0.85, HeldPiece.Kind.CLUB: 0.5, HeldPiece.K
 const END := 0.2                   ## share of its hull at which a robot is at its end
 const REELS := 3.5                 ## seconds it reels then, once
 const FINISH_REACH := 5.0          ## metres from the eye to its nearest side
-const SAFE := 0.4                  ## seconds after it in which nothing that falls off it hurts him
+const SAFE := 0.4                  ## seconds after it in which nothing that falls off it hurts him,
+const ALOFT := 2.0                 ## from when he stands again: what he ends high up falls with him
 const HULL_BACK := 30.0            ## points of hull for finishing one by hand
 const HULL_BACK_ARM := 10.0        ## and for an arm torn off
 
@@ -89,6 +90,7 @@ var _brace_on: Node3D              ## the pile is set against this while the lef
 var _brace := Transform3D.IDENTITY ## the tip of the pile, in its space
 var _ghosts: Array[RobotPart] = [] ## parts he does not bump into meanwhile
 var _safe := 0.0                   ## seconds that nothing hurts him yet
+var _aloft := 0.0                  ## and that they wait for him to land, at the most
 
 
 func _ready() -> void:
@@ -146,7 +148,9 @@ func holding() -> RigidBody3D:
 func tick(dt: float) -> bool:
 	t += dt
 	_seen_for -= dt
-	_safe -= dt
+	_aloft -= dt
+	if exo.on_foot or _aloft <= 0.0:
+		_safe -= dt
 	_watch()
 	for m: FinishMove in trailing.duplicate():
 		if not m.trail(dt, state == Is.FREE and m == move):
@@ -166,6 +170,7 @@ func tick(dt: float) -> bool:
 			if move.sealed:
 				trailing.append(move)
 			_safe = SAFE
+			_aloft = ALOFT
 			_go(Is.FREE)
 	if held != null:
 		_hold(dt)
