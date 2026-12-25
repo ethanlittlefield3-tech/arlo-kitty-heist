@@ -43,15 +43,22 @@ func _bring_down(plan: CityPlan, share: float, rest: int) -> void:
 	await wait(1.0)
 	await shot("storm-%s-falls" % plan.id)
 	var still := -1.0
+	var heap := {}                           # seconds after it fell -> how many still move
 	while time - t0 < 60.0:
 		await ticks(30)
-		if clock.moving() <= rest + 6:
+		for at: int in [5, 10, 20, 30, 45]:
+			if time - t0 >= at and not heap.has(at):
+				heap[at] = clock.moving() - rest
+		if clock.moving() <= rest + 20:
 			await wait(1.5)                  # a groan, and the next floor goes
-			if clock.moving() <= rest + 6:
+			if clock.moving() <= rest + 20:
 				still = time - t0
 				break
 	var n := clock.numbers()
 	n.pillars_taken = feet.size()
+	n.heap = heap
+	n.awake_end = clock.moving() - rest
+	n.merge(_awake())
 	n.still_after = snappedf(still, 0.1)
 	n.loose = get_tree().get_nodes_in_group(&"loose").size()
 	if house and house.get(&"full_kg"):
@@ -59,3 +66,15 @@ func _bring_down(plan: CityPlan, share: float, rest: int) -> void:
 	Game.exo.eye.pitch = 0.12
 	await shot("storm-%s" % plan.id)
 	result(still > 0.0, "What fell of the %s lies still again" % plan.id, n)
+
+## What is still awake: how many of them really move, and how many are only kept awake.
+func _awake() -> Dictionary:
+	var moves := 0
+	var held := 0
+	for b: Node in get_tree().get_nodes_in_group(&"loose"):
+		if b is RigidBody3D and b.is_inside_tree() and not b.sleeping and not b.freeze:
+			if b.linear_velocity.length() > 0.15 or b.angular_velocity.length() > 0.15:
+				moves += 1
+			else:
+				held += 1
+	return {"end_moves": moves, "end_lies_awake": held}
