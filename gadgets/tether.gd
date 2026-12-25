@@ -31,6 +31,7 @@ class Link extends RefCounted:
 	var loop: RefCounted
 	var ring := 0.0            ## a Resonator's shaking runs along it, 0..1, and dies away slowly
 	var ring_from: Node3D      ## the end it comes from
+	var wear := 0.0            ## 0..1: gnawed or burnt. It frays, holds less, and at 1 it snaps
 
 
 var exo: Node3D
@@ -114,6 +115,16 @@ func cut(l: Link) -> void:
 	changed.emit()
 
 
+## Torn, gnawed or burnt through at this place.
+func snap(l: Link, at: Vector3) -> void:
+	if not links.has(l):
+		return
+	Fx.play(&"tether_snap", at, 1.0)
+	links.erase(l)
+	_free(l)
+	changed.emit()
+
+
 ## Links holding this body, for the Resonator: its shaking runs along the cable.
 func on_body(body: Node) -> Array[Link]:
 	var out: Array[Link] = []
@@ -139,6 +150,7 @@ func _process(delta: float) -> void:
 			_seat(l.clamp_a, l.a, l.b)
 			_seat(l.clamp_b, l.b, l.a)
 			l.cable.flow = l.ring
+			l.cable.fray = l.wear
 	if _dart:
 		_fly(delta)
 	elif open and open.a:
@@ -232,6 +244,11 @@ func _mind(l: Link, delta: float) -> void:
 	if pulls:
 		GadgetKit.mine(l.a.body, exo) if l.a.is_rigid() else null
 		GadgetKit.mine(l.b.body, exo) if l.b.is_rigid() else null
+	if l.wear > 0.0:
+		l.cable.pull_max = PULL * (1.0 - l.wear * 0.8)
+		if l.wear >= 1.0:
+			snap(l, (l.a.pos() + l.b.pos()) * 0.5)
+			return
 	var gap := l.cable.gap()
 	l.over = l.over + delta if gap > l.cable.rest * 1.3 + 4.0 else 0.0
 	if l.over > 0.35:

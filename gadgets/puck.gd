@@ -113,6 +113,15 @@ func _settle(g: Grip, normal: Vector3) -> void:
 	_lamp.material_override = GadgetModels.lamp(GadgetModels.PULL, 7.0)
 
 
+## Somebody snatched it (a Magpie): out of the air or off what it sat on. False when there is none.
+func taken(_by: Node) -> bool:
+	if state != Is.FLY and state != Is.PULL:
+		return false
+	Fx.play(&"puck_end", at)
+	_finish()
+	return true
+
+
 ## The other way round: everything flies apart.
 func flip() -> void:
 	if state != Is.PULL:
