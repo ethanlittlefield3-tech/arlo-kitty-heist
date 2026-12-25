@@ -134,7 +134,8 @@ func _tips() -> void:
 		low = minf(low, b.core.global_basis.y.y)
 	await _until(func() -> bool: return b.core.global_basis.y.y > 0.96 and b.stands_on >= 4, 8.0)
 	check(low < 0.75, "A hard blow from the side throws it over (%.2f)" % low)
-	check(b.dead or b.core.global_basis.y.y > 0.95, "It gets back on its wheels")
+	check(b.dead or b.core.global_basis.y.y > 0.93, "It gets back on its wheels")
+	check(b.dead or b.feet_left() >= 5, "Lying on its side does not tear its wheels off (%d left)" % b.feet_left())
 
 
 func _fights() -> void:

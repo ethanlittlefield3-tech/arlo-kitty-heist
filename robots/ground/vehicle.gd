@@ -121,27 +121,40 @@ func _ready() -> void:
 		# So much weight comes down hard on everything. It is built for that.
 		p.impact_scale = 0.1
 		p.impact_min = 20.0
+	part_broken.connect(_on_lets_go)
 	# The plain reactions know nothing of a machine that weighs this much.
 	if react.get_script() == RobotReact:
 		_tune_react()
 
 
+## The blow that tears a piece off was meant for the whole machine: alone, a piece of a hundred
+## kilograms would leave with it like a shot. What is too much for it the body gets.
+func _on_lets_go(p: RobotPart) -> void:
+	if p == core or not is_instance_valid(p) or not is_instance_valid(core):
+		return
+	var over := p.linear_velocity - core.linear_velocity
+	var keeps := over.limit_length(9.0)
+	p.linear_velocity = core.linear_velocity + keeps
+	p.angular_velocity = p.angular_velocity.limit_length(9.0)
+	core.apply_central_impulse((over - keeps) * p.mass)
+
+
 ## The body carries everything that hangs on it: a push on it moves the whole machine.
 func _weigh() -> void:
-	core.mass = mass_total
-	core.inertia = girth * mass_total
+	core.mass = _own_kg if core.loose else mass_total
+	core.inertia = girth * core.mass
 
 
 func _lost(p: RobotPart) -> void:
 	super(p)
-	if not dead and is_instance_valid(core) and p != core:
+	if is_instance_valid(core):
 		_weigh()
 
 
 func die(hit: Hit = null) -> void:
 	if not dead and is_instance_valid(core):
-		core.mass = _own_kg
-		core.inertia = girth * _own_kg
+		for p in parts:
+			_on_lets_go(p)
 	super(hit)
 
 
@@ -284,6 +297,14 @@ func block(id: StringName, seconds: float) -> void:
 	for f in feet:
 		if is_instance_valid(f.part) and f.part.id == id:
 			f.stuck = maxf(f.stuck, seconds)
+
+
+## Wheels, or places on its tracks, that it still has.
+func feet_left() -> int:
+	var n := 0
+	for f in feet:
+		n += int(is_instance_valid(f.part) and not f.part.loose)
+	return n
 
 
 ## Where the reactions send it: to water when it burns, to what it wants to throw. INF: nowhere.
@@ -452,6 +473,10 @@ func _mind_wheels(b: Basis) -> void:
 	for f in feet:
 		if is_instance_valid(f.part) and not f.part.loose:
 			f.part.collision_mask = Layers.ROBOT_MASK & ~(Layers.PLAYER if solid else Layers.PLAYER | Layers.WORLD | Layers.LOOSE)
+			# Lying on them with all its weight does not tear them off.
+			if not f.part.has_meta(&"tears_at"):
+				f.part.set_meta(&"tears_at", f.part.tear_force)
+			f.part.tear_force = f.part.get_meta(&"tears_at") * (4.0 if solid else 1.0)
 	for id in on_street:
 		var p := part(id)
 		if p and not p.loose:

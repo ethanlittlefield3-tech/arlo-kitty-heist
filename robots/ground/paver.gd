@@ -10,6 +10,7 @@ enum {PROWL, LAY, WAVE, CHARGE, DAZED, JAM, SET}
 const NAMES: Array[StringName] = [&"prowl", &"lay", &"wave", &"charge", &"crash", &"jam", &"set"]
 const MODEL := "res://robots/ground/models/paver.glb"
 const SKIN := "res://robots/ground/paver_skin.tres"
+const BELT := "res://robots/ground/paver_belt.tres"
 ## Where the parts are, from the street under its middle.
 const AT := {
 	&"hull": Vector3(0, 1.9, 0),
@@ -26,10 +27,14 @@ const AT := {
 	&"stack_r": Vector3(1.15, 4.35, 2.7),
 }
 const DRUM_R := 1.15
+const SPROCKET_R := 0.8
+const ROLLER_R := 0.29
+const SHOES := 34                      ## In a belt.
+const JAM_TIME := 2.4
 const MOUTH := Vector3(0, 0, 4.1)      ## Where the wall leaves the mould, on the street.
 const WALK := 5.0
 const RUN := 10.5
-const CHOKES := 260.0                  ## Kilograms in its throat that stop it.
+const CHOKES := 240.0                  ## Kilograms in its throat that stop it: one of its own flaps is enough.
 const LEAST := 40.0                    ## Lighter bits it grinds up and never feels.
 const BITE := 1.3                      ## Metres round: what is larger lies on top and keeps the flaps open.
 const LINE := 8                        ## Slabs in a wave.
@@ -70,7 +75,16 @@ var _least_lift := 0.0
 var _held_open := 0.0
 var _prey := Vector3.INF
 var _look_wait := 0.0
-var _rolls: Node3D
+# What turns on it. Metres each belt and the roller have run, now and a tick ago.
+var _belts: Array[MultiMeshInstance3D] = []
+var _sprockets: Array[MultiMeshInstance3D] = []
+var _rollers: Array[MultiMeshInstance3D] = []
+var _mixers: MultiMeshInstance3D
+var _ember: OmniLight3D                # light out of its throat on the open flaps: you see it from below
+var _ran := Vector4.ZERO               # left belt, right belt, roller, shafts
+var _ran_was := Vector4.ZERO
+var _drum_pace := 0.0
+var _hot := 0.0
 var _hum: RefCounted
 var _look: VehicleLook
 var _n := 0
@@ -153,12 +167,72 @@ func _build() -> void:
 		_grip(stack, Vector3(0, 0.3, 0), Vector3.UP)
 	for p in parts:
 		p.max_hp = p.hp
+	_hang_in()
+
+
+## Belts, sprockets, rollers and the two shafts that chew. The skin turns them: nothing of it moves in
+## the scene.
+func _hang_in() -> void:
+	if not _look.has(&"shoe"):
+		return
+	for tr in [part(&"track_l"), part(&"track_r")]:
+		var links: Array[Transform3D] = []
+		for i in SHOES:
+			links.append(Transform3D.IDENTITY)
+		var belt_ := _look.many(&"shoe", links, true, load(BELT))
+		# The shoes are laid out by the graphics card: this is where they can be.
+		belt_.multimesh.custom_aabb = AABB(Vector3(-0.55, -1.0, -3.1), Vector3(1.1, 2.0, 6.2))
+		_dirt(belt_, 1.0, true)
+		tr.add_child(belt_)
+		_belts.append(belt_)
+		var ends: Array[Transform3D] = [_at(0, 0, -2.1), _at(0, 0, 2.1)]
+		_sprockets.append(_look.many(&"sprocket", ends))
+		var small: Array[Transform3D] = [_at(0, -0.53, 1.3), _at(0, -0.53, 0.4), _at(0, -0.53, -0.5), _at(0, -0.53, -1.4)]
+		_rollers.append(_look.many(&"roller", small))
+		for m: MultiMeshInstance3D in [_sprockets.back(), _rollers.back()]:
+			_dirt(m, 1.1, true)
+			tr.add_child(m)
+	# One lies the other way round, so they turn towards each other.
+	var two: Array[Transform3D] = [
+		Transform3D(Basis(Vector3.UP, PI * 0.5), Vector3(-0.4, 0.13, 0.03)),
+		Transform3D(Basis(Vector3.UP, -PI * 0.5), Vector3(0.4, 0.13, 0.03))]
+	_mixers = _look.many(&"mixer", two)
+	_dirt(_mixers, 1.2, true)
+	part(&"throat").add_child(_mixers)
+	_ember = OmniLight3D.new()
+	_ember.position = Vector3(0, 0.45, 0)
+	_ember.omni_range = 4.0
+	_ember.omni_attenuation = 1.3
+	_ember.light_specular = 0.2
+	_ember.shadow_enabled = false
+	_ember.distance_fade_enabled = true
+	_ember.distance_fade_begin = 60.0
+	_ember.distance_fade_length = 15.0
+	_ember.visible = false
+	part(&"throat").add_child(_ember)
+	for c in part(&"drum").get_children():
+		if c is GeometryInstance3D:
+			_dirt(c, 1.25, true)
+
+
+func _at(x: float, y: float, z: float) -> Transform3D:
+	return Transform3D(Basis.IDENTITY, Vector3(x, y, z))
+
+
+## How high over the street a piece is decides how much it is splashed with concrete.
+func _dirt(g: GeometryInstance3D, high: float, even := false) -> void:
+	g.set_instance_shader_parameter(&"stands", high)
+	g.set_instance_shader_parameter(&"even", 1.0 if even else 0.0)
 
 
 func _add(id: StringName, kg: float, on: StringName, shapes: Array, color := VehicleLook.DARK, lit := false) -> RobotPart:
 	var h := part(on) if on != &"" else null
 	var rest: Vector3 = AT[id] - (AT[on] if h else Vector3.ZERO)
-	return add_part(id, kg, h, Transform3D(Basis.IDENTITY, rest), _look.of(id, shapes, color, lit), shapes)
+	var p := add_part(id, kg, h, Transform3D(Basis.IDENTITY, rest), _look.of(id, shapes, color, lit), shapes)
+	for c in p.get_children():
+		if c is GeometryInstance3D:
+			_dirt(c, AT[id].y)
+	return p
 
 
 func _ready() -> void:
@@ -485,7 +559,9 @@ func _shock(at: Vector3, radius: float, points: float) -> void:
 		off.y = 0.0
 		var dir := (off.normalized() + Vector3.UP * 0.8).normalized()
 		if b.is_in_group(&"player") or Phys.robot_of(b):
-			Hit.deal(b, Hit.make(Hit.SLAM, points * k, b.global_position, dir, self, self, minf(Phys.mass(b) * 10.0 * k, 30000.0), 0.4 * k))
+			# The suit is a character body: it has no weight to ask for.
+			var kg := 450.0 if b.is_in_group(&"player") else Phys.mass(b)
+			Hit.deal(b, Hit.make(Hit.SLAM, points * k, b.global_position, dir, self, self, minf(kg * 10.0 * k, 30000.0), 0.4 * k))
 		elif Phys.movable(b) and b is RigidBody3D:
 			GadgetKit.shove(b, dir * k * minf(8.0, 12000.0 / maxf(Phys.mass(b), 1.0)))
 
@@ -583,7 +659,8 @@ func _run_over(dt: float) -> void:
 			continue
 		done.append(who)
 		if b.is_in_group(&"player"):
-			if _hit_wait <= 0.0:
+			# Who flies in over the roller is not under it.
+			if _hit_wait <= 0.0 and b.global_position.y < q.transform.origin.y - 0.1:
 				_hit_wait = 0.9
 				var h := Hit.make(Hit.SLAM, 8.0 + pace_now * 3.0, b.global_position, way + Vector3.UP * 0.55, self, part(&"drum"), 450.0 * (5.0 + pace_now * 0.9))
 				Hit.deal(b, h)
@@ -621,7 +698,7 @@ func choke(at: Vector3, kg: float) -> void:
 		eaten = 0.0
 		stop()
 		_end_cast()
-		_jam_left = 2.4
+		_jam_left = JAM_TIME
 		_begin(JAM)
 
 
@@ -725,7 +802,7 @@ func _pose(dt: float) -> void:
 		DAZED: open = 1.35
 		JAM: open = 0.7 + 0.3 * sin(t * 31.0 + _jam_left * 40.0)
 	_held_open -= dt
-	if stun_left > 0.0 or gutted or _held_open > 0.0:
+	if stun_left > 0.0 or gutted or _held_open > 0.0 or feet_left() == 0:
 		open = 1.35
 	flaps = move_toward(flaps, open, dt * (7.0 if open > flaps else 2.6))
 	var bare := flaps > 0.35 or not has(&"wing_l") or not has(&"wing_r")
@@ -760,8 +837,69 @@ func _pose(dt: float) -> void:
 		var to := react.looks_at if react.looks_at.is_finite() else target_at()
 		_head_yaw = lerp_angle(_head_yaw, clampf(bearing(to), -2.2, 2.2) if can_act() else sin(t * 2.0) * 0.4, 1.0 - exp(-7.0 * dt))
 		h.goal = core.goal * Transform3D(Basis(Vector3.UP, _head_yaw), h.rest.origin)
+	_turn_on(dt)
 	if _hum:
 		_hum.set(&"level", clampf(0.25 + absf(pace_now) / RUN * 0.7 + (0.25 if doing == CHARGE else 0.0), 0.0, 1.0))
+
+
+## How far its belts, its roller and its shafts have run, and how hot its throat is.
+func _turn_on(dt: float) -> void:
+	_ran_was = _ran
+	var alive_ := not dead
+	if has(&"track_l") and not part(&"track_l").loose:
+		_ran.x += belt.x * dt
+	if has(&"track_r") and not part(&"track_r").loose:
+		_ran.y += belt.y * dt
+	var chews := 0.0
+	var spins := 0.0
+	if alive_:
+		match doing:
+			PROWL: chews = 0.1 + flaps
+			LAY: chews = 5.0
+			WAVE: chews = 3.0
+			CHARGE: chews = 4.0
+			JAM: chews = 9.0 * sin(t * 47.0)
+		if doing == WAVE and not _slammed:
+			spins = -9.0
+		elif doing == CHARGE:
+			spins = maxf(pace_now, 9.0)
+	if has(&"drum") and lift < _least_lift + 0.09 and doing != CHARGE:
+		_drum_pace = pace_now
+	else:
+		_drum_pace = move_toward(_drum_pace, spins, dt * (18.0 if absf(spins) > absf(_drum_pace) else 5.0))
+	_ran.z += _drum_pace * dt
+	_ran.w += chews * dt
+	if _ember:
+		var shines := clampf(flaps * 1.4 - 0.3, 0.0, 1.0) * glow * (0.0 if dead else 1.0)
+		_ember.visible = shines > 0.02
+		_ember.light_energy = shines * 3.0
+		_ember.light_color = Color(0.435, 0.953, 1.0).lerp(Color(1.0, 0.42, 0.12), clampf(_hot * 1.6, 0.0, 1.0))
+	var hot := clampf(1.0 - _jam_left / JAM_TIME, 0.0, 1.0) if doing == JAM else maxf(_hot - dt * 0.35, 0.0)
+	if hot != _hot:
+		_hot = hot
+		for id: StringName in [&"throat", &"wing_l", &"wing_r"]:
+			if has(id):
+				for c in part(id).get_children():
+					if c is GeometryInstance3D:
+						c.set_instance_shader_parameter(&"heat", hot)
+
+
+func _process(_dt: float) -> void:
+	if _belts.is_empty() or _ran == _ran_was:
+		return
+	# Between two ticks too: a belt that jumps from tick to tick flickers.
+	var r := _ran_was.lerp(_ran, Engine.get_physics_interpolation_fraction())
+	for i in 2:
+		if is_instance_valid(_belts[i]):
+			_belts[i].set_instance_shader_parameter(&"run", r[i])
+			_sprockets[i].set_instance_shader_parameter(&"turn", fposmod(-r[i] / SPROCKET_R, TAU))
+			_rollers[i].set_instance_shader_parameter(&"turn", fposmod(-r[i] / ROLLER_R, TAU))
+	if is_instance_valid(_mixers):
+		_mixers.set_instance_shader_parameter(&"turn", fposmod(r.w, TAU))
+	if has(&"drum"):
+		for c in part(&"drum").get_children():
+			if c is GeometryInstance3D:
+				c.set_instance_shader_parameter(&"turn", fposmod(-r.z / DRUM_R, TAU))
 
 
 ## The least the fork has to be up for the roller to lie on what is under it.
