@@ -31,14 +31,14 @@ func _one(kind: StringName, way: String, limit: float) -> void:
 	var exo := Game.exo
 	exo.set(&"no_harm", true)
 	var took := [0.0, 0]
-	var count := func(h: Hit) -> void:
-		took[0] += h.amount
+	var count := func(hit: Hit) -> void:
+		took[0] += hit.amount
 		took[1] += 1
 	exo.connect(&"hurt", count)
 	var last: Array = [null]
-	var heard := func(_r: Node3D, h: Hit) -> void: last[0] = h
+	var heard := func(_r: Node3D, hit: Hit) -> void: last[0] = hit
 	Game.robot_died.connect(heard)
-	var foe := Game.spawn(kind, spot_for(kind))
+	var foe: Node3D = Game.spawn(kind, spot_for(kind))
 	bot.plans.assign(WAYS[way])
 	bot.plan = &""
 	bot.on = way != "idle"
@@ -50,7 +50,7 @@ func _one(kind: StringName, way: String, limit: float) -> void:
 			closest = minf(closest, foe.global_position.distance_to(exo.global_position))
 	bot.on = false
 	bot.rest()
-	var won := not is_instance_valid(foe) or foe.get(&"dead") == true
+	var won: bool = not is_instance_valid(foe) or foe.get(&"dead") == true
 	var left: float = foe.hull01() if not won and foe.has_method(&"hull01") else 0.0
 	var h: Hit = last[0]
 	var more := {"secs": snappedf(time - t0, 0.1), "hull_left": snappedf(left, 0.01), "hurt_player": roundi(took[0]), "hits_on_player": took[1], "closest": snappedf(closest, 0.1), "by": str(h.kind) if h else ""}
