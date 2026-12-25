@@ -20,7 +20,7 @@ var l: ExoArm
 var right: ArmsRight
 var left: ArmsLeft
 
-var skin: StandardMaterial3D
+var skin: Material
 var glow: StandardMaterial3D
 
 ## What the body does, for both arms' files.
@@ -45,7 +45,7 @@ var _grab := 0.0
 
 func _ready() -> void:
 	physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
-	skin = paint(ExoParts.hull())
+	skin = LookPaint.near(ExoParts.hull())
 	glow = paint(ExoParts.light())
 	r = ExoArm.new()
 	r.name = "Right"

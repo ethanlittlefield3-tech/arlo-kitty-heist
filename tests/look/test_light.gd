@@ -116,15 +116,49 @@ func run() -> void:
 	check(l.quiet and _kept, "a big hole is spread over many pictures too")
 	var right := true
 	var gone := 0
+	var lost := []
 	for i in b.count:
 		if l._first[0][i] == l._first[0][i + 1]:        # glass and trim: nothing to put a lamp on
 			continue
+		if b.state[i] != Breakable.WHOLE:
+			lost.append(i)
 		if b.state[i] > Breakable.CUT:
 			gone += 1
 			right = right and out.has(i)
 		elif b.state[i] == Breakable.WHOLE:
 			right = right and not out.has(i)
 	check(gone > 0 and right, "the lamps on what fell went out, the others burn on (%d parts gone)" % gone)
+
+	# starting over: the same block goes up again
+	var broken := l._broken.size()
+	var moved := l._moved.size()
+	b.get_parent().remove_child(b)
+	b.free()
+	var c := Breakable.build(ToyBuilding.plan(3, 3, 5), y)
+	Wreck.prepare()
+	l._is = LightVolume._sum()
+	l._resting = true
+	l.settled = false
+	l._again()
+	check(l._live and not l.settled and l._torn.size() == broken and l._count == boxes, "after starting over only what broke is put right (%d blocks of 9000)" % broken)
+	frames = 0
+	var asked := {}
+	var back := {}
+	while not l.settled and frames < 500:
+		job = l.next_job()
+		for i in range(0, (job[1] as PackedInt32Array).size(), 4):
+			asked[job[1][i] + 30 * (job[1][i + 1] + 10 * job[1][i + 2])] = true
+		if not (job[0] as Array).is_empty():
+			check_quietly((job[1] as PackedInt32Array).is_empty() or l._torn.is_empty())      # all walls first, then light
+			for i in range(0, (job[0][1] as PackedInt32Array).size(), 2):
+				back[job[0][1][i]] = true
+		frames += 1
+	var all := true
+	for i: int in lost:
+		for q in range(l._first[0][i], l._first[0][i + 1]):
+			all = all and back.has(q)
+	check(l.settled and _kept and asked.size() == moved, "and only the air round it is asked again, behind the cover (%d of %d blocks in %d pictures)" % [asked.size(), moved, frames])
+	check(all and l._dark.is_empty() and l._broken.is_empty() and (l._lamps_in[0] as Dictionary).size() == c.count, "every wall stands and every lamp burns again")
 
 var _kept := true
 

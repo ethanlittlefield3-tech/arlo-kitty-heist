@@ -2,6 +2,7 @@ shader_type spatial;
 // The steel a support has been dragged over: scraped bare, hot where it has just been, and a tick
 // for each notch it can not slide back past. UV.y runs outward, 0 at the seat's back.
 render_mode specular_schlick_ggx;
+#include "res://look/light.gdshaderinc"
 
 uniform float whole = 1.85;    // metres long: the travel and the half metre behind the seat's middle
 instance uniform float far = 0.0;    // how far out it has been, 0 .. 1
@@ -35,4 +36,5 @@ void fragment() {
 	METALLIC = 0.9;
 	ROUGHNESS = 0.32 + 0.2 * deep;
 	EMISSION = mix(vec3(1.0, 0.16, 0.02), vec3(1.0, 0.62, 0.22), glow) * pow(glow, 1.4) * 14.0 + vec3(1.0, 0.45, 0.1) * notch * 3.0;
+	LOOK_LIGHT;
 }

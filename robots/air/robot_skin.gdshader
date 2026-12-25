@@ -3,6 +3,7 @@ shader_type spatial;
 // Vertex colour (from models/src/kit.py): r = paint slot / 7, g = glow, b = glow group.
 // mask: r = ambient occlusion, g = worn edges, b = faces that look up. grime: a tiling noise.
 render_mode diffuse_burley, specular_schlick_ggx;
+#include "res://look/light.gdshaderinc"
 
 uniform sampler2D mask : filter_linear_mipmap_anisotropic, repeat_disable, hint_default_white;
 uniform sampler2D grime : filter_linear_mipmap, repeat_enable, hint_default_white;
@@ -51,4 +52,5 @@ void fragment() {
 	AO = m.r;
 	AO_LIGHT_AFFECT = 0.35;
 	EMISSION = glow_color * (v_code.g * glow * glow_energy * (0.85 + 0.15 * g.b)) + vec3(1.0, 0.82, 0.6) * flash * 1.6;
+	LOOK_LIGHT;
 }
