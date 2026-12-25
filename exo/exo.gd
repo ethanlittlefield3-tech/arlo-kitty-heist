@@ -37,6 +37,8 @@ signal plate_stored(level: float)
 signal plate_let_go(at: Vector3, dir: Vector3, power: float)
 
 const BELT := "res://gadgets/belt.tscn"
+const HANDS := "res://robots/finish/hands.tscn"
+const GADGETS: Array[StringName] = [&"tether", &"puck", &"resonator"]
 
 ## What the feet, hands and hook can touch.
 const SOLID := Layers.WORLD | Layers.LOOSE | Layers.ROBOTS
@@ -55,6 +57,7 @@ var grapple: ExoGrapple
 var pile: PileDriver
 var plate: ReboundPlate
 var belt: Node3D                 ## the gadgets: tether, puck, resonator, palm, and the wrecking ball
+var hands: Node3D                ## tearing parts off with the left hand, and finishing moves
 var hand_l: Marker3D
 var hand_r: Marker3D
 var palm_l: Marker3D
@@ -67,6 +70,7 @@ var on_foot := false             ## standing on something this tick
 var mantling := false
 var bursting := 0.0              ## seconds of burst left
 var burst_dir := Vector3.ZERO
+var through := 0.0               ## seconds in which the pieces of a broken wall do not stop it
 var wall := {}                   ## nearest wall in the air: normal, at, body, dist
 var scrape := false
 var fall_speed := 0.0            ## how fast it was falling just before it touched down
@@ -81,6 +85,8 @@ var feet_now := Vector3.ZERO
 
 var _was := ExoInput.new()
 var _jump_wait := 0.0
+var _thrust_want := 0.0
+var _early := {}                 ## gadget buttons pressed a moment ago -> seconds they still count
 var _coyote := 0.0
 var _wall_t := 0.0
 var _kick_lock := 0.0
@@ -151,6 +157,9 @@ func _ready() -> void:
 		belt = (load(BELT) as PackedScene).instantiate() as Node3D
 		add_child(belt)
 		grapple.haul = belt.get(&"haul")
+	if ResourceLoader.exists(HANDS):
+		hands = (load(HANDS) as PackedScene).instantiate() as Node3D
+		add_child(hands)
 	arms = ExoArms.new()
 	arms.name = "Arms"
 	arms.exo = self
@@ -210,6 +219,21 @@ func free_l(who: StringName) -> void:
 func pose_l(name: StringName) -> void:
 	left_pose = name
 
+## Something hangs on the hook or in the palm: a click throws it, the pile stays quiet.
+func hands_full() -> bool:
+	if grapple.hauling():
+		return true
+	var palm: Object = belt.get(&"palm") if belt != null else null
+	return palm != null and not (palm.get(&"held") as Array).is_empty()
+
+## Was this gadget's button pressed, now or a moment ago while the hand was busy? Says yes once a
+## press: ask it instead of Input.is_action_just_pressed, whenever the gadget could go.
+func early(action: StringName) -> bool:
+	if float(_early.get(action, 0.0)) <= 0.0:
+		return false
+	_early[action] = 0.0
+	return true
+
 func shake(amount: float, from := Vector3.INF) -> void:
 	Fx.shake(amount, from if from != Vector3.INF else global_position)
 
@@ -221,6 +245,8 @@ func take_hit(h: Hit) -> float:
 	if dir == Vector3.ZERO:
 		dir = (chest() - h.at).normalized() if h.at.distance_to(chest()) > 0.1 else Vector3.DOWN
 	if plate.eat(h, dir):
+		return 0.0
+	if hands != null and hands.call(&"eat", h, dir):
 		return 0.0
 	if not no_harm:
 		hull -= h.amount
@@ -235,6 +261,8 @@ func take_hit(h: Hit) -> float:
 		hull = 0.0
 		alive = false
 		grapple.let_go(&"dead")
+		if hands != null:
+			hands.call(&"reset")
 		h.broke = true
 		died.emit()
 		Fx.play(&"death", chest())
@@ -258,6 +286,8 @@ func respawn(to: Transform3D) -> void:
 	grapple.let_go(&"respawn")
 	pile.reset()
 	plate.reset()
+	if hands != null:
+		hands.call(&"reset")
 	eye.reset()
 	respawned.emit()
 
@@ -293,11 +323,18 @@ func _physics_process(dt: float) -> void:
 	slow = 1.0
 	var flat := Basis(Vector3.UP, eye.yaw) * Vector3(inp.move.x, 0.0, -inp.move.y)
 	wish = flat
-	_jump_wait = tune.buffer if _pressed(&"jump") else maxf(0.0, _jump_wait - dt)
+	# A finishing move takes the whole body for half a second. What is pressed meanwhile waits.
+	var led: bool = hands != null and alive and hands.call(&"tick", dt)
+	_remember(0.0 if led else dt)
 	_burst_wait -= dt
 	_kick_lock -= dt
 	_no_snap -= dt
-	if mantling:
+	through -= dt
+	if led:
+		pile.tick(dt)
+		plate.tick(dt)
+		grapple.tick(dt)
+	elif mantling:
 		pile.tick(dt)
 		plate.tick(dt)
 		grapple.tick(dt)
@@ -337,6 +374,16 @@ func _read(dt: float) -> void:
 		inp.read()
 	else:
 		inp.clear()
+
+## Presses that came a little early.
+func _remember(dt: float) -> void:
+	_jump_wait = tune.buffer if _pressed(&"jump") else maxf(0.0, _jump_wait - dt)
+	_thrust_want = tune.early if _pressed(&"thrust") else maxf(0.0, _thrust_want - dt)
+	for a in GADGETS:
+		if Input.is_action_just_pressed(a) and input_on and alive:
+			_early[a] = tune.early
+		else:
+			_early[a] = maxf(0.0, float(_early.get(a, 0.0)) - dt)
 
 func _pressed(what: StringName) -> bool:
 	return inp.get(what) and not _was.get(what)
@@ -412,9 +459,21 @@ func _jump() -> void:
 		_jump_wait = 0.0
 		_wall_kick()
 	elif air_jumps > 0:
+		if _wall_coming():
+			return                              # a kick is better: wait for the wall
 		_jump_wait = 0.0
 		air_jumps -= 1
 		_double_jump()
+
+## Will a wall be in reach before the press runs out?
+func _wall_coming() -> bool:
+	var hv := Vector3(velocity.x, 0.0, velocity.z)
+	if _jump_wait < 0.025 or hv.length() < 4.0 or _kick_lock > 0.0:
+		return false
+	var way := hv.normalized()
+	var r := ray(chest(), chest() + hv * _jump_wait + way * (tune.radius + tune.wall_reach))
+	return not r.is_empty() and absf(r.normal.y) < 0.4 and r.normal.dot(way) < -0.3 \
+		and not (r.collider is RigidBody3D and r.collider.mass < 250.0)
 
 func _double_jump() -> void:
 	var hv := Vector3(velocity.x, 0.0, velocity.z)
@@ -545,12 +604,15 @@ func _thrust(dt: float) -> void:
 		if bursting <= 0.0 and burst_dir.y > 0.3:
 			velocity.y *= 0.72
 		return
-	if not _pressed(&"thrust"):
-		return
-	if charges < 1.0 or _burst_wait > 0.0:
-		if charges < 1.0:
+	if _thrust_want <= 0.0 or _burst_wait > 0.0:
+		return                                   # pressed during the last burst: it follows
+	if charges < 1.0:
+		var full_in := (1.0 - charges) * (tune.refill_ground if on_foot else tune.refill_air)
+		if full_in > _thrust_want:
+			_thrust_want = 0.0
 			Fx.play(&"thrust_empty", global_position)
 		return
+	_thrust_want = 0.0
 	charges -= 1.0
 	_burst_wait = tune.burst_time + tune.burst_gap
 	burst_dir = thrust_way()
@@ -645,7 +707,7 @@ func _shove(before: Vector3) -> void:
 
 ## Small rubble never stops the exo: the feet plow through it.
 func _plow() -> void:
-	if Engine.get_physics_frames() % 2 == 1:
+	if Engine.get_physics_frames() % 2 == 1 and through <= 0.0:
 		return
 	var hv := Vector3(velocity.x, 0.0, velocity.z)
 	var q := PhysicsShapeQueryParameters3D.new()
@@ -657,7 +719,7 @@ func _plow() -> void:
 	q.exclude = [get_rid()]
 	for r in get_world_3d().direct_space_state.intersect_shape(q, 24):
 		var b: Object = r.collider
-		if not b is RigidBody3D or b.mass > 110.0 or b.freeze:
+		if not b is RigidBody3D or b.mass > (2500.0 if through > 0.0 else 110.0) or b.freeze:
 			continue
 		if not _plowed.has(b.get_instance_id()):
 			add_collision_exception_with(b)
@@ -676,8 +738,9 @@ func _plow() -> void:
 				_plowed.erase(id)
 
 ## A blast from the exo: a slam, a hard landing, the plate. Loose things fly, everything that can
-## be hurt is told once.
-func blast(at: Vector3, radius: float, push: float, damage: float, kind: StringName, cone := Vector3.ZERO, half_angle := PI) -> int:
+## be hurt is told once. What the hook or the palm holds is left alone. With `pop` loose things go
+## up instead of away, to where a hand can catch them.
+func blast(at: Vector3, radius: float, push: float, damage: float, kind: StringName, cone := Vector3.ZERO, half_angle := PI, pop := false) -> int:
 	var q := PhysicsShapeQueryParameters3D.new()
 	var s := SphereShape3D.new()
 	s.radius = radius
@@ -693,6 +756,8 @@ func blast(at: Vector3, radius: float, push: float, damage: float, kind: StringN
 		if b == null or told.has(b):
 			continue
 		told[b] = true
+		if b is PhysicsBody3D and b.get_collision_exceptions().has(self):
+			continue
 		var mid: Vector3 = b.global_position
 		if b is RigidBody3D:
 			mid = b.global_transform * b.center_of_mass if b.center_of_mass_mode == RigidBody3D.CENTER_OF_MASS_MODE_CUSTOM else b.global_position
@@ -705,6 +770,10 @@ func blast(at: Vector3, radius: float, push: float, damage: float, kind: StringN
 				continue
 			way = (way * 0.35 + cone * 0.65).normalized()
 		var near01 := clampf(1.0 - maxf(0.0, d - 1.0) / radius, 0.15, 1.0)
+		if pop and b is RigidBody3D and not b.freeze and b.collision_layer & Layers.LOOSE != 0:
+			_pop(b, way, near01)
+			count += 1
+			continue
 		var target := struck(b)
 		if target != null and damage > 0.0:
 			if paid.has(target):
@@ -725,6 +794,14 @@ func blast(at: Vector3, radius: float, push: float, damage: float, kind: StringN
 			b.apply_impulse((way + Vector3.UP * 0.25).normalized() * dv * b.mass, Vector3(randf() - 0.5, randf() - 0.5, randf() - 0.5) * 0.3)
 			count += 1
 	return count
+
+## Up into the air, light things higher than a head, a car to the chest.
+func _pop(b: RigidBody3D, way: Vector3, near01: float) -> void:
+	var up := lerpf(9.8, 2.2, sqrt(clampf(b.mass / 6500.0, 0.0, 1.0))) * lerpf(0.75, 1.0, near01)
+	var out := Vector3(way.x, 0.0, way.z).normalized() * 1.3
+	b.apply_central_impulse((out + Vector3.UP * up - b.linear_velocity) * b.mass)
+	b.angular_velocity = Vector3(randf() - 0.5, randf() - 0.5, randf() - 0.5) * 5.0
+	b.set_meta(&"by", self)
 
 ## A wall's middle can lie outside the cone while its near face is right in front.
 func _nearest_in_cone(b: Object, at: Vector3, cone: Vector3, radius: float) -> Dictionary:
@@ -903,8 +980,8 @@ func _mantle_tick(dt: float) -> void:
 		on_foot = k >= 1.0
 		_coyote = tune.coyote
 		_no_snap = 0.0
-		if k < 1.0 and charges >= 1.0:
-			_was.thrust = false
+		if k < 1.0:
+			_thrust_want = tune.early
 	elif _pressed(&"jump"):
 		mantling = false
 		velocity = m.f * maxf(m.carry * 0.8, 6.0) + Vector3.UP * tune.jump
