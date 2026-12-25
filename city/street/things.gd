@@ -148,8 +148,10 @@ static func layout() -> Array:
 	heap.call(&"barrel", -92.0, -8.0, 5, 0.8, 0.2); heap.call(&"fuel_barrel", -88.0, -30.5, 3, 0.8, 1.2); heap.call(&"crate", -72.0, -30.0, 4, 1.4, 0.0); add.call(&"drum", -66.0, -9.0, 0.3); add.call(&"generator", -104.0, -30.0, 0.8); add.call(&"skip", -61.5, -33.0, PI / 2)
 	# round the station and Rail Street
 	heap.call(&"barrier", 56.5, -29.0, 2, 3.2, PI / 2); add.call(&"skip", 31.4, -15.0, 1.5); add.call(&"gas", 29.0, -40.5, 0.0); heap.call(&"barrel", 70.0, -38.0, 3, 0.8, 0.0); add.call(&"bricks", 84.0, -22.0, 0.2); add.call(&"bricks", 86.0, -21.4, 0.5)
-	# the garage: roof and decks, at the start
+	# the garage's roof
 	for q in [[&"barrel", 84.0, -92.0], [&"barrel", 85.0, -91.6], [&"fuel_barrel", 84.4, -91.0], [&"crate", 96.0, -78.0], [&"generator", 103.0, -98.0], [&"bricks", 78.0, -98.0], [&"drum", 92.0, -72.6]]: add.call(q[0], q[1], q[2], 0.4, 23.03)
+	# the work platform on the building site, where the game begins
+	for q in [[&"container_blue", -86.6, 26.6, 0.0], [&"bricks", -80.6, 28.6, 0.1], [&"bricks", -78.9, 28.4, 0.0], [&"barrel", -71.0, 28.3, 0.0], [&"barrel", -70.2, 27.6, 0.0], [&"fuel_barrel", -71.1, 27.3, 0.0], [&"drum", -76.4, 27.6, 0.4], [&"beams", -83.0, 17.6, 0.02], [&"generator", -87.6, 18.6, 1.3], [&"crate", -78.6, 17.4, 0.2]]: add.call(q[0], q[1], q[2], q[3], 36.82)
 	# the back court, the south side
 	add.call(&"skip", 82.5, 18.0, PI / 2); add.call(&"skip", 82.5, 20.6, PI / 2 + 0.1); heap.call(&"crate", 90.0, 18.6, 3, 1.4, 0.0); add.call(&"gas", -70.0, 114.0, 0.0); heap.call(&"barrel", -64.0, 90.0, 4, 0.8, 0.7); add.call(&"generator", 84.4, 107.0, 0.0); heap.call(&"bricks", 70.0, 84.0, 2, 1.7, 0.0)
 	# the filling station and the alley of Mill Row

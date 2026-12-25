@@ -6,6 +6,7 @@ func run() -> void:
 	await _throw_from_hand()
 	await _hook_and_throw()
 	await _tear()
+	await _full_hand()
 	await _finish()
 	await _press_once()
 
@@ -178,6 +179,50 @@ func _tear() -> void:
 	await ticks(3)
 	check(moves.went.size() == 1, "the arm of a robot that reels does, with guard still held")
 	check(exo.plate.stored > 50.0, "and the plate keeps what it has stored (%.0f)" % exo.plate.stored)
+	up(&"guard")
+	await ticks(30)
+
+## What the left hand has caught is not lost to something that comes under the crosshair.
+func _full_hand() -> void:
+	await start()
+	with_moves()
+	var car := crate(Vector3(0, 0.9, -7.0), 1300.0, 1.8)
+	await ticks(10)
+	aim_at(car.global_position)
+	await ticks(4)
+	var door := {what = Hands.TEAR, body = car, at = car.global_position, name = "Door"}
+	down(&"guard")
+	await ticks(4)
+	check(exo.belt.palm.has(car), "guard takes the car in sight at once")
+	moves.offers[&"left"] = door
+	await ticks(3)
+	check(moves.went.is_empty() and exo.belt.palm.has(car), "a door that comes under the crosshair a moment later does not cost him the car in his hand")
+	check(exo.hands.mark.left != Hands.TEAR, "and the mark does not promise the door")
+	door["held"] = true
+	await ticks(30)
+	check(moves.went.is_empty() and exo.belt.palm.has(car), "with a car in the hand, not even the arm of a robot that reels")
+	moves.offers.clear()
+	up(&"guard")
+	await ticks(8)
+	check(car.linear_velocity.length() > 20.0, "let go, the car flies as always (%.0f m/s)" % car.linear_velocity.length())
+
+	await start()
+	with_moves()
+	var stone := crate(Vector3(0, 0.5, -6.0), 120.0, 0.5)
+	await ticks(10)
+	aim_at(stone.global_position)
+	down(&"guard")
+	await ticks(40)
+	check(exo.belt.palm.has(stone), "a stone in the hand")
+	moves.offers[&"left"] = {what = Hands.TEAR, body = stone, at = stone.global_position, name = "Arm", held = true}
+	await ticks(3)
+	moves.offers.clear()
+	check(moves.went.size() == 1, "is worth less than the arm of a robot that reels: the arm comes")
+	var fast := 0.0
+	for i in 12:
+		await ticks(1)
+		fast = maxf(fast, Vector2(stone.linear_velocity.x, stone.linear_velocity.z).length())
+	check(not exo.belt.palm.has(stone) and fast < 6.0, "and the stone falls, it is not thrown (%.0f m/s)" % fast)
 	up(&"guard")
 	await ticks(30)
 
