@@ -11,6 +11,7 @@ func run() -> void:
 	await the_magpie()
 	await the_balloonist()
 	await the_truck()
+	await the_bulwark()
 	await all_of_them_can_be_thrown_about()
 
 func less(a: float, most: float, rule: String) -> void:
@@ -145,6 +146,39 @@ func the_truck() -> void:
 	more(inward, -0.02, "Its door never swings into the box (radians)")
 	less(rad_to_deg(gate.most), 15.0, "and claps only a little (degrees)")
 
+func the_bulwark() -> void:
+	if not await put(&"bulwark", Vector3(0, 0.2, -7)):
+		return
+	bot.set(&"calm", true)
+	bot.set(&"idle", true)
+	bot.look_at_from_position(bot.global_position, bot.global_position + Vector3.BACK)
+	await ticks(60)
+	var plate := bot.part(&"shield")
+	var beside := func() -> float: return (bot.core.global_transform.affine_inverse() * plate.global_position).x
+	for act: Array in [[&"begin_bash", 100], [&"begin_slam", 130]]:
+		var from := bot.core.global_rotation.y
+		var low := INF
+		var round_ := 0.0
+		var off := 0
+		bot.call(act[0])
+		for i: int in act[1]:
+			await ticks(1)
+			round_ = maxf(round_, absf(angle_difference(from, bot.core.global_rotation.y)))
+			for x: float in [-2.2, 2.2]:
+				low = minf(low, (plate.global_transform * Vector3(x, -2.5, -0.6)).y)
+			var fist := bot.part(&"forearm_r").global_transform * Vector3(0, -1.6, 0)
+			off += 1 if fist.distance_to(plate.global_transform * Vector3(0.75, 0, 0)) > 0.4 else 0
+		more(low, 0.0, "%s: the Bulwark's shield never goes into the street (metres over it)" % act[0])
+		less(round_, 0.35, "%s: and whoever it meets does not throw it round (radians)" % act[0])
+		less(off, 17, "%s: its hands stay on the shield, but for the blink in which it falls (ticks off it)" % act[0])
+	await ticks(60)
+	less(absf(beside.call()), 0.35, "Standing, the Bulwark has its shield before it (metres off the middle)")
+	bot.open_up(1.2, &"stagger")
+	await ticks(36)
+	more(absf(beside.call()), 0.8, "Out of step its shield swings open like a gate (metres off the middle)")
+	await ticks(110)
+	less(absf(beside.call()), 0.35, "and is shut again after it (metres off the middle)")
+
 func all_of_them_can_be_thrown_about() -> void:
 	for kind: StringName in Game.ROBOTS:
 		if not await put(kind, Vector3(0, 0.3 if kind in [&"bulwark", &"paver", &"hive_truck", &"crawler", &"landlord"] else 15.0, -34)):
@@ -174,7 +208,8 @@ func all_of_them_can_be_thrown_about() -> void:
 				bot.hauled(false)
 			await ticks(1)
 			for p: RobotPart in bot.parts:
-				if p.loose or p.hold != RobotPart.Hold.SERVO:
+				# Lying there, its own code draws its legs in: that is not looked at here.
+				if p.loose or p.hold != RobotPart.Hold.SERVO or bot.is_down() and bot.motion.stands(p):
 					continue
 				bad = bad or not p.global_position.is_finite()
 				far = maxf(far, p.global_position.distance_to(p.goal.origin))
