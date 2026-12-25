@@ -1,0 +1,67 @@
+extends TestCase
+## The base every robot stands on: parts that hold, feel and tear.
+
+class Box extends Robot:
+	var t := 0.0
+	func _build() -> void:
+		var s := BoxShape3D.new()
+		s.size = Vector3(2, 2, 2)
+		var c := add_part(&"core", 3000.0, null, Transform3D.IDENTITY, null, [s])
+		c.armor = 0.5
+		var a := BoxShape3D.new()
+		a.size = Vector3(0.5, 2, 0.5)
+		var arm := add_part(&"arm", 300.0, c, Transform3D(Basis.IDENTITY, Vector3(1.6, 0, 0)), null, [a])
+		arm.tear_force = 60000.0
+		var eye := add_part(&"eye", 50.0, c, Transform3D(Basis.IDENTITY, Vector3(0, 1.4, 0)), null, [a])
+		eye.weak = true
+		eye.breaks = false
+	func _move(dt: float) -> void:
+		t += dt
+		if flung:
+			core.gravity_scale = 1.0
+			return
+		var want := Vector3(3 if t > 0.5 else 0, (4.0 - core.global_position.y) * 6.0, 0)
+		core.linear_velocity += (want - core.linear_velocity).limit_length(30 * dt)
+		core.angular_velocity *= 0.9
+
+
+func run() -> void:
+	yard()
+	var r := Box.new()
+	r.position = Vector3(20, 4, 0)
+	add_child(r)
+	await ticks(60)
+	var arm := r.part(&"arm")
+	var off := func() -> float: return (arm.global_position - r.core.global_transform * Vector3(1.6, 0, 0)).length()
+	near(off.call(), 0.0, 0.01, "A part stays in its place while the robot walks")
+	near(r.global_position.distance_to(r.core.global_position), 0.0, 0.06, "The robot's node goes where its body goes")
+	for i in 60:
+		Phys.pull(arm, Vector3(0, 0, 20000), arm.global_position, 1.0 / 60.0)
+		await ticks(1)
+	near(arm.pull.z, 20000.0, 500.0, "A steady pull on a part is felt at its true strength")
+	check(not arm.loose and r.velocity().z > 0.05, "A pull a part can hold drags the whole robot")
+	var hull := r.hull
+	near(Hit.deal(r.core, Hit.make(Hit.PILE, 100.0, r.core.global_position, Vector3.FORWARD)), 50.0, 0.1, "Armour lets only its share of a hit through")
+	near(Hit.deal(r.part(&"eye"), Hit.make(Hit.PILE, 20.0, r.core.global_position, Vector3.FORWARD)), 40.0, 0.1, "The glowing spot takes double")
+	near(hull - r.hull, 90.0, 0.2, "Both hits came off the hull")
+	for i in 60:
+		if arm.loose:
+			break
+		Phys.pull(arm, Vector3(0, 0, 120000), arm.global_position, 1.0 / 60.0)
+		await ticks(1)
+	check(arm.loose and arm.is_in_group(&"loose"), "A part pulled too hard tears off and is a loose thing")
+	var gone := [false]
+	r.died.connect(func(_h: Hit) -> void: gone[0] = true)
+	Hit.deal(r.part(&"eye"), Hit.make(Hit.PILE, 500.0, r.core.global_position, Vector3.FORWARD))
+	check(gone[0] and r.dead and r.core.loose, "A robot with no hull left dies and comes apart")
+	await ticks(120)
+	check(r.core.global_position.y < 2.0, "What is left of it lies on the ground")
+
+	var a := Box.new()
+	a.position = Vector3(-20, 12, 0)
+	add_child(a)
+	await ticks(5)
+	a.hauled(true)
+	var before := a.hull
+	await ticks(120)
+	check(a.hull < before, "A robot that is swung and dropped hurts itself")

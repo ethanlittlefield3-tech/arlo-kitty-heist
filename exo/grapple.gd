@@ -1,0 +1,361 @@
+class_name ExoGrapple
+extends Node
+## The hook on the left forearm, for everything where the exo itself moves.
+## Hold the button: the hook flies, bites and holds. Look at the hook and the cable reels you in;
+## look past it, where you want to go, and it only holds: you swing. Let go to fly.
+## When it bites something the exo can swing round itself, the gadgets' Haul takes over.
+
+enum State { READY, FLYING, HELD, HAULING, BACK }
+
+const MASK := Layers.WORLD | Layers.LOOSE | Layers.ROBOTS | Layers.SHOTS
+
+var exo: Exo
+var state := State.READY
+var grip: RefCounted                 ## a Grip (gadgets), or the plain one below
+var haul: Node                       ## the gadgets' Haul, when it is there
+var rope := 0.0                      ## metres of cable that are out
+var reeling := 0.0                   ## 0 swings, 1 reels
+var taut := 0.0                      ## 0 to 1, for sound and the arm
+var hanging := false                 ## arrived: holding on at the hook
+var can := false                     ## something is in range under (or near) the crosshair
+var can_hit := {}
+var hook_at := Vector3.ZERO          ## where the hook is drawn
+var hook_dir := Vector3.FORWARD
+
+var _t := 0.0
+var _fly_time := 0.0
+var _from := Vector3.ZERO
+var _miss := false
+var _wait := 0.0
+var _want := 0.0
+var _back_from := Vector3.ZERO
+var _loop: Object
+var _strain: Object
+var _face := Vector3.ZERO            ## the hooked surface's normal, in its body's own space
+var _on: Node3D
+
+func holding() -> bool:
+	return state == State.HELD
+
+func out() -> bool:
+	return state != State.READY
+
+func anchor() -> Vector3:
+	return grip.pos() if grip != null and grip.alive() else hook_at
+
+## Close to the hook: the arms look for an edge to go over.
+func arriving() -> bool:
+	return state == State.HELD and exo.chest().distance_to(anchor()) < 4.2 and reeling > 0.2
+
+func gravity() -> float:
+	return 0.0 if hanging else lerpf(1.0, 0.3, reeling)
+
+## Which way the cable leans the head: -1 left, 1 right.
+func lean(right: Vector3) -> float:
+	if state != State.HELD or hanging:
+		return 0.0
+	return clampf((anchor() - exo.chest()).normalized().dot(right), -1.0, 1.0) * (1.0 - reeling * 0.55)
+
+func tick(dt: float) -> void:
+	_wait -= dt
+	_want -= dt
+	if exo._pressed(&"grapple"):
+		_want = 0.3
+	_look()
+	match state:
+		State.READY:
+			if _want > 0.0 and exo.inp.grapple and _wait <= 0.0 and not exo.plate.up and exo.alive:
+				_fire()
+		State.FLYING:
+			_fly(dt)
+		State.HELD:
+			if not exo.inp.grapple:
+				let_go(&"release")
+			elif not grip.alive():
+				let_go(&"lost")
+			else:
+				_pull(dt)
+		State.HAULING:
+			if not exo.inp.grapple:
+				haul.call(&"release")
+				_go_back(&"throw")
+			elif not haul.call(&"is_active"):
+				_go_back(&"lost")
+			else:
+				exo.velocity += (haul.get(&"pull_on_exo") as Vector3) / exo.tune.mass * dt
+				if grip.alive():
+					hook_at = grip.pos()
+		State.BACK:
+			_t += dt
+			hook_at = _back_from.lerp(exo.hand_l.global_position, clampf(_t / _fly_time, 0.0, 1.0))
+			if _t >= _fly_time:
+				state = State.READY
+				exo.free_l(&"grapple")
+
+# --- finding something ------------------------------------------------------
+
+func _look() -> void:
+	if state != State.READY:
+		can = false
+		return
+	var from := exo.eye.eye_now()
+	var f := exo.eye.forward()
+	can_hit = exo.ray(from, from + f * exo.tune.hook_range, MASK)
+	if not _good(can_hit):
+		can_hit = {}
+		# Nothing right under the crosshair: a near miss on an edge still counts.
+		var b := exo.eye.basis_now()
+		for ring: Vector2 in [Vector2(1.6, 6), Vector2(3.4, 8)]:
+			for i in int(ring.y):
+				var a := TAU * i / ring.y
+				var d := (f + (b.x * cos(a) + b.y * sin(a)) * tan(deg_to_rad(ring.x))).normalized()
+				var r := exo.ray(from, from + d * exo.tune.hook_range, MASK)
+				if _good(r) and (can_hit.is_empty() or r.distance < can_hit.distance):
+					can_hit = r
+			if not can_hit.is_empty():
+				break
+	can = not can_hit.is_empty()
+
+func _good(r: Dictionary) -> bool:
+	return not r.is_empty() and r.distance > 2.2 and is_instance_valid(r.collider) and not r.collider.has_meta(&"no_hook")
+
+func _fire() -> void:
+	_want = 0.0
+	state = State.FLYING
+	_t = 0.0
+	_from = exo.hand_l.global_position
+	hook_at = _from
+	exo.claim_l(&"grapple")
+	_miss = can_hit.is_empty()
+	if _miss:
+		grip = null
+		hook_dir = exo.eye.forward()
+		_fly_time = 0.2
+	else:
+		grip = _grip(can_hit)
+		hook_dir = (can_hit.position - _from).normalized()
+		_fly_time = maxf(0.05, _from.distance_to(can_hit.position) / exo.tune.hook_speed)
+	exo.grapple_fired.emit()
+	exo.eye.push(Vector3(-0.15, 0.1, 0.5), Vector3(0.35, 0.12, 0.2))
+	Fx.play(&"grapple_fire", _from, 1.0, hook_dir)
+
+func _fly(dt: float) -> void:
+	_t += dt
+	if not exo.inp.grapple and _t > 0.05 and _miss:
+		_go_back(&"missed")
+		return
+	if _miss:
+		hook_at = _from + hook_dir * exo.tune.hook_speed * _t
+		if _t >= _fly_time:
+			exo.grapple_missed.emit()
+			Fx.play(&"grapple_miss", hook_at, 1.0, hook_dir)
+			_go_back(&"missed")
+		return
+	if not grip.alive():
+		_go_back(&"lost")
+		return
+	var to: Vector3 = grip.pos()
+	var k := clampf(_t / _fly_time, 0.0, 1.0)
+	hook_at = _from.lerp(to, k)
+	hook_dir = (to - _from).normalized()
+	if k >= 1.0:
+		_bite()
+
+func _bite() -> void:
+	var at: Vector3 = grip.pos()
+	hook_at = at
+	Fx.play(&"grapple_hit", at, 1.0, can_hit.get("normal", Vector3.UP))
+	exo.grapple_bit.emit(at, can_hit.get("normal", Vector3.UP), can_hit.get("collider"))
+	if not exo.inp.grapple:
+		_go_back(&"release")                     # a tap: it bites and comes back
+		return
+	if haul != null and grip.has_method(&"is_haulable") and grip.is_haulable():
+		state = State.HAULING
+		haul.call(&"begin", grip)
+		return
+	state = State.HELD
+	_t = 0.0
+	hanging = false
+	_on = can_hit.get("collider") as Node3D
+	_face = _on.global_basis.inverse() * (can_hit.normal as Vector3) if _on != null else Vector3.ZERO
+	reeling = 1.0
+	rope = exo.chest().distance_to(at)
+	var n := (at - exo.chest()).normalized()
+	var v := exo.velocity - (grip.vel() as Vector3)
+	exo.velocity += n * maxf(0.0, exo.tune.tug - maxf(0.0, v.dot(n)) * 0.4)
+	if exo.on_foot and n.y > -0.2:
+		exo.velocity.y = maxf(exo.velocity.y, 3.2)
+		exo._leave_floor()
+	exo.eye.push(n * 0.0, Vector3(-0.5, 0.0, 0.0))
+	_loop = Fx.loop(&"grapple_reel", exo.hand_l)
+	_strain = Fx.loop(&"grapple_strain", exo.hand_l)
+
+# --- holding on -------------------------------------------------------------
+
+func _pull(dt: float) -> void:
+	_t += dt
+	var a: Vector3 = grip.pos()
+	var av: Vector3 = grip.vel()
+	hook_at = a
+	var to := a - exo.chest()
+	var dist := maxf(to.length(), 0.01)
+	var n := to / dist
+	var tune := exo.tune
+	var want := smoothstep(0.25, 0.78, exo.eye.forward().dot(n))
+	if _t < 0.16:
+		want = 1.0                                   # the first tug always comes
+	if Input.is_action_pressed(&"reel_in") and not exo.brain.is_valid():
+		want = 1.0
+	reeling = move_toward(reeling, want, dt * 6.0)
+	var rel := exo.velocity - av
+	var closing := rel.dot(n)
+	hanging = (dist < tune.hang + 0.45 and reeling > 0.35) or (hanging and dist < tune.hang + 1.2)
+	if hanging:
+		# Arrived: the arm holds the suit at the hook. Jump throws it off again.
+		var err := _perch(a) - exo.chest()
+		rel = rel.lerp(err * 9.0, 1.0 - exp(-14.0 * dt))
+		exo.velocity = av + rel
+	else:
+		if closing < tune.pull_cap:
+			exo.velocity += n * tune.pull * reeling * dt
+		# On the way in, what goes past the hook dies away; in a swing nothing does.
+		var past := rel - n * closing
+		exo.velocity -= past * (1.7 * reeling * dt)
+		if exo.wish != Vector3.ZERO:
+			var along := exo.wish - n * exo.wish.dot(n)
+			exo.velocity += along * tune.swing_push * (1.0 - reeling * 0.5) * dt
+	if _loop:
+		_loop.set(&"level", clampf(closing / 25.0, 0.0, 1.0) * reeling)
+
+## Where the chest hangs: close against a wall just under the hook, so the arms can reach an edge
+## over it, or straight below a hook in a ceiling.
+func _perch(a: Vector3) -> Vector3:
+	var face := facing()
+	if absf(face.y) < 0.5 and face != Vector3.ZERO:
+		return a + Vector3(face.x, 0.0, face.z).normalized() * (exo.tune.radius + 0.22) + Vector3.DOWN * 0.45
+	if face.y >= 0.5:
+		return a + Vector3.UP * (exo.tune.height * 0.6 + 0.1)
+	return a + Vector3.DOWN * exo.tune.hang
+
+## The hooked surface's normal now (it may be a robot that turns).
+func facing() -> Vector3:
+	return (_on.global_basis * _face).normalized() if is_instance_valid(_on) else Vector3.ZERO
+
+## The cable never gets longer. Runs last, just before the suit moves: whatever pulls outward is
+## bent round the hook, and most of that speed is kept, so a fall turns into a swing.
+func constrain(dt: float) -> void:
+	if state != State.HELD or hanging or grip == null or not grip.alive():
+		taut = move_toward(taut, 0.0, dt * 5.0)
+		return
+	var a: Vector3 = grip.pos()
+	var av: Vector3 = grip.vel()
+	var c := exo.chest()
+	var dist := c.distance_to(a)
+	rope = clampf(minf(rope, dist), exo.tune.hang, exo.tune.hook_range * 1.2)
+	if not exo.on_foot and exo.velocity.y < 4.0:
+		# Close to the street: wind in a little, so a swing clears the ground instead of dragging.
+		var low := exo.ray(exo.global_position + Vector3.UP * 0.4, exo.global_position + Vector3.DOWN * 1.6 + exo.velocity * 0.12, Layers.WORLD)
+		if not low.is_empty() and low.normal.y > 0.6 and a.y > c.y + 4.0:
+			rope = maxf(exo.tune.hang, rope - 7.0 * dt)
+	var n := (a - c) / maxf(dist, 0.01)
+	var rel := exo.velocity - av
+	var next := (a + av * dt) - (c + exo.velocity * dt)
+	var over := next.length() - rope
+	if over <= 0.0:
+		taut = move_toward(taut, 0.25, dt * 5.0)
+		return
+	var out := -rel.dot(n)
+	var before := rel.length()
+	if out > 0.0:
+		rel += n * out
+		var kept := rel.length()
+		if kept > 1.0:
+			rel *= lerpf(kept, before, 0.55) / kept
+	rel += n * minf(over / dt * 0.5, 14.0)
+	exo.velocity = av + rel
+	var force := clampf(out, 0.0, 60.0) * exo.tune.mass / dt
+	taut = move_toward(taut, clampf(0.35 + force / 90000.0, 0.0, 1.0), dt * 9.0)
+	if _strain:
+		_strain.set(&"level", taut)
+	if grip.has_method(&"strain"):
+		grip.strain(force, dt)
+
+func leap() -> void:
+	var look := exo.eye.forward()
+	var flat := Vector3(look.x, 0.0, look.z).normalized()
+	if hanging:
+		var n := facing()
+		var away := flat if flat.dot(n) > -0.2 else (Vector3(n.x, 0.0, n.z).normalized() * 0.8 + flat * 0.1).normalized()
+		exo.velocity = (grip.vel() as Vector3) + away * 9.0 + Vector3.UP * (exo.tune.leap + 1.5)
+	else:
+		exo.velocity += Vector3.UP * exo.tune.leap + flat * 3.0
+	let_go(&"leap")
+
+## release, leap, mantle, lost, dead, respawn, plate
+func let_go(kind: StringName) -> void:
+	if state == State.HAULING and haul != null:
+		haul.call(&"release")
+	if state != State.HELD:
+		if state == State.FLYING or state == State.HAULING:
+			_go_back(kind)
+		return
+	exo.air_jumps = exo.tune.air_jumps
+	if kind == &"release" and not hanging:
+		var sp := exo.velocity.length()
+		if sp > 9.0 and exo.velocity.y > -8.0:
+			exo.velocity.y += 2.6                      # a small lift, so letting go feels like being thrown
+	_go_back(kind)
+	Fx.play(&"grapple_release", exo.hand_l.global_position, clampf(exo.velocity.length() / 20.0, 0.3, 1.5))
+
+func _go_back(kind: StringName) -> void:
+	state = State.BACK
+	hanging = false
+	reeling = 0.0
+	_t = 0.0
+	_back_from = hook_at
+	_fly_time = clampf(exo.hand_l.global_position.distance_to(hook_at) / 260.0, 0.06, 0.22)
+	_wait = 0.05
+	exo.grapple_let_go.emit(kind)
+	for l: Object in [_loop, _strain]:
+		if l:
+			l.call(&"stop")
+	_loop = null
+	_strain = null
+
+func hud_state() -> Dictionary:
+	var s: StringName = &"ready"
+	match state:
+		State.FLYING: s = &"flying"
+		State.HELD: s = &"hooked"
+		State.HAULING: s = &"hauling"
+		State.BACK: s = &"wait"
+	var kg := 0.0
+	if can and not can_hit.is_empty() and is_instance_valid(can_hit.collider):
+		var m := Phys.mass(can_hit.collider)
+		kg = 0.0 if m == INF else m
+	return {state = s, can = can, at = can_hit.get("position", hook_at) if can else hook_at, kg = kg, pull = taut}
+
+func _grip(hit: Dictionary) -> RefCounted:
+	if ResourceLoader.exists("res://gadgets/grip.gd"):
+		return (load("res://gadgets/grip.gd") as GDScript).call(&"from_hit", hit)
+	return PlainGrip.new(hit)
+
+## Until the gadgets are there: a point on a body.
+class PlainGrip extends RefCounted:
+	var body: Node3D
+	var local := Vector3.ZERO
+
+	func _init(hit: Dictionary) -> void:
+		body = hit.collider
+		local = body.global_transform.affine_inverse() * (hit.position as Vector3)
+
+	func alive() -> bool:
+		return is_instance_valid(body) and body.is_inside_tree()
+
+	func pos() -> Vector3:
+		return body.global_transform * local
+
+	func vel() -> Vector3:
+		if body is AnimatableBody3D:
+			return PhysicsServer3D.body_get_state(body.get_rid(), PhysicsServer3D.BODY_STATE_LINEAR_VELOCITY)
+		return Phys.velocity_at(body, pos())

@@ -1,52 +1,46 @@
-# The exo: what it gives and what it needs (movement and melee thread)
+# The exo: what it gives and what it needs
 
-Built against these names until the lead's interfaces are up; the lead's names win. Folder `res://exo/`, scene `res://exo/exo.tscn`, class `Exo` (CharacterBody3D, group `player`). 1 unit = 1 m, -Z is forward. The exo is 2.4 m tall, eye at 2.15 m, capsule radius 0.55, mass 450 kg.
+Folder `res://exo/`, scene `res://exo/exo.tscn`, class `Exo` (CharacterBody3D, group `player`, also `Game.exo`). It is 2.4 m tall, eye at 2.12 m, capsule radius 0.55, 450 kg, its own gravity. The root never turns: the view is `exo.eye.yaw` and `.pitch` (a turned transform put on the root is taken over by the eye). All numbers are in `exo/exo_tune.gd`.
+
+## What it can do
+Runs 9.5 m/s. A held jump is 2.6 m, a double jump 5.6 m, and the arms reach another 2.7 m over an edge, so one storey (4.6 m) is always in reach. Thrust: 3 charges, 25 m/s for 0.15 s any way, leaves at 16.5. Steps over 0.62 m without a button. Loose things under 110 kg never stop it: the feet plow through them. The hook reaches 70 m and pulls at up to 33 m/s.
 
 ## What others can read or call
 | Name | What it is |
 | --- | --- |
-| `Exo.velocity`, `global_position` | as on any body (feet are the origin) |
-| `cam: Camera3D` | the eye |
-| `hand_l: Marker3D` | cable leaves here (follows the drawn arm) |
-| `hand_r: Marker3D` | tip of the pile |
-| `palm_l: Marker3D` | palm of the left hand, for the magnet palm and thrown gadgets |
-| `aim(range, mask) -> Dictionary` | the ray hit under the crosshair (`position, normal, collider, distance`), empty when nothing |
-| `add_impulse(j: Vector3)` | newton seconds, turned into speed by 450 kg |
-| `kick(dv: Vector3)` | adds straight to the speed, m/s |
-| `take_hit(h) -> bool` | hurts the exo; true when the Rebound Plate ate it |
-| `shake(amount 0..1, from: Vector3)` | camera shake, fades with distance |
-| `hitstop(seconds)` | the short freeze on a heavy hit |
-| `busy_l: StringName` | who is using the left arm (`&""`, `&"grapple"`, `&"plate"`, `&"gadget"`). `claim_l(who) -> bool`, `free_l(who)` |
-| `pose_l(name)` | left arm poses for gadgets: `&"throw"`, `&"palm"`, `&"point"`, `&""` |
-| `input_on: bool` | false in menus and cutscenes |
+| `velocity`, `global_position` | as on any body (the feet are the origin) |
+| `cam: Camera3D`, `eye.forward()`, `eye.eye_now()` | the eye |
+| `hand_l`, `hand_r`, `palm_l: Marker3D` | where the cable leaves, the tip of the pile, the left palm |
+| `aim(range, mask) -> Dictionary` | the ray hit under the crosshair, with `distance`; empty when nothing |
+| `add_impulse(j)` / `kick(dv)` | N s over 450 kg / m/s straight |
+| `take_hit(h) -> float` | what got through: 0 when the plate ate it |
+| `respawn(to: Transform3D)`, `input_on`, `no_harm`, `alive`, `hull` (0 to 100) | |
+| `on_foot`, `mantling`, `scrape`, `skidding()` | what the body is doing |
+| `claim_l(who) -> bool`, `free_l(who)`, `busy_l` | the left arm: `&"grapple"`, `&"plate"`, `&"gadget"` |
+| `pose_l(name)` | `&"throw"` (a flick), `&"palm"`, `&"haul"`, `&""` |
+| `blast(at, radius, push, damage, kind, cone, half_angle)` | a shockwave from the exo |
+| `hud_state()` | for the display |
+| `brain: Callable` | tests and demos: `brain.call(input: ExoInput, dt)` every tick instead of the buttons |
 
-## Signals (sound, effects, HUD)
-`stepped(foot, speed, at)`, `jumped(kind)` (`&"jump" &"double" &"wall" &"mantle"`), `landed(speed)`, `thrusted(dir, left)`, `thrust_changed(charges)`, `scraping(on, at, normal)`,
+## Signals
+`stepped(foot, speed, at)`, `jumped(kind)` (`jump double wall leap mantle pile`), `landed(speed)`, `thrusted(dir, left)`, `thrust_changed(charges)`, `scraping(on, at, normal)`, `hurt(h)`, `repaired`, `died`, `respawned`,
 `grapple_fired`, `grapple_bit(at, normal, thing)`, `grapple_let_go(kind)`, `grapple_missed`,
-`pile_charge(level 0..1)`, `pile_stage(1..3)`, `pile_fired(level)`, `pile_hit(h)`, `spike_set(spike)`, `spike_driven(spike)`, `slammed(at, level)`,
-`plate_up`, `plate_down`, `plate_ate(amount, at, perfect)`, `plate_stored(0..1)`, `plate_let_go(at, dir, power 0..1)`,
-`hurt(h)`, `died`
+`pile_charge(level)`, `pile_stage(1 to 3)`, `pile_fired(level)`, `pile_hit(h)`, `spike_set(spike)`, `spike_driven(spike)`, `slammed(at, level)`,
+`plate_up`, `plate_down`, `plate_ate(amount, at, perfect)`, `plate_stored(0 to 1)`, `plate_let_go(at, dir, power)`.
 
-## What I call on the things I hit
-`take_hit(h: Hit)` on the collider or the nearest parent that has it. Loose rigid bodies without it just get the push.
+## How it fights
+| Blow | How | `Hit` |
+| --- | --- | --- |
+| Jab | tap the pile | `pile` 20, push 1,100 |
+| Ram | hold, let go: the suit throws itself at what is under the crosshair, up to 13 m | `pile` 45 to 140, push 3,500 to 11,000, stun 0.4 to 1.4, radius 0.5 to 1.5 |
+| Spike | a ram from 45% leaves it in the target: 5 points a second in a robot | `pile`, small |
+| Driven spike | strike the spike again | `spike` 170 to 260, push 6,000 to 14,000, radius 2.2, stun 1.6 |
+| Slam | charged, in the air, looking down | `slam` 45 to 95 around it, 90 to 180 straight under it |
+| Street punch | a ram into the ground throws the suit up | |
+| Rebound Plate | hold; let go to let out what it kept | `rebound` 45 to 200 in a cone, 7 to 17 m; sends `catchable` shots back |
+| Plate ram | plate up, over 13 m/s | `slam` 1.6 a m/s |
 
-`Hit`: `amount` (jab 20, full ram 140, driven spike 260, rebound up to 200), `at`, `dir`, `push` (N s), `radius` (0 = a point, else a blast), `kind` (`&"pile" &"spike" &"slam" &"rebound"`), `by`, `speed` (how fast the exo was going at it).
-
-What hits the exo uses the same `Hit`: `from` or `dir` tells the plate which side it came from.
+Speed counts: from 8 to 30 m/s every blow of the pile grows to twice its harm and push.
 
 ## Grapple, agreed with the gadgets thread
-I own the button, the hook's flight, and everything where the exo moves. When the hook bites: `var g := Grip.from_hit(hit)`; `g.is_haulable()` hands over to `haul.begin(g)` / `haul.release()`, and `haul.pull_on_exo` (newtons) is added to the exo's speed. Cable drawing: the gadgets thread's `Cable`.
-
-## Buttons I am building with (the lead decides)
-| Action | Keys | Pad |
-| --- | --- | --- |
-| `jump` (again in the air: double; at a wall: wall kick) | Space | A |
-| `thrust` | Shift | LB |
-| `grapple` (hold) | right mouse | LT |
-| `pile` (tap: jab, hold: charge) | left mouse | RT |
-| `plate` (hold, let go to let it all out) | E | RB |
-| `gadget` | Q | X |
-| `gadget_1..4`, `gadget_next` | 1 to 4, wheel | d-pad |
-
-## Layers I assume
-1 world, 2 loose things, 3 robots, 4 player, 5 shots, 6 triggers.
+The exo owns the button, the hook's flight and everything where the exo moves. On the bite: `Grip.from_hit(hit)`; when `is_haulable()` and `exo.grapple.haul` is set, `haul.begin(grip)` takes over until the button is let go (`haul.release()`), and `haul.pull_on_exo` (N) moves the exo. A collider with meta `no_hook` cannot be hooked.
