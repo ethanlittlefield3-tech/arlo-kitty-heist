@@ -56,3 +56,5 @@ ticks (`--do=cars|pile|hits|crane|tower|wreck`; the line on top of `measure.gd` 
 "meshes read back" must be 0: a mesh that comes back from the graphics card in play stops the picture.
 Ask for a mesh's points through `MeshCut.arrays(mesh)`, and once while the game loads.
 A dent is seen a picture or more after the blow: one car a picture gets a new mesh.
+Every shape drawn with `BigShape` carries two simpler lists of triangles on the same points, which the
+engine takes by itself from about 40 m and 90 m (`MeshCut.ROUGH`). A torn or dented car has only the full one.

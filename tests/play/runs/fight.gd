@@ -44,8 +44,16 @@ func _one(kind: StringName, way: String, limit: float) -> void:
 	var last: Array = [null]
 	var heard := func(_r: Node3D, hit: Hit) -> void: last[0] = hit
 	Game.robot_died.connect(heard)
+	var from_what := {}
 	var foe: Node3D = Game.spawn(kind, spot_for(kind))
 	_last = foe
+	if foe.has_signal(&"hurt_taken"):
+		var had := [foe.get(&"hull")]
+		foe.connect(&"hurt_taken", func(hit: Hit) -> void:
+			var now: float = maxf(foe.get(&"hull"), 0.0)
+			var what := str(hit.kind) + ("*" if hit.in_opening else "")
+			from_what[what] = snappedf(from_what.get(what, 0.0) + had[0] - now, 1.0)
+			had[0] = now)
 	bot.plans.assign(WAYS[way])
 	bot.plan = &""
 	bot.on = way != "idle"
@@ -60,7 +68,7 @@ func _one(kind: StringName, way: String, limit: float) -> void:
 	var won: bool = not is_instance_valid(foe) or foe.get(&"dead") == true
 	var left: float = foe.hull01() if not won and foe.has_method(&"hull01") else 0.0
 	var h: Hit = last[0]
-	var more := {"secs": snappedf(time - t0, 0.1), "hull_left": snappedf(left, 0.01), "hurt_player": roundi(took[0]), "hits_on_player": took[1], "closest": snappedf(closest, 0.1), "by": str(h.kind) if h else ""}
+	var more := {"secs": snappedf(time - t0, 0.1), "hull_left": snappedf(left, 0.01), "hurt_player": roundi(took[0]), "hits_on_player": took[1], "closest": snappedf(closest, 0.1), "by": str(h.kind) if h else "", "from": from_what}
 	if way == "idle":
 		result(took[1] > 0, "%s hurts a player who stands still" % kind, more)
 	else:

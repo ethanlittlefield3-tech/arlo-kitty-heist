@@ -105,9 +105,11 @@ static var _whole_meshes := {}
 static func with_wheels(a_kind: StringName, look: Dictionary) -> Mesh:
 	if not _whole_meshes.has(a_kind):
 		var all := MeshCut.arrays(look.body)
+		var from_afar: Array = (look.body.get_meta(&"simpler") as Array).duplicate(true)
 		for w: Vector3 in look.wheels:
+			CarParts.join(from_afar, look.wheel.get_meta(&"simpler"), (all[Mesh.ARRAY_VERTEX] as PackedVector3Array).size())
 			MeshCut.add(all, MeshCut.arrays(look.wheel), w)
-		_whole_meshes[a_kind] = BigShape.car_mesh(all)
+		_whole_meshes[a_kind] = BigShape.car_mesh(all, [], from_afar)
 	return _whole_meshes[a_kind]
 
 

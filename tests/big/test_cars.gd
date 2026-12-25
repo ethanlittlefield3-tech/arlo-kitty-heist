@@ -1,6 +1,7 @@
 extends TestCase
 
 func run() -> void:
+	_from_afar()
 	var y := yard()
 	Fx.play(&"none", Vector3.ZERO)
 	await ticks(2)
@@ -156,3 +157,35 @@ func _dusted(y: Node3D) -> void:
 	check(door._whole.get_instance_shader_parameter(&"dusty") == lies, "A door torn off it is as grey")
 	near.free()
 	far.free()
+
+
+## The simpler shapes that the engine takes for a car far away.
+func _from_afar() -> void:
+	for kind in CarLook.KINDS:
+		var m := BigCar.with_wheels(kind, CarLook.of(kind)) as ArrayMesh
+		var a := MeshCut.arrays(m)
+		var points := (a[Mesh.ARRAY_VERTEX] as PackedVector3Array).size()
+		var all := (a[Mesh.ARRAY_INDEX] as PackedInt32Array).size()
+		var lists: Array = m.get_meta(&"simpler", [])
+		check(lists.size() == 2, "%s: it has a shape for 40 m and one for 90 m" % kind)
+		if lists.size() != 2:
+			continue
+		var share: Array[float] = []
+		var sound := true
+		var glass := 0
+		for l: PackedInt32Array in lists:
+			share.append(float(l.size()) / all)
+			var used := {}
+			var box := AABB()
+			for i in l:
+				if i < 0 or i >= points:
+					sound = false
+					continue
+				glass += int(int((a[Mesh.ARRAY_TEX_UV2] as PackedVector2Array)[i].x + 0.5) == BigShape.GLASS)
+				var p: Vector3 = a[Mesh.ARRAY_VERTEX][i]
+				box = AABB(p, Vector3.ZERO) if used.is_empty() else box.expand(p)
+				used[i] = true
+			sound = sound and l.size() % 3 == 0 and box.size.distance_to(m.get_aabb().size) < 0.3
+		check(share[0] < 0.42 and share[1] < 0.36 and share[1] < share[0], "%s: they are much lighter (%.0f and %.0f %%)" % [kind, share[0] * 100.0, share[1] * 100.0])
+		check(sound, "%s: and as large as the car" % kind)
+		check(glass == 0, "%s: its windows are not drawn twice" % kind)

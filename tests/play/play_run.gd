@@ -75,7 +75,9 @@ func _physics_process(dt: float) -> void:
 
 ## Waits until the game runs and there is an exo in it.
 func standing() -> bool:
-	for i in 1200:
+	# Loading goes on in other threads, by the real clock and not by the game's, which runs ahead here.
+	var from := Time.get_ticks_msec()
+	while Time.get_ticks_msec() - from < 90000:
 		await get_tree().process_frame
 		var s := get_tree().current_scene
 		if s and s.is_inside_tree() and mode() == &"title":
