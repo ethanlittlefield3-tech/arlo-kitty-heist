@@ -45,3 +45,22 @@ func take_door(f: Node) -> void:
 	f.press(&"plate", 0.0, 0.05)
 	f.at(1.2, func() -> void: f.look(Vector3(0, 2, -20)))
 	f.press(&"plate", 1.6, 2.6)
+
+func _end(f: Node, from: Vector3) -> TestBrute:
+	f.exo.position = from
+	var r: TestBrute = f.brute(Vector3.ZERO)
+	f.at(-0.3, func() -> void: r.hull = 30.0)
+	f.at(-0.2, func() -> void: f.look(r.center()))
+	f.press(&"pile", 0.0, 0.05)
+	return r
+
+func take_through(f: Node) -> void:
+	_end(f, Vector3(0.4, 0, 3.8))
+
+func take_heart(f: Node) -> void:
+	_end(f, Vector3(0.4, 0, -3.8))
+
+func take_down(f: Node) -> void:
+	var r := _end(f, Vector3(0, 9.0, 1.6))
+	f.lead = 0.55
+	f.at(-0.05, func() -> void: f.look(r.center() + Vector3.UP * 0.6))
