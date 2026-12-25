@@ -30,11 +30,18 @@ var turn_rate := 2.0
 ## It works out `control` and `flung` by itself.
 var steers_itself := false
 
+## One opening and all that comes of it (the blow, the swing, the crash, the fall) costs it at most
+## this share of its hull. It counts anew when it was in step for a second. 1: no such limit.
+var chain_most := 1.0
+
 # How it is doing.
 ## 0..1: how well it holds itself in the air. Nothing on the grapple's hook, back within a second.
 var control := 1.0
 ## It can see the player. Looked up a few times a second.
 var sight := false
+## Seconds that it stays where it is while it is out cold, instead of sinking to the street: free
+## play's robots that are asleep.
+var dozes := 0.0
 ## What the brain wants: metres a second, and the way its front should point.
 var want_vel := Vector3.ZERO
 var want_dir := Vector3.FORWARD
@@ -52,6 +59,8 @@ var _fly_near := INF           # the closest it came on this way round, and when
 var _fly_near_at := 0
 var _fly_probe: PhysicsShapeQueryParameters3D
 var _fly_eye := randf() * 0.15
+var _stood := 9.0              # seconds in step without a break or a hard blow
+var _hull_was := 0.0
 
 
 func _init() -> void:
@@ -141,6 +150,20 @@ func clear(a: Vector3, b: Vector3) -> bool:
 	return Phys.ray(self, a, b, Layers.WORLD).is_empty()
 
 
+## The same for its eyes: a pane of glass hides nobody, and the first shot takes it out.
+func sees(a: Vector3, b: Vector3) -> bool:
+	var from := a
+	for n in 6:
+		var r := Phys.ray(self, from, b, Layers.WORLD)
+		if r.is_empty():
+			return true
+		var w := r.collider as BreakBody
+		if w == null or w.house == null or int(r.shape) >= w.el.size() or w.house.role[w.el[r.shape] >> 6] != Breakable.GLASS:
+			return false
+		from = (r.position as Vector3) + (b - a).normalized() * 0.15
+	return false
+
+
 ## No house within `free` metres of a place: it can be there.
 func fits(at: Vector3, free: float) -> bool:
 	var q := _fly_ball(free)
@@ -184,7 +207,12 @@ func _physics_process(dt: float) -> void:
 		_fly_eye -= dt
 		if _fly_eye <= 0.0 and is_instance_valid(core):
 			_fly_eye = 0.15
-			sight = is_instance_valid(target) and clear(core.global_position, aim_point())
+			sight = is_instance_valid(target) and sees(core.global_position, aim_point())
+		var hard := hull < _hull_was - max_hull * 0.2
+		_hull_was = hull
+		_stood = 0.0 if hard or is_open() or is_hauled or flung else _stood + dt
+		if chain_most < 1.0 and _stood > 1.0:
+			hull_floor = hull - max_hull * chain_most if hull01() > NEARLY_DONE else -INF
 	super(dt)
 
 
@@ -193,8 +221,9 @@ func _move(dt: float) -> void:
 		control = move_toward(control, 0.0 if is_hauled else 1.0, dt * (9.0 if is_hauled else 1.0))
 		flung = is_hauled or control < 0.6
 	var want := want_vel * react.pace
+	dozes = maxf(dozes - dt, 0.0)
 	if stun_left > 0.0 and not is_hauled:
-		want = _reel()
+		want = _reel() if out_cold() else Vector3.ZERO
 	var grip := 1.0
 	if stun_left <= 0.0 and is_open() and not is_hauled:
 		want = _falter(want)
@@ -203,6 +232,11 @@ func _move(dt: float) -> void:
 	var flat := Vector3(a.x, 0.0, a.z).limit_length(agility * grip)
 	_thrust(Vector3(flat.x, clampf(a.y, -climb, climb), flat.z), dt)
 	_turn(dt)
+
+
+## It cannot hold itself up there: stunned, and not just asleep.
+func out_cold() -> bool:
+	return stun_left > 0.0 and dozes <= 0.0
 
 
 ## Out cold it sinks until it nearly touches the street and staggers about there: low enough for

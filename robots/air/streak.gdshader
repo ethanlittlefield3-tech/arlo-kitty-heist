@@ -11,7 +11,11 @@ uniform float power = 5.0;
 uniform float tail = 1.0;            // 1: fades towards the back (a round), 0: even (a laser)
 instance uniform float level = 1.0;
 
+// A round the player sent back is his: his own warm white, not the red of danger.
+const vec3 HIS = vec3(1.0, 0.45, 0.14);
+
 varying float v_along;
+varying flat float v_his;
 
 void vertex() {
 	vec3 axis = MODEL_MATRIX[2].xyz;
@@ -20,6 +24,7 @@ void vertex() {
 	vec3 side = normalize(cross(axis, look));
 	at += side * VERTEX.x * max(width, length(look) * least);
 	v_along = 0.5 - VERTEX.z;
+	v_his = INSTANCE_CUSTOM.x;
 	VERTEX = (VIEW_MATRIX * vec4(at, 1.0)).xyz;
 	NORMAL = vec3(0.0, 0.0, 1.0);
 }
@@ -29,5 +34,7 @@ void fragment() {
 	float core = smoothstep(0.45, 0.95, across);
 	float halo = across * across;
 	float along = mix(1.0, smoothstep(0.0, 0.75, v_along) * smoothstep(1.0, 0.93, v_along), tail);
-	ALBEDO = (edge * halo * 0.6 + heart * core) * power * level * along;
+	vec3 rim = mix(edge, HIS, v_his);
+	vec3 mid = mix(heart, vec3(1.0, 0.9, 0.72), v_his);
+	ALBEDO = (rim * halo * 0.6 + mid * core) * power * (1.0 + v_his * 0.6) * level * along;
 }

@@ -27,7 +27,7 @@ func _ready() -> void:
 			t += took
 			if w.chunk_mesh:
 				for s in w.chunk_mesh.get_surface_count():
-					tris += w.chunk_mesh.surface_get_array_len(s) / 3
+					tris += w.chunk_mesh.surface_get_array_index_len(s) / 3
 			if took > worst:
 				worst = took
 				name_ = k.id

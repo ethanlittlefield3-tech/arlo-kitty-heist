@@ -14,8 +14,8 @@ So every flyer is a real physical thing: rigid bodies with true masses, moved on
 ## Hornet: a big quadcopter with a turret
 **Look.** 6.4 m across, 700 kg. Wasp body: armoured nose with a dark sensor slit, thick chest, striped battery abdomen, four short legs tucked under. Four arms in an X to ducted rotors (ring 1.15 m radius); the motor caps glow. Under the chest a turret: yaw ring, cradle, two long barrels, drum. On the back a battery hatch, shut; it opens and glows when the gun has to cool.
 **Flight.** Four rotors, each pushing at its own place. Tilts to move. One rotor gone: it spins and limps. Two gone: it falls.
-**Fight.** Circles 20 to 28 m out and 9 to 16 m up, uses buildings as cover. Aim: red laser and rising whine 0.9 s. Burst: 12 slugs. Then it cools for 2.5 s with the hatch open. Every third attack two slow homing rockets instead (catchable). Cannot fire upwards: get above it. Dodges a thrown thing it can see, but not while it fires or cools.
-**Ways to win.** Rubble or a spike into a rotor; hook an arm and pull it into a wall; tether an arm to something heavy; send its slugs and rockets back; ride it and spike the hatch; puck; drop something on it; make it shoot its friends.
+**Fight.** Circles 20 to 28 m out and 9 to 16 m up, uses buildings as cover. Aim: red laser and rising whine 0.9 s. Burst: 6 slugs. Then it cools for 2.5 s with the hatch open. Every third attack two slow homing rockets instead (catchable). Cannot fire upwards: get above it. Dodges a thrown thing it can see, but not while it fires or cools.
+**Ways to win.** Rubble or a spike into a rotor; hook it while it stands open and swing it into a wall (in step it carries you off instead); tether an arm to something heavy; send its slugs and rockets back; ride it and spike the hatch; puck; drop something on it; make it shoot its friends.
 
 ## Kites: seven on one cable
 **Look.** Manta-like, 2.4 m span, 1.9 m long, 80 kg, thick middle with a glowing core seen from above and below, two flaps, a cable reel in the tail and a ring in the nose. The leader is 1.35 times as big (120 kg) with a crest. Chain of seven, 6 m of cable between each.

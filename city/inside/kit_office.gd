@@ -165,7 +165,7 @@ static func machines() -> void:
 	m = _n(); m.mat(&"metal", K.INK).lump(_v(0, 1.12, 0), _v(0.80, 2.24, 1.05), 0.02); m.mat(&"metal", K.SOOT)
 	for i in 12: m.box(_v(0, 0.22 + i * 0.165, 0.53), _v(0.70, 0.135, 0.03), 0.0)
 	for i in 34: m.mat(&"plaster", [Color(0.15, 1.0, 0.45), Color(0.2, 0.7, 1.0), Color(1.0, 0.55, 0.1)][r.randi() % 3], 5.0); var y := 0.22 + (i % 12) * 0.165; var x := -0.31 + r.randi() % 11 * 0.058; m.quad(_v(x, y + 0.028, 0.547), _v(x + 0.034, y + 0.028, 0.547), _v(x + 0.034, y, 0.547), _v(x, y, 0.547))
-	m.done(&"rack", &"metal", 460.0, 60.0, 9.0, {act = &"arc", reach = 6.5, bits = [[&"bit_panel", _t(0, 0.4, 0.4)], [&"bit_panel", _t(0, 0.9, 0.3)], [&"bit_panel", _t(0, 1.5, 0.2)], [&"bit_panel", _t(0.3, 1.9, 0)], [&"bit_leg", _t(-0.3, 1.2, 0.3)]]})
+	m.shine(0.8, Color(0.2, 0.75, 1.0), _v(0, 1.1, 0.6), _v(0.7, 1.9, 0.05)); m.done(&"rack", &"metal", 460.0, 60.0, 9.0, {act = &"arc", reach = 6.5, bits = [[&"bit_panel", _t(0, 0.4, 0.4)], [&"bit_panel", _t(0, 0.9, 0.3)], [&"bit_panel", _t(0, 1.5, 0.2)], [&"bit_panel", _t(0.3, 1.9, 0)], [&"bit_leg", _t(-0.3, 1.2, 0.3)]]})
 	# a machine full of cans
 	for q in [[&"vending", K.RED, Color(1.0, 0.50, 0.32)], [&"vending_blue", K.NAVY, Color(0.45, 0.75, 1.0)]]:
 		m = _n(); m.mat(&"metal", q[1]).lump(_v(0, 1.02, 0), _v(1.10, 2.04, 0.88), 0.04); m.mat(&"plaster", q[2], 1.6).box(_v(-0.14, 1.20, 0.442), _v(0.72, 1.40, 0.02), 0.0); m.mat(&"metal", K.INK).box(_v(0.38, 1.25, 0.445), _v(0.22, 0.7, 0.03), 0.0).box(_v(-0.1, 0.26, 0.445), _v(0.7, 0.22, 0.03), 0.0); m.mat(&"plaster", Color(0.6, 1.0, 0.7), 3.0).box(_v(0.38, 1.48, 0.462), _v(0.14, 0.05, 0.005), 0.0)
@@ -200,18 +200,18 @@ static func lobby() -> void:
 	m = _n(); m.mat(&"metal", K.SOOT); var rr := 1.6
 	for k in 2:
 		var y := -1.5 - k * 0.75; var q := rr * (1.0 - 0.38 * k)
-		m.mat(&"metal", K.INK).lathe(PackedVector2Array([Vector2(q - 0.09, y + 0.16), Vector2(q + 0.09, y + 0.16), Vector2(q + 0.09, y), Vector2(q - 0.09, y), Vector2(q - 0.09, y + 0.16)]), 24)
+		m.mat(&"metal", K.INK).lathe(PackedVector2Array([Vector2(q - 0.09, y + 0.16), Vector2(q - 0.09, y), Vector2(q + 0.09, y), Vector2(q + 0.09, y + 0.16), Vector2(q - 0.09, y + 0.16)]), 24)
 		m.mat(&"plaster", Color(1.0, 0.80, 0.52), 4.0).lathe(PackedVector2Array([Vector2(q - 0.075, y - 0.004), Vector2(q + 0.075, y - 0.004)]), 24); m.lathe(PackedVector2Array([Vector2(q + 0.075, y - 0.004), Vector2(q - 0.075, y - 0.004)]), 24)
 		m.can(_v(0, y + 0.08, 0), q + 0.1, 0.2)        # a disc: a hook through the middle holds as well
 	m.mat(&"steel", K.GREY)
 	for i in 3: var a := TAU * i / 3; m.bar(_v(0, 0, 0), _v(cos(a) * rr, -1.36, sin(a) * rr), 0.02).bar(_v(cos(a) * rr, -1.4, sin(a) * rr), _v(cos(a) * rr * 0.62, -2.1, sin(a) * rr * 0.62), 0.02)
-	m.mat(&"plaster", Color(1.0, 0.80, 0.52), 1.0).far(_v(0, -1.45, 0), _v(3.2, 0.1, 3.2))
+	m.mat(&"plaster", Color(1.0, 0.80, 0.52), 1.0).far(_v(0, -1.45, 0), _v(3.2, 0.1, 3.2)); m.shine(16.0, Color(1.0, 0.80, 0.52), _v(0, -1.7, 0), _v(2.6, 0.5, 2.6))
 	m.done(&"rings", &"metal", 260.0, 60.0, 9.0, {hold = InsideKind.CEILING, act = &"spark", bits = [[&"bit_leg", _t(1.4, -1.4, 0)], [&"bit_leg", _t(-1.4, -1.4, 0)], [&"bit_leg", _t(0, -1.4, 1.4)], [&"bit_leg", _t(0, -1.4, -1.4)], [&"bit_shard", _t(0.8, -2.0, 0)], [&"bit_shard", _t(-0.8, -2.0, 0)]]})
 	# a lamp under the ceiling of a room
-	m = _n(); m.mat(&"steel", K.GREY).bar(Vector3.ZERO, _v(0, -0.85, 0), 0.02); m.mat(&"metal", Color(1, 1, 1)).lathe(PackedVector2Array([Vector2(0.05, -0.82), Vector2(0.10, -0.90), Vector2(0.34, -1.14), Vector2(0.33, -1.15), Vector2(0.09, -0.93)]), 14); m.mat(&"plaster", Color(1.0, 0.80, 0.50), 5.0).tube(_v(0, -0.98, 0), _v(0, -1.10, 0), 0.09, 0.14, 10)
+	m = _n(); m.mat(&"steel", K.GREY).bar(Vector3.ZERO, _v(0, -0.85, 0), 0.02); m.mat(&"metal", Color(1, 1, 1)).lathe(PackedVector2Array([Vector2(0.09, -0.93), Vector2(0.33, -1.15), Vector2(0.34, -1.14), Vector2(0.10, -0.90), Vector2(0.05, -0.82)]), 14); m.mat(&"plaster", Color(1.0, 0.80, 0.50), 5.0).tube(_v(0, -0.98, 0), _v(0, -1.10, 0), 0.09, 0.14, 10)
 	m.can(_v(0, -1.02, 0), 0.30, 0.28); m.done(&"pendant", &"metal", 7.0, 3.0, 6.0, {hold = InsideKind.CEILING, act = &"spark", bits = [[&"bit_shard", _t(0, -1.0, 0)]]})
 	# a television on the wall
-	m = _n(); m.mat(&"metal", K.INK).box(_v(0, 0, 0.06), _v(2.3, 1.34, 0.10), 0.02).far(_v(0, 0, 0.06), _v(2.3, 1.34, 0.1)); m.mat(&"plaster", Color(0.10, 0.22, 0.34), 1.2).quad(_v(-1.1, 0.62, 0.112), _v(1.1, 0.62, 0.112), _v(1.1, -0.62, 0.112), _v(-1.1, -0.62, 0.112)); m.mat(&"plaster", Color(1.0, 0.55, 0.22), 1.8)
+	m = _n(); m.mat(&"metal", K.INK).box(_v(0, 0, 0.06), _v(2.3, 1.34, 0.10), 0.02).far(_v(0, 0, 0.06), _v(2.3, 1.34, 0.1)); m.mat(&"plaster", Color(0.10, 0.22, 0.34), 1.2).quad(_v(-1.1, 0.62, 0.112), _v(1.1, 0.62, 0.112), _v(1.1, -0.62, 0.112), _v(-1.1, -0.62, 0.112)).far(_v(0, 0, 0.10), _v(2.2, 1.24, 0.05)); m.mat(&"plaster", Color(1.0, 0.55, 0.22), 1.8)
 	for i in 7: var h: float = [0.3, 0.5, 0.42, 0.7, 0.62, 0.85, 0.95][i]; m.quad(_v(-0.95 + i * 0.27, -0.45 + h, 0.114), _v(-0.78 + i * 0.27, -0.45 + h, 0.114), _v(-0.78 + i * 0.27, -0.45, 0.114), _v(-0.95 + i * 0.27, -0.45, 0.114))
 	m.solid(_v(0, 0, 0.06), _v(2.3, 1.34, 0.12)); m.done(&"tv_wall", &"glass", 38.0, 8.0, 6.0, {hold = InsideKind.WALL, act = &"spark", bits = [[&"bit_shard", _t(-0.6, 0, 0.1)], [&"bit_shard", _t(0.6, 0.2, 0.1)], [&"bit_shard", _t(0, -0.3, 0.1)], [&"bit_panel", _t(0, 0, 0)]]})
 	# pictures
@@ -222,9 +222,11 @@ static func lobby() -> void:
 # ---- the gym under the roof
 
 static func gym() -> void:
-	var m := _n(); m.mat(&"metal", K.INK).box(_v(0, 0.12, 0.1), _v(0.9, 0.2, 1.9), 0.03).far(_v(0, 0.12, 0.1), _v(0.9, 0.2, 1.9)); m.mat(&"roof").box(_v(0, 0.225, 0.12), _v(0.62, 0.02, 1.7), 0.0); m.mat(&"steel", Color(1.3, 1.3, 1.3))
+	var m := _n(); m.mat(&"metal", K.INK).box(_v(0, 0.12, 0.1), _v(0.9, 0.2, 1.9), 0.03).far(_v(0, 0.12, 0.1), _v(0.9, 0.2, 1.9)); m.mat(&"metal", K.INK * 0.6).box(_v(0, 0.225, 0.12), _v(0.62, 0.02, 1.7), 0.0); m.mat(&"steel", Color(1.3, 1.3, 1.3))
 	for x in [-0.42, 0.42]: m.bar(_v(x, 0.2, -0.75), _v(x, 1.25, -0.85), 0.07).bar(_v(x, 1.0, -0.82), _v(x, 1.0, -0.1), 0.05)
-	m.mat(&"metal", K.INK).box(_v(0, 1.35, -0.86), _v(0.86, 0.4, 0.09), 0.02); m.mat(&"plaster", Color(0.25, 0.9, 0.8), 2.2).box(_v(0, 1.38, -0.812), _v(0.5, 0.22, 0.005), 0.0); m.solid(_v(0, 0.12, 0.1), _v(0.9, 0.24, 1.9)).solid(_v(0, 0.85, -0.84), _v(0.9, 1.4, 0.14))
+	m.mat(&"metal", K.INK).box(_v(0, 1.35, -0.86), _v(0.86, 0.4, 0.09), 0.02); m.mat(&"plaster", Color(0.03, 0.10, 0.12), 1.0).box(_v(0, 1.38, -0.812), _v(0.5, 0.22, 0.005), 0.0); m.mat(&"plaster", Color(0.10, 1.0, 0.45), 2.0)
+	for i in 7: var y: float = [1.36, 1.40, 1.44, 1.42, 1.46, 1.38, 1.35][i]; m.quad(_v(-0.21 + i * 0.062, y, -0.808), _v(-0.17 + i * 0.062, y, -0.808), _v(-0.17 + i * 0.062, 1.30, -0.808), _v(-0.21 + i * 0.062, 1.30, -0.808))
+	m.solid(_v(0, 0.12, 0.1), _v(0.9, 0.24, 1.9)).solid(_v(0, 0.85, -0.84), _v(0.9, 1.4, 0.14))
 	m.done(&"treadmill", &"metal", 128.0, 40.0, 14.0, {act = &"spark", bits = [[&"bit_panel", _t(0, 0.2, 0.3)], [&"bit_panel", _t(0, 0.2, -0.4)], [&"bit_leg", _t(0.4, 0.8, -0.8)], [&"bit_leg", _t(-0.4, 0.8, -0.8)]]})
 	# a barbell with its discs: thrown, it is a javelin of 140 kilos
 	m = _n(); m.mat(&"steel", Color(1.6, 1.6, 1.6)).tube(_v(-1.1, 0.24, 0), _v(1.1, 0.24, 0), 0.025, 0.025, 8); m.mat(&"metal", K.INK)

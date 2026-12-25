@@ -7,13 +7,14 @@ signal threw(barrel: Node3D)
 signal broken
 
 const FAST := 25.0             ## m/s of a barrel
-const PAUSE := 2.4             ## seconds from one to the next
+const PAUSE := 2.4             ## seconds from one to the next, if nobody says otherwise
 const WARN := 0.75             ## the lamp and the wheels say it this long before
 
 var awake := false:
 	set(v):
 		awake = v
-		_t = PAUSE - WARN - 0.5
+		_t = pause - WARN - 0.5
+var pause := PAUSE
 var hp := 6.0                  ## any barrel that comes back is one too many
 var barrels: Array[Node3D] = []
 
@@ -88,30 +89,42 @@ func _physics_process(dt: float) -> void:
 	var want := Basis.looking_at(v.normalized(), Vector3.UP)
 	_head.global_basis = _head.global_basis.orthonormalized().slerp(want, 1.0 - exp(-5.0 * dt))
 	_t += dt
-	var warn := _t > PAUSE - WARN
+	var warn := _t > pause - WARN
 	_spin = move_toward(_spin, 34.0 if warn else 7.0, dt * 40.0)
 	_lamp.set_instance_shader_parameter(&"lights", 2.0 if warn and fmod(_t, 0.16) < 0.09 else 0.15)
 	_load.visible = _t > 0.7
 	_turn(dt)
-	if _t >= PAUSE:
+	if _t >= pause:
 		_t = 0.0
 		_throw(muzzle, v)
+
+## Its barrel is out of the way: from now on it can come back.
+func _let_be(b: WeakRef) -> void:
+	if b.get_ref():
+		(b.get_ref() as RigidBody3D).remove_collision_exception_with(self)
+
+## Takes away what it has thrown.
+func sweep() -> void:
+	for i in barrels.size():
+		if is_instance_valid(barrels[i]):
+			barrels[i].queue_free()
+	barrels.clear()
 
 func _turn(dt: float) -> void:
 	for i in _wheels.size():
 		_wheels[i].rotate_object_local(Vector3.UP, _spin * dt * (1.0 if i == 0 else -1.0))
 
 func _throw(from: Vector3, v: Vector3) -> void:
-	# The oldest go first: the yard is not to fill up with barrels.
+	# The oldest go first: the yard is not to fill up with barrels. One close to the exo may be in
+	# its hand.
 	barrels = barrels.filter(func(b: Variant) -> bool: return is_instance_valid(b))
 	if barrels.size() >= 7:
-		barrels.pop_front().queue_free()
+		var old := barrels.find_custom(func(b: Node3D) -> bool: return b.global_position.distance_to(Game.exo.global_position) > 5.0)
+		barrels.pop_at(maxi(old, 0)).queue_free()
 	var b := CityThings.put(&"barrel", Transform3D(Basis(Vector3.RIGHT, PI * 0.5), from), Game.home())
 	b.global_basis = Basis.looking_at(v.normalized(), Vector3.UP) * Basis(Vector3.RIGHT, PI * 0.5)
 	b.add_collision_exception_with(self)
-	get_tree().create_timer(0.4, false).timeout.connect(func() -> void:
-		if is_instance_valid(b) and is_instance_valid(self):
-			b.remove_collision_exception_with(self))
+	get_tree().create_timer(0.4, false).timeout.connect(_let_be.bind(weakref(b)))
 	b.sleeping = false
 	b.linear_velocity = v
 	b.angular_velocity = Vector3(randf_range(-2, 2), randf_range(-1, 1), randf_range(-2, 2))

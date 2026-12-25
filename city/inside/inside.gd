@@ -2,18 +2,21 @@ class_name CityInside extends Node3D
 ## What stands, hangs and lies in the rooms of the block. A few thousand things that cost next to
 ## nothing until somebody is near them:
 ##   from afar   every thing is one to four plain boxes, all of them one draw call
-##   near        its real mesh, one draw call for all of a kind, and plain boxes for its shadow
+##   near        its real mesh, one draw call for all of a kind
+##   close by    also what lies on desks, and plain boxes for the shadows
 ##   in reach    a real body as well: asleep, one of Wreck's loose things once it is touched
 ## `put` adds a thing while the city is built. What each kind is: InsideKit. What it does when it
 ## breaks: InsideActs. The rooms: InsideTower, InsideExchange, InsideHalden, InsideGarage, InsideLot9.
 
 const CELL := 12.0                    ## The rooms are looked at in squares of this size, storey by storey.
-const SAME := 40.0                    ## Real meshes this far on the storey you are on, m
-const ACROSS := 24.0                  ## the same from outside the building
-const OTHER := 15.0                   ## and to storeys above and below.
+const CLOSE_BY := 20.0                ## Small things and shadows this far, m
+const SAME := 34.0                    ## Real meshes this far on the storey you are on,
+const FLATS := 20.0                   ## less far where walls stand between the rooms,
+const ACROSS := 22.0                  ## from outside the building,
+const OTHER := 9.0                    ## and to storeys above and below: enough to fall into.
 const FAR := 62.0                     ## Beyond this a room is empty: too small to be seen through a window.
 const MOST_BOXES := 3600              ## More plain boxes than this: FAR shrinks.
-const MOST_TRIS := 85000              ## More than this near: SAME shrinks.
+const MOST_TRIS := 70000              ## More than this near: SAME shrinks.
 const BODY_IN := 12.5
 const BODY_OUT := 18.0
 const NEW_A_TICK := 8                 ## Bodies put into the world in one tick.
@@ -22,7 +25,7 @@ const BITS := 130                     ## Small pieces at once (they go after a w
 const PIECES := 110                   ## and big ones (they stay until their place is needed).
 
 enum { REST, BODY, GONE }
-enum { NOTHING, BOXES, REAL }         ## how a room is drawn
+enum { NOTHING, BOXES, REAL, CLOSE }  ## how a room is drawn
 
 static var me: CityInside
 
@@ -38,6 +41,7 @@ class House:
 	var id: StringName
 	var node: Breakable
 	var box: AABB
+	var same := SAME
 
 var still := false
 var houses: Array[House] = []
@@ -128,6 +132,7 @@ func house(plan_id: StringName) -> int:
 	var h := House.new(); h.id = plan_id
 	var city := get_parent() as City
 	h.node = city.buildings.get(plan_id) as Breakable if city else null
+	if plan_id == &"halden": h.same = FLATS
 	houses.append(h)
 	return houses.size() - 1
 
@@ -143,8 +148,9 @@ func put(id: StringName, xf: Transform3D, h: int, color := Color.WHITE, on := -1
 	hung[i] = 1 if k.hold == InsideKind.WALL or k.hold == InsideKind.CEILING else 0
 	home[i] = h
 	if not k.lamp.is_empty():
-		var s: Vector3 = k.lamp[1]; var b := xf.basis; var c: Color = k.lamp[2]
-		LightVolume.add_lamp(xf * (k.lamp[0] as Vector3), (b.x * s.x).abs() + (b.y * s.y).abs() + (b.z * s.z).abs(), Color(c.r * color.r, c.g * color.g, c.b * color.b))
+		var s: Vector3 = k.lamp[1]; var b := xf.basis; var c: Color = k.lamp[2]; var most := maxf(color.r, maxf(color.g, color.b))
+		var hue := color / most if most < 1.0 else color                 # a dark shade has no dark lamp in it
+		LightVolume.add_lamp(xf * (k.lamp[0] as Vector3), (b.x * s.x).abs() + (b.y * s.y).abs() + (b.z * s.z).abs(), Color(c.r * hue.r, c.g * hue.g, c.b * hue.b))
 	_into_cell(i, h)
 	return i
 
@@ -243,15 +249,17 @@ func _shade_out(i: int) -> void:
 ## Draws a thing as its room is drawn. What has a body keeps its real mesh until that is gone.
 func _show(i: int, look: int) -> void:
 	if state[i] == GONE: return
-	if look == REAL or state[i] == BODY:
+	if look == CLOSE or state[i] == BODY or (look == REAL and not kind[i].stand.is_empty()):
 		if row[i] < 0:
 			row[i] = (_rows[kind[i].id] as InsideRows).add(i, at[i], tint[i])
 			if row[i] < 0: return
-			_tris += _tris_of(kind[i]); _box_out(i); _shade_in(i)
+			_tris += _tris_of(kind[i]); _box_out(i)
+		if look == REAL and state[i] != BODY: _shade_out(i)
+		else: _shade_in(i)
 		return
 	if row[i] >= 0: _drop_row(i); _shade_out(i)
-	if look == BOXES: _box_in(i)
-	else: _box_out(i)
+	if look == NOTHING: _box_out(i)
+	else: _box_in(i)
 
 func _drop_row(i: int) -> void:
 	if row[i] < 0: return
@@ -263,10 +271,10 @@ func _look_wanted(c: Cell, in_house: int) -> int:
 	var b := c.box; var e := b.end
 	var dx := maxf(maxf(b.position.x - _eye.x, _eye.x - e.x), 0.0); var dz := maxf(maxf(b.position.z - _eye.z, _eye.z - e.z), 0.0)
 	var dy := maxf(maxf(b.position.y - 0.5 - _eye.y, _eye.y - e.y - 2.6), 0.0)
-	var most := (_same if in_house == c.house else minf(ACROSS, _same)) if dy == 0.0 else OTHER
-	if c.look == REAL: most *= 1.12
-	var flat := dx * dx + dz * dz
-	if flat + dy * dy * 2.0 < most * most: return REAL
+	var most := minf(_same, houses[c.house].same if in_house == c.house and c.house >= 0 else ACROSS) if dy == 0.0 else OTHER
+	if c.look >= REAL: most *= 1.12
+	var flat := dx * dx + dz * dz; var d := flat + dy * dy * 2.0
+	if d < most * most: return CLOSE if d < pow(CLOSE_BY * (1.12 if c.look == CLOSE else 1.0), 2.0) else REAL
 	most = _far * (1.08 if c.look == BOXES else 1.0)
 	return BOXES if flat + dy * dy * 4.0 < most * most else NOTHING
 
@@ -288,8 +296,8 @@ func _look_at_cells() -> void:
 			elif _boxes.used < MOST_BOXES * 0.8: _far = minf(FAR * Quality.far, _far + 0.5)
 		var look := _look_wanted(c, here)
 		if look == c.look: continue
-		if look == REAL: _close.append(c)
-		elif c.look == REAL: _close.erase(c)
+		if look >= REAL and c.look < REAL: _close.append(c)
+		elif look < REAL and c.look >= REAL: _close.erase(c)
 		c.look = look
 		if c.from < 0: _work.append(c)
 		c.from = 0
@@ -474,7 +482,7 @@ func _lie_down(t: InsideThing) -> void:
 		var c := cells[cell[i]]; c.items.remove_at(c.items.find(i))
 		if c.from >= 0: c.from = 0
 		_into_cell(i, _house_at(at[i].origin))
-		if cells[cell[i]].items.size() == 1: cells[cell[i]].look = REAL; _close.append(cells[cell[i]])
+		if cells[cell[i]].items.size() == 1: cells[cell[i]].look = CLOSE; _close.append(cells[cell[i]])
 
 func _watch(dt: float) -> void:
 	var woke: Array[InsideThing] = []
@@ -564,6 +572,12 @@ func remove(i: int) -> void:
 			if body[n]: body[n].sleeping = false
 			elif state[n] == REST: _doubt[n] = true
 		tops.erase(i)
+
+## Its body was freed by somebody else: its picture and its shadow go with it.
+func lost(t: InsideThing) -> void:
+	var i := t.item
+	_part_from(t); t.gone = true
+	remove(i)
 
 func crumble(t: InsideThing, dir: Vector3, power: float, by: Node) -> void:
 	if t.gone: return

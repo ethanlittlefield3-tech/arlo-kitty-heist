@@ -1060,28 +1060,28 @@ func _move(dt: float) -> void:
 		if fast > 14.0 and _thrown > 1.3:
 			stun(0.9)
 		_thrown = _thrown - dt if fast > 8.0 or _thrown > 1.3 else 0.0
-	flung = stun_left > 0.0 or is_hauled or _in_puck or _thrown > 0.0
+	flung = out_cold() or is_hauled or _in_puck or _thrown > 0.0
 	_low = false
-	if stun_left > 0.0:
+	if out_cold():
 		power = 0.12
 	elif is_hauled or _in_puck:
 		power = 0.35
 	control = move_toward(control, power, dt * (6.0 if power < control else 1.6))
 	var diving := mind == Mind.SWOOP or mind == Mind.RAKE or (mind == Mind.AWAY and since < 1.5)
-	_wings_bump((stun_left <= 0.0 or _thrown > 0.0) and mind != Mind.PERCH and mind != Mind.HOP and (flung or not diving))
+	_wings_bump((not out_cold() or _thrown > 0.0) and mind != Mind.PERCH and mind != Mind.HOP and (flung or not diving))
 	match mind:
 		Mind.SPIRAL: _spiral(dt)
 		Mind.HOP: _hopping(dt)
 		Mind.PERCH: _hold_perch(dt)
 		_:
-			if stun_left > 0.0 and not is_hauled:
+			if out_cold() and not is_hauled:
 				_tumble(dt)
 			elif _is_exact and open_left <= 0.0:
 				_careful = mind == Mind.BOMB
 				_thrust(_exact_a + ((_exact_v - core.linear_velocity) * 7.0).limit_length(26.0), dt)
 				_turn(dt)
 			else:
-				_careful = not is_hauled and stun_left <= 0.0 and _thrown <= 0.0 \
+				_careful = not is_hauled and not out_cold() and _thrown <= 0.0 \
 					and not (mind == Mind.TO_PERCH and core.global_position.distance_to(_perch) < 8.0)
 				super(dt)
 	_is_exact = false

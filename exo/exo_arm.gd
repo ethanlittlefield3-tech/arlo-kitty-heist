@@ -32,7 +32,7 @@ var out := 0.0
 var fore: MeshInstance3D
 var upper: MeshInstance3D
 var hand: MeshInstance3D
-var skin: StandardMaterial3D
+var skin: Material
 var glow: StandardMaterial3D
 
 var _fingers: Array[MeshInstance3D] = []
@@ -40,7 +40,7 @@ var _rest: Array[Transform3D] = []
 var _time := 0.0
 
 
-func setup(right: bool, skin_mat: StandardMaterial3D, glow_mat: StandardMaterial3D) -> void:
+func setup(right: bool, skin_mat: Material, glow_mat: StandardMaterial3D) -> void:
 	side = 1.0 if right else -1.0
 	skin = skin_mat
 	glow = glow_mat

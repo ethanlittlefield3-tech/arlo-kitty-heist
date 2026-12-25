@@ -55,7 +55,7 @@ func _draw() -> void:
 	var c := Vector2(size.x * 0.5, TOP - (1.0 - a) * 60.0)
 	var jolt := maxf(0.0, 1.0 - _hit / 0.18) * 5.0
 	c += Vector2(sin(_hit * 90.0), cos(_hit * 77.0)) * jolt
-	var wide := minf(WIDE, size.x * 0.56)
+	var wide := clampf(size.x - 2.0 * (hud.words.task_end() + 28.0), 340.0, WIDE)      # beside the task, never under it
 	var r := Rect2(c.x - wide * 0.5, c.y, wide, HIGH)
 	ink.box(r.grow(3.0), 8.0, Color(Look.SOOT, 0.62 * a), 0.0, 0.0)
 	if late > level + 0.002:

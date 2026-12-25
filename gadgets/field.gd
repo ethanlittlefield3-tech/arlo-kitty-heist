@@ -4,7 +4,7 @@ extends Node3D
 ## Three small meshes, drawn only while something is on. Sparks, dust, flashes and sound are Fx's.
 ##
 ##   var f := GadgetField.make(self, [&"lens", &"streaks", &"rings", &"light"])
-##   f.global_position = at;  f.show_pull(0.8)        # every frame
+##   f.global_position = at;  f.show_force(0.8, -7.0, delta)      # every frame; below 0 it falls in
 ##   f.burst()                                        # flies apart and is gone
 
 const PARTS := {

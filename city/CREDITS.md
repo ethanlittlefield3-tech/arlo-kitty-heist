@@ -10,6 +10,7 @@ the repository.
 | `textures/arch_alb.webp`, `arch_nrm.webp`, `arch_orm.webp` (28 surfaces) | `make/textures.py` and `make/photos.py`, from the photographs below; steel, carpet, leaves and tread plate are drawn |
 | `sky/evening.exr` | `make/sky.py`, from Poly Haven `evening_road_01_puresky` |
 | `textures/grime.png` | `make/grime.py <folder>` |
+| `textures/cracks.png` (cracks in a part that is about to go) | drawn by `make/cracks.py <file>` |
 | `textures/ground_marks.webp`, `ground_kind.png` (street paint, patches, puddles) | `make/ground.py <folder>`; the words on the road are drawn with the DejaVu Sans Bold font (free license) and are only a picture |
 | `street/leaves.png` (twigs and fallen leaves) | drawn by `street/make_leaves.py` |
 | `life/screens.png` (what the light screens show) | drawn by `life/make_screens.py` in the game's own lettering (`ui/type/`) |

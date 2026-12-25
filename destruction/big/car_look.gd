@@ -3,7 +3,7 @@ extends RefCounted
 ## Draws the cars: chunky, clean, front towards -Z, standing on y = 0. Each kind is made once.
 ## `of(kind)` -> {body: Mesh, wheel: Mesh, wheels: [Vector3], wheel_r, boxes: [[size, middle]],
 ## mass, long, wide, high, fuel: Vector3, and what can be torn off: door, hood, panels,
-## and what is behind them: cabin, bay, hold (see `CarParts`)}
+## and what is behind them: cabin, bay, hold (see `CarParts`), of which `seen` can be seen from the start}
 
 const KINDS: Array[StringName] = [&"sedan", &"hatch", &"pickup", &"van", &"truck", &"bus"]
 ## Street colours: mostly quiet, now and then a loud one.
@@ -18,6 +18,7 @@ const WHITE_LAMP := Color(1.0, 0.93, 0.80)
 const RED_LAMP := Color(1.0, 0.09, 0.05)
 const AMBER := Color(1.0, 0.45, 0.06)
 const SILVER := Color(0.72, 0.73, 0.75)
+const RIM := 0.68                ## The rim's share of a wheel's radius.
 
 static var _made := {}
 
@@ -31,6 +32,7 @@ static func of(kind: StringName) -> Dictionary:
 			&"truck": _made[kind] = _truck()
 			&"bus": _made[kind] = _bus()
 			_: _made[kind] = _sedan()
+		CarParts.see_through(kind, _made[kind])
 	return _made[kind]
 
 
@@ -55,7 +57,7 @@ static func _wheel(r: float, wide: float) -> ArrayMesh:
 		return _made[key]
 	var s := BigShape.new()
 	var h := wide * 0.5
-	var rim := r * 0.68
+	var rim := r * RIM
 	s.paint(BigShape.RUBBER, INK).lathe(PackedVector2Array([Vector2(-h + 0.015, rim), Vector2(-h, r * 0.80), Vector2(-h + 0.018, r * 0.93), Vector2(-h + 0.06, r),
 		Vector2(h - 0.06, r), Vector2(h - 0.018, r * 0.93), Vector2(h, r * 0.80), Vector2(h - 0.015, rim)]), Vector3.ZERO, 18)
 	for x: float in [-1.0, 1.0]:
@@ -216,6 +218,29 @@ static func _cabin(s: BigShape, g: Array, half0: float, half1: float, pillars: A
 	_wipers(s, half0, g[0].y + 0.05, g[0].x + 0.005, up)
 
 
+## A window in a painted skin: the pane, black rubber round it, and the hole behind it, which is
+## cut when the car is done (`CarParts.see_through`). `points` lie a little proud of the skin.
+static func _pane(s: BigShape, windows: Array, points: PackedVector3Array, way: Vector3) -> void:
+	var out := (points[1] - points[0]).cross(points[2] - points[0]).normalized()
+	out *= signf(out.dot(way))
+	s.paint(BigShape.GLASS, PANE).face(points, out)
+	s.paint(BigShape.TRIM, INK)
+	var mid := Vector3.ZERO
+	for p in points:
+		mid += p / points.size()
+	var planes: Array[Plane] = []
+	var area := AABB(points[0] - out * 0.004, Vector3.ZERO)
+	for k in points.size():
+		var a := points[k]
+		var b := points[(k + 1) % points.size()]
+		var n := (b - a).cross(out).normalized()
+		n *= signf(n.dot(a - mid))
+		planes.append(Plane(n, a))
+		area = area.expand(a - out * 0.004).expand(a - out * 0.12)
+		s.bar(a, b, 0.032)
+	windows.append({"out": out, "planes": planes, "area": area})
+
+
 static func _sedan() -> Dictionary:
 	var s := BigShape.new()
 	var ax := [-1.42, 1.40]
@@ -240,7 +265,7 @@ static func _sedan() -> Dictionary:
 		"mass": 1400.0, "long": 4.7, "wide": 1.86, "high": 1.47, "fuel": Vector3(0, 0.45, 1.5),
 		"door": {"side": door, "belt": 0.95, "skin": w, "house": func(y: float) -> float: return lerpf(0.85, 0.66, clampf((y - 0.94) / 0.48, 0.0, 1.0)), "grip": Vector2(0.22, 0.86), "kg": 90.0},
 		"hood": {"z0": -2.12, "z1": -0.96, "half": 0.80, "y": [Vector2(-2.12, 0.735), Vector2(-1.95, 0.80), Vector2(-0.96, 0.937)], "kg": 60.0},
-		"cabin": {"z0": -0.95, "z1": 1.62, "half": 0.80, "floor": 0.34, "belt": 0.95, "roof": 1.375, "roof_z": Vector2(-0.12, 0.98), "roof_half": 0.64, "seats": [0.0, 0.95], "dash": -0.72}, "under": 0.79}
+		"cabin": {"z0": -0.95, "z1": 1.62, "half": 0.80, "floor": 0.34, "belt": 0.95, "roof": 1.375, "roof_z": Vector2(-0.12, 0.98), "roof_half": 0.64, "seats": [0.0, 0.95], "dash": -0.72, "sill": true}, "under": 0.79, "seen": [&"cabin"]}
 
 
 static func _hatch() -> Dictionary:
@@ -266,7 +291,7 @@ static func _hatch() -> Dictionary:
 		"mass": 1150.0, "long": 3.9, "wide": 1.76, "high": 1.6, "fuel": Vector3(0, 0.45, 1.2),
 		"door": {"side": door, "belt": 0.99, "skin": w, "house": func(y: float) -> float: return lerpf(0.82, 0.67, clampf((y - 0.98) / 0.56, 0.0, 1.0)), "grip": Vector2(0.14, 0.92), "kg": 85.0},
 		"hood": {"z0": -1.76, "z1": -1.06, "half": 0.74, "y": [Vector2(-1.76, 0.80), Vector2(-1.66, 0.86), Vector2(-1.06, 0.978)], "kg": 50.0},
-		"cabin": {"z0": -1.05, "z1": 1.70, "half": 0.75, "floor": 0.36, "belt": 0.99, "roof": 1.495, "roof_z": Vector2(-0.35, 1.35), "roof_half": 0.65, "seats": [-0.05, 0.85], "dash": -0.82}, "under": 0.86}
+		"cabin": {"z0": -1.05, "z1": 1.70, "half": 0.75, "floor": 0.36, "belt": 0.99, "roof": 1.495, "roof_z": Vector2(-0.35, 1.35), "roof_half": 0.65, "seats": [-0.05, 0.85], "dash": -0.82, "sill": true}, "under": 0.86, "seen": [&"cabin"]}
 
 
 static func _pickup() -> Dictionary:
@@ -303,7 +328,7 @@ static func _pickup() -> Dictionary:
 		"door": {"side": door, "belt": 1.12, "skin": w, "house": func(y: float) -> float: return lerpf(0.94, 0.78, clampf((y - 1.12) / 0.68, 0.0, 1.0)), "grip": Vector2(0.34, 1.0), "kg": 110.0},
 		"hood": {"z0": -2.52, "z1": -1.14, "half": 0.86, "y": [Vector2(-2.52, 1.022), Vector2(-2.3, 1.08), Vector2(-1.14, 1.132)], "kg": 70.0},
 		"panels": [{"id": &"tailgate", "box": AABB(Vector3(-0.60, 0.635, 2.56), Vector3(1.20, 0.49, 0.16)), "out": Vector3(0, 0, 1), "face": 2.68, "at": Vector3(0, 1.0, 2.68), "kg": 45.0}],
-		"cabin": {"z0": -1.12, "z1": 0.58, "half": 0.88, "floor": 0.50, "belt": 1.12, "roof": 1.755, "roof_z": Vector2(-0.55, 0.52), "roof_half": 0.76, "seats": [0.05], "dash": -0.90}, "under": 0.88}
+		"cabin": {"z0": -1.12, "z1": 0.58, "half": 0.88, "floor": 0.50, "belt": 1.12, "roof": 1.755, "roof_z": Vector2(-0.55, 0.52), "roof_half": 0.76, "seats": [0.05], "dash": -0.90, "sill": true}, "under": 0.88, "seen": [&"cabin"]}
 
 
 static func _van() -> Dictionary:
@@ -314,13 +339,13 @@ static func _van() -> Dictionary:
 	s.paint(BigShape.PAINT)
 	var w := func(y: float) -> float: return half - 0.03 * absf(y - 0.9) - maxf(y - 1.2, 0.0) * 0.10
 	s.profile(_side(-2.58, 2.62, 0.40, ax, 0.47, 0.38, [Vector2(2.66, 2.20), Vector2(2.54, 2.34), Vector2(-1.05, 2.34), Vector2(-1.35, 2.20), Vector2(-2.10, 1.24), Vector2(-2.58, 1.02)]), w, 0.07)
-	s.paint(BigShape.GLASS, PANE)
-	# Windscreen and front side windows.
-	s.quad(Vector3(-0.80, 1.30, -2.065), Vector3(0.80, 1.30, -2.065), Vector3(0.72, 2.10, -1.44), Vector3(-0.72, 2.10, -1.44), Vector3(0, 0.6, -1))
+	# Windscreen and front side windows, and two in the back.
+	var windows := []
+	_pane(s, windows, PackedVector3Array([Vector3(-0.80, 1.30, -2.065), Vector3(0.80, 1.30, -2.065), Vector3(0.72, 2.10, -1.44), Vector3(-0.72, 2.10, -1.44)]), Vector3(0, 0.6, -1))
 	for x: float in [-1.0, 1.0]:
 		var o := x * 0.008
-		s.face(PackedVector3Array([Vector3(x * w.call(1.28) + o, 1.28, -1.88), Vector3(x * w.call(1.28) + o, 1.28, -0.78), Vector3(x * w.call(2.02) + o, 2.02, -0.78), Vector3(x * w.call(2.02) + o, 2.02, -1.30)]), Vector3(x, 0, 0))
-		s.quad(Vector3(x * 0.12, 1.35, 2.668), Vector3(x * 0.80, 1.35, 2.668), Vector3(x * 0.76, 2.0, 2.668), Vector3(x * 0.12, 2.0, 2.668), Vector3(0, 0, 1))
+		_pane(s, windows, PackedVector3Array([Vector3(x * w.call(1.28) + o, 1.28, -1.88), Vector3(x * w.call(1.28) + o, 1.28, -0.78), Vector3(x * w.call(2.02) + o, 2.02, -0.78), Vector3(x * w.call(2.02) + o, 2.02, -1.30)]), Vector3(x, 0, 0))
+		_pane(s, windows, PackedVector3Array([Vector3(x * 0.12, 1.35, 2.668), Vector3(x * 0.80, 1.35, 2.668), Vector3(x * 0.76, 2.0, 2.668), Vector3(x * 0.12, 2.0, 2.668)]), Vector3(0, 0, 1))
 	s.paint(BigShape.TRIM, INK).box(Vector3(0.02, 1.7, 0.02), Vector3(0, 1.4, 2.66), Basis.IDENTITY, 0.0)
 	var door := PackedVector2Array([Vector2(-0.70, 0.48), Vector2(0.52, 0.48), Vector2(0.52, 2.18), Vector2(-0.70, 2.18)])
 	_gap(s, door, w, 5.0)
@@ -345,7 +370,9 @@ static func _van() -> Dictionary:
 		"boxes": [[Vector3(2.04, 0.94, 5.24), Vector3(0, 0.87, 0.04)], [Vector3(1.94, 1.0, 4.1), Vector3(0, 1.84, 0.6)]],
 		"mass": 2400.0, "long": 5.3, "wide": 2.04, "high": 2.46, "fuel": Vector3(0, 0.55, 1.4),
 		"door": {"side": door, "belt": 2.18, "skin": w, "house": w, "grip": Vector2(0.4, 1.05), "kg": 130.0},
-		"cabin": {"z0": -0.95, "z1": 2.5, "half": 0.90, "floor": 0.46, "belt": 2.2, "roof": 2.25, "roof_z": Vector2(-0.95, 2.5), "roof_half": 0.90, "seats": [], "dash": -9.0, "cargo": true}, "under": 0.94}
+		"cabin": {"z0": -0.75, "z1": 2.5, "half": 0.90, "floor": 0.46, "belt": 2.2, "roof": 2.25, "roof_z": Vector2(-0.75, 2.5), "roof_half": 0.90, "seats": [], "dash": -9.0, "cargo": true}, "under": 0.94,
+		"cab": {"z0": -2.0, "z1": -0.76, "half": 0.90, "floor": 0.95, "belt": 1.28, "lintel": 2.02, "roof": 2.25, "roof_z": Vector2(-1.35, -0.76), "roof_half": 0.90, "seats": [-1.32], "dash": -1.85},
+		"seen": [&"cabin"], "windows": windows}
 
 
 static func _truck() -> Dictionary:
@@ -362,11 +389,11 @@ static func _truck() -> Dictionary:
 	s.paint(BigShape.PAINT)
 	var w := func(y: float) -> float: return half - maxf(y - 1.3, 0.0) * 0.08
 	s.profile(_side(-3.72, -1.60, 0.50, [ax[0]], 0.60, 0.50, [Vector2(-1.60, 2.62), Vector2(-3.05, 2.62), Vector2(-3.46, 1.50), Vector2(-3.74, 1.30)]), w, 0.07)
-	s.paint(BigShape.GLASS, PANE)
-	s.quad(Vector3(-0.96, 1.58, -3.445), Vector3(0.96, 1.58, -3.445), Vector3(0.88, 2.46, -3.125), Vector3(-0.88, 2.46, -3.125), Vector3(0, 0.3, -1))
+	var windows := []
+	_pane(s, windows, PackedVector3Array([Vector3(-0.96, 1.58, -3.445), Vector3(0.96, 1.58, -3.445), Vector3(0.88, 2.46, -3.125), Vector3(-0.88, 2.46, -3.125)]), Vector3(0, 0.3, -1))
 	for x: float in [-1.0, 1.0]:
 		var o := x * 0.01
-		s.face(PackedVector3Array([Vector3(x * w.call(1.55) + o, 1.55, -3.30), Vector3(x * w.call(1.55) + o, 1.55, -1.95), Vector3(x * w.call(2.36) + o, 2.36, -1.95), Vector3(x * w.call(2.36) + o, 2.36, -3.02)]), Vector3(x, 0, 0))
+		_pane(s, windows, PackedVector3Array([Vector3(x * w.call(1.55) + o, 1.55, -3.30), Vector3(x * w.call(1.55) + o, 1.55, -1.95), Vector3(x * w.call(2.36) + o, 2.36, -1.95), Vector3(x * w.call(2.36) + o, 2.36, -3.02)]), Vector3(x, 0, 0))
 	# The box behind it.
 	s.paint(BigShape.PAINT, Color(0.86, 0.85, 0.81)).box(Vector3(2.42, 2.5, 5.2), Vector3(0, 2.24, 1.25), Basis.IDENTITY, 0.06)
 	s.paint(BigShape.STEEL, Color(0.6, 0.6, 0.61))
@@ -395,7 +422,7 @@ static func _truck() -> Dictionary:
 		"door": {"side": PackedVector2Array([Vector2(-3.05, 1.16), Vector2(-1.98, 1.16), Vector2(-1.98, 2.40), Vector2(-3.00, 2.40), Vector2(-3.05, 2.34)]), "belt": 1.55, "skin": w, "house": w, "grip": Vector2(-2.1, 1.4), "kg": 120.0},
 		"panels": [{"id": &"rollerdoor", "box": AABB(Vector3(-1.09, 1.10, 3.74), Vector3(2.18, 2.30, 0.18)), "out": Vector3(0, 0, 1), "face": 3.85, "at": Vector3(0, 1.45, 3.88), "kg": 160.0, "room": true}],
 		"hold": {"z0": -1.30, "z1": 3.80, "half": 1.15, "low": 1.04, "top": 3.42},
-		"cabin": {"z0": -3.3, "z1": -1.68, "half": 1.04, "floor": 1.05, "belt": 1.55, "roof": 2.55, "roof_z": Vector2(-3.0, -1.68), "roof_half": 0.98, "seats": [-2.1], "dash": -3.05}, "under": -1.0}
+		"cabin": {"z0": -3.3, "z1": -1.68, "half": 1.04, "floor": 1.05, "belt": 1.55, "lintel": 2.36, "roof": 2.55, "roof_z": Vector2(-3.0, -1.68), "roof_half": 0.98, "seats": [-2.1], "dash": -3.05}, "under": -1.0, "seen": [&"cabin"], "windows": windows}
 
 
 static func _bus() -> Dictionary:
@@ -407,11 +434,11 @@ static func _bus() -> Dictionary:
 	var w := func(y: float) -> float: return half - maxf(y - 2.6, 0.0) * 0.25
 	s.profile(_side(-5.22, 5.22, 0.40, ax, 0.60, 0.50, [Vector2(5.26, 2.9), Vector2(5.05, 3.08), Vector2(-4.95, 3.08), Vector2(-5.16, 2.92), Vector2(-5.30, 1.2)]), w, 0.08, 0.6)
 	# One dark band of windows, painted posts between them.
-	s.paint(BigShape.GLASS, PANE)
+	var windows := []
 	for x: float in [-1.0, 1.0]:
-		s.box(Vector3(0.03, 1.12, 9.9), Vector3(x * 1.245, 1.98, 0.0), Basis.IDENTITY, 0.0)
-	s.quad(Vector3(-1.1, 1.15, -5.315), Vector3(1.1, 1.15, -5.315), Vector3(1.06, 2.72, -5.215), Vector3(-1.06, 2.72, -5.215), Vector3(0, 0, -1))
-	s.quad(Vector3(-0.95, 1.7, 5.262), Vector3(0.95, 1.7, 5.262), Vector3(0.95, 2.6, 5.268), Vector3(-0.95, 2.6, 5.268), Vector3(0, 0, 1))
+		_pane(s, windows, PackedVector3Array([Vector3(x * 1.258, 1.42, -4.95), Vector3(x * 1.258, 1.42, 4.95), Vector3(x * 1.258, 2.54, 4.95), Vector3(x * 1.258, 2.54, -4.95)]), Vector3(x, 0, 0))
+	_pane(s, windows, PackedVector3Array([Vector3(-1.1, 1.15, -5.315), Vector3(1.1, 1.15, -5.315), Vector3(1.06, 2.72, -5.215), Vector3(-1.06, 2.72, -5.215)]), Vector3(0, 0, -1))
+	_pane(s, windows, PackedVector3Array([Vector3(-0.95, 1.7, 5.262), Vector3(0.95, 1.7, 5.262), Vector3(0.95, 2.6, 5.268), Vector3(-0.95, 2.6, 5.268)]), Vector3(0, 0, 1))
 	s.paint(BigShape.PAINT)
 	for x: float in [-1.0, 1.0]:
 		for z: float in [-3.4, -1.9, -0.4, 1.1, 2.6, 4.1]:
@@ -439,4 +466,6 @@ static func _bus() -> Dictionary:
 		"panels": [
 			{"id": &"busdoor_front", "box": AABB(Vector3(1.10, 0.52, -4.98), Vector3(0.25, 2.0, 1.06)), "out": Vector3(1, 0, 0), "face": 1.25, "at": Vector3(1.27, 1.3, -4.45), "kg": 110.0, "room": true, "pane": 1.42},
 			{"id": &"busdoor_middle", "box": AABB(Vector3(1.10, 0.52, 0.37), Vector3(0.25, 2.0, 1.06)), "out": Vector3(1, 0, 0), "face": 1.25, "at": Vector3(1.27, 1.3, 0.90), "kg": 110.0, "room": true, "pane": 1.42}],
-		"hold": {"z0": -5.0, "z1": 5.0, "half": 1.17, "low": 1.08, "top": 2.98, "seats": [-2.9, -2.0, -1.1, -0.2, 2.0, 2.9, 3.8, 4.6]}}
+		"hold": {"z0": -5.0, "z1": 5.0, "half": 1.17, "low": 1.08, "top": 2.98, "sill": 1.40, "lintel": 2.55,
+			"driver": {"z0": -5.0, "z1": -4.0, "half": 1.16, "floor": 1.085, "belt": 1.36, "roof": 2.975, "roof_z": Vector2(-5.0, -4.0), "roof_half": 1.16, "seats": [-4.45], "dash": -4.95}, "seats": [-2.9, -2.0, -1.1, -0.2, 2.0, 2.9, 3.8, 4.6]},
+		"seen": [&"hold"], "windows": windows}
