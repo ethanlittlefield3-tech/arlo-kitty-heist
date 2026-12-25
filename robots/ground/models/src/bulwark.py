@@ -333,6 +333,9 @@ TOWER = [[(-0.36, 0.0), (0.36, 0.0), (0.36, 0.13), (-0.36, 0.13)],
          [(-0.22, 0.705), (0.22, 0.705), (0.32, 0.80), (-0.32, 0.80)],
          [(-0.32, 0.835), (-0.155, 0.835), (-0.155, 1.0), (-0.32, 1.0)], [(-0.08, 0.835), (0.08, 0.835), (0.08, 1.0), (-0.08, 1.0)],
          [(0.155, 0.835), (0.32, 0.835), (0.32, 1.0), (0.155, 1.0)]]
+TREFOIL = [[(0.11 * math.cos(math.radians(a)), 0.11 * math.sin(math.radians(a))) for a in range(0, 360, 36)]] + [
+    [(r * math.cos(math.radians(b + a)), r * math.sin(math.radians(b + a))) for r, arc in ((0.5, (-30, -15, 0, 15, 30)), (0.17, (30, 0, -30))) for a in arc]
+    for b in (-90, 30, 150)]
 _O = [(-0.035, 0.0), (-0.14, 0.0), (-0.30, 0.16), (-0.30, 0.84), (-0.14, 1.0), (-0.035, 1.0), (-0.035, 0.82), (-0.075, 0.82), (-0.12, 0.77),
       (-0.12, 0.23), (-0.075, 0.18), (-0.035, 0.18)]
 DIGIT = {"0": [_O, [(-x, z) for x, z in _O]],
@@ -361,10 +364,12 @@ def compass(n):
     return out
 
 
-def hidden(ob, rays=160, step=0.06):
-    """Takes away the faces nobody can ever see: from anywhere on them every ray ends on the same piece."""
+def hidden(ob, rays=160, step=0.06, keep=None):
+    """Takes away the faces nobody can ever see: from anywhere on them every ray ends on the same piece.
+    `keep` is a paint that stays whole (the turbine's blades are seen at every odd angle)."""
     bm = bmesh.new()
     bm.from_mesh(ob.data)
+    paint = bm.loops.layers.float_color[0]
     tree = BVHTree.FromBMesh(bm)
     dirs = compass(rays)
     parts = {}
@@ -374,7 +379,7 @@ def hidden(ob, rays=160, step=0.06):
     def spots(f):
         yield f.calc_center_median()
         for a, b, c in parts[f]:
-            n = min(12, 1 + int(max((a - b).length, (b - c).length, (c - a).length) / step))
+            n = min(90, 1 + int(max((a - b).length, (b - c).length, (c - a).length) / step))  # fine enough for a slab seen through a slot
             for i in range(n + 1):
                 for j in range(n + 1 - i):
                     u, v = (i + 0.08) / (n + 0.24), (j + 0.08) / (n + 0.24)
@@ -382,6 +387,8 @@ def hidden(ob, rays=160, step=0.06):
 
     dead = []
     for f in bm.faces:
+        if keep is not None and round(f.loops[0][paint][0] * 7) == keep:
+            continue
         out = [d for d in dirs if d.dot(f.normal) > 0.02]
         lift = f.normal * 0.0015
         if not any(tree.ray_cast(p + lift, d)[0] is None for p in spots(f) for d in out):
@@ -418,8 +425,8 @@ def spill(obs, k=0.06, near=1.3):
                     _, n, i, _ = tree.ray_cast(f.center + f.normal * 0.003, d)
                     if i is not None and n.dot(d) < 0:
                         got += w * power[i]
-            g = k * got / every
-            if g > 0.003:
+            g = max(1.01 / 255, k * got / every)  # the engine keeps 8 bits: whatever sees the light gets the first step
+            if got / every > 0.012:
                 for i in f.loop_indices:
                     col[i].color = (paint, g, 0.0, 1.0)
     return obs
@@ -504,7 +511,7 @@ def make_shield():
     # The big quiet plates. One whole plate with the coat of arms, one that was hit and patched.
     top = lambda x: 3.95 + 0.10 * x  # they follow the slope of the brow
     for q in (-1, 1):
-        face.append(front([(q * 0.30, 1.99), (q * 1.75, 1.99), (q * 1.87, 2.11), (q * 1.87, top(1.87) - 0.12), (q * 1.75, top(1.75)), (q * 0.30, top(0.30))],
+        face.append(front([(q * 0.30, 1.92), (q * 1.80, 1.92), (q * 1.87, 1.99), (q * 1.87, top(1.87) - 0.12), (q * 1.75, top(1.75)), (q * 0.30, top(0.30))],
                           0.18, 0.30, 0.02))
     arms = front([(0.35, 2.07), (1.58, 2.07), (1.79, 2.28), (1.79, top(1.79) - 0.28), (1.58, top(1.58) - 0.09), (0.35, top(0.35) - 0.09)],
                  0.28, 0.42, 0.045)
@@ -550,6 +557,14 @@ def make_shield():
     side = [(-0.05, 2.03), (0.60, 2.03), (0.66, 1.94), (0.52, 1.66), (0.455, 1.30), (0.50, 1.02), (0.64, 0.74), (0.88, 0.44), (0.80, 0.34), (-0.05, 0.92)]
     face += two(along_x(side, 2.05, 2.17, 0.025, HULL))
     face += two(along_x([(0.62, 0.72), (0.69, 0.76), (0.99, 0.42), (0.95, 0.33), (0.77, 0.33)], 2.02, 2.20, 0.02, STEEL))
+
+    # The end faces: whoever wants to get behind it runs past them.
+    skin = [(0.03, 1.94), (0.53, 1.94), (0.44, 1.66), (0.375, 1.30), (0.42, 1.00), (0.54, 0.76), (0.62, 0.62), (0.03, 0.98)]
+    face += two(along_x(skin, 2.16, 2.21, 0.02, PLATE))
+    face_bolts += two(studs([(2.21, S0 + d, z) for d, z in ((0.11, 1.85), (0.41, 1.85), (0.11, 1.42), (0.11, 1.03), (0.45, 0.80))], 0.036, 0.03, (1, 0, 0)))
+    for z0, z1 in ((2.09, 2.43), (2.89, 3.49), (3.95, 4.30)):
+        face += two(along_x(cut_box(0.04, 0.35, z0, z1, 0.05), 2.11, 2.155, 0.016, PLATE))
+        face_bolts += two(studs([(2.155, S0 + 0.195, z) for z in (z0 + 0.075, z1 - 0.075)], 0.036, 0.03, (1, 0, 0)))
 
     # The ram: a ship's bow in lames that lap over each other and grow towards the street.
     def bow(z, b, m, dn, d1=0.55, d0=0.28):
@@ -680,7 +695,7 @@ def make_core():
     half.append(turned([(0.0, 1.10), (0.47, 1.10), (0.47, 1.17), (0.43, 1.20), (0.33, 1.20), (0.31, 1.13), (0.0, 1.13)], (0, SHOULDER[1], SHOULDER[2]), (1, 0, 0), 24,
                        HULL))
     half.append(rod((1.10, SHOULDER[1], SHOULDER[2]), (1.22, SHOULDER[1], SHOULDER[2]), 0.20, 16, 0.02))
-    whole.append(studs([(0.87, 0.12 + 0.34 * s, 5.375) for s in (-1, 1)], 0.05, 0.045, (0.42, 0, 1), dome=True, sides=8))
+    whole.append(studs([(0.87, 0.12 + 0.34 * s, 5.362) for s in (-1, 1)], 0.05, 0.045, (0.42, 0, 1), dome=True, sides=8))
     # Vents in the flanks.
     half.append(K.vent((0.34, 0.66, 0.10), 5, (1.13, -0.36, 4.12), (0, 90, 0)))
     # Breastplate: two leaves and a keel, belly lames under it.
@@ -771,6 +786,10 @@ def make_lid():
         obs.append(studs([(0.50, -1.70, z + dz), (0.68, -1.682, z + dz)], 0.03, 0.026, (0.06, -1, 0)))
         obs.append(rod((0.95, -1.0, z + dz * 0.42 - 0.095), (0.95, -1.0, z + dz * 0.42 + 0.095), 0.082, 12, 0.015, HULL))
     obs.append(block((0.10, 0.14, 0.44), (1.0, -1.05, z), bevel=0.02, paint=HULL))
+    # What is in there, on the slanted side of the door.
+    a, b = Vector((0.98, -1.39, z)), Vector((0.76, -1.62, z))
+    u = (a - b).normalized()
+    obs += stencil(TREFOIL, (0, 0), 0.30, 0.0, frame(u, (0, 0, 1), u.cross(Vector((0, 0, 1))), (a + b) / 2))
     return K.join(obs, "lid all")
 
 
@@ -839,6 +858,7 @@ def make_forearm():
                      (-0.08, K.octa(0.32, 0.44, 0.10, 0.03, 0))], up, HULL, 0.03, smooth=30))
     obs.append(wrap3([(-1.12, 0.12, 0.11, 0.17, 0.33), (-0.80, 0.19, 0.14, 0.22, 0.43), (-0.40, 0.19, 0.14, 0.22, 0.445), (-0.20, 0.12, 0.11, 0.18, 0.37)], 0.09, PLATE, ELBOW))
     obs.append(slab([(-0.18, -1.12), (0.12, -1.12), (0.17, -0.80), (0.16, -0.38), (0.06, -0.27), (-0.16, -0.27), (-0.31, -0.44), (-0.31, -0.80)], 0.31, 0.40, 0.035, fr=side))
+    obs += stencil(TOWER, (-0.23, -0.70), 0.33, 0.40, side, lean=-90)  # stands upright when the arm reaches forward
     obs.append(arch([(-0.13, 0.27), (-0.13, 0.35), (-0.09, 0.38), (0.15, 0.38), (0.19, 0.35), (0.19, 0.27)], (-142, -100, -58), ELBOW, PLATE, "X", 0.014, 20.0))
     obs.append(ram((x, y - 0.41, z - 0.36), (x, y - 0.27, z - 1.15), 0.085))
     obs.append(block((0.18, 0.16, 0.18), (x, y - 0.33, z - 0.37), bevel=0.028))
@@ -1227,7 +1247,7 @@ def pair(name, ob, at):
 
 def build():
     K.reset()
-    core, reactor = spill([hidden(make_core()), hidden(make_reactor())])
+    core, reactor = spill([hidden(make_core()), hidden(make_reactor(), keep=STEEL)])
     K.part("core", core, PELVIS)
     K.part("reactor", reactor, REACTOR)
     pair("lid", hidden(make_lid()), LID)
