@@ -136,6 +136,8 @@ func _awake() -> int:
 	return k
 
 func _fly(t: float) -> void:
+	if not cam.current:              # the game brings a camera of its own
+		cam.make_current()
 	if subject.has_method(&"bench_path"):
 		cam.global_transform = subject.call(&"bench_path", t)
 		return

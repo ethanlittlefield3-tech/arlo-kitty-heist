@@ -12,7 +12,8 @@ extends Node
 ##   Quality.fx, Quality.debris    0.5, 0.75 or 1: multiply amounts of particles and loose pieces
 ##   Quality.show_to(node, 60.0)   not drawn further away than 60 m (nearer on a lower level)
 ##   Quality.changed(level)
-## Command line: --quality=low|medium|high|auto, --scale=0.77 (both hold still, for measuring).
+## Command line: --quality=low|medium|high|auto, --scale=0.77 (both hold still, for measuring),
+## --measure (tests/speed/profile.py: which functions cost the time).
 
 signal changed(level: int)
 
@@ -76,6 +77,8 @@ func _ready() -> void:
 	_pace()
 	level = _wanted()
 	apply()
+	if Game.args.has("measure") and EngineDebugger.is_active():     # tests/speed/profile.py listens
+		EngineDebugger.profiler_enable(&"servers", true, [96, true])
 
 # ---------------------------------------------------------------- what was asked for
 

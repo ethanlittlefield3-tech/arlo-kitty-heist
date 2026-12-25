@@ -276,6 +276,7 @@ func take_hit(h: Hit) -> float:
 func respawn(to: Transform3D) -> void:
 	var at := to.origin
 	global_transform = to
+	eye.yaw = 0.0                                # look the way the spot does, not on top of the old way
 	_take_turn()
 	eye.pitch = 0.0
 	velocity = Vector3.ZERO
