@@ -77,6 +77,7 @@ func soak(seconds := WETS) -> void:
 	var dry := wet <= 0.0
 	super(seconds)
 	if dry and not robot.dead:
+		_bare(&"water")
 		_catches = CHOKES + CATCHES
 		for i in 4:
 			_call(&"_jam_rotor", [i, CHOKES * randf_range(0.85, 1.1), robot.center()])
