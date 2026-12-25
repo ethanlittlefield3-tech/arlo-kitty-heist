@@ -809,6 +809,8 @@ func _after(lost: PackedInt32Array) -> void:
 		if state[p] == CUT:
 			_loose_groups(p)
 		_judge(p)
+		if not stands[p]:
+			_ask_ups(p)                 # one that went in a single blow: what lay on it has to be asked too
 	_weigh_at = Wreck.now + 0.05
 	area = _home() * area
 	Wreck.wake(area.grow(1.5))
@@ -954,6 +956,7 @@ func _ask() -> void:
 		if state[p] == CUT:
 			_loose_groups(p)
 			if state[p] == CUT and (bits[p] as Bits).held <= 0:
+				_ask_ups(p)
 				continue
 		if not _carried(p):
 			fall[p] = true

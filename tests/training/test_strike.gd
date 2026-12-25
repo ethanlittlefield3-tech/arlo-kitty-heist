@@ -1,6 +1,8 @@
 extends ChallengeCase
 ## Strike: every heap stands by itself until it is hit, and a player who aims well clears all five.
 
+const BEHIND := 3                 ## this one takes going through the wall
+
 func run() -> void:
 	await open(&"strike")
 	for i in ch.HEAPS.size():
@@ -11,9 +13,18 @@ func run() -> void:
 		check(ch.heap.size() == 10 and ch.heap.all(func(b: Variant) -> bool: return not ch._down(b)), "Heap %d stands on its place until something hits it" % (i + 1))
 		var mid := _middle()
 		var eye := ch.start_spot().origin + Vector3.UP * 2.1
-		var hit := Phys.ray(self, eye, mid, Layers.WORLD)
-		check(hit.is_empty() or (hit.position as Vector3).distance_to(mid) < 3.0, "Heap %d can be seen and hit from the start (%s)" % [i + 1, "free" if hit.is_empty() else str(hit.collider)])
+		var hit := Phys.ray(self, eye, mid + Vector3.UP * 1.5, Layers.WORLD)
+		if i == BEHIND:
+			check(not hit.is_empty() and (Yard.WALL - (hit.position as Vector3)).length() < 8.0, "Heap %d stands behind the brick wall and nothing else" % (i + 1))
+		else:
+			check(hit.is_empty(), "Heap %d can be seen from the start%s" % [i + 1, "" if hit.is_empty() else ": behind " + str(hit.collider)])
+		check(Phys.ray(self, eye, ch._point.global_position, Layers.WORLD).is_empty(), "And so can the arrow over it")
+	ch.at = 0
+	ch._stack()
+	await ticks(30)
+	var low: float = ch.foot.y
 	ch.rewind()
+	check(absf(ch.foot.y - low) < 0.05, "Started over, the first heap stands on the ground, not on the old one")
 	await ticks(60)
 	check(ch.at == 0 and ch.cars.all(func(c: Variant) -> bool: return is_instance_valid(c)), "Started over, the first heap and all the cars are there again")
 	_play()
@@ -24,10 +35,7 @@ func run() -> void:
 	close()
 
 func _middle() -> Vector3:
-	var m := Vector3.ZERO
-	for b: Node3D in ch.heap:
-		m += b.get_meta(&"stood")
-	return m / ch.heap.size() + Vector3.UP * 0.5
+	return ch.foot + Vector3.UP * 1.9
 
 func _play() -> void:
 	await bot.press(&"move_forward", 8)

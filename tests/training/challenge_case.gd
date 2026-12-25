@@ -34,6 +34,7 @@ func open(id: StringName) -> void:
 	await ticks(30)
 	check(exo.on_foot and exo.global_position.distance_to(ch.start_spot().origin) < 0.8, "The start is a place to stand")
 	check(not ch.running, "Nothing counts before the first move")
+	check(mode._hint.size() == 2 and str(mode._hint[1]).split(" ").size() <= 6, "Whoever plays it for the first time is told what to press, in six words at most (%s)" % [mode._hint])
 
 ## Waits until it is over. True when it was won.
 func over(most: float) -> bool:
@@ -42,6 +43,7 @@ func over(most: float) -> bool:
 			break
 		await get_tree().physics_frame
 	bot.rest()
+	check(mode._hint.is_empty(), "No prompt stays up after the end")
 	return mode.medal > 0
 
 func close() -> void:

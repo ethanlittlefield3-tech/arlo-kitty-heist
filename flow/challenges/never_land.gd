@@ -2,8 +2,6 @@ extends Challenge
 ## Never land: through the block as far as you can without your feet touching anything. Walls are
 ## for kicking off. A minute and a half at the most.
 
-const TAKE_OFF := 8.0                ## Seconds on foot before it counts as a lost try.
-
 var up := false                      ## In the air since the start.
 var top_speed := 0.0
 var _was := Vector3.ZERO
@@ -33,6 +31,9 @@ func tick(_dt: float) -> void:
 	if exo.get(&"on_foot"):
 		Sfx.ui(&"lose")
 		time_up()
+
+func hint() -> Array:
+	return [&"grapple", "Hook and swing"] if score < 60.0 else []
 
 func tally() -> Array[String]:
 	return ["%d m" % roundi(score), ChallengeList.clock(maxf(0.0, limit - clock))]

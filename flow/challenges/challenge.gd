@@ -14,10 +14,16 @@ var limit := 0.0            ## It is over after this many. 0: it takes as long a
 var running := false
 var score := 0.0            ## What the medal is for.
 var card_wait := 1.6        ## Seconds between the end and the card, to see it happen.
+var goes_on := false        ## Losing the hull costs time, not the run: the next suit comes at once.
 
 ## Where the exo stands before the first move.
 func start_spot() -> Transform3D:
 	return Game.city.call(&"spawn_point", &"start")
+
+## Where the next suit stands, when the run goes on after the hull was lost: the first of these
+## with room for it. Rubble may lie on the start by now.
+func next_spots() -> Array[Transform3D]:
+	return [start_spot(), Game.city.call(&"spawn_point", &"start")]
 
 ## The floor at this place of the plan (x, z), looked for from above.
 func floor_at(place: Vector2, from := 60.0) -> Vector3:
@@ -35,6 +41,11 @@ func go() -> void:
 ## Every physics tick while the clock runs.
 func tick(_dt: float) -> void:
 	pass
+
+## The one thing to press now, as [button, words], six words at most; [] when there is nothing to
+## say. It is asked a few times a second, and only until the first medal in this challenge.
+func hint() -> Array:
+	return []
 
 ## The readout at the top: the big line and the small one under it.
 func tally() -> Array[String]:

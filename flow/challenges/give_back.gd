@@ -88,6 +88,12 @@ func finish(won: bool) -> void:
 	_machine.awake = false
 	super(won)
 
+func hint() -> Array:
+	if score >= 2.0:
+		return []
+	var belt := exo.get(&"belt") as GadgetBelt
+	return [&"guard", "Catch the barrel"] if belt == null or belt.palm.held.is_empty() else [&"pile", "Throw it at a sign"]
+
 func tally() -> Array[String]:
 	return [str(roundi(score)), ChallengeList.clock(maxf(0.0, limit - clock))]
 

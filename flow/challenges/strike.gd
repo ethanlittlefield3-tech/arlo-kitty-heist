@@ -11,13 +11,14 @@ const HEAPS: Array[Vector2] = [
 	Vector2(-17.0, -93.5),           # behind the brick wall: go through it
 	Vector2(42.0, -93.0),            # out on the avenue, under the crane
 	Vector2(-22.6, -109.8),          # on the roof of the bus
-	Vector2(56.5, -80.0),            # over there on the garage
+	Vector2(24.1, -98.6),            # on top of the crane
 ]
-const RACK: Array[Vector2] = [Vector2(-7.5, -99.0), Vector2(-1.5, -102.0), Vector2(8.5, -98.5), Vector2(-7.0, -86.5)]
+const RACK: Array[Vector2] = [Vector2(-7.5, -99.0), Vector2(-1.5, -102.0), Vector2(8.5, -98.5), Vector2(-4.5, -82.0)]
 const KINDS: Array[StringName] = [&"sedan", &"hatch", &"pickup", &"sedan"]
 const LEFT_OVER := 3                 ## Thrown cars that stay lying about.
 
 var at := 0                          ## which heap
+var foot := Vector3.ZERO             ## and the middle of its foot
 var heap: Array = []
 var cars: Array = [null, null, null, null]
 var throws := 0
@@ -63,6 +64,7 @@ func _lay_out() -> void:
 func _free(what: Array) -> void:
 	for i in what.size():
 		if is_instance_valid(what[i]):
+			(what[i] as CollisionObject3D).collision_layer = 0      # no floor for the next heap
 			(what[i] as Node).queue_free()
 	what.clear()
 
@@ -71,7 +73,7 @@ func _stack() -> void:
 	_free(_old_heap)
 	_old_heap = heap
 	heap = []
-	var foot := floor_at(HEAPS[at])
+	foot = floor_at(HEAPS[at])
 	var way := (START - foot) * Vector3(1, 0, 1)
 	var side := way.normalized().cross(Vector3.UP)
 	for row in 4:
@@ -81,7 +83,11 @@ func _stack() -> void:
 			var b := CityThings.put(&"yard_fuel" if fuel else &"barrel", Transform3D(Basis(Vector3.UP, i * 1.7 + row), p), self)
 			b.set_meta(&"stood", p)
 			heap.append(b)
-	_point.show_at(foot + Vector3.UP * 4.5)
+	# The arrow hangs high enough to be seen from the start, also over a wall.
+	var high := 4.5
+	while high < 12.0 and not Phys.ray(self, START + Vector3.UP * 2.0, foot + Vector3.UP * high, Layers.WORLD).is_empty():
+		high += 1.0
+	_point.show_at(foot + Vector3.UP * high)
 	Fx.play(&"dust_fall", foot + Vector3.UP, 0.4)
 
 func _down(b: Variant) -> bool:
@@ -142,6 +148,12 @@ func _bring(i: int, high: float) -> void:
 	if high > 0.0:
 		c.sleeping = false
 	cars[i] = c
+
+func hint() -> Array:
+	if at > 0:
+		return []
+	var belt := exo.get(&"belt") as GadgetBelt
+	return [&"pile", "Throw it"] if belt and belt.haul.is_active() else [&"grapple", "Hook a car"]
 
 func tally() -> Array[String]:
 	return [ChallengeList.clock(clock), "%d / %d" % [at, HEAPS.size()]]

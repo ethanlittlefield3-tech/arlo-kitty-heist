@@ -7,7 +7,7 @@ func run() -> void:
 	_play()
 	var won := await over(75.0)
 	say_score()
-	check(ch.clock >= 60.0, "It is a minute, and what is falling may fall")
+	check(ch.clock >= 60.0, "It is a minute, and what is falling may fall (%d suits lost on the way)" % mode.deaths)
 	check(won, "A player who rams columns gets a medal (%d t)" % roundi(ch.score))
 	close()
 
@@ -17,6 +17,9 @@ func _play() -> void:
 	var house: Breakable = _city.buildings[&"halden"]
 	var gone := {}
 	while bot.going.call():
+		if not exo.alive:
+			await get_tree().physics_frame
+			continue
 		var best := -1
 		var d := INF
 		for i in house.count:
@@ -27,7 +30,10 @@ func _play() -> void:
 					best = i
 		if best < 0:
 			print("  no column left at %.1f s, %d t" % [ch.clock, roundi(ch.score)])
-			return
+			house = _city.buildings[&"garage" if house.plan.id == &"halden" else &"exchange"]
+			gone.clear()
+			await get_tree().physics_frame
+			continue
 		gone[best] = true
 		var at: Vector3 = house.middle[best]
 		at.y = exo.global_position.y

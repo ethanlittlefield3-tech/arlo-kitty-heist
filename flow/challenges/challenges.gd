@@ -3,6 +3,7 @@ extends Mode
 ## hands the end card its numbers. Tab (View) starts it over at once.
 
 const MOVED := 0.7              ## Metres from the start spot that count as the first move.
+const NEXT_SUIT := 1.4          ## Seconds without a suit, when the run goes on.
 
 var ch: Challenge
 var row: Dictionary
@@ -12,6 +13,9 @@ var new_best := false
 var _spot := Transform3D.IDENTITY
 var _tally: Tally
 var _began := 0
+var _hint: Array = []
+var _hint_t := 0.0
+var _knows := false             ## A medal was won here before: no more hints.
 
 func start(arg: StringName) -> void:
 	row = ChallengeList.find(arg)
@@ -28,6 +32,7 @@ func start(arg: StringName) -> void:
 	ch.ways = ways
 	Game.home().add_child(ch)
 	ch.done.connect(_on_done)
+	_knows = not is_nan(Bests.best(row.id))
 	await ch.set_up()
 	if alive:
 		_ready_up()
@@ -63,10 +68,25 @@ func _physics_process(dt: float) -> void:
 		if ch.running and ch.limit > 0.0 and ch.clock >= ch.limit:
 			ch.time_up()
 		_tally.show_it(ch.tally())
+	_hint_t -= dt
+	if _hint_t <= 0.0 and not _knows:
+		_hint_t = 0.2
+		_say(ch.hint() if waiting or ch.running else [])
+
+func _say(now: Array) -> void:
+	if now == _hint:
+		return
+	if now.is_empty():
+		Hud.prompt_done()
+	else:
+		Hud.prompt(now[0], now[1])
+	_hint = now
 
 func _on_done(won: bool) -> void:
 	medal = ChallengeList.medal(row, ch.score) if won else 0
 	new_best = medal > 0 and Bests.keep(row, ch.score, ch.extra())
+	_say([])
+	_knows = _knows or medal > 0
 	_tally.show_it(ch.tally())
 	_tally.shine(medal)
 	Sfx.ui(&"win" if medal > 0 else &"lose")
@@ -90,10 +110,24 @@ func numbers() -> Dictionary:
 
 func died() -> bool:
 	deaths += 1
-	if ch and ch.running:
+	if ch == null or not ch.running:
+		return false
+	if ch.goes_on:
+		_next_suit()
+	else:
 		ch.died()
-		return true
-	return false
+	return true
+
+func _next_suit() -> void:
+	await get_tree().create_timer(NEXT_SUIT, false, false, true).timeout
+	if not alive or not is_instance_valid(exo):
+		return
+	var spots := ch.next_spots()
+	for t in spots:
+		if (exo as Exo).fits(t.origin + Vector3.UP * 0.1):
+			(exo as Exo).respawn(t)
+			return
+	(exo as Exo).respawn(spots[-1])
 
 ## Again, at once.
 func panel() -> void:
@@ -106,5 +140,6 @@ func panel() -> void:
 
 func stop() -> void:
 	super()
+	_say([])
 	if is_instance_valid(ch):
 		ch.queue_free()

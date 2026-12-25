@@ -6,6 +6,7 @@ extends StaticBody3D
 signal struck(at: Vector3)
 
 const R := 1.5
+const DEEP := 1.4                   ## metres its box goes back behind the disc: a barrel flies a metre a tick
 
 var tall := 3.0                     ## metres from its foot to the middle of the disc
 var up := false
@@ -43,9 +44,9 @@ func _ready() -> void:
 	var c := CollisionShape3D.new()
 	var b := CylinderShape3D.new()
 	b.radius = R + 0.1               # a little kind: what grazes it counts
-	b.height = 0.24
+	b.height = DEEP
 	c.shape = b
-	c.transform = Transform3D(Basis(Vector3.RIGHT, PI * 0.5), Vector3(0, tall, 0.12))
+	c.transform = Transform3D(Basis(Vector3.RIGHT, PI * 0.5), Vector3(0, tall, 0.24 - DEEP * 0.5))
 	add_child(c)
 	_lie(1.0)
 
