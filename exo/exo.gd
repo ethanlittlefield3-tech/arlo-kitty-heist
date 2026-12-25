@@ -42,6 +42,7 @@ const GADGETS: Array[StringName] = [&"tether", &"puck", &"resonator"]
 
 ## What the feet, hands and hook can touch.
 const SOLID := Layers.WORLD | Layers.LOOSE | Layers.ROBOTS
+const THROUGH_KG := 2500.0       ## the heaviest piece that swings aside when it goes through a wall
 
 @export var tune: ExoTune
 
@@ -780,10 +781,15 @@ func skidding() -> bool:
 
 ## What it runs into gets pushed by 450 kg.
 func _shove(before: Vector3) -> void:
+	var parted := false
 	for i in get_slide_collision_count():
 		var c := get_slide_collision(i)
 		var thing := c.get_collider()
 		if not thing is RigidBody3D:
+			continue
+		if through > 0.0 and thing.mass <= THROUGH_KG and not thing.freeze and c.get_normal().y < 0.7:
+			_part(thing, before)
+			parted = true
 			continue
 		var n := -c.get_normal()
 		var speed := before.dot(n)
@@ -794,6 +800,29 @@ func _shove(before: Vector3) -> void:
 		var share: float = tune.mass / (tune.mass + thing.mass)
 		var j: float = minf(speed * thing.mass * share * 1.1, tune.mass * 14.0)
 		thing.apply_impulse(n * j, c.get_position() - thing.global_position)
+	if parted:
+		velocity = before
+
+## A piece of the wall it goes through swings aside, like a curtain: it neither stops the suit nor
+## stands in front of the eye.
+func _part(b: RigidBody3D, v: Vector3) -> void:
+	if _plowed.has(b.get_instance_id()):
+		return
+	add_collision_exception_with(b)
+	_plowed[b.get_instance_id()] = b
+	var ahead := v.normalized()
+	var off := mid_of(b) - eye.eye_now()
+	off -= ahead * off.dot(ahead)
+	if off.length() < 0.3:
+		off = _right() * (0.6 if randf() < 0.5 else -0.6) + Vector3.UP * randf_range(-0.3, 0.3)
+	off = off.normalized()
+	var out := lerpf(9.0, 4.0, clampf(b.mass / THROUGH_KG, 0.0, 1.0))
+	b.apply_central_impulse((v * 0.45 + off * out + Vector3.UP * 0.8 - b.linear_velocity) * b.mass)
+	b.angular_velocity = ahead.cross(off) * randf_range(2.0, 5.0)
+
+## Where its weight is: a piece of a building keeps its origin where the building has it.
+static func mid_of(b: RigidBody3D) -> Vector3:
+	return b.global_transform * b.center_of_mass if b.center_of_mass_mode == RigidBody3D.CENTER_OF_MASS_MODE_CUSTOM else b.global_position
 
 ## Small rubble never stops the exo: the feet plow through it.
 func _plow() -> void:
@@ -812,7 +841,11 @@ func _plow() -> void:
 	q.exclude = [get_rid()]
 	for r in get_world_3d().direct_space_state.intersect_shape(q, 32):
 		var b: Object = r.collider
-		if not b is RigidBody3D or b.mass > (2500.0 if through > 0.0 else 110.0) or b.freeze:
+		if not b is RigidBody3D or b.mass > (THROUGH_KG if through > 0.0 else 110.0) or b.freeze:
+			continue
+		if through > 0.0:
+			if mid_of(b).y > global_position.y + 0.3:
+				_part(b, velocity)
 			continue
 		if not _plowed.has(b.get_instance_id()):
 			add_collision_exception_with(b)
@@ -851,9 +884,7 @@ func blast(at: Vector3, radius: float, push: float, damage: float, kind: StringN
 		told[b] = true
 		if b is PhysicsBody3D and b.get_collision_exceptions().has(self):
 			continue
-		var mid: Vector3 = b.global_position
-		if b is RigidBody3D:
-			mid = b.global_transform * b.center_of_mass if b.center_of_mass_mode == RigidBody3D.CENTER_OF_MASS_MODE_CUSTOM else b.global_position
+		var mid: Vector3 = mid_of(b) if b is RigidBody3D else b.global_position
 		var to := mid - at
 		var d := to.length()
 		var way := to / d if d > 0.05 else Vector3.UP

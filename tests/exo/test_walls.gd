@@ -41,6 +41,28 @@ func _ram_through() -> void:
 	check(slowest > 8.0, "without stopping in it (%.1f m/s)" % slowest)
 	check(house.stands[0] and house.stands[2], "the walls beside it stay up")
 
+	# The same a few times: which way the pieces fly is never the same twice.
+	var worst := 99.0
+	var blocked := 0
+	for n in 5:
+		await start()
+		stand({-10.0: &"wall"})
+		await ticks(4)
+		await ram()
+		want.move = Vector2(0, 1)
+		for i in 60:
+			await ticks(1)
+			if exo.global_position.z < -8.6 and exo.global_position.z > -13.0:
+				worst = minf(worst, flat_speed())
+			if exo.global_position.z < -11.5:
+				var r := exo.aim(5.0)
+				if not r.is_empty():
+					blocked += 1
+				break
+		want.move = Vector2.ZERO
+	check(worst > 11.0, "no piece of the wall slows it down on the way (%.1f m/s at worst of five)" % worst)
+	check(blocked <= 1, "and the pieces part in front of the eye (%d of 5 times one is in the way)" % blocked)
+
 func _two_in_a_row() -> void:
 	await start()
 	stand({-10.0: &"wall", -13.5: &"part"})
