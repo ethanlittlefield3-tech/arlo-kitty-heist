@@ -19,6 +19,8 @@ signal got_free(what: StringName)
 signal ran_into(at: Vector3, dir: Vector3, through: bool)
 ## It has thrown a piece of the city at that place.
 signal threw(body: RigidBody3D, at: Vector3)
+## The player came running, thrusting or falling into it that fast (m/s).
+signal run_down(at: Vector3, speed: float, stomp: bool)
 
 # ------------------------------------------------------------ numbers of its kind
 
@@ -79,7 +81,7 @@ var throws: RobotThrow
 ## Whether it stands, falls, lies or gets up.
 var feet: RobotFeet
 
-const ORDER: Array[StringName] = [&"rubble", &"cable", &"fork", &"spike", &"puck"]
+const ORDER: Array[StringName] = [&"rubble", &"cable", &"fork", &"puck", &"spike", &"palm"]
 
 var _since := {}               # what holds it -> seconds
 var _beat := 0.0               # seconds into the heave under way
@@ -94,6 +96,8 @@ var _throw_wait := 0.0
 var _go_to := Vector3.INF      # where a reaction makes it walk
 var _water := Vector3.INF      # where it runs to when it burns
 var _smoke: RefCounted
+var _clings := 0.0             # kg that a puck on it has gathered
+var _checked := -9.0           # when the player last ran into it
 
 
 ## The one for this robot: its kind's own, or the plain one.
@@ -265,6 +269,9 @@ func _held_by() -> Dictionary:
 				&"tether": out[&"cable"] = true
 				&"resonator": out[&"fork"] = true
 				&"puck": out[&"puck"] = true
+				&"palm": out[&"palm"] = true
+	if _puck_on_it():
+		out[&"puck"] = true
 	if not _spikes().is_empty():
 		out[&"spike"] = true
 	return out
@@ -275,9 +282,10 @@ func _deal_with(what: StringName, seconds: float, dt: float) -> bool:
 	match what:
 		&"rubble": return _dig_out(dt)
 		&"cable": return _fight_cable(seconds, dt)
-		&"fork": return _swat(_fork_at(), seconds, 1.1, dt, _drop_fork)
-		&"spike": return _swat(_spike_at(), seconds, 5.0, dt, _pull_spike)
-		&"puck": return _brace(dt)
+		&"fork": return _swat(what, _fork_at(), seconds, 1.1, dt, _drop_fork)
+		&"spike": return _swat(what, _spike_at(), seconds, 5.0, dt, _pull_spike)
+		&"puck": return _wear_puck(seconds, dt) if _puck_on_it() else _brace(dt)
+		&"palm": return _lean_from_palm(dt)
 	return false
 
 
@@ -389,7 +397,7 @@ func _heave(l: Tether.Link, mine: Grip, other: Grip, toward: Vector3, gap: float
 # ------------------------------------------------------------ a fork, a spike
 
 ## Something small sits on it. In reach, it slaps it off; on its back, it turns and turns after it.
-func _swat(at: Vector3, seconds: float, wait: float, dt: float, off: Callable) -> bool:
+func _swat(what: StringName, at: Vector3, seconds: float, wait: float, dt: float, off: Callable) -> bool:
 	if not at.is_finite():
 		return false
 	if seconds > wait * 0.35:
@@ -401,7 +409,7 @@ func _swat(at: Vector3, seconds: float, wait: float, dt: float, off: Callable) -
 	if in_reach(at):
 		pace = 0.3
 		if _gather(dt, 0.55, (robot.center() - at).normalized() * 0.4):
-			heaved.emit(with, at, at - robot.center(), 0.6)
+			heaved.emit(what, at, at - robot.center(), 0.6)
 			off.call(at)
 		return true
 	# Like a dog after its tail: that is why the back is the place to put it.
@@ -461,6 +469,92 @@ func _brace(_dt: float) -> bool:
 		looks_at = belt.puck.at
 		_motion(&"strain", [belt.puck.at, 0.8])
 	return false
+
+
+## Is it the robot itself that everything flies at?
+func _puck_on_it() -> bool:
+	var belt := _belt()
+	if belt == null or belt.puck == null or belt.puck.state != GravityPuck.Is.PULL:
+		return false
+	var g := belt.puck.grip
+	return g != null and g.robot == robot and g.alive()
+
+
+## The street hangs on it: every piece slows it down and is in its way when it aims. Hands that
+## reach the thing pluck it off and throw it, and all that hung on it flies after it.
+func _wear_puck(seconds: float, dt: float) -> bool:
+	var puck := _belt().puck
+	if _n % 10 == 0:
+		_clings = 0.0
+		for b in Phys.around(robot, puck.at, _half.length() + 1.5, Layers.LOOSE, 40):
+			var kg := Phys.mass(b)
+			if kg < INF:
+				_clings += kg
+	pace = minf(pace, clampf(1.0 - _clings / (robot.mass_total * 0.5), 0.3, 0.85))
+	aim_off = maxf(aim_off, 0.14 + 0.2 * clampf(_clings / 500.0, 0.0, 1.0))
+	if seconds > 0.4:
+		looks_at = puck.at
+	return _swat(&"puck", puck.at, seconds, 1.7, dt, _throw_puck)
+
+
+## At the player when it sees him, else just away.
+func _throw_puck(at: Vector3) -> void:
+	var puck := _belt().puck
+	if not puck.has_method(&"tossed"):
+		return
+	var goal := at + (at - robot.center()).normalized() * 14.0
+	if is_instance_valid(robot.target) and robot.target.global_position.distance_to(at) < 45.0:
+		goal = robot.target.global_position + Vector3.UP
+	puck.call(&"tossed", GadgetKit.lob(at, goal, 24.0, GravityPuck.FALL))
+
+
+# ------------------------------------------------------------ the open palm
+
+## Too heavy to come along, but not to feel it: the magnet drags at its arms and its barrels, and
+## it has to lean away from it.
+func _lean_from_palm(_dt: float) -> bool:
+	var palm := _belt().palm
+	var hand: Vector3 = palm.call(&"_palm")
+	aim_off = maxf(aim_off, 0.24)
+	pace = minf(pace, 0.7)
+	_motion(&"strain", [hand, 0.55])
+	return false
+
+
+# ------------------------------------------------------------ the player runs into it
+
+## The player runs, thrusts or drops into it: `v` is how fast he came, `into` the way into its
+## body. Walking he only leans on it. At speed it is a body check: small ones go flying, middle
+## ones stagger, on big ones it rings. Out of the air onto its head it is a stomp.
+func bumped(by: Node3D, part: RobotPart, v: Vector3, at: Vector3, into: Vector3) -> void:
+	var speed := (v - part.velocity_at(at)).dot(into)
+	if speed <= 0.2 or robot.dead:
+		return
+	var kg := robot.mass_total
+	var his := 450.0
+	var both := his * kg / (his + kg)
+	var stomp := into.y < -0.65
+	if speed < (8.0 if stomp else 12.0) or _t - _checked < 0.7:
+		part.push(into * minf(speed, 1.2) * both, at)
+		return
+	_checked = _t
+	robot.set_meta(&"by", by)
+	glance(by.global_position, 1.2)
+	var small := clampf((1400.0 - kg) / 1000.0, 0.0, 1.0)      # 1: up to 400 kg, 0: from 1,400 kg
+	var big := clampf((kg - 1400.0) / 2600.0, 0.0, 1.0)        # 1: from 4 tons
+	var h := Hit.make(Hit.SLAM, speed * (2.4 if stomp else 1.1), at, into, by, by, both * speed, lerpf(0.6, 0.0 if not stomp else 0.35, big))
+	h.speed = speed
+	part.take_hit(h)
+	Fx.hit(at, -into, clampf(speed / 14.0, 0.6, 1.8), part)
+	Game.hitstop(0.035)
+	if small > 0.0 and not stomp:
+		var flat := Vector3(into.x, 0.0, into.z).normalized()
+		GadgetKit.shove(robot.core, (flat + Vector3.UP * 0.4) * speed * 0.7 * small)
+		if walks:
+			feet.throw_off()
+	if stomp and by.has_method(&"bounce"):
+		by.call(&"bounce")
+	run_down.emit(at, speed, stomp)
 
 
 # ------------------------------------------------------------ badly hurt, or on fire

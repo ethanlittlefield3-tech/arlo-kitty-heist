@@ -74,6 +74,18 @@ func _hud() -> void:
 	Hud.prompt(&"grapple", "Hook a car")
 	await _frames(40)
 
+func _shout() -> void:
+	Hud.begin(suit, suit.cam)
+	await _frames(10)
+	Hud.shout("Dropped a building on it", "7 of 30", 1.0)
+	for f: int in [2, 5, 40, 26, 14, 14]:
+		await _frames(f)
+		_seen += 1
+		await RenderingServer.frame_post_draw
+		get_viewport().get_texture().get_image().save_jpg("%s/shout_%d.jpg" % [str(Game.args.get("out", "/tmp/ui")), _seen], 0.9)
+
+var _seen := 0
+
 func _hurt() -> void:
 	Hud.begin(suit, suit.cam)
 	_robots()
@@ -89,13 +101,32 @@ func _title() -> void:
 	Menu.title()
 	await _frames(40)
 
+## The title from its first moment: a strip of pictures, --at=2,20,30 (frames).
+func _film() -> void:
+	Menu.title()
+	var n := 0
+	for f in str(Game.args.get("at", "6,24,27,31,40,60,80")).split(","):
+		await _frames(int(f) - n)
+		n = int(f)
+		if n == int(str(Game.args.get("play", "-1"))):
+			Menu.play(&"free")
+			await _frames(6)
+			n += 6
+		await RenderingServer.frame_post_draw
+		get_viewport().get_texture().get_image().save_jpg("%s/film_%03d.jpg" % [str(Game.args.get("out", "/tmp/ui")), n], 0.9)
+
 func _pause() -> void:
 	Menu.pause()
 	await _frames(40)
 
 func _settings() -> void:
 	Menu.title()
-	Menu.go(func() -> MenuPage: return MenuSettings.new())
+	Menu.go(func() -> MenuPage: return MenuSettings.new(int(Game.args.get("group", "-1"))))
+	await _frames(50)
+
+func _manual() -> void:
+	Menu.title()
+	Menu.go(func() -> MenuPage: return MenuManual.new())
 	await _frames(50)
 
 func _challenges() -> void:
