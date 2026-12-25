@@ -83,7 +83,17 @@ Every gadget has its own button (no weapon wheel), so they chain.
 `city/city.tscn` sets `Game.city` and answers `spawn_point(name) -> Transform3D` for: `start`, `warmup_1` to `warmup_4`, `ground_1` to `ground_6`, `air_1` to `air_6`, `boss`, and `street_points() -> PackedVector3Array`. The block is flat, about 240 x 240 m round the origin, streets at least 20 m wide, one square of 60 x 60 m or more for the Landlord.
 
 ## Speed (an RTX 3050 6 GB laptop, 1080p, 60 frames a second)
-In one view: under 2,000 draw calls, under 1.5 million triangles, under 1.5 GB of textures in all. One sun with shadows; other lights small, without shadows, at most 16 seen at once. No SDFGI, no volumetric fog without a measurement on the laptop. At most 300 loose bodies awake. Nothing loads or compiles during play: `preload` or warm it up behind the loading picture.
+Measured there on Dec 24 (a block of 4,500 parts, 1.5 million triangles, 4096 sun shadows: 3.5 ms of card time):
+- Aim for 11 ms of card time in the worst view. SSAO costs 0.3 ms, SSIL 1.3, SSR 0.9, glow 0.7, sun shadows at 8192 0.7, SMAA and light shafts almost nothing. SDFGI costs 10 ms and 630 MB: never.
+- The processor is the tight side. 4,500 single nodes cost 4 times what the same parts cost in MultiMeshes: group everything that repeats. At most 300 loose bodies awake, under 2,000 draw calls.
+- One sun with shadows; other lights small, without shadows, at most 16 seen at once. Under 1.5 GB of textures in all.
+- Nothing loads or compiles during play: `preload`, or warm it up behind the loading picture.
+- `scripts/bench.ps1 --scene=res://... --sweep` measures on the laptop: ask the lead to run it.
+
+## Traps
+- A freed object cannot be handed to anything that names its type: not to a typed lambda, not to a typed argument, not to a typed `for` variable ("Cannot convert argument 1 from Object to Object"), and the function ends right there. Where a body or robot may be gone, take it as `Variant` and ask `is_instance_valid` first.
+- `Performance.PHYSICS_3D_ACTIVE_OBJECTS` stays 0 with Jolt: count awake bodies yourself.
+- Physics interpolation is on: call `reset_physics_interpolation()` after placing anything by hand.
 
 ## Working together
 - Branch from `main`, push to your own branch, merge `origin/main` into it often. Only the lead merges to `main`: say when a branch is ready and what to look at. Small and often beats big and late.
