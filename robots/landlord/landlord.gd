@@ -15,7 +15,7 @@ signal acted(what: StringName)
 ## It lies: the end of the fall.
 signal down
 
-enum Do { WALK, STOMP, SLAM, VOLLEY, SHAKE, CALL, KNEEL, STRAIN }
+enum Do { WALK, STOMP, SLAM, VOLLEY, SHAKE, CALL, KNEEL, STRAIN, KICK }
 
 const STAND := 11.3            ## the deck's middle over the street
 const KNELT := 5.4
@@ -42,6 +42,10 @@ var path := LandlordPath.new()
 var act := Do.WALK
 var _burst := 0.0               ## seconds since the house came down on the heart
 var _shine: OmniLight3D        ## what the open heart throws on the deck
+var _train: BigTrain
+var _rail_t := -99.0           ## when the train last hit it, and what it had left before
+var _rail_hull := 0.0
+var _ball: RigidBody3D          ## the car it is about to kick
 var _next_act := -1            ## what it will do once it stands
 var _perch_t := 0.0
 var _own_mess := -99.0         ## when it last broke something itself
@@ -261,6 +265,7 @@ func _brain(dt: float) -> void:
 		Do.CALL: _do_call()
 		Do.KNEEL: _do_kneel()
 		Do.STRAIN: _do_strain()
+		Do.KICK: _do_kick()
 
 
 func _start(what: Do) -> void:
@@ -290,6 +295,9 @@ func _walk(dt: float) -> void:
 	var lame := 4 - legs_left()
 	if is_down():
 		_want = Vector3.ZERO
+	elif _mind_train(dt):
+		_next_act = -1
+		return
 	elif is_instance_valid(target):
 		if _next_act >= 0:
 			# It knows what it wants: it stops walking and gets its feet under it first.
@@ -323,6 +331,10 @@ func _walk(dt: float) -> void:
 		can.append(Do.SLAM)
 	if far < 95.0 and (far > 16.0 or perched and far > 5.0) and _tubes() > 0:
 		can.append(Do.VOLLEY)
+	if far > 13.0 and far < 60.0 and target.global_position.y < 12.0 and not is_down() and _to_kick():
+		# It likes this best.
+		for i in 4:
+			can.append(Do.KICK)
 	if can.size() > 1:
 		can = can.filter(func(d: Do) -> bool: return _last.is_empty() or d != _last[-1] or d == Do.STOMP)
 	if can.is_empty():
@@ -397,6 +409,37 @@ func _steer(dt: float, speed: float) -> void:
 	_want = _want.move_toward(dir * speed * (0.45 + 0.55 * ahead), 2.2 * dt)
 
 
+func _the_train() -> BigTrain:
+	if not is_instance_valid(_train):
+		_train = get_tree().get_first_node_in_group(&"train") as BigTrain
+	return _train
+
+
+## It has lived here for years and knows the train: it gets off the line in time and waits. Tied
+## down, stunned or on its knees it can't, and that is a fine way to beat it. True while it does.
+func _mind_train(dt: float) -> bool:
+	const CLEAR := 13.5
+	if _the_train() == null:
+		return false
+	if _train.broken or _train.line == null or not _train.running and _train.wait > 9.0:
+		return false
+	var here := core.global_position
+	var s := _train.line.get_closest_offset(here)
+	var eta := (s - _train.at) / _train.speed if _train.running else _train.wait + s / _train.speed
+	if eta > 9.0 or _train.running and _train.at > s + 115.0:
+		return false
+	var off := here - _train.place(s)
+	off.y = 0.0
+	if off.length() > CLEAR + 3.5:
+		return false
+	var away := off.normalized() if off.length() > 0.5 else _train.heading(s).cross(Vector3.UP)
+	if off.length() < CLEAR:
+		_want = _want.move_toward(away * walk_speed * 1.5, 5.0 * dt)
+	else:
+		_want = _want.move_toward(Vector3.ZERO, 5.0 * dt)
+	return true
+
+
 func _somewhere(from: Vector3) -> Vector3:
 	var best := from
 	var best_far := 0.0
@@ -457,6 +500,84 @@ func _do_stomp() -> void:
 			_lean = Vector2.ZERO
 		elif act_t > UP + WAIT + 0.7:
 			_finish(2.2)
+
+
+## A car within reach of a front foot, or null. Sets the leg that gets there.
+func _to_kick() -> RigidBody3D:
+	var best: RigidBody3D = null
+	var near := 6.0
+	var way := (target.global_position - core.global_position).slide(Vector3.UP).normalized()
+	for b in Phys.around(self, Vector3(core.global_position.x, 1.0, core.global_position.z), 13.0, Layers.LOOSE, 48):
+		var car := b as RigidBody3D
+		if car == null or car.freeze or not car.is_in_group(&"car") or car.mass > 7000.0 or car.linear_velocity.length() > 3.0:
+			continue
+		for l: LandlordLeg in legs:
+			if l.broken or (l.home.z > 0.0) == ((core.global_basis.inverse() * way).z < 0.0):
+				continue                  # with a leg on the side the player is on
+			var hip := core.global_transform * Vector3(l.home.x, 0, l.home.z)
+			var d := (car.global_position - hip).slide(Vector3.UP).length()
+			if d < near:
+				near = d
+				best = car
+				_leg = l
+	return best
+
+
+## Football. A foot swings back over a parked car and boots it down the street. It comes down short
+## and slides, so there is time to jump it, eat it with the plate or catch it.
+func _do_kick() -> void:
+	const BACK := 0.95
+	if _done == 0:
+		_ball = _to_kick()
+		if _ball == null:
+			_finish(0.5)
+			return
+		_done = 1
+		Hud.mark(_ball, &"danger")
+		Fx.play(&"landlord_call", _leg.foot.global_position, 0.7)
+		for p: RobotPart in [_leg.foot, _leg.shin]:
+			p.add_collision_exception_with(_ball)
+	if _done < 3 and (not is_instance_valid(_ball) or not _ball.is_inside_tree()):
+		_finish(1.0)
+		return
+	if _done < 3:
+		_stomp_at = _ball.global_position
+	var way := (target.global_position - _stomp_at).slide(Vector3.UP).normalized()
+	if act_t < BACK:
+		_leg.hold(Vector3(_stomp_at.x, _ground(_stomp_at) + 1.6, _stomp_at.z) - way * 4.2 + Vector3.UP * 1.6 * sin(minf(act_t / BACK, 1.0) * PI), 13.0)
+		_lean = Vector2(0.05, 0.0)
+	elif _done == 1:
+		var to := Vector3(_stomp_at.x, _ground(_stomp_at) + 0.5, _stomp_at.z)
+		_leg.hold(to + way * 1.0, 38.0)
+		if (to - _leg.at).dot(way) < 2.0:
+			_done = 3
+			_boot(way)
+			_lean = Vector2(-0.07, 0.0)
+	elif act_t < BACK + 0.5:
+		_leg.hold(_stomp_at + way * 2.6 + Vector3.UP * 3.0, 24.0)
+	else:
+		_finish(2.2)
+
+
+func _boot(way: Vector3) -> void:
+	const FAST := 19.0
+	Hud.unmark(_ball)
+	var g := 12.0
+	var to := target.global_position + _speed_of(target).slide(Vector3.UP).limit_length(9.0) * 0.6 - way * 3.5
+	var go := to - _ball.global_position
+	var time := maxf(go.slide(Vector3.UP).length() / FAST, 0.45)
+	var v := go / time + Vector3.UP * 0.5 * g * time
+	_ball.set_meta(&"by", self)
+	Phys.push(_ball, (v - _ball.linear_velocity) * _ball.mass, _ball.global_position)
+	_ball.angular_velocity += way.cross(Vector3.UP) * -1.6 + Vector3.UP * randf_range(-1.2, 1.2)
+	Fx.play(&"landlord_step", _leg.at, 2.0)
+	Fx.hit(_ball.global_position - way, -way, 3.0, &"metal")
+	var car := _ball
+	var bones: Array[RobotPart] = [_leg.foot, _leg.shin]
+	await get_tree().create_timer(0.9, false).timeout
+	for p: Variant in bones:
+		if is_instance_valid(p) and is_instance_valid(car):
+			p.remove_collision_exception_with(car)
 
 
 ## Rears up on its hind legs and drops: a wave runs out through the street.
@@ -652,7 +773,7 @@ func _step_legs(dt: float) -> void:
 		_spare(l)
 		if l.tick(dt):
 			_land(l, 1.0)
-	if act in [Do.STOMP, Do.SLAM] or not _steady():
+	if act in [Do.STOMP, Do.SLAM, Do.KICK] or not _steady():
 		return
 	var time := 0.95 if not is_wild() else 0.78
 	var worst := [0.0, 0.0]
@@ -863,8 +984,17 @@ func _part_hurt(part_hit: RobotPart, hit: Hit) -> float:
 		# What it brings down on itself is its own rubble and does little. A house that the player
 		# drops on it is another thing.
 		var rubble := hit.via as Debris
-		if (rubble and rubble.house == house.live) or _clock - _own_mess < 4.0:
+		# So does what it steps on by itself: a car under its foot is a car under its foot.
+		var trod := (part_hit.name.begins_with("foot") or part_hit.name.begins_with("shin")) and hit.via is RigidBody3D and (hit.via as RigidBody3D).mass < 6000.0
+		if (rubble and rubble.house == house.live) or _clock - _own_mess < 4.0 or trod:
 			hit.amount *= 0.12
+	# One train takes half of it at most, however its wagons and what was on them pile up.
+	var train := _the_train()
+	if train and _clock - _rail_t > 25.0 and hit.via is BigBody and (train.wagons.has(hit.via) or train.wrecks.has(hit.via)):
+		_rail_t = _clock
+		_rail_hull = hull
+	if _clock - _rail_t < 15.0 and hit.kind != Hit.SHOCK and not hit.by_player() and hull < _rail_hull - max_hull * 0.4:
+		return 0.0
 	var heavy := hit.kind in [Hit.CRUSH, Hit.BLAST, Hit.REBOUND]
 	if heavy and hit.amount < 6.0:
 		return 0.0
@@ -985,6 +1115,8 @@ func kneel() -> void:
 
 
 func _drop_marks() -> void:
+	if is_instance_valid(_ball):
+		Hud.unmark(_ball)
 	if _leg and is_instance_valid(_leg.foot):
 		Hud.unmark(_leg.foot)
 
