@@ -60,7 +60,7 @@ func it_fights() -> void:
 	await ticks(42)
 	check(h.shots_fired == began, "It shows its laser for at least 0.7 seconds before it shoots")
 	await until(func() -> bool: return h.doing == Hornet.Do.COOL, 4.0)
-	near(h.shots_fired - began, Hornet.ROUNDS, 0.5, "A burst is 12 rounds")
+	near(h.shots_fired - began, Hornet.ROUNDS, 0.5, "A burst is 6 rounds")
 	await ticks(40)
 	check(h.weak_points().size() == 5, "While the gun cools its battery is open: five weak spots")
 	await until(func() -> bool: return h.doing != Hornet.Do.COOL, 4.0)
@@ -76,7 +76,7 @@ func it_shoots_fairly() -> void:
 	s.hit_player = 0
 	await until(func() -> bool: return h.doing == Hornet.Do.COOL, 14.0)
 	await ticks(40)
-	check(s.hit_player >= 7, "A player who stands still is hit by most of a burst (%d of 12)" % s.hit_player)
+	check(s.hit_player >= 4, "A player who stands still is hit by most of a burst (%d of 6)" % s.hit_player)
 
 	await fresh()
 	h._attacks = 0
@@ -97,7 +97,7 @@ func it_shoots_fairly() -> void:
 		if bursts == 2:
 			break
 	await ticks(30)
-	check(bursts == 2 and s.hit_player <= 8, "A player who runs sideways at 9 m/s is mostly missed (%d of %d)" % [s.hit_player, bursts * 12])
+	check(bursts == 2 and s.hit_player <= 4, "A player who runs sideways at 9 m/s is mostly missed (%d of %d)" % [s.hit_player, bursts * Hornet.ROUNDS])
 
 	await fresh()
 	Game.exo.set_physics_process(false)
