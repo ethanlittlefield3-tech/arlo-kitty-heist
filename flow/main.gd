@@ -8,7 +8,7 @@ extends Node3D
 
 const CITY := "res://city/city.tscn"
 const EXO := "res://exo/exo.tscn"
-const RESPAWN := 2.4            ## Seconds between losing the hull and the next exo.
+const RESPAWN := 1.7            ## Seconds between losing the hull and the next exo: you can die, but you are back fast.
 ## The ways to play (flow/mode.gd). One whose file is not there yet starts plain free play.
 const MODES := {
 	&"story": "res://flow/story.gd",
