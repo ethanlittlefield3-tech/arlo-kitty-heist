@@ -205,7 +205,7 @@ func _pull(delta: float) -> void:
 	if grip:
 		if not grip.alive():
 			# What it sat on broke: it stays with the piece, or hangs where it was.
-			var old := grip.body if is_instance_valid(grip.body) else null
+			var old := grip.body if grip.same() else null
 			grip = grip.again(self)
 			if old:
 				GadgetKit.keep(old, false)
@@ -320,7 +320,7 @@ func _finish() -> void:
 	for who: Variant in _caught:
 		_let_go_of(who)
 	_caught = {}
-	if grip and is_instance_valid(grip.body):
+	if grip and grip.same():
 		GadgetKit.keep(grip.body, false)
 	grip = null
 	held = 0

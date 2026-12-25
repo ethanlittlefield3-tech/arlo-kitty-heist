@@ -18,6 +18,8 @@ var exo: Node3D
 var haul: Haul
 var tether: Tether
 var puck: GravityPuck
+var palm: MagnetPalm
+var resonator: Resonator
 
 
 func _ready() -> void:
@@ -29,13 +31,23 @@ func _ready() -> void:
 	tether.name = "Tether"
 	puck = GravityPuck.new()
 	puck.name = "Puck"
-	for part: Node3D in [haul, tether, puck]:
+	palm = MagnetPalm.new()
+	palm.name = "Palm"
+	palm.leave = func(body: Node3D) -> bool: return haul.is_active() and haul.grip and haul.grip.body == body
+	resonator = Resonator.new()
+	resonator.name = "Resonator"
+	resonator.tether = tether
+	resonator.puck = puck
+	for part: Node3D in [haul, tether, puck, palm, resonator]:
 		part.set(&"exo", exo)
 		add_child(part)
 	haul.took.connect(func(g: Grip) -> void: hauling.emit(g.body))
 	haul.threw.connect(func(body: Node3D, speed: float) -> void: threw.emit(body, speed))
 	tether.tied.connect(func(a: Node3D, b: Node3D) -> void: tethered.emit(a, b))
 	puck.thrown.connect(func() -> void: puck_thrown.emit())
+	resonator.stuck.connect(func() -> void: resonator_stuck.emit())
+	palm.caught.connect(func(body: Node3D) -> void: palm_caught.emit(body))
+	palm.threw.connect(func(body: Node3D) -> void: palm_threw.emit(body))
 
 
 func _find_exo() -> Node3D:
@@ -51,17 +63,21 @@ func _physics_process(_delta: float) -> void:
 	GadgetKit.forget_ways()
 	if exo == null or exo.get(&"input_on") == false:
 		haul.wind = false
-		tether.let_go()
+		if palm:
+			palm.drop()
 		return
-	if Input.is_action_just_pressed(&"tether") and _hand_free():
-		if tether.press():
-			_pose(&"throw")
-	if Input.is_action_just_released(&"tether"):
-		tether.let_go()
-	if Input.is_action_just_pressed(&"puck") and _hand_free():
-		if puck.press():
-			_pose(&"throw")
+	if Input.is_action_just_pressed(&"tether") and tether.press():
+		_pose(&"throw")
+	if Input.is_action_just_pressed(&"puck") and puck.press():
+		_pose(&"throw")
+	if Input.is_action_just_pressed(&"resonator") and resonator.press():
+		_pose(&"throw")
+	palm.hold(Input.is_action_pressed(&"palm"))
+	# The pile button belongs to what hangs on the hook or in the hand (`hand_full`).
 	haul.wind = haul.is_active() and Input.is_action_pressed(&"pile")
+	if Input.is_action_just_pressed(&"pile") and not haul.is_active():
+		palm.throw_one()
+	# Extras that nobody needs to know: the wheel lets cables in and out, the cut button drops them.
 	var wheel := int(Input.is_action_just_pressed(&"reel_in")) - int(Input.is_action_just_pressed(&"reel_out"))
 	if wheel != 0:
 		if haul.is_active():
@@ -72,13 +88,13 @@ func _physics_process(_delta: float) -> void:
 		tether.cut_all()
 
 
-## The plate covers the left arm: no gadgets behind it.
-func _hand_free() -> bool:
-	return exo.get(&"busy_l") != &"plate"
+## Something hangs on the hook or in the left hand: the pile button throws that, it does not strike.
+func hand_full() -> bool:
+	return haul.is_active() or not palm.held.is_empty()
 
 
 func _pose(called: StringName) -> void:
-	if exo.has_method(&"pose_l"):
+	if exo.has_method(&"pose_l") and not palm.on:
 		exo.call(&"pose_l", called)
 
 
@@ -87,6 +103,8 @@ func hud_state() -> Array[Dictionary]:
 	return [
 		{id = &"tether", ready = tether.ready01(), left = tether.left(), on = tether.open != null},
 		{id = &"puck", ready = puck.ready01(), left = 1, on = puck.state == GravityPuck.Is.PULL},
+		{id = &"resonator", ready = resonator.ready01(), left = resonator.left, on = not resonator.forks.is_empty()},
+		{id = &"magnet", ready = 1.0, left = palm.held.size(), on = palm.on},
 	]
 
 
