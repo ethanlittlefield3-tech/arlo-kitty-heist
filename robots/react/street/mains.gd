@@ -157,7 +157,7 @@ func _look_for_cables(p: Point) -> void:
 		for g: Array in [[l.a, l.b], [l.b, l.a]]:
 			var here: Grip = g[0]
 			var there: Grip = g[1]
-			if here and there and there.robot is Robot and here.is_fixed() and Elements.beside(here.last, Vector3(p.foot.x, here.last.y, p.foot.z), 1.0):
+			if here and there and is_instance_valid(there.robot) and there.robot is Robot and here.is_fixed() and Elements.beside(here.last, Vector3(p.foot.x, here.last.y, p.foot.z), 1.0):
 				p.tied.append(there.robot)
 
 
@@ -177,7 +177,7 @@ func _run_down(l: Live, dt: float) -> bool:
 	if belt and belt.tether:
 		for c in belt.tether.links:
 			var other: Grip = c.b if c.a and c.a.body == l.body else (c.a if c.b and c.b.body == l.body else null)
-			if other and other.alive() and other.robot is Robot:
+			if other and other.alive() and is_instance_valid(other.robot) and other.robot is Robot:
 				Elements.shock(other.robot, l.points * 0.5, Game.exo, at)
 	return true
 
