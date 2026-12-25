@@ -6,6 +6,31 @@ func run() -> void:
 	await _wind_and_throw()
 	await _heavy_and_robot()
 	await _straight_throw()
+	await _last_piece()
+
+
+## A wall with one piece left: pulled out, the wall itself is gone.
+class LastPiece extends StaticBody3D:
+	func rip(at: Vector3, _toward: Vector3) -> RigidBody3D:
+		var c := RigidBody3D.new()
+		c.mass = 300.0
+		get_parent().add_child(c)
+		c.global_position = at
+		get_parent().remove_child(self)
+		queue_free()
+		return c
+
+
+func _last_piece() -> void:
+	await set_up()
+	var w := LastPiece.new()
+	y.add_child(w)
+	w.global_transform = Transform3D(Basis(Vector3.UP, 1.2), Vector3(0, 2, -8))
+	var out := Vector3(1, 0, 0)
+	var g := Grip.on(w, Vector3(0, 2, -8), out)
+	var piece := g.rip(Vector3(0, 0, 1))
+	check(piece != null and piece.normal().dot(out) > 0.99, "The last piece of a wall is held where the hook bit it")
+	await done()
 
 
 func _yank_and_hold() -> void:

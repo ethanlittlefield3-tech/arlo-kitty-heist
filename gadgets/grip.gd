@@ -160,5 +160,6 @@ func rip(toward: Vector3) -> Grip:
 	if not alive() or not body.has_method(&"rip"):
 		return null
 	var at := pos()
-	var chunk: RigidBody3D = body.rip(at, toward)
-	return Grip.on(chunk, at, normal()) if chunk else null
+	var out := normal()
+	var chunk: RigidBody3D = body.rip(at, toward)      # with its last piece the wall itself is gone
+	return Grip.on(chunk, at, out) if chunk else null

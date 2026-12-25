@@ -64,6 +64,7 @@ var _ghosts := {}              ## let go and still going through us -> seconds
 ## the engine cannot name one that is gone, and a drum may burst in the air.
 var _through := {}
 var _loop: RefCounted
+var _arcs: GadgetArcs
 var _would: Node3D             ## what it would take now, asked every third step
 var _would_at := -9
 
@@ -215,6 +216,29 @@ func _physics_process(delta: float) -> void:
 	_carry(held, delta)
 	if _loop:
 		_loop.level = clampf(0.25 + weight() / LOAD, 0.0, 1.0) if not held.is_empty() else 0.0
+
+
+## The lines of force, from the hand to everything that hangs on it.
+func _process(_delta: float) -> void:
+	if held.is_empty():
+		if _arcs and _arcs.visible:
+			_arcs.clear()
+			_arcs.done()
+		return
+	if _arcs == null:
+		_arcs = GadgetArcs.new()
+		add_child(_arcs)
+	_arcs.clear()
+	var hand := _palm()
+	for h in held:
+		if not is_instance_valid(h.body):
+			continue
+		var heart := GadgetKit.heart(h.body)
+		var mid := heart.get_global_transform_interpolated().origin
+		var to := mid - hand
+		# On its way it glows; in its place it hangs on a few faint lines.
+		_arcs.add(hand, hand + to * (1.0 - clampf(h.tall * 0.7 / maxf(to.length(), 0.5), 0.0, 0.5)), 0.55 if h.here else 1.4, 3, h.turn + _t * 0.6)
+	_arcs.done()
 
 
 # ------------------------------------------------------------ catching

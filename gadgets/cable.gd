@@ -8,7 +8,7 @@ extends Node3D
 signal went_taut(power: float)
 signal snapped(at: Vector3)
 
-const RING := 6
+const RING := 9
 const PARTS := 40
 
 static var _mesh: ArrayMesh
