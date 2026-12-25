@@ -9,7 +9,7 @@ const OFF := 0.7
 
 ## With a shield in the way: seconds from his hand on its edge until it flies, and until he is behind it.
 const HEAVE := 0.09
-const PAST := 0.27
+const PAST := 0.30
 const FLUNG := 16.0                  ## metres a second it goes off with
 const LARGE := 1.2                   ## metres, half its longer side: less is no shield
 
@@ -105,24 +105,32 @@ func _shield() -> RobotPart:
 	return null
 
 
-## Where he takes it, in its space: as far to his left as it goes, at the height of his hand, on the
-## side that faces him. It may stand upright or hang forward, and be thicker in its middle.
+## Where he takes it, in its space: on its edge to his left, on the side that faces him, where that is
+## in reach of his hand. It may stand upright, hang forward or swing between the two, and be thicker
+## in its middle.
 func _outline() -> Vector3:
-	var high := exo.eye.eye_now().y - 0.4
+	var hand := exo.eye.eye_now() - Vector3.UP * 0.4
 	var best := Vector3.ZERO
 	var most := -INF
 	for id in _gate.get_shape_owners():
 		var at := _gate.global_transform * _gate.shape_owner_get_transform(id)
-		var way := at.basis.inverse() * (_to - _axis * 2.0)
-		var up := (at.basis.inverse() * Vector3.UP).abs().max_axis_index()
+		var across := (at.basis.inverse() * _axis).abs().max_axis_index()
 		for i in _gate.shape_owner_get_shape_count(id):
 			var box := HeldPiece.box_of(_gate.shape_owner_get_shape(id, i))
+			var along := (across + 1) % 3
+			var thin := (across + 2) % 3
+			if box.size[thin] > box.size[along]:
+				along = thin
+				thin = (across + 1) % 3
 			var l := box.get_center()
-			for k in 3:
-				if k != up:
-					l[k] = box.end[k] if way[k] > 0.0 else box.position[k]
-			var room := maxf(box.size[up] * 0.5 - 0.15, 0.0)
-			l[up] += clampf((high - (at * l).y) / at.basis[up].y, -room, room)
+			l[across] = box.position[across] if at.basis[across].dot(_axis) > 0.0 else box.end[across]
+			l[thin] = box.end[thin] if at.basis[thin].dot(_to - Vector3.UP * 0.3) > 0.0 else box.position[thin]
+			# He can walk up to it, but he can not grow: the height counts for more.
+			var off := hand - at * l
+			var up := at.basis[along].y * 3.0
+			var out := at.basis[along].dot(_to)
+			var room := maxf(box.size[along] * 0.5 - 0.15, 0.0)
+			l[along] += clampf((off.y * 3.0 * up + off.dot(_to) * out) / (up * up + out * out + 0.001), -room, room)
 			var left := (at * l).dot(-_axis)
 			if left > most:
 				most = left
@@ -145,6 +153,10 @@ func _gate_keys() -> void:
 	_strike_at = _grab_at + 0.24
 	key(&"eye", _gate_at, before)
 	key(&"eye", _gate_at + HEAVE, stands + _to * 0.2)
+	# Wide round its fists, which still reach out for the shield.
+	key(&"eye", _gate_at + HEAVE + 0.1, func() -> Vector3:
+		var at := Seen.at(robot.core) * _chest + _to * 2.3 - _axis * 0.25
+		return Vector3(at.x, eye.y, at.z))
 	key(&"look", 0.0, func() -> Vector3: return Seen.at(_gate) * place + _axis * 0.3 if _on_him() else Seen.at(robot.core) * _chest)
 	key(&"look", _gate_at + HEAVE, func() -> Vector3: return Seen.at(robot.core) * _chest)
 	var hand := func(out: float) -> Transform3D: return (Seen.at(_gate) * _edge).translated(_to * out)

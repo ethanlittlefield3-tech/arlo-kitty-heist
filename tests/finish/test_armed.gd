@@ -8,6 +8,7 @@ func run() -> void:
 	await the_shield()
 	await between_the_plates()
 	await a_bent_arm()
+	await round_the_shield()
 	await off_its_top()
 	await with_a_piece_in_his_fist()
 
@@ -51,20 +52,21 @@ func the_shield() -> void:
 			for c: CollisionShape3D in boxes:
 				var l := (c.get_global_transform_interpolated().affine_inverse() * exo.cam.global_position).abs() - (c.shape as BoxShape3D).size * 0.5
 				by[0] = minf(by[0], l.max(Vector3.ZERO).length())
-			if not shield.loose:
+			if not shield.loose:       # the last picture before it comes off counts
 				var hand := exo.palm_l.global_position
+				on[0] = INF
+				on[1] = hand.distance_to(exo.cam.global_position)
 				for c: CollisionShape3D in boxes:
 					var l := (c.get_global_transform_interpolated().affine_inverse() * hand).abs() - (c.shape as BoxShape3D).size * 0.5
-					if l.max(Vector3.ZERO).length() < on[0]:
-						on[0] = l.max(Vector3.ZERO).length()
-						on[1] = hand.distance_to(exo.cam.global_position))
+					on[0] = minf(on[0], l.max(Vector3.ZERO).length()))
 		await click()
 		check(moves.state == RipMoves.Is.FINISH, "A robot at its end is finished from the front, also behind %s" % how)
 		var near := await _at_it()
 		watch.queue_free()
 		check(shield.loose, "He tears %s out of the way" % how)
 		check(on[0] < 0.12 and on[1] < 1.5, "his hand closes on its edge (%.2f m off it), at arm's length (%.2f m)" % on)
-		check(near > 0.3 and by[0] > 0.25, "his eye never goes through it, nor as it flies off (%.2f m)" % by[0])
+		check(near > 0.3, "his eye goes through nothing of that robot (%.2f m)" % near)
+		check(by[0] > 0.25, "nor through the shield as it flies off (%.2f m)" % by[0])
 		check(r.dead, "and ends the robot")
 		await ticks(60)
 		check(exo.hull >= 99.0, "What falls down there does not hurt him (%.0f)" % exo.hull)
@@ -101,6 +103,27 @@ func a_bent_arm() -> void:
 		sizes.sort()
 		thick = sizes[1]
 	check(h != null and thick < 0.3 and h.kind == HeldPiece.Kind.CLUB, "A bent arm comes off straight, for his fist (%.2f m thick)" % (thick * 2.0))
+
+## Its shield hangs forward while it reels: whoever takes its fist from in front steps round it.
+func round_the_shield() -> void:
+	await _stand(Vector3(1.6, 0, 3.7))
+	r.sag = 1.35
+	await ticks(25)
+	r.stun(3.0)
+	exo.global_position = Vector3(1.6, 0, 3.7)
+	look_at_point(middle(r.part(&"fist_l")))
+	await ticks(1)
+	look_at_point(middle(r.part(&"fist_l")))
+	await guard()
+	var near := INF
+	var n := 0
+	while moves.busy() and n < 60:
+		await ticks(1)
+		n += 1
+		if moves.busy():
+			near = TestGrips.gap(r.part(&"shield"), exo.eye.eye_now()) if moves.state == RipMoves.Is.PULL and moves.t > 0.1 else near
+	check(moves.holding() == r.part(&"fist_l") or moves.holding() != null and (moves.holding() as RobotPart).id == &"fist_l", "From in front he gets its fist, past the shield")
+	check(near > 0.3, "and steps round the shield for it (%.2f m from it)" % near)
 
 func off_its_top() -> void:
 	await _stand(Vector3(0.0, 0, -3.6))

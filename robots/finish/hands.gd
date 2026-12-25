@@ -44,6 +44,7 @@ static func warm_list() -> Array:
 const STAND := 1.15                ## metres from the eye to what the hand holds: a bent arm
 const OVER := 0.85                 ## metres the eye may be over it: what is lower he kneels for
 const KNEEL := 0.95                ## metres he goes down at the most
+const STRETCH := 1.5               ## and with his arm as long as it gets
 const CLEAR := 0.4                 ## metres of air between his eye and what stands round it
 const GAIN := 8.0                  ## metres a second more than he came with: he never leaves faster
 const STEP_SPEED := 22.0           ## metres a second the suit comes at most
@@ -356,7 +357,7 @@ func _hang_on(dt: float, within: float) -> void:
 		var kneel := clampf(away.y - OVER, 0.0, KNEEL)
 		exo.eye.legs.goal = Vector3.DOWN * kneel
 		var high := away.y - kneel
-		to = flat.normalized() * sqrt(maxf(STAND * STAND - high * high, 0.36)) - flat
+		to = _round_it(g, high, flat.normalized()) - flat
 	else:
 		away.y *= 0.5
 		if away.length() < 0.1:
@@ -366,16 +367,26 @@ func _hang_on(dt: float, within: float) -> void:
 	exo.move_and_slide()
 
 
-## A place for his eye that is not inside of another part of what he pulls at: out through its nearest
-## side.
+## On foot he steps round the grip, the short way, to where nothing else of that robot is in his face;
+## with his arm stretched if there is no such place nearer by.
+func _round_it(g: Vector3, high: float, way: Vector3) -> Vector3:
+	var others := _others()
+	var near := way * sqrt(maxf(STAND * STAND - high * high, 0.36))
+	for far: Vector3 in [near, way * sqrt(maxf(STRETCH * STRETCH - high * high, 0.36))]:
+		for i in 12:
+			for s: float in [1.0, -1.0]:
+				var to := far.rotated(Vector3.UP, 0.26 * i * s)
+				var at := g + Vector3.UP * high + to
+				if not others.any(func(o: Array) -> bool: return (o[1] as AABB).has_point((o[0] as Transform3D).affine_inverse() * at)):
+					return to
+	return near
+
+
+## In the air he is let out through the nearest side of what is in his face.
 func _clear(at: Vector3) -> Vector3:
-	if not spot.on is RobotPart:
-		return at
-	for p in (spot.on as RobotPart).robot.parts:
-		if p == spot.on or p.loose or p.holder == spot.on:
-			continue
-		var box := HeldPiece.box_round(p).grow(CLEAR)
-		var l := p.global_transform.affine_inverse() * at
+	for o in _others():
+		var box: AABB = o[1]
+		var l := (o[0] as Transform3D).affine_inverse() * at
 		if not box.has_point(l):
 			continue
 		var out := Vector3.ZERO
@@ -385,8 +396,18 @@ func _clear(at: Vector3) -> Vector3:
 				if absf(side - l[axis]) < least:
 					least = absf(side - l[axis])
 					out = HeldPiece.unit(axis, side - l[axis])
-		at = p.global_transform * (l + out)
+		at = (o[0] as Transform3D) * (l + out)
 	return at
+
+
+## The boxes round the other parts of the robot he pulls at, with room for his head: [place, box].
+func _others() -> Array[Array]:
+	var all: Array[Array] = []
+	if spot.on is RobotPart:
+		for p in (spot.on as RobotPart).robot.parts:
+			if p != spot.on and not p.loose and p.holder != spot.on:
+				all.append([p.global_transform, HeldPiece.box_round(p).grow(CLEAR)])
+	return all
 
 
 ## The right arm pushes while the left one pulls: the pile finds a hold a step to the right of the
