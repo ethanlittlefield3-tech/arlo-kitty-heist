@@ -27,6 +27,7 @@ var glow: StandardMaterial3D
 var speed := 0.0                         ## along the ground
 var pace := 0.0                          ## 0 stands, 1 runs flat out, more: skids
 var air := 0.0                           ## 0 on its feet, 1 in the air, eased
+var _gone := 0.0                         ## seconds since the suit was switched off
 var quiet := 0.0                         ## seconds since anything happened
 var view_v := Vector3.ZERO               ## the suit's speed as the eye sees it
 
@@ -62,7 +63,9 @@ func _ready() -> void:
 	exo.stepped.connect(_on_step)
 	exo.thrusted.connect(_on_thrust)
 	exo.hurt.connect(_on_hurt)
-	exo.died.connect(func() -> void: quiet = 0.0)
+	exo.died.connect(func() -> void:
+		quiet = 0.0
+		_gone = 0.0)
 	exo.respawned.connect(func() -> void: _wake = 0.0; _was_v = Vector3.ZERO)
 	_was_v = exo.velocity
 
@@ -132,7 +135,7 @@ func _process(dt: float) -> void:
 	left.think(dt)
 	_on_the_world(dt)
 	if not exo.alive:
-		_limp()
+		_limp(dt)
 	elif _wake < 1.1:
 		_boot()
 	_led(dt)
@@ -163,7 +166,7 @@ func _feel(dt: float) -> void:
 	_lag.step(dt)
 	# The head moves on its springs, the arms hang on the body: they keep a part of the difference.
 	var nod := exo.eye.tilt.x * exo.eye.feel()
-	var dip := exo.eye.place.x * exo.eye.feel()
+	var dip := (exo.eye.place.x + exo.eye.legs.x * 0.35) * exo.eye.feel()
 	var b := Basis.from_euler(_lag.x - nod * 0.42)
 	var at := PIVOT - b * PIVOT + _mass.x - dip * 0.34
 	transform = Transform3D(b, at)
@@ -264,7 +267,7 @@ func _climb() -> void:
 	var edge: Vector3 = m.to - f * 0.36 - Vector3.UP * 0.05
 	var let := smoothstep(0.70, 1.0, k)
 	for arm: ExoArm in [r, l]:
-		if arm == l and exo.busy_l == &"plate":
+		if arm == l and exo.plate.up:
 			continue
 		var at := edge + side * 0.36 * arm.side + Vector3.UP * 0.055
 		var b := Basis.looking_at((f - side * 0.25 * arm.side).normalized(), Vector3.UP)
@@ -288,7 +291,7 @@ func _slide() -> void:
 	var rt := Basis(Vector3.UP, exo.eye.yaw).x
 	var s := n.dot(rt)
 	var arm := r if s < -0.45 else l
-	if arm == l and exo.busy_l != &"":
+	if arm == l and (exo.busy_l != &"" or exo.plate.up):
 		return
 	var eye := exo.cam.global_position
 	var along := Vector3.UP.cross(n).normalized()
@@ -366,15 +369,28 @@ func _on_hurt(h: Hit) -> void:
 
 # --- off and on ---------------------------------------------------------------
 
-func _limp() -> void:
-	r.want.mix(ArmPose.make(Vector3(0.36, -0.86, -0.52), Vector3(-0.95, 0.25, -0.5), Vector3(-0.7, 0, 0), 0.25, 0.0, 0.2), 1.0)
-	l.want.mix(ArmPose.make(Vector3(0.38, -0.90, -0.50), Vector3(-1.05, 0.35, 0.4), Vector3(-0.8, 0, 0), 0.20, 0.1, 0.2), 1.0)
-	r.hz = 1.5
-	l.hz = 1.35
-	r.damp = 0.8
-	l.damp = 0.8
-	r.shiver = 0.0
-	l.shiver = 0.0
+## The suit falls on its knees and catches itself on both hands; then they give way.
+func _limp(dt: float) -> void:
+	_gone += dt
+	var tired := smoothstep(0.9, 1.9, _gone)
+	r.want.mix(ArmPose.make(Vector3(0.33, -0.50, -0.66), Vector3(-0.62, 0.25, -0.3), Vector3(-0.5, 0, 0), 0.25, 0.0, 0.2), 1.0)
+	l.want.mix(ArmPose.make(Vector3(0.35, -0.54, -0.64), Vector3(-0.70, 0.35, 0.3), Vector3(-0.6, 0, 0), 0.20, 0.1, 0.2), 1.0)
+	var f := exo.facing()
+	var side := f.cross(Vector3.UP).normalized()
+	for arm: ExoArm in [r, l]:
+		arm.hz = 2.6
+		arm.damp = 0.8
+		arm.shiver = 0.002 * (1.0 - tired)
+		if not exo.on_foot:
+			continue
+		var late := 0.06 if arm == l else 0.0
+		var b := Basis.looking_at((f - side * 0.35 * arm.side).normalized(), Vector3.UP) * Basis(Vector3.BACK, 0.10 * arm.side)
+		var at := exo.feet_now + f * (0.98 + late * 1.4) + side * (0.34 + 0.05 * tired) * arm.side + Vector3.UP * 0.07
+		arm.held = to_view(Transform3D(b, at))
+		arm.held_w = smoothstep(0.10 + late, 0.42 + late, _gone)
+		arm.want.grip = 0.12 + 0.35 * tired
+		arm.want.spread = 0.9
+		arm.want.elbow = 0.5
 
 
 ## Switched on again: the arms come up, the hands close and open once.

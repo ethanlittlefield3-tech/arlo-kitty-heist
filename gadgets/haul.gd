@@ -91,6 +91,9 @@ func begin(g: Grip) -> void:
 ## The button was let go: throw it, or when it is still on its way, just drop it. An open palm
 ## takes it over instead: from the hook into the hand.
 func release() -> void:
+	if is_active() and not grip.alive():
+		drop()
+		return
 	if state != Is.FREE and hand.is_valid() and grip.alive() and hand.call(grip.body):
 		drop()
 		return

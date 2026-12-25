@@ -298,7 +298,8 @@ func _mind(l: Link, delta: float) -> void:
 		l.loop.level = clampf(l.cable.tension / 120000.0, 0.0, 1.0)
 	if l.ring > 0.03:
 		_ring(l, delta)
-	_trip(l, gap)
+	if l.cable.holds():          # the shaking may just have broken an end
+		_trip(l, gap)
 
 
 ## A Resonator shakes one end: the cable carries it to the other, and on along the next cable.
