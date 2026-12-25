@@ -86,3 +86,30 @@ func take_throwdoor(f: Node) -> void:
 	f.press(&"plate", 0.0, 0.05)
 	f.at(0.8, func() -> void: f.brute(Vector3(0, 0, -16)))
 	f.press(&"pile", 1.5, 1.55)
+
+## Any piece of any car: he stands off its side, takes it, holds it up, throws it.
+func _piece(f: Node, kind: StringName, id: StringName, away := 3.4) -> void:
+	var car := BigCar.park(kind, Transform3D.IDENTITY, Color(0.13, 0.3, 0.5))
+	f.yard.add_child(car)
+	for d: Dictionary in car.rip_spots():
+		if d.id != id:
+			continue
+		var flat := Vector3(d.out.x, 0, d.out.z).normalized()
+		f.exo.position = Vector3(d.at.x, 0, d.at.z) + flat * away
+		f.exo.set_meta(&"yaw", atan2(flat.x, flat.z))
+		f.at(-0.25, func() -> void: f.look(car.global_transform * d.at))
+	f.press(&"plate", 0.0, 0.05)
+	f.at(0.75, func() -> void: f.look(f.exo.eye.eye_now() + Vector3(f.exo.eye.forward().x, 0.0, f.exo.eye.forward().z) * 20.0))
+	f.press(&"plate", 1.1, 1.5)
+
+func take_hood(f: Node) -> void:
+	_piece(f, &"sedan", &"hood", 2.6)
+
+func take_wheel(f: Node) -> void:
+	_piece(f, &"pickup", &"wheel_1", 2.8)
+
+func take_leftdoor(f: Node) -> void:
+	_piece(f, &"hatch", &"door_l")
+
+func take_vandoor(f: Node) -> void:
+	_piece(f, &"van", &"door_r")

@@ -42,6 +42,7 @@ var way: StringName = &"torn"     ## for the list of ways to win
 var half := Vector3.ONE * 0.4
 var kg := 100.0
 var heft := 0.2                    ## 0 light, 1 as heavy as it gets
+var window := false                ## a plate with a hole in its upper half, like the door of a car
 ## The place in the body that lies in the palm, and how the palm lies on it (in the body's space).
 var hold_at := Vector3.ZERO
 var palm := Transform3D.IDENTITY
@@ -52,6 +53,7 @@ var fresh := 1.0                   ## 1 as it comes off, 0 when it has settled i
 
 var _from := Transform3D.IDENTITY  ## the palm as it came off: in the eye's space
 var _palm := Transform3D.IDENTITY  ## and on the body
+var _above := 0.0                  ## metres it stands up over the hand
 var _lag := ExoSpring.new(2.4, 0.55)
 var _turn := ExoSpring.new(2.0, 0.5)
 
@@ -66,6 +68,14 @@ func take(b: RigidBody3D, on_it: Transform3D, cam: Transform3D) -> void:
 	_from = (cam.affine_inverse() * b.global_transform * _palm).orthonormalized()
 	var com := b.center_of_mass if b.center_of_mass_mode == RigidBody3D.CENTER_OF_MASS_MODE_CUSTOM else Vector3.ZERO
 	palm = _lie(com, b.global_basis.inverse() * cam.basis.y)
+	var mid := _bounds().get_center()
+	var tall := palm.basis.x.abs().dot(half)
+	if kind == Kind.PLATE:
+		window = _see_through(palm.basis, mid)
+		if not window:
+			# He holds it near its upper corner, so that he looks over it.
+			palm.origin += palm.basis.x * (tall * 0.45 - (palm.origin - mid).dot(palm.basis.x))
+	_above = tall - (palm.origin - mid).dot(palm.basis.x)
 	hold_at = palm.origin
 	fresh = 1.0
 	Wreck.keep(b, true)
@@ -106,6 +116,50 @@ func _lie(com: Vector3, sky: Vector3) -> Transform3D:
 	var under := _nearest(off, [0, 1, 2])
 	var out := _nearest(under.cross(_palm.basis.z), [0, 1, 2].filter(func(i: int) -> bool: return absf(under[i]) < 0.5))
 	return Transform3D(Basis(out, under, out.cross(under)), com + under * absf(under.dot(half)) * 0.94)
+
+
+## Nine lines across its upper half, against its shapes: most of them go through a window. (Never
+## against its mesh: reading one back stops the picture.)
+func _see_through(b: Basis, mid: Vector3) -> bool:
+	var free := 0
+	var across := b.z * (b.z.abs().dot(half) + 0.3)
+	for u: float in [0.3, 0.55, 0.8]:
+		for v: float in [-0.5, 0.0, 0.5]:
+			var p := mid + b.x * b.x.abs().dot(half) * u + b.y * b.y.abs().dot(half) * v
+			if not _in_the_way(p - across, p + across):
+				free += 1
+	return free >= 5
+
+
+func _in_the_way(from: Vector3, to: Vector3) -> bool:
+	for id in body.get_shape_owners():
+		var back := body.shape_owner_get_transform(id).affine_inverse()
+		for i in body.shape_owner_get_shape_count(id):
+			if _box_of(body.shape_owner_get_shape(id, i)).intersects_segment(back * from, back * to):
+				return true
+	return false
+
+
+## The box round all its shapes, in its own space.
+func _bounds() -> AABB:
+	var all := AABB()
+	for id in body.get_shape_owners():
+		for i in body.shape_owner_get_shape_count(id):
+			var box := body.shape_owner_get_transform(id) * _box_of(body.shape_owner_get_shape(id, i))
+			all = box if all.size == Vector3.ZERO else all.merge(box)
+	return all
+
+
+func _box_of(s: Shape3D) -> AABB:
+	if s is BoxShape3D:
+		return AABB((s as BoxShape3D).size * -0.5, (s as BoxShape3D).size)
+	if s is ConvexPolygonShape3D:
+		var points := (s as ConvexPolygonShape3D).points
+		var box := AABB(points[0], Vector3.ZERO)
+		for q in points:
+			box = box.expand(q)
+		return box
+	return AABB(-half, half * 2.0)
 
 
 static func _unit(axis: int, much: float) -> Vector3:
@@ -160,6 +214,9 @@ func pose() -> Transform3D:
 	# A thick one is carried further out and lower: he looks past it, not at it.
 	var thick := clampf(absf(palm.basis.y.dot(half)) - 0.12, 0.0, 0.5)
 	match kind:
+		Kind.PLATE:
+			if not window:
+				a.origin.y = minf(a.origin.y, lerpf(0.0, -0.12, up) - _above)
 		Kind.CLUB:
 			a.origin += Vector3(-0.9, -0.25, 0.0) * thick * (1.0 - up)
 		Kind.LUMP:

@@ -27,6 +27,8 @@ const HEART_OUT := preload("res://robots/finish/moves/heart_out.gd")
 const DRIVE_DOWN := preload("res://robots/finish/moves/drive_down.gd")
 
 const STAND := 1.15                ## metres from the eye to what the hand holds: a bent arm
+const OVER := 0.85                 ## metres the eye may be over it: what is lower he kneels for
+const KNEEL := 0.95                ## metres he goes down at the most
 const STEP_SPEED := 22.0           ## metres a second the suit comes at most
 const REACH_TIME := 0.14           ## seconds until the hand closes
 const PULL_TIME := 0.3             ## and until the piece is off
@@ -59,6 +61,7 @@ var _seen_for := 0.0
 var _bolt := 0
 var _tick := -1
 var _guarding := false             ## guard has been down since the piece is in the fist
+var _afoot := false                ## he began it standing on something
 var _brace_on: Node3D              ## the pile is set against this while the left hand pulls
 var _brace := Transform3D.IDENTITY ## the tip of the pile, in its space
 var _ghosts: Array[RobotPart] = [] ## parts he does not bump into meanwhile
@@ -95,6 +98,7 @@ func go(o: Dictionary) -> void:
 			spot.lay_hand(exo.eye.eye_now())
 			_find_brace()
 			_pass_through(spot.on)
+			_afoot = exo.on_foot
 			_go(Is.REACH)
 		Hands.THROW:
 			throw_it()
@@ -169,6 +173,8 @@ func _go(s: Is) -> void:
 	state = s
 	t = 0.0
 	_bolt = 0
+	if s != Is.REACH and s != Is.PULL:
+		exo.eye.legs.goal = Vector3.ZERO
 
 
 # --- finding something to tear off ---------------------------------------------------------
@@ -274,15 +280,26 @@ func _mend(points: float) -> void:
 	Fx.play(&"repair", exo.chest(), points / 30.0)
 
 
-## Holds the suit an arm's length from the grip, on foot or in the air, wherever that goes.
+## Holds the suit an arm's length from the grip, on foot or in the air, wherever that goes. For
+## what is low he goes down on one knee.
 func _hang_on(dt: float, within: float) -> void:
 	var g := spot.grip()
-	var away := exo.eye.eye_now() - g
-	away.y *= 0.5
-	if away.length() < 0.1:
-		away = -exo.eye.forward()
-	var eye := g + away.normalized() * STAND
-	var to := eye - exo.eye.eye_now()
+	var eye := exo.eye.eye_now()
+	var away := eye - g
+	var to: Vector3
+	if _afoot and away.y > -0.5:
+		var flat := Vector3(away.x, 0.0, away.z)
+		if flat.length() < 0.1:
+			flat = -exo.facing()
+		var kneel := clampf(away.y - OVER, 0.0, KNEEL)
+		exo.eye.legs.goal = Vector3.DOWN * kneel
+		var high := away.y - kneel
+		to = flat.normalized() * sqrt(maxf(STAND * STAND - high * high, 0.36)) - flat
+	else:
+		away.y *= 0.5
+		if away.length() < 0.1:
+			away = -exo.eye.forward()
+		to = g + away.normalized() * STAND - eye
 	exo.velocity = spot.velocity() + (to / maxf(within, dt)).limit_length(STEP_SPEED)
 	exo.move_and_slide()
 
