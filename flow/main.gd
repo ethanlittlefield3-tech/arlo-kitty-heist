@@ -328,6 +328,7 @@ func _cover_up() -> void:
 	add_child(_cover)
 
 func _uncover() -> void:
+	Pace.cover_off()           # shaders made from here on stop the game (F3 counts them)
 	var c := _cover.get_child(0) as ColorRect
 	var t := create_tween()
 	t.tween_property(c, "modulate:a", 0.0, 0.6)

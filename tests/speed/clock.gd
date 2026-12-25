@@ -6,6 +6,8 @@ extends Node
 ##   physics   Jolt's step and the calls that waited for it
 ##   process   every _process together
 ##   rest      drawing: getting the picture ready, and waiting for the card
+## It also asks four times a second how fast the processor runs: the same little sum, against
+## the best it ever did in this run. A laptop that throttles itself shows here.
 
 enum {FRAME, SCRIPTS, PHYSICS, PROCESS, CARD, TICKS, COLS}
 
@@ -27,6 +29,8 @@ var _p := 0.0
 var _n := 0
 var _shaders0 := 0
 var _vp: RID
+var _best := INF                         # the little sum at its fastest, in the whole run
+var _sums := PackedFloat32Array()
 
 class Last extends Node:
 	var clock: SpeedClock
@@ -62,6 +66,26 @@ func clear() -> void:
 	tris_most = 0
 	_shaders0 = Pace.made_late()
 	_from = 0
+	_sums.clear()
+	for i in 5:
+		_sum()
+	_sums.clear()
+
+func _sum() -> void:
+	var from := Time.get_ticks_usec()
+	var x := 0
+	for i in 2000:
+		x += i ^ x
+	var took := maxf(Time.get_ticks_usec() - from, 1.0)
+	_best = minf(_best, took)
+	_sums.append(took)
+
+## How fast the processor ran, in % of its best: usually, and at its slowest.
+func speed() -> int:
+	return roundi(100.0 * _best / spread(_sums)[0]) if not _sums.is_empty() else 100
+
+func speed_least() -> int:
+	return roundi(100.0 * _best / spread(_sums)[2]) if not _sums.is_empty() else 100
 
 func _physics_process(_dt: float) -> void:
 	var now := Time.get_ticks_usec()
@@ -101,6 +125,7 @@ func _drawn() -> void:
 
 ## Called now and then, not every picture: walking through the group costs time itself.
 func count() -> void:
+	_sum()
 	var loose := get_tree().get_nodes_in_group(&"loose")
 	var awake := 0
 	for b in loose:
