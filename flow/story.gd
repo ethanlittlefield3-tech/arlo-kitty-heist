@@ -104,20 +104,29 @@ func _fight(id: StringName) -> void:
 			await _wait(1.5)
 		var t := 0.0
 		while alive:
-			left = left.filter(func(n: Node3D) -> bool: return is_instance_valid(n) and not (n.get(&"dead") == true))
+			left = still_up(left)
 			if left.is_empty() or (left.size() == 1 and t > STALE):
 				break
 			t += 0.25
 			await _wait(0.25)
 		await _wait(REST if left.is_empty() else 1.0)
 	while alive and not left.is_empty():
-		left = left.filter(func(n: Node3D) -> bool: return is_instance_valid(n) and not (n.get(&"dead") == true))
+		left = still_up(left)
 		await _wait(0.25)
 	if alive:
 		Sfx.ui(&"task_done")
 		Hud.task("")
 		Sfx.music(&"calm")
 		await _wait(REST)
+
+## The ones that still stand. A beaten robot is freed at some point, and Godot hands a freed object
+## to nothing that names its type: so no typed loop and no typed lambda here.
+static func still_up(some: Array[Node3D]) -> Array[Node3D]:
+	var out: Array[Node3D] = []
+	for i in some.size():
+		if is_instance_valid(some[i]) and not (some[i].get(&"dead") == true):
+			out.append(some[i])
+	return out
 
 func _landlord() -> void:
 	Hud.say("The ground shakes.", 4.0)
