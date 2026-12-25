@@ -253,7 +253,7 @@ func plate(outline: PackedVector2Array, z0: float, z1: float, sides := true) -> 
 	if sides:
 		for k in pts.size():
 			var a := pts[k]; var c := pts[(k + 1) % pts.size()]
-			quad(Vector3(a.x, a.y, z1), Vector3(a.x, a.y, z0), Vector3(c.x, c.y, z0), Vector3(c.x, c.y, z1))
+			quad(Vector3(a.x, a.y, z1), Vector3(c.x, c.y, z1), Vector3(c.x, c.y, z0), Vector3(a.x, a.y, z0))
 	return self
 
 ## A straight bar between two points, square section.
