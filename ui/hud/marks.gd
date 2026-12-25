@@ -94,8 +94,9 @@ func _robot(cam: Camera3D, inv: Transform3D, m: Dictionary, w: float, words: Arr
 	if m.top < 0.0:
 		m.top = height_of(r)
 	var at := where(r)
-	var head := at + Vector3.UP * (m.top + 0.5)
-	var mid_at := at + Vector3.UP * m.top * 0.5
+	var top: float = m.top
+	var head := at + Vector3.UP * (top + 0.5)
+	var mid_at := at + Vector3.UP * top * 0.5
 	var l := inv * mid_at
 	var dist := l.length()
 	var bossy: bool = is_instance_valid(hud.bar.who) and hud.bar.who == r
@@ -106,8 +107,8 @@ func _robot(cam: Camera3D, inv: Transform3D, m: Dictionary, w: float, words: Arr
 		return
 	var off := p.distance_to(mid())
 	var tall := absf(cam.unproject_position(head).y - cam.unproject_position(at).y) if (inv * at).z < -0.2 else 200.0
-	var looked := off < maxf(NEAR_AIM, tall * 0.7) and dist < FAR
-	var want := 1.0 if looked or m.hurt < STAY or m.fresh > 0.0 else 0.0
+	var looked: bool = off < maxf(NEAR_AIM, tall * 0.7) and dist < FAR
+	var want: float = 1.0 if looked or m.hurt < STAY or m.fresh > 0.0 else 0.0
 	m.lit = Look.ease_to(m.lit, want, 9.0 if want > m.lit else 3.0, get_process_delta_time())
 	if m.lit > 0.03 and not bossy:
 		_tag(cam, inv, m, head, dist, m.lit * w, words)

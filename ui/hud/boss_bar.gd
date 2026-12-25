@@ -27,7 +27,7 @@ static func nice(text: String) -> String:
 	return text.capitalize() if text == text.to_upper() else text
 
 func tick(dt: float, _s: Dictionary) -> void:
-	var there := is_instance_valid(who) and not (who.get(&"dead") == true)
+	var there: bool = is_instance_valid(who) and not (who.get(&"dead") == true)
 	if not there and _in <= 0.0:
 		return
 	_in = clampf(_in + (dt / 0.7 if there else -dt / 0.5), 0.0, 1.0)

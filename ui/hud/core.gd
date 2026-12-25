@@ -32,7 +32,7 @@ func _init() -> void:
 		_g[id] = {ready = 1.0, left = 1, on = false, pop = 9.0, press = 9.0}
 
 func tick(dt: float, s: Dictionary) -> void:
-	var busy := hud.woke(0.0) < 1.0
+	var busy: bool = hud.woke(0.0) < 1.0
 	var now := clampf(float(s.get("hull", hull)), 0.0, 1.0)
 	if now < hull - 0.001:
 		_lose(hull, now)
