@@ -85,7 +85,7 @@ The city writes plans (`CityPlan`, data only), destruction makes them live (`Bre
 | --- | --- | --- | --- |
 | move, look | WASD, mouse | sticks | |
 | `jump` | Space | A | again in the air; off a wall |
-| `thrust` | Shift | LB | a burst the way you move |
+| `thrust` | Shift | LB | a dash the way you move, three quick ones |
 | `pile` | left mouse | RT | right hand: hit, hold for a ram. Something in the left hand or on the hook: throw it |
 | `grapple` (hold) | right mouse | LT | a wall pulls you to it, a loose thing comes to you and swings |
 | `guard` (hold) | F, side button | RB | left hand: the plate goes up; what flies at you is caught; what is loose or torn (a barrel, a car door, the arm of a reeling robot) comes into the hand. Let go: it gives everything back |
