@@ -244,6 +244,24 @@ def tray():
         o.append(hazard(3.4, 0.3, (sx * 4.2, 0, 0.17), (90, 0, 90 * sx), 9))
     for s in (-1, 1):
         o.append(pipe([(s * 0.5, 0.4, 0.1), (s * 1.6, 1.0, -0.12), (s * 2.6, 2.6, -0.1), (s * 2.4, 4.3, 0.1)], 0.08))
+    # The ceiling of the deck, where the fight is spent: joists, plumbing and four caged lamps.
+    for k in range(11):
+        y = -4.05 + k * 0.81
+        if min(abs(y - b) for b in (-4.5, -1.5, 1.5, 4.5)) > 0.3:
+            o.append(box((7.8, 0.13, 0.17), (0, y, 0.23), bevel=0.012, seg=1, paint=ACCENT if k % 3 else PLATE))
+    for sx in (-1, 1):
+        for sy in (-1, 1):
+            at = (sx * 2.65, sy * 2.85)
+            o.append(box((0.62, 1.5, 0.16), (at[0], at[1], 0.14), bevel=0.04, seg=1, paint=PLATE))
+            o.append(cyl(0.13, 1.16, (at[0], at[1], 0.02), (90, 0, 0), sides=14, bevel=0.03, seg=1, paint=GLOW, glow=0.7, group=WARM))
+            for k in (-0.42, -0.14, 0.14, 0.42):
+                o.append(pipe([(at[0] - 0.24, at[1] + k, 0.08), (at[0] - 0.2, at[1] + k, -0.14), (at[0] + 0.2, at[1] + k, -0.14), (at[0] + 0.24, at[1] + k, 0.08)],
+                              0.022, 5, HULL))
+        o.append(pipe([(sx * 0.75, -4.3, 0.02), (sx * 0.75, 2.2, 0.02), (sx * 1.0, 2.7, 0.02), (sx * 1.0, 4.3, 0.02)], 0.1, paint=STEEL))
+        for y in (-3.4, -0.4, 1.8):
+            o.append(box((0.32, 0.1, 0.3), (sx * 0.75, y, 0.08), bevel=0.02, seg=1, paint=HULL))
+    o.append(pipe([(-3.4, -0.5, 0.0), (3.4, -0.5, 0.0)], 0.13, paint=ACCENT))
+    o.append(cyl(0.3, 0.1, (0.0, -0.5, -0.12), sides=16, bevel=0.02, seg=1, paint=ACCENT))
     return part("tray", o)
 
 

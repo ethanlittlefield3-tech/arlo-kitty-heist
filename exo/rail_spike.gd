@@ -27,6 +27,18 @@ func plant(target: Node3D, at: Vector3, way: Vector3, which := -1) -> void:
 	_draw_it()
 	reset_physics_interpolation()
 
+## One hangs under the city for a moment while everything loads: the graphics card has built what
+## it needs for a spike before the first one is struck.
+static func warm(home: Node3D) -> void:
+	var m := MeshInstance3D.new()
+	m.mesh = ExoParts.mesh(&"rail_spike")
+	m.top_level = true
+	home.add_child(m)
+	m.global_position = home.global_position + Vector3.DOWN * 30.0
+	var tw := m.create_tween()
+	tw.tween_interval(1.0)
+	tw.tween_callback(m.queue_free)
+
 func dir() -> Vector3:
 	return -global_basis.orthonormalized().z
 
