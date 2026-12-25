@@ -118,7 +118,7 @@ func _cock(_dt: float) -> void:
 	exo.pile_charge.emit(0.0)
 	if ram and not exo.on_foot and exo.eye.pitch < -0.72 and height() > 3.0:
 		_go(State.SLAM)
-		exo.bursting = 0.0
+		exo.cut_thrust()
 		exo.grapple.let_go(&"slam")
 		exo.velocity.y = minf(exo.velocity.y, -30.0)
 		Fx.play(&"thrust_burst", exo.chest() + Vector3.UP, 1.4, Vector3.UP)
@@ -194,7 +194,7 @@ func _lunge(_dt: float) -> void:
 		return
 	var sp := maxf(30.0, exo.velocity.dot(to / d))
 	exo.velocity = to / d * sp
-	exo.bursting = 0.0
+	exo.cut_thrust()
 	exo._no_snap = 0.05
 
 func _strike() -> void:
@@ -231,9 +231,10 @@ func _land_blow() -> void:
 	h.radius = lerpf(0.5, 1.5, power) if ram else 0.0
 	h.speed = into
 	h.shape = a.get("shape", -1)
+	var gave := _give_back(h, a.collider)
 	deal(a.collider, h)
 	exo.pile_hit.emit(h)
-	var size := (0.9 + power * 2.0) if ram else 0.45
+	var size := ((0.9 + power * 2.0) if ram else 0.45) + gave
 	Fx.play(&"driver_hit", a.position, size, a.normal)
 	Fx.hit(a.position, a.normal, size, a.collider)
 	Game.hitstop(lerpf(0.05, 0.11, power) if ram else 0.028)
@@ -245,6 +246,19 @@ func _land_blow() -> void:
 	if ram and power >= 0.45 and not h.broke and is_instance_valid(a.collider):
 		_set_spike(a, f)
 	_go(State.BACK)
+
+## What the plate has kept goes into this blow: it comes back in the fist.
+func _give_back(h: Hit, thing: Object) -> float:
+	if Phys.receiver(thing) == null and not Phys.movable(thing):
+		return 0.0
+	var p := exo.plate.spend()
+	if p > 0.0:
+		h.amount += exo.tune.fist_back * p
+		h.push += 9000.0 * p
+		h.stun = maxf(h.stun, p)
+		h.radius = maxf(h.radius, 1.4 * p)
+		Fx.play(&"plate_release", h.at, 0.4 + p, h.dir)
+	return p
 
 ## The wall is gone: out on the far side, with everything in hand for what comes next.
 func _go_through(f: Vector3) -> void:
@@ -329,6 +343,7 @@ func _drive(s: RailSpike) -> void:
 	h.speed = exo.velocity.length()
 	h.shape = s.shape
 	var on := s.on
+	_give_back(h, on)
 	s.drive_home()
 	spikes.erase(s)
 	if is_instance_valid(on):

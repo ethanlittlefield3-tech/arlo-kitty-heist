@@ -9,7 +9,7 @@ var jump := false
 var thrust := false
 var grapple := false
 var pile := false
-var plate := false
+var plate := false            ## the left hand's button, `guard`
 
 func clear() -> void:
 	move = Vector2.ZERO
@@ -21,13 +21,23 @@ func clear() -> void:
 	plate = false
 
 func read() -> void:
-	move = Vector2(Input.get_axis(&"move_left", &"move_right"), Input.get_axis(&"move_back", &"move_forward")).limit_length()
+	move = PadFeel.move()
 	turn = Vector2.ZERO
 	jump = _down(&"jump")
 	thrust = _down(&"thrust")
 	grapple = _down(&"grapple")
 	pile = _down(&"pile")
-	plate = _down(&"plate")
+	plate = _down(&"guard")
+
+## The same presses as another one.
+func take(o: ExoInput) -> void:
+	move = o.move
+	turn = o.turn
+	jump = o.jump
+	thrust = o.thrust
+	grapple = o.grapple
+	pile = o.pile
+	plate = o.plate
 
 ## A press shorter than a tick still counts as one tick of holding.
 func _down(action: StringName) -> bool:

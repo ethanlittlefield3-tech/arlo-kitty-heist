@@ -75,3 +75,18 @@ func run() -> void:
 	check(t > 45, "and that takes a real pull")
 	await ticks(60)
 	check(exo.grapple.haul.is_active() and exo.grapple.haul.grip.body == s, "Then it hangs on the cable, ready to swing")
+
+	# And thrown back at it, it counts as the player's blow.
+	var hull := r.hull
+	want.grapple = false
+	await ticks(2)
+	s.global_position = r.core.global_transform * Vector3(-16, 1.0, 0)
+	s.reset_physics_interpolation()
+	s.set_meta(&"by", exo)
+	await ticks(60)
+	hull = r.hull
+	s.global_transform = r.core.global_transform.translated_local(Vector3(-13, 0.0, 0))
+	s.angular_velocity = Vector3.ZERO
+	s.linear_velocity = r.core.linear_velocity + r.core.global_basis * Vector3(38, 1, 0)
+	await ticks(50)
+	check(r.hull < hull - 60.0, "Thrown back at the deck, its own support hurts it (%.0f)" % (hull - r.hull))

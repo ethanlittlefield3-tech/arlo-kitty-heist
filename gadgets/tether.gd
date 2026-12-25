@@ -20,9 +20,20 @@ const REEL := 26.0             ## metres a second
 const REEL_SLOW := 9.0         ## by the wheel
 
 
+## One end on its way. It homes, so it always lands on what was aimed at.
+class Dart extends RefCounted:
+	var to: Grip
+	var from := Vector3.ZERO
+	var at := Vector3.ZERO
+	var t := 0.0
+	var far := 1.0
+
+
 class Link extends RefCounted:
-	var a: Grip
+	var a: Grip                ## null while that end is still in the air, or in the hand
 	var b: Grip
+	var dart_a: Dart
+	var dart_b: Dart
 	var cable: Cable
 	var clamp_a: Node3D
 	var clamp_b: Node3D
@@ -36,49 +47,54 @@ class Link extends RefCounted:
 
 var exo: Node3D
 var links: Array[Link] = []
-## The first end is set and the other one is still in the hand.
+## The other end of this one is still in the hand.
 var open: Link
 
-var _dart: Node3D              ## the end that is flying
-var _dart_to: Grip
-var _dart_from := Vector3.ZERO
-var _dart_t := 0.0
-var _dart_len := 1.0
-var _lost := 0.0
+var _flying: Array[Link] = []  ## both ends are on their way, or one still is
 
 
 func ready01() -> float:
-	return 0.0 if _dart else 1.0
+	return 1.0
+
+
+func ready_in() -> float:
+	return 0.0
 
 
 func left() -> int:
 	return MOST - links.size()
 
 
-## A press: the first end, or the second one.
+## A press: the first end, or the second one. It never has to wait for the end before it.
 func press() -> bool:
-	if _dart:
-		return false
-	var g := Grip.from_hit(GadgetKit.pick(exo, REACH))
-	if g == null or (open and GadgetKit.heart(g.body) == GadgetKit.heart(open.a.body) and not g.is_fixed()):
+	var g := Grip.from_hit(GadgetKit.aim(exo, REACH))
+	var first: Grip = (open.a if open.a else open.dart_a.to) if open else null
+	if g == null or (first and GadgetKit.heart(g.body) == GadgetKit.heart(first.body) and not g.is_fixed()):
 		_drop_open()
 		Fx.play(&"gadget_empty", _hand())
 		return false
-	_dart_to = g
-	_dart_from = _hand()
-	_dart_len = maxf(_dart_from.distance_to(g.pos()), 1.0)
-	_dart_t = 0.0
-	_dart = GadgetModels.clamp_end()
-	_dart.top_level = true
-	_dart.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
-	add_child(_dart)
-	_dart.global_position = _dart_from
+	var d := Dart.new()
+	d.to = g
+	d.from = _hand()
+	d.at = d.from
+	d.far = maxf(d.from.distance_to(g.pos()), 1.0)
+	var end := GadgetModels.clamp_end()
+	end.top_level = true
+	end.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+	add_child(end)
+	end.global_position = d.from
 	if open == null:
 		open = Link.new()
 		open.cable = Cable.new()
 		add_child(open.cable)
-	open.cable.coil = 0.3
-	Fx.play(&"tether_fire", _dart_from, 1.0, g.pos() - _dart_from)
+		open.dart_a = d
+		open.clamp_a = end
+	else:
+		open.dart_b = d
+		open.clamp_b = end
+		_flying.append(open)
+		open = null
+	Fx.play(&"tether_fire", d.from, 1.0, g.pos() - d.from)
 	return true
 
 
@@ -98,6 +114,9 @@ func reel(by: float) -> void:
 func cut_all() -> void:
 	for l in links.duplicate():
 		cut(l)
+	for l in _flying:
+		_free(l)
+	_flying.clear()
 	_drop_open()
 
 
@@ -151,67 +170,85 @@ func _process(delta: float) -> void:
 			_seat(l.clamp_b, l.b, l.a)
 			l.cable.flow = l.ring
 			l.cable.fray = l.wear
-	if _dart:
-		_fly(delta)
-	elif open and open.a:
-		if not open.a.alive():
-			_drop_open()
-			return
-		var p := open.a.seen()
-		var h := _hand_seen()
-		open.cable.show_between(p, h, minf(p.distance_to(h) * 0.05, 1.2))
-		_seat(open.clamp_a, open.a, null)
-		if p.distance_to(h) > REACH * 1.35:
-			_drop_open()
+	for l in _flying:
+		_draw_loose(l, delta)
+	if open:
+		_draw_loose(open, delta)
 
 
-## The end on its way. It homes, so it always lands on what was aimed at.
-func _fly(delta: float) -> void:
-	if not _dart_to.alive():
-		_drop_dart()
-		return
-	_dart_t += delta * DART / _dart_len
-	var goal := _dart_to.seen()
-	var p := _dart_from.lerp(goal, minf(_dart_t, 1.0))
-	_dart.global_position = p
-	if p.distance_to(goal) > 0.05:
-		_dart.look_at(goal, Vector3.UP if absf((goal - p).normalized().y) < 0.98 else Vector3.RIGHT)
-	open.cable.show_between(open.a.seen() if open.a else _hand_seen(), p, 0.1)
+## A cable with an end in the air or in the hand.
+func _draw_loose(l: Link, delta: float) -> void:
+	var p := _end(l.a, l.dart_a, l.clamp_a, delta)
+	var in_hand := l.b == null and l.dart_b == null
+	var q := _hand_seen() if in_hand else _end(l.b, l.dart_b, l.clamp_b, delta)
+	if l.a:
+		_seat(l.clamp_a, l.a, null if in_hand else l.b)
+	if l.b:
+		_seat(l.clamp_b, l.b, l.a)
+	l.cable.coil = move_toward(l.cable.coil, 0.0 if l.dart_a == null else 0.3, delta * 2.0)
+	l.cable.show_between(p, q, minf(p.distance_to(q) * 0.05, 1.2))
+
+
+func _end(g: Grip, d: Dart, clamp_: Node3D, delta: float) -> Vector3:
+	if g:
+		return g.seen()
+	if not d.to.alive():
+		return d.at
+	d.t += delta * DART / d.far
+	var goal := d.to.seen()
+	d.at = d.from.lerp(goal, minf(d.t, 1.0))
+	clamp_.global_position = d.at
+	if d.at.distance_to(goal) > 0.05:
+		clamp_.look_at(goal, Vector3.UP if absf((goal - d.at).normalized().y) < 0.98 else Vector3.RIGHT)
+	return d.at
 
 
 func _physics_process(delta: float) -> void:
-	if _dart and _dart_t >= 1.0:
-		_land()
+	if open:
+		if not _arrive(open):
+			_drop_open()
+		elif open.a and open.a.pos().distance_to(_hand()) > REACH * 1.35:
+			_drop_open()
+	for l: Link in _flying.duplicate():
+		if not _arrive(l):
+			_flying.erase(l)
+			_free(l)
+			changed.emit()
+		elif l.a and l.b:
+			_flying.erase(l)
+			_tie(l)
 	for l in links.duplicate():
 		_mind(l, delta)
 
 
-func _land() -> void:
-	var g := _dart_to
-	_dart.queue_free()
-	_dart = null
-	if not g.alive():
-		_drop_dart()
-		return
-	var at := g.pos()
-	var end := GadgetModels.clamp_end()
-	end.top_level = true
-	end.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
-	add_child(end)
-	Fx.play(&"tether_link", at, 1.0, g.normal())
-	Fx.hit(at, g.normal(), 0.5, g.body)
-	if open.a == null:
-		open.a = g
-		open.clamp_a = end
-		GadgetKit.keep(g.body, true)
-		_seat(end, g, null)
+## Sets the ends that have reached their place. False when what one was meant for is gone.
+func _arrive(l: Link) -> bool:
+	if l.a and not l.a.alive():
+		return false
+	for d: Dart in [l.dart_a, l.dart_b]:
+		if d == null:
+			continue
+		if not d.to.alive():
+			return false
+		if d.t < 1.0:
+			continue
+		var at := d.to.pos()
+		Fx.play(&"tether_link", at, 1.0, d.to.normal())
+		Fx.hit(at, d.to.normal(), 0.5, d.to.body)
+		GadgetKit.keep(d.to.body, true)
+		if d == l.dart_a:
+			l.a = d.to
+			l.dart_a = null
+		else:
+			l.b = d.to
+			l.dart_b = null
 		changed.emit()
-		return
-	open.b = g
-	open.clamp_b = end
-	GadgetKit.keep(g.body, true)
-	var l := open
-	open = null
+	return true
+
+
+## Both ends hold: the cable pulls.
+func _tie(l: Link) -> void:
+	l.cable.coil = 0.0
 	l.cable.link(l.a, l.b)
 	l.cable.pull_max = PULL
 	l.cable.shake = 0.1
@@ -235,15 +272,18 @@ func _mind(l: Link, delta: float) -> void:
 		l.a = _again(l.a)
 	if not l.b.alive():
 		l.b = _again(l.b)
-	if l.a == null or l.b == null or l.a.body == l.b.body:
+	# (One floor of a building is one body: a line between two of its pillars is a line.)
+	if l.a == null or l.b == null or (l.a.body == l.b.body and not l.a.is_fixed()):
 		cut(l)
 		return
 	l.cable.a = l.a
 	l.cable.b = l.b
-	var pulls := l.cable.taut
-	if pulls:
-		GadgetKit.mine(l.a.body, exo) if l.a.is_rigid() else null
-		GadgetKit.mine(l.b.body, exo) if l.b.is_rigid() else null
+	if l.cable.taut:
+		for g: Grip in [l.a, l.b]:
+			if not g.is_fixed():
+				GadgetKit.mine(g.body, exo)
+				if l.cable.reel_speed > 0.0:
+					GadgetKit.way(g.body, &"winch", 1.5)
 	if l.wear > 0.0:
 		l.cable.pull_max = PULL * (1.0 - l.wear * 0.8)
 		if l.wear >= 1.0:
@@ -348,17 +388,7 @@ func _seat(end: Node3D, g: Grip, other: Grip) -> void:
 		end.look_at(at - out, Vector3.RIGHT)
 
 
-func _drop_dart() -> void:
-	if _dart:
-		_dart.queue_free()
-		_dart = null
-	if open and open.a == null:
-		_free(open)
-		open = null
-
-
 func _drop_open() -> void:
-	_drop_dart()
 	if open:
 		_free(open)
 		open = null
