@@ -122,6 +122,30 @@ func _walk(dt: float) -> void:
 		_ticks += 1
 		if absf(bot.gas) > 1.0 and absf(bot.pace_now) < 0.5 or bot.react.busy:
 			_held += 1
+			if a.has("log") and _held % 90 == 60:
+				_what_holds_it()
+
+
+## What touches it while it wants to go and can not: part, place on the robot, and what that is.
+func _what_holds_it() -> void:
+	var inv := bot.core.global_transform.affine_inverse()
+	var said := PackedStringArray()
+	for f in bot.feet:
+		said.append("%s%s%.2f" % ["+" if f.touches else "-", "s" if f.on is StaticBody3D else "r", f.gap])
+	print("          %.2f held, gas %.1f turn %.1f, busy %s, feet %s" % [clock, bot.gas, bot.turn, bot.react.busy, " ".join(said)])
+	for p in bot.parts:
+		if p.loose:
+			continue
+		var st := PhysicsServer3D.body_get_direct_state(p.get_rid())
+		for i in st.get_contact_count():
+			var b := st.get_contact_collider_object(i) as Node3D
+			if b == null:
+				continue
+			var at := inv * st.get_contact_collider_position(i)
+			var n := bot.core.global_basis.inverse() * st.get_contact_local_normal(i)
+			var kg := (b as Debris).kg if b is Debris else (b as RigidBody3D).mass if b is RigidBody3D else 0.0
+			var house: Variant = b.get(&"house")
+			print("              %s at (%.1f %.1f %.1f) n (%.1f %.1f %.1f) by %s %s %.0f kg" % [p.id, at.x, at.y, at.z, n.x, n.y, n.z, b.name, (house as Object).get(&"name") if is_instance_valid(house) else "", kg])
 
 
 func _do(what: String) -> void:

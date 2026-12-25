@@ -11,6 +11,7 @@ signal acted(what: StringName)
 
 const G := 12.0
 const CLIMB := 0.6             ## A wheel rides up on things this high.
+const TOO_STRONG: Array[StringName] = [&"iron_ball", &"beams"]
 
 ## A place where a wheel or a stretch of track carries the body.
 class Foot extends RefCounted:
@@ -57,6 +58,8 @@ var grinds := 700.0
 var grinds_round := 1.1
 ## Where it grinds: from the street up to its belly, in the core's space.
 var belly := AABB(Vector3(-1.6, -1.3, -5.4), Vector3(3.2, 0.9, 9.6))
+## Parts that come down on the street by themselves (a ramp, legs): the street does not push them.
+var on_street: Array[StringName] = []
 ## How hard it is to turn over: the square of its girth (m²) about its cross, upright and long axis.
 var girth := Vector3(6.0, 7.0, 2.4)
 
@@ -97,6 +100,8 @@ var _slick := 0.0
 var _own_kg := 0.0
 var _phase := randi() % 4
 var _broke := 0
+var _hung := 0.0
+var _solid := true
 var _under := PhysicsShapeQueryParameters3D.new()
 
 
@@ -255,7 +260,18 @@ func _mind_being_stuck(dt: float) -> void:
 	var goes := absf(pace_now) > 0.5 or absf(core.angular_velocity.y) > 0.25
 	_stuck = _stuck + dt if wants and not goes else maxf(_stuck - dt * 2.0, 0.0)
 	if _stuck > 1.0 or react.pressed() > 1.5:
+		if _stuck > 1.0 and gas > 0.0:
+			_break_what_stops_it()
 		back_off(1.3)
+
+
+## What lies in front of it and does not give way is broken up, and next time it goes round.
+func _break_what_stops_it() -> void:
+	var front := core.global_position + ahead() * (-belly.position.z + 1.0)
+	DriveMap.of(self).shun(front)
+	for b in Phys.around(self, front, 3.0, Layers.LOOSE, 12):
+		if b is Debris and not (b as Debris).fading:
+			(b as Debris).take_hit(Hit.make(Hit.CRUSH, 220.0, b.global_position, ahead(), self, self))
 
 
 ## Its tyres lose their hold for so long: wet concrete, oil, a slab that tips under them.
@@ -309,6 +325,8 @@ func _move(dt: float) -> void:
 	var n := maxf(feet.size(), 1.0)
 	var dv := Vector3.ZERO
 	var dw := Vector3.ZERO
+	# How it holds itself on its springs just now: nose up, higher, right side up.
+	var st := (motion as VehicleMotion).stance(dt) if motion is VehicleMotion else Vector3.ZERO
 	stands_on = 0
 	for f in feet:
 		f.stuck -= dt
@@ -321,7 +339,8 @@ func _move(dt: float) -> void:
 		var r := f.at - com
 		var under := Phys.velocity_at(f.on, f.at) if f.on is RigidBody3D else Vector3.ZERO
 		var vf := v + w.cross(r) - under
-		var push := G - stiff * f.gap - rub * vf.dot(f.up)
+		var high := clampf(st.y - f.hub.z * st.x + f.hub.x * st.z, -0.28, droop - 0.03)
+		var push := G - stiff * (f.gap - high) - rub * vf.dot(f.up)
 		if f.gap < -0.3:
 			push += stiff * 3.0 * (-0.3 - f.gap)
 		push = clampf(push, 0.0, G * 5.0)
@@ -371,7 +390,9 @@ func _move(dt: float) -> void:
 		core.angular_velocity += b.y * clampf((round_ - has_) * 0.25, -8.0 * dt, 8.0 * dt) * (stands_on / n)
 	var spin := core.angular_velocity.dot(b.y)
 	belt = Vector2(pace_now - spin * base * 0.5, pace_now + spin * base * 0.5)
+	_mind_wheels(b)
 	_mind_tipping(b, dt)
+	_mind_hanging(dt, awake)
 	_grind()
 
 
@@ -394,17 +415,47 @@ func _look_under(f: Foot, xf: Transform3D, b: Basis, dt: float) -> void:
 	if not is_instance_valid(f.part) or f.part.loose:
 		return
 	var hub := xf * f.hub
-	_ask.from = hub + b.y * CLIMB
-	_ask.to = hub - b.y * (f.radius + droop)
-	var r := get_world_3d().direct_space_state.intersect_ray(_ask)
-	if r.is_empty() or r.normal.dot(b.y) < 0.3:
+	var space := get_world_3d().direct_space_state
+	var way := signf(pace_now) if absf(pace_now) > 0.4 else signf(gas)
+	var near := droop
+	# Under its middle, and under its rim on the side it rolls to: so it meets an edge where a round
+	# thing meets it, and is on its way up before its middle gets there.
+	for k: float in [0.0, 0.62] if way != 0.0 else [0.0]:
+		var short := f.radius * (1.0 - sqrt(1.0 - k * k))
+		var from := hub - b.z * (way * k * f.radius)
+		_ask.from = from + b.y * CLIMB
+		_ask.to = from - b.y * (f.radius - short + droop)
+		var r := space.intersect_ray(_ask)
+		if r.is_empty() or r.normal.dot(b.y) < 0.3:
+			continue
+		var gap := (from - (r.position as Vector3)).dot(b.y) - f.radius + short
+		if gap < near:
+			near = gap
+			f.touches = true
+			f.up = r.normal
+			f.on = r.collider
+	if not f.touches:
 		return
-	f.touches = true
-	f.at = r.position
-	f.up = r.normal
-	f.on = r.collider
+	f.at = hub - b.y * (f.radius + near)
 	f.floor_y = minf(f.at.y, f.floor_y + clampf(absf(pace_now) * 0.5, 0.8, 4.0) * dt) if stood else f.at.y
 	f.gap = (hub - Vector3(f.at.x, f.floor_y, f.at.z)).dot(b.y) - f.radius
+
+
+## While it drives, its wheels and tracks feel the street only with their rays: nothing they roll
+## against holds them back or tears them off, and loose things are pushed aside. When it lies on its
+## side it lies on them.
+func _mind_wheels(b: Basis) -> void:
+	var solid := react.feet.off() or is_hauled or b.y.y < 0.7
+	if solid == _solid:
+		return
+	_solid = solid
+	for f in feet:
+		if is_instance_valid(f.part) and not f.part.loose:
+			f.part.collision_mask = Layers.ROBOT_MASK & ~(Layers.PLAYER if solid else Layers.PLAYER | Layers.WORLD | Layers.LOOSE)
+	for id in on_street:
+		var p := part(id)
+		if p and not p.loose:
+			p.collision_mask = Layers.ROBOT_MASK & ~(Layers.PLAYER if solid else Layers.PLAYER | Layers.WORLD)
 
 
 ## Its weight on what it stands on, when that is loose.
@@ -429,10 +480,13 @@ func _grind() -> void:
 	var dust := false
 	for r in get_world_3d().direct_space_state.intersect_shape(_under, 24):
 		var d := r.collider as Debris
-		if d == null or d.fading or d.house == null or Wreck.is_kept(d):
+		if d == null:
+			_press(r.collider as RigidBody3D, xf)
+			continue
+		if d.fading or d.house == null or Wreck.is_kept(d):
 			continue
 		var at := d.global_position
-		if d.kg <= grinds and d.reach <= grinds_round:
+		if d.kg <= grinds and (d.reach <= grinds_round or _stuck > 0.4):
 			if not dust:
 				dust = true
 				Fx.play(&"dust_fall", at, clampf(d.reach, 0.3, 1.0), Vector3.UP)
@@ -440,6 +494,21 @@ func _grind() -> void:
 		elif Engine.get_physics_frames() - _broke > 15:
 			_broke = Engine.get_physics_frames()
 			d.take_hit(Hit.make(Hit.CRUSH, 130.0, at, Vector3.DOWN, self, self))
+
+
+## A barrel, a barrier: flat as a plate. What is too strong for that is squeezed out at its side.
+func _press(b: RigidBody3D, xf: Transform3D) -> void:
+	if b == null or b.freeze or b is RobotPart and not (b as RobotPart).loose:
+		return
+	if b is CityThing and b.mass <= grinds and (b as CityThing).kind not in TOO_STRONG:
+		var c := b as CityThing
+		if c.bang > 0.0 or not c.bits.is_empty():
+			c.take_hit(Hit.make(Hit.CRUSH, 200.0, c.global_position, Vector3.DOWN, self, self))
+		else:
+			PressedFlat.press(c, self)
+	elif b.mass < 5000.0:
+		var side := signf((xf.affine_inverse() * b.global_position).x)
+		GadgetKit.shove(b, xf.basis.x * (side if side != 0.0 else 1.0) * 1.2)
 
 
 ## Off its wheels: it lies until it has gathered itself (the feet of the reactions do that).
@@ -454,6 +523,33 @@ func _mind_tipping(b: Basis, dt: float) -> void:
 		acted.emit(&"tip")
 
 
+## It sits on its belly with its wheels in the air, or has none left: it throws itself off, a hop at
+## a time, the way it wants to go.
+func _mind_hanging(dt: float, awake: bool) -> void:
+	var left := 0
+	for f in feet:
+		if is_instance_valid(f.part) and not f.part.loose:
+			left += 1
+	if not awake or absf(gas) < 1.0 or stands_on * 2 > maxi(left, 2) or core.linear_velocity.length() > 1.5 or react.feet.off():
+		_hung = maxf(_hung - dt * 2.0, 0.0)
+		return
+	_hung += dt
+	if _hung < (1.0 if left > 1 else 1.8):
+		return
+	_hung = 0.0
+	_backs = 0.0
+	_stuck = 0.0
+	var to := _way[mini(_leg, _way.size() - 1)] if not _way.is_empty() else target_at()
+	var off := to - core.global_position
+	off.y = 0.0
+	# Half of it the way it faces: it slides off along its wheels more easily than across them.
+	off = (off.normalized() + ahead() * signf(ahead().dot(off) + 0.01)).normalized()
+	core.push(off * core.mass * 2.6 + Vector3.UP * core.mass * 3.4)
+	core.angular_velocity += core.global_basis.y.cross(Vector3.UP) * 1.5
+	Fx.play(&"robot_step", core.global_position + Vector3.DOWN * 0.8, 1.6, Vector3.UP)
+	acted.emit(&"hop")
+
+
 ## What its parts feel is passed on to the body. A part that is pressed against the street or a
 ## wall only stops the body there: a tight servo that pushes back would throw 20 tonnes in the air.
 func _feel(_dt: float) -> void:
@@ -464,7 +560,10 @@ func _feel(_dt: float) -> void:
 			continue
 		var j := p.knock * (p.mass / mass_total)
 		var r := p.global_transform * p.center_of_mass - com
-		if _is_pressed(p):
+		var on := _pressed_at(p)
+		if on.is_finite():
+			# Where it touches: a track that stands on its nose does not hold the tail up.
+			r = on - com
 			var n := j.normalized()
 			var goes := (core.linear_velocity + core.angular_velocity.cross(r)).dot(n)
 			# What one metre a second of that costs, turning included.
@@ -474,14 +573,19 @@ func _feel(_dt: float) -> void:
 		core.angular_velocity += inv * r.cross(j)
 
 
-## Something that will not move out of the way touches it.
-func _is_pressed(p: RobotPart) -> bool:
+## The middle of where something that will not move out of the way touches it. INF: nothing does.
+func _pressed_at(p: RobotPart) -> Vector3:
 	if not p.contact_monitor:
-		return false
-	for b in p.get_colliding_bodies():
+		return Vector3.INF
+	var st := PhysicsServer3D.body_get_direct_state(p.get_rid())
+	var sum := Vector3.ZERO
+	var n := 0
+	for i in st.get_contact_count():
+		var b := st.get_contact_collider_object(i)
 		if b is StaticBody3D or (b is RigidBody3D and ((b as RigidBody3D).freeze or (b as RigidBody3D).mass > mass_total * 0.5)):
-			return true
-	return false
+			sum += st.get_contact_collider_position(i)
+			n += 1
+	return sum / n if n > 0 else Vector3.INF
 
 
 ## Metres each foot sits above its place, eased: at once up, slowly down.
