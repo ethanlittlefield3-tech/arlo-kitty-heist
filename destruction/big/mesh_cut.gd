@@ -49,6 +49,7 @@ static func _bare(a: Array) -> void:
 ## Takes what lies inside all the `planes` (their fronts point out) out of `a`. `mine` says
 ## which triangles are asked at all: (kind, a, b, c, normal) -> bool. `a` keeps the rest; the answer is
 ## what was cut out. `most`: look at no more than so many triangles, from the start of the mesh.
+## Seats and what else is inside (`BigShape.inside`) is never cut: it stays in the car.
 static func take(a: Array, planes: Array[Plane], area: AABB, mine: Callable, most := 1 << 30) -> Array:
 	_bare(a)
 	var v: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
@@ -75,7 +76,7 @@ static func take(a: Array, planes: Array[Plane], area: AABB, mine: Callable, mos
 		if (p0.x < lo.x and p1.x < lo.x and p2.x < lo.x) or (p0.x > hi.x and p1.x > hi.x and p2.x > hi.x) \
 				or (p0.z < lo.z and p1.z < lo.z and p2.z < lo.z) or (p0.z > hi.z and p1.z > hi.z and p2.z > hi.z) \
 				or (p0.y < lo.y and p1.y < lo.y and p2.y < lo.y) or (p0.y > hi.y and p1.y > hi.y and p2.y > hi.y) \
-				or not mine.call(int(u[i0].x + 0.5), p0, p1, p2, n[i0]):
+				or u[i0].y < 0.0 or not mine.call(int(u[i0].x + 0.5), p0, p1, p2, n[i0]):
 			continue
 		# A corner of the polygon is [place, weight of 1, weight of 2].
 		var poly := [[p0, 0.0, 0.0], [p1, 1.0, 0.0], [p2, 0.0, 1.0]]

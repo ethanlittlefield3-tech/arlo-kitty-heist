@@ -16,6 +16,7 @@ func run() -> void:
 
 	Hit.deal(c, Hit.make(Hit.PILE, 20.0, c.global_position + Vector3(-0.9, 0.7, 0), Vector3.RIGHT, y.exo, null, 3000.0))
 	await ticks(20)
+	c.settle()
 	check(c._whole.mesh != before, "A blow leaves a dent")
 	check(c.global_position.x > 12.05, "A blow shoves the car")
 	check(c.state == BigCar.FINE, "One jab does not burn a car")

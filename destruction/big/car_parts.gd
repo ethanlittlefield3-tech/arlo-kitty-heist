@@ -42,6 +42,7 @@ static func whole_cut(kind: StringName, id: StringName) -> Dictionary:
 
 
 ## Cuts `id` out of `car` (arrays, changed). `open`: nobody has seen what is behind it yet.
+## (What one sees through the windows, `look.seen`, is there from the start.)
 ## `dents`: what was hidden has to be as crumpled as the skin around it.
 static func cut(car: Array, kind: StringName, id: StringName, open: bool, dents: Array[Array] = []) -> Dictionary:
 	var look := CarLook.of(kind)
@@ -58,13 +59,13 @@ static func cut(car: Array, kind: StringName, id: StringName, open: bool, dents:
 		var d := panel(look, id)
 		piece = cut_panel(car, d)
 		back = panel_back(kind, d)
-		if open and d.has("room"):
+		if open and d.has("room") and not &"hold" in look.seen:
 			room = hold(kind, look)
 	else:
 		var s := -1.0 if id == &"door_l" else 1.0
 		piece = cut_door(car, look, s)
 		back = door_back(kind, look, s)
-		if open:
+		if open and not &"cabin" in look.seen:
 			open_up(car, look, look.cabin.z0, look.cabin.z1)
 			room = cabin(kind, look)
 	# Both are kept for every car of the kind: a copy gets the dents.
@@ -193,11 +194,24 @@ static func cabin(kind: StringName, look: Dictionary) -> Array:
 	var key := "cabin_" + kind
 	if _made.has(key):
 		return _made[key]
-	var c: Dictionary = look.cabin
 	var s := BigShape.new()
+	s.inside = true
+	_furnish(s, look.cabin)
+	if look.has("cab"):
+		_furnish(s, look.cab)
+	_made[key] = s.arrays()
+	return _made[key]
+
+
+static func _furnish(s: BigShape, c: Dictionary) -> void:
 	var cargo: bool = c.has("cargo")
 	s.paint(BigShape.WOOD if cargo else BigShape.TRIM, Color(0.33, 0.25, 0.17) if cargo else LINING)
-	_room(s, c.z0, c.z1, c.half, c.floor, c.belt)
+	_room(s, c.z0, c.z1, c.half, c.floor, c.belt + (0.04 if c.has("sill") else 0.0))
+	if c.has("lintel"):
+		# A cab: a wall behind the seats, and lining over the side windows.
+		s.quad(Vector3(-c.half, c.belt, c.z1), Vector3(c.half, c.belt, c.z1), Vector3(c.half, c.roof, c.z1), Vector3(-c.half, c.roof, c.z1), Vector3.FORWARD)
+		for x: float in [-1.0, 1.0]:
+			s.quad(Vector3(x * c.half, c.lintel, c.roof_z.x), Vector3(x * c.half, c.lintel, c.z1), Vector3(x * c.half, c.roof, c.z1), Vector3(x * c.half, c.roof, c.roof_z.x), Vector3(-x, 0, 0))
 	# The roof from below.
 	s.paint(BigShape.TRIM, Color(0.20, 0.19, 0.175))
 	var rz: Vector2 = c.roof_z
@@ -234,8 +248,29 @@ static func cabin(kind: StringName, look: Dictionary) -> Array:
 			var a1 := TAU * (k + 1) / 12.0
 			s.bar(hub + turn * Vector3(cos(a0), sin(a0), 0) * 0.18, hub + turn * Vector3(cos(a1), sin(a1), 0) * 0.18, 0.028)
 		s.bar(hub + turn * Vector3(-0.17, 0, 0), hub + turn * Vector3(0.17, 0, 0), 0.03).bar(hub, hub + turn * Vector3(0, 0, -0.25), 0.05)
-	_made[key] = s.arrays()
-	return _made[key]
+
+
+## Glass one can look through needs something behind it: takes the skin away behind the windows
+## and puts the seats in. `look.windows`: [{out, planes, area}], `look.seen`: the rooms behind them.
+static func see_through(kind: StringName, look: Dictionary) -> void:
+	if look.seen.is_empty():
+		return
+	var a := MeshCut.arrays(look.body)
+	if &"cabin" in look.seen:
+		var c: Dictionary = look.cabin
+		open_up(a, look, c.z0, c.z1)
+		if c.has("sill"):
+			# The skin runs through under the windows like a lid.
+			var planes: Array[Plane] = [Plane(Vector3.RIGHT, c.half), Plane(Vector3.LEFT, c.half), Plane(Vector3.BACK, c.z1), Plane(Vector3.FORWARD, -c.z0)]
+			MeshCut.take(a, planes, AABB(Vector3(-c.half, c.belt - 0.35, c.z0), Vector3(c.half * 2.0, 0.5, c.z1 - c.z0)), func(k: int, _p: Vector3, _q: Vector3, _r: Vector3, n: Vector3) -> bool:
+				return k == BigShape.PAINT and n.y > 0.5)
+	for w: Dictionary in look.get("windows", []):
+		var out: Vector3 = w.out
+		MeshCut.take(a, w.planes, w.area, func(k: int, _p: Vector3, _q: Vector3, _r: Vector3, n: Vector3) -> bool:
+			return k == BigShape.PAINT and n.dot(out) > 0.7)
+	for id: StringName in look.seen:
+		MeshCut.add(a, cabin(kind, look) if id == &"cabin" else hold(kind, look))
+	look.body = MeshCut.mesh(a, BigShape.car())
 
 
 ## The inside of a big one: `look.hold` = {z0, z1, half, low, top}, a truck's boxes or a bus's seats.
@@ -247,8 +282,15 @@ static func hold(kind: StringName, look: Dictionary) -> Array:
 	var s := BigShape.new()
 	var bus: bool = c.has("seats")
 	s.paint(BigShape.TRIM if bus else BigShape.WOOD, Color(0.17, 0.18, 0.19) if bus else Color(0.33, 0.25, 0.17))
-	_room(s, c.z0, c.z1, c.half, c.low, c.top)
+	s.inside = true
+	_room(s, c.z0, c.z1, c.half, c.low, c.get("sill", c.top))
 	s.paint(BigShape.TRIM, Color(0.30, 0.30, 0.29))
+	if bus:
+		# Over the windows, and the driver's place.
+		for x: float in [-1.0, 1.0]:
+			s.quad(Vector3(x * c.half, c.lintel, c.z0), Vector3(x * c.half, c.lintel, c.z1), Vector3(x * c.half, c.top, c.z1), Vector3(x * c.half, c.top, c.z0), Vector3(-x, 0, 0))
+		_furnish(s, c.driver)
+		s.paint(BigShape.TRIM, Color(0.30, 0.30, 0.29))
 	s.quad(Vector3(-c.half, c.top, c.z0), Vector3(c.half, c.top, c.z0), Vector3(c.half, c.top, c.z1), Vector3(-c.half, c.top, c.z1), Vector3.DOWN)
 	if bus:
 		for z: float in c.seats:

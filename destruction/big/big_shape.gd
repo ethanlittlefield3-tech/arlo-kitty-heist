@@ -9,11 +9,12 @@ extends RefCounted
 ##   var mesh := s.mesh()
 ##
 ## In the mesh: COLOR.rgb = colour, COLOR.a = wear (1 on edges), UV2.x = what it is made of,
-## UV2.y = how much it glows.
+## UV2.y = how much it glows, below 0 for what is inside a car (seen through its windows).
 
 enum { PAINT, STEEL, RUBBER, GLASS, LIGHT, CONCRETE, WOOD, TRIM, CHROME }
 
 static var _material: ShaderMaterial
+static var _car: ShaderMaterial
 
 var _v := PackedVector3Array()
 var _n := PackedVector3Array()
@@ -24,6 +25,7 @@ var _kind := PAINT
 var _color := Color.WHITE
 var _glow := 0.0
 var at := Transform3D.IDENTITY      ## Everything added is moved by this.
+var inside := false                 ## What comes next is inside a car: darker, and never cut with its skin.
 
 
 static func material() -> ShaderMaterial:
@@ -31,6 +33,16 @@ static func material() -> ShaderMaterial:
 		_material = ShaderMaterial.new()
 		_material.shader = preload("res://destruction/big/big.gdshader")
 	return _material
+
+
+## For cars: the same, and then their windows, drawn a second time as glass one can look through.
+## (A second pass, so that a car stays one mesh that can be cut, dented and shared.)
+static func car() -> ShaderMaterial:
+	if _car == null:
+		_car = material().duplicate()
+		_car.next_pass = ShaderMaterial.new()
+		(_car.next_pass as ShaderMaterial).shader = preload("res://destruction/big/pane.gdshader")
+	return _car
 
 
 func paint(kind: int, color := Color.WHITE, glow := 0.0) -> BigShape:
@@ -55,7 +67,7 @@ func _vert(p: Vector3, n: Vector3, wear := 0.0) -> int:
 	_v.append(at * p)
 	_n.append((at.basis * n).normalized())
 	_c.append(Color(_color.r, _color.g, _color.b, wear))
-	_u.append(Vector2(_kind, _glow))
+	_u.append(Vector2(_kind, -1.0 - _glow if inside else _glow))
 	return _v.size() - 1
 
 
