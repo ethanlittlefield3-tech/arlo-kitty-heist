@@ -63,3 +63,33 @@ static func clamp_end() -> Node3D:
 			s.block(paint(ORANGE), Vector3(0.05, 0.15, 0.045), Transform3D(turn * Basis(Vector3.RIGHT, -0.62), turn * Vector3(0.0, 0.15, 0.085)), 0.01)
 			s.block(steel(), Vector3(0.036, 0.04, 0.12), Transform3D(turn * Basis(Vector3.RIGHT, 0.25), turn * Vector3(0.0, 0.205, 0.02)), 0.008, 0.7)
 		return s.done())
+
+
+## The gravity puck: a flat drum with three vanes on a ring that spins round a bright core.
+static func puck() -> Node3D:
+	var root := Node3D.new()
+	var body := _instance(&"puck", func() -> ArrayMesh:
+		var s := GadgetShaper.new()
+		s.turn(steel(), [Vector2(0.0, -0.06), Vector2(0.2, -0.06), Vector2(0.25, -0.02), Vector2(0.25, 0.02), Vector2(0.17, 0.05), Vector2(0.17, 0.02), Vector2(0.0, 0.02)], 28)
+		for i in 3:
+			var turn := Basis(Vector3.UP, TAU * i / 3.0)
+			s.block(steel(), Vector3(0.05, 0.035, 0.12), Transform3D(turn, turn * Vector3(0, -0.045, 0.27)), 0.008, 0.8)
+		return s.done())
+	root.add_child(body)
+	var spin := _instance(&"puck_spin", func() -> ArrayMesh:
+		var s := GadgetShaper.new()
+		s.turn(paint(WHITE), [Vector2(0.18, 0.03), Vector2(0.262, 0.03), Vector2(0.29, 0.05), Vector2(0.29, 0.085), Vector2(0.262, 0.105), Vector2(0.2, 0.105), Vector2(0.18, 0.09), Vector2(0.18, 0.03)], 28)
+		for i in 3:
+			var turn := Basis(Vector3.UP, TAU * i / 3.0 + 0.5)
+			s.block(paint(ORANGE), Vector3(0.11, 0.05, 0.06), Transform3D(turn * Basis(Vector3.UP, 0.5), turn * Vector3(0, 0.075, 0.29)), 0.012)
+		return s.done())
+	spin.name = "Spin"
+	root.add_child(spin)
+	var lamp_ := _instance(&"puck_lamp", func() -> ArrayMesh:
+		var s := GadgetShaper.new()
+		s.turn(lamp(PULL, 7.0), [Vector2(0.155, 0.0), Vector2(0.155, 0.045), Vector2(0.12, 0.085), Vector2(0.05, 0.1), Vector2(0.0, 0.1)], 20)
+		return s.done())
+	lamp_.name = "Lamp"
+	lamp_.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root.add_child(lamp_)
+	return root
