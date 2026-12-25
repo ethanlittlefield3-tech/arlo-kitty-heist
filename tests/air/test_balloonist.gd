@@ -264,3 +264,88 @@ func rule_it_is_cheap() -> void:
 		r._physics_process(1.0 / 60.0)
 		sum += Time.get_ticks_usec() - t
 	check(sum / 600.0 < 350.0, "its script takes less than 0.35 ms a tick (%.3f ms)" % (sum / 600000.0))
+
+
+func _look(at: Vector3) -> void:
+	var cam: Camera3D = _who.get(&"cam")
+	cam.look_at(at, Vector3.UP if absf((at - cam.global_position).normalized().y) < 0.98 else Vector3.BACK)
+
+
+func _wall(at: Vector3, box: Vector3) -> StaticBody3D:
+	var w := StaticBody3D.new()
+	w.collision_layer = Layers.WORLD
+	var c := CollisionShape3D.new()
+	var b := BoxShape3D.new()
+	b.size = box
+	c.shape = b
+	w.add_child(c)
+	w.position = at
+	get_child(0).add_child(w)
+	return w
+
+
+func rule_swung_on_the_grapple() -> void:
+	var r := _one(Vector3(0, 19, -16), false)
+	await ticks(60)
+	var h := Haul.new()
+	h.exo = _who
+	add_child(h)
+	_look(r.bag.global_position)
+	h.begin(Grip.on(r.bag, r.bag.global_transform * Vector3(0, -1.0, -4.0)))
+	await ticks(100)
+	check(is_instance_valid(r) and not r.dead and r.core.global_position.distance_to(h._pivot()) < h.length + 2.5, "the grapple yanks it down and swings it like anything else")
+	check(r.bomb_count() == 2, "the jerk throws two of its bombs off, two stay on (%d)" % r.bomb_count())
+	_wall(Vector3(0, 12, -48), Vector3(40, 24, 2))
+	_look(Vector3(0, 12, -48))
+	await ticks(20)
+	h.release()
+	await until(func() -> bool: return not is_instance_valid(r) or r.dead, 3.0)
+	check(not is_instance_valid(r) or r.dead, "thrown into a wall, those two go off and it is gone")
+	h.queue_free()
+
+
+func rule_a_cable_on_it() -> void:
+	var r := _one(Vector3(0, 20, 0), false)
+	await ticks(60)
+	var post := _wall(Vector3(14, 0.5, 0), Vector3.ONE)
+	var line := Cable.new()
+	add_child(line)
+	line.link(Grip.on(r.bag, r.bag.global_transform * Vector3(2.6, -1.0, 2.0)), Grip.on(post, post.global_position), 12.0)
+	line.reel_speed = 4.0
+	line.pull_max = 40000.0
+	var worst := 0.0
+	var t := 0.0
+	while t < 8.0 and not r.dead and r.core.global_position.y > 3.5:
+		await ticks(1)
+		t += 1.0 / 60.0
+		worst = maxf(worst, r.bag.linear_velocity.length())
+	check(t < 7.0 and worst < 15.0, "a winched cable on the bag pulls it down to the street, smoothly (%.1f s, at most %.0f m/s)" % [t, worst])
+	line.queue_free()
+
+
+func rule_the_puck_takes_its_bombs() -> void:
+	var r := _one(Vector3(0, 17, -10), false)
+	await ticks(60)
+	var p := GravityPuck.new()
+	p.exo = _who
+	add_child(p)
+	_look(r.core.global_position)
+	p.press()
+	await until(func() -> bool: return not is_instance_valid(r) or r.dead or r.bomb_count() <= 2, 5.0)
+	check(not is_instance_valid(r) or r.dead or r.bomb_count() <= 2, "a gravity puck on it tears bombs off the rack")
+	p.queue_free()
+
+
+func rule_the_resonator() -> void:
+	var r := _one(Vector3(0, 20, 0), false)
+	await ticks(60)
+	for i in 60 * 4:
+		r.bag.shake(r.bag.global_transform * Vector3(-2.9, 0.5, 0.0), 1.0, 1.0 / 60.0)
+		await ticks(1)
+	check(r.holes.size() >= 1 and r.holes.size() <= 3, "a Resonator on the bag works a seam open every two seconds (%d)" % r.holes.size())
+	var q := _one(Vector3(30, 20, 0), false)
+	await ticks(60)
+	for i in 60 * 4:
+		q.core.shake(q.core.global_position, 1.0, 1.0 / 60.0)
+		await ticks(1)
+	check(q.bomb_count() == 0, "on the cab it shakes every bomb off the rack")

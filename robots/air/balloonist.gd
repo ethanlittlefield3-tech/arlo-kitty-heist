@@ -45,6 +45,7 @@ const CEILING := 62.0
 const EVERY := 4.5                   ## Seconds between bombs,
 const BUILD := 5.0                   ## and to make a new one.
 const WINDUP := 0.95
+const CLAMP := 3000.0                ## N on a bomb that open its clamp.
 const TOSS := 6.0                    ## m/s it can throw a bomb sideways when it drops one.
 
 var bag: RobotPart
@@ -441,8 +442,13 @@ func _hang(dt: float) -> void:
 		f = f.limit_length(16000.0)
 		b.apply_force(f, lug - b.global_position)
 		core.apply_force(-f, at - core.global_position)
+		var most := CLAMP
+		if control < 1.0:
+			# Swung about on the exo's cable: what is still on the rack is held for dear life.
+			most = lerpf(14000.0, CLAMP, control)
+			b.apply_central_force(-v * b.mass * 18.0 * (1.0 - control))
 		_load[i] = _load[i].lerp(f - Vector3.UP * b.mass * G, 1.0 - exp(-dt / 0.09))
-		if _load[i].length() > 3000.0 and _slide[i] >= 1.0:
+		if _load[i].length() > most and _slide[i] >= 1.0:
 			Fx.play(&"balloon_cut", at, 1.0, -f.normalized())
 			b.let_go(b.linear_velocity, null)
 			_gone(i)
@@ -732,10 +738,17 @@ func _finish_off(at: Vector3, who: Node, with: Node) -> void:
 	die(Hit.make(Hit.BLAST, max_hull, at, Vector3.UP, who, with))
 
 
+## The hook takes hold: the first jerk throws two bombs off the rack. The other two stay on it,
+## for whoever it is thrown at.
 func hauled(on: bool) -> void:
 	super(on)
-	if on:
-		_end_attack()
+	if not on or dead:
+		return
+	_end_attack()
+	for i in 4:
+		if bomb_count() > 2 and bombs[i]:
+			Fx.play(&"balloon_cut", bombs[i].lug(), 1.0, Vector3.DOWN)
+			_open(i, bombs[i].linear_velocity * 0.4, _blame())
 
 
 # --- the end -------------------------------------------------------------------------------
