@@ -240,4 +240,4 @@ static func gym() -> void:
 	m.ball(Vector3.ZERO, 0.15); m.done(&"kettle", &"metal", 32.0, 1e6, INF, {bounce = 0.1})
 	# a punch bag on its chain
 	m = _n(); m.mat(&"steel", K.GREY).bar(Vector3.ZERO, _v(0, -1.9, 0), 0.03); m.mat(&"carpet", K.RED).tube(_v(0, -1.9, 0), _v(0, -3.1, 0), 0.24, 0.24, 14).far(_v(0, -2.5, 0), _v(0.44, 1.2, 0.44)); m.mat(&"metal", K.INK).tube(_v(0, -2.0, 0), _v(0, -2.12, 0), 0.245, 0.245, 14, false)
-	m.can(_v(0, -2.5, 0), 0.24, 1.2); m.done(&"bag", &"wood", 75.0, 40.0, INF, {hold = InsideKind.CEILING, bounce = 0.3})
+	m.can(_v(0, -2.5, 0), 0.24, 1.2); m.done(&"bag", &"wood", 75.0, 90.0, INF, {hold = InsideKind.CEILING, bounce = 0.3, cling = 45.0})

@@ -45,6 +45,7 @@ func _write() -> void:
 	key(&"right", 0.05, brace.bind(0.7))
 	key(&"right", POP - 0.05, brace.bind(0.08))
 	key(&"right", OUT, null)
+	beat(0.01, throw_in.bind(on(c, _back)))
 	beat(IN, _reach_in)
 	beat(0.25, _snap)
 	beat(POP, func() -> void:
@@ -98,7 +99,7 @@ func _out() -> void:
 	if piece != null:
 		piece.set_meta(&"rip_blast", 150.0)
 		var on_it := piece.global_transform.affine_inverse() * Seen.hand(piece.global_transform * piece.center_of_mass, -_to)
-		(exo.moves as RipMoves).take(piece, on_it, &"heart")
+		hands().take(piece, on_it, &"heart")
 
 
 ## The heart as a loose thing: its own part, or a glowing cell when it has none.

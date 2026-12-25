@@ -25,8 +25,9 @@ const CAR := 42.0                          ## and what is as heavy as a car
 const CLAWS := 18.0                        ## points its claws rake with
 const BEAK := 8.0                          ## and its beak pecks with, when it can't fly any more
 const HEAD := 2.4                          ## metres over the street where the player's head is
-const OPEN_MOST := 0.6                     ## what one heavy blow in an opening takes of its hull, at most
-const CRASH_MOST := 0.4                    ## and what being thrown at a wall takes, with one wing at most
+const OPEN_MOST := 0.5                     ## what one heavy blow in an opening takes of its hull, at most
+const TOWS := 3.0                          ## seconds somebody may hang on its cable
+const CRASH_MOST := 0.35                   ## and what being thrown at a wall takes, with one wing at most
 const TEAR := 9000.0                       ## newtons on the claws that tear the cargo out of them
 const STUBBORN := 2.5                      ## seconds it will not let go of what is held back
 const WARN := 0.9                          ## seconds the ring shows before it lets go
@@ -105,6 +106,7 @@ var _tries: Dictionary[int, int] = {}
 var _rakes := 0
 var _raids := 0                   # things it took since it last sat down
 var _stole := 0                   # and in its whole life
+var _searched := 0                # times it looked for a place to sit and found none
 var _startled := 0.0              # seconds the player has been coming at it on its perch
 var _look := Vector3.FORWARD      # what the head turns to, a direction
 var _look_next := 0.0
@@ -117,6 +119,11 @@ var _blast_most := 0.0
 var _lost_tick := -10             # when its cargo blew up in its claws
 var _wing_side := 0.0             # which wing is left when one is gone: 1 right, -1 left
 var _spared := 0                  # until this physics frame that one stays on
+var _times := 0                   # how often it was in step again after something threw it out
+var _in_step := false
+var _cracked: Dictionary[StringName, int] = {}    # wings with a crack, and in which of those times they got it
+var _lost_in := -1                # in which of them it lost one
+var _tow := 0.0
 var _belt: GadgetBelt             # the player's gadgets
 var _in_puck := false
 var _thrown := 0.0                # seconds it only tumbles after a hook, a hand or the puck let go
@@ -132,6 +139,7 @@ func _init() -> void:
 	super()
 	hud_name = "MAGPIE"
 	max_hull = 240.0
+	chain_most = 0.5
 	size = 0.9
 	lift = 3.4
 	agility = 15.0
@@ -164,7 +172,7 @@ func _build() -> void:
 	add_part(&"body", WEIGHT - 28.0, null, Transform3D.IDENTITY, [_m[&"Body"]], [
 		[body, Transform3D(Basis(Vector3.RIGHT, PI * 0.5), Vector3.ZERO)],
 		[head, Transform3D(Basis.IDENTITY, Vector3(0.0, 0.26, -1.32))]])
-	core.armor = 0.6
+	core.armor = 0.45
 	core.max_hp = 400.0
 	core.hp = 400.0
 	core.gravity_scale = 1.0
@@ -181,7 +189,7 @@ func _build() -> void:
 			[arm, Transform3D(Basis.IDENTITY, Vector3(side * 0.80, 0.0, 0.38))],
 			[hand, Transform3D(Basis.IDENTITY, Vector3(side * 2.24, 0.0, 0.24))]])
 		w.weak = true
-		w.weak_scale = 0.6
+		w.weak_scale = 0.45
 		w.max_hp = 60.0
 		w.hp = 60.0
 		w.tear_force = 9000.0
@@ -241,6 +249,7 @@ func _gets_nowhere(d: float) -> bool:
 func _brain(dt: float) -> void:
 	since += dt
 	_sated -= dt
+	_towed(dt)
 	if cargo != null and (not is_instance_valid(cargo) or not cargo.is_inside_tree()):
 		_blown_up()
 	if is_hauled:
@@ -261,6 +270,31 @@ func _brain(dt: float) -> void:
 		Mind.RAKE: _rake()
 		Mind.AWAY: _away()
 		Mind.SNATCH: _snatch()
+
+
+## In step the hook does not swing it, it only holds: the bird flies on with him on the cable, off its
+## perch too, and after a while it rolls over and is rid of him.
+func _towed(dt: float) -> void:
+	var hook := _his_hook() if not is_open() else null
+	_tow = _tow + dt if hook else 0.0
+	if hook == null:
+		return
+	if mind == Mind.PERCH or mind == Mind.TO_PERCH:
+		go(Mind.AWAY)
+	if _tow < TOWS:
+		return
+	_tow = 0.0
+	hook.call(&"let_go", &"lost")
+	call_out(1.2)
+	core.angular_velocity += core.global_basis.z * (9.0 if randf() < 0.5 else -9.0)
+
+
+## The player's grapple while it holds on to this.
+func _his_hook() -> Node:
+	var g: Variant = target.get(&"grapple") if is_instance_valid(target) else null
+	if not g is ExoGrapple or (g as ExoGrapple).state != ExoGrapple.State.HELD or (g as ExoGrapple).grip == null:
+		return null
+	return g if g.grip.get(&"robot") == self else null
 
 
 ## Something shiny catches its eye, whatever it is doing: a bomb that lies about, or the player's
@@ -330,13 +364,22 @@ func _seek() -> void:
 ## rounds of that it sits down for a while and looks at what it has done: the moment to get at it.
 func _choose() -> void:
 	if _in_hand() == null:
-		if _raids >= 2 and _rakes >= 4 and _find_perch():
-			go(Mind.TO_PERCH)
-			return
 		if _rakes < _raids * 2 and _near():
 			_rakes += 1
 			go(Mind.REAR_UP)
 			return
+		if _raids >= 2:
+			_searched += 1
+			if _find_perch():
+				_searched = 0
+				go(Mind.TO_PERCH)
+				return
+			if _searched < 5:
+				since = 0.0      # it circles and looks on for a place to sit
+				return
+			_searched = 0
+			_raids = 0
+			_rakes = 0
 	if _set_out():
 		return
 	if _rakes < 2 and _near():
@@ -763,12 +806,11 @@ func _find_loot() -> Array[RigidBody3D]:
 	var goal := target.global_position if is_instance_valid(target) else here
 	var in_hand := _in_hand()
 	var wants_big := _stole % 3 == 2
-	var best: Array[RigidBody3D] = []
-	var score: Array[float] = []
+	var score := {}
 	for group: StringName in [&"loose", &"catchable", &"gadget"]:
 		for n in get_tree().get_nodes_in_group(group):
 			var b := n as RigidBody3D
-			if b == null or best.has(b) or (b != in_hand and not _fits(b)):
+			if b == null or score.has(b) or (b != in_hand and not _fits(b)):
 				continue
 			var d := b.global_position.distance_to(here)
 			if d > 60.0:
@@ -783,19 +825,19 @@ func _find_loot() -> Array[RigidBody3D]:
 				s += 60.0
 			if b == in_hand:
 				s += 200.0
-			var i := 0
-			while i < score.size() and score[i] > s:
-				i += 1
-			if i < 5:
-				score.insert(i, s)
-				best.insert(i, b)
-				if best.size() > 5:
-					best.pop_back()
-					score.pop_back()
-	# Only what has free air over it.
-	return best.filter(func(b: RigidBody3D) -> bool:
+			score[b] = s
+	var all := score.keys()
+	all.sort_custom(func(a: RigidBody3D, b: RigidBody3D) -> bool: return score[a] > score[b])
+	# Only what has free air over it: much of what falls off a house lies too close to its foot.
+	var best: Array[RigidBody3D] = []
+	for i in mini(all.size(), 16):
+		var b: RigidBody3D = all[i]
 		var top := _middle(b) + Vector3.UP * _size_of(b) * 0.6
-		return clear(top + Vector3.UP * 7.0, top + Vector3.UP * 0.3) and fits(top + Vector3.UP * 3.6, 2.6))
+		if clear(top + Vector3.UP * 7.0, top + Vector3.UP * 0.3) and fits(top + Vector3.UP * 3.6, 2.6):
+			best.append(b)
+			if best.size() == 5:
+				break
+	return best
 
 
 ## Loose, of the right weight, lying still, and nothing the player stands on.
@@ -1021,6 +1063,9 @@ func _lose(points: float, kind: StringName, at: Vector3, dir: Vector3, by: Node 
 
 
 func _move(dt: float) -> void:
+	if _stood > 1.0 and not _in_step:
+		_times += 1
+	_in_step = _stood > 1.0
 	_feel_drag(dt)
 	while not _free.is_empty() and Engine.get_physics_frames() > int(_free[0][1]):
 		var f: Array = _free.pop_front()
@@ -1385,6 +1430,8 @@ func _part_hurt(p: RobotPart, hit: Hit) -> float:
 		lost = super(p, hit)
 		p.weak = false
 	else:
+		if p.hp <= hit.amount and _holds(p):
+			p.hp = hit.amount + 1.0
 		lost = super(p, hit)
 	if dead or hit.in_opening:
 		return lost
@@ -1427,6 +1474,8 @@ func _blasted(hit: Hit) -> float:
 	core.push(hit.dir * hit.push * 0.7, hit.at)
 	_drop(Vector3.ZERO)
 	stun(hit.stun)
+	if _in_puck or _thrown > 1.3:
+		open_up(1.8, &"dazed")        # greedy, and the puck was flipped under its beak
 	var lost := _lose(more, Hit.BLAST, hit.at, hit.dir, hit.by)
 	if not dead:
 		if points > 40.0:
@@ -1461,12 +1510,16 @@ func _hooked(_part: RobotPart, _by: Node, _kind: StringName) -> void:
 	call_out(1.2)
 
 
-## A Resonator on the body shakes the claws open and the bird to bits.
+## A Resonator shakes its claws open, wears it down and cracks a wing. One fork is one opening: as
+## long as it is shaken it is not in step.
 func _shaken(p: RobotPart, at: Vector3, power: float, dt: float) -> void:
+	_stood = 0.0
+	if p.hp <= power * 45.0 * dt and _holds(p):
+		p.hp = power * 45.0 * dt + 1.0
 	super(p, at, power, dt)
 	if p != core or dead:
 		return
-	hull -= power * 26.0 * dt
+	hull = maxf(hull - power * 10.0 * dt, minf(hull, hull_floor))
 	if power > 0.6:
 		_drop(Vector3.ZERO)
 	if hull <= 0.0:
@@ -1476,8 +1529,21 @@ func _shaken(p: RobotPart, at: Vector3, power: float, dt: float) -> void:
 ## A wing comes off when somebody pulls at it, or when the bird is thrown against something; never
 ## because it brushed a parked car by itself.
 func _part_torn(p: RobotPart) -> void:
-	if Engine.get_physics_frames() >= _spared and (flung or is_hooked(p) or is_hooked(core)):
+	if Engine.get_physics_frames() >= _spared and (flung or is_hooked(p) or is_hooked(core)) and not _holds(p):
 		super(p)
+
+
+## A wing takes two: the first hard blow or pull cracks it. Only when the bird has caught itself again
+## does the next one take it off, and never both of them in one go.
+func _holds(p: RobotPart) -> bool:
+	if p == core or _lost_in < _times and _cracked.get(p.id, _times) < _times:
+		return false
+	if not _cracked.has(p.id):
+		_cracked[p.id] = _times
+		p.set_scorch(1.0)
+		Fx.play(&"robot_stagger", p.global_position, 0.7)
+		call_out(0.8)
+	return true
 
 
 func _on_broken(p: RobotPart) -> void:
@@ -1488,6 +1554,7 @@ func _on_broken(p: RobotPart) -> void:
 	if p.id != &"wing_l" and p.id != &"wing_r" or dead:
 		return
 	wings -= 1
+	_lost_in = _times
 	_wing_side = -1.0 if p.id == &"wing_r" else 1.0
 	_drop(Vector3.ZERO)
 	call_out(1.5)

@@ -7,7 +7,7 @@ const ROBOTS := {
 	&"bulwark": ["BULWARK", "Front is armor. Trip it or crush it."],
 	&"kites": ["KITES", "They fly tied together. Hook one, drag all."],
 	&"hive_truck": ["HIVE TRUCK", "It lets crawlers out. Block its door."],
-	&"balloonist": ["BALLOONIST", "Shake a bomb loose, or pull it down."],
+	&"balloonist": ["BALLOONIST", "Punch its bag, or shake a bomb loose."],
 	&"paver": ["PAVER", "It walls you in. Use its walls."],
 	&"hornet": ["HORNET", "Guard its shots, then give them back."],
 	&"magpie": ["MAGPIE", "It steals rubble. Tie its load down."],
@@ -22,29 +22,15 @@ const FIGHTS := {
 		"waves": [
 			[[&"paver", "ground"]],
 			[[&"hornet", "air"]],
-			[[&"hive_truck", "ground"], [&"kites", "air"]],
+			[[&"bulwark", "ground"], [&"kites", "air"]],
 		],
 	},
 	&"fight2": {
 		"title": "They brought more",
 		"waves": [
-			[[&"balloonist", "air"], [&"paver", "ground"]],
-			[[&"magpie", "air"], [&"hornet", "air"]],
-			[[&"hive_truck", "ground"], [&"kites", "air"], [&"hornet", "air"]],
+			[[&"hive_truck", "ground"], [&"balloonist", "air"]],
+			[[&"magpie", "air"], [&"paver", "ground"]],
+			[[&"bulwark", "ground"], [&"hornet", "air"], [&"kites", "air"]],
 		],
 	},
-}
-
-## The whole plan, for when all eight are built. FIGHTS becomes this, robot by robot.
-const PLAN := {
-	&"fight1": [
-		[[&"bulwark", "ground"]],
-		[[&"kites", "air"]],
-		[[&"hive_truck", "ground"], [&"balloonist", "air"]],
-	],
-	&"fight2": [
-		[[&"paver", "ground"], [&"hornet", "air"]],
-		[[&"magpie", "air"], [&"bulwark", "ground"]],
-		[[&"hornet", "air"], [&"hive_truck", "ground"], [&"kites", "air"]],
-	],
 }

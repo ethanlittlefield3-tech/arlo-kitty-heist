@@ -14,8 +14,8 @@ So every flyer is a real physical thing: rigid bodies with true masses, moved on
 ## Hornet: a big quadcopter with a turret
 **Look.** 6.4 m across, 700 kg. Wasp body: armoured nose with a dark sensor slit, thick chest, striped battery abdomen, four short legs tucked under. Four arms in an X to ducted rotors (ring 1.15 m radius); the motor caps glow. Under the chest a turret: yaw ring, cradle, two long barrels, drum. On the back a battery hatch, shut; it opens and glows when the gun has to cool.
 **Flight.** Four rotors, each pushing at its own place. Tilts to move. One rotor gone: it spins and limps. Two gone: it falls.
-**Fight.** Circles 20 to 28 m out and 9 to 16 m up, uses buildings as cover. Aim: red laser and rising whine 0.9 s. Burst: 12 slugs. Then it cools for 2.5 s with the hatch open. Every third attack two slow homing rockets instead (catchable). Cannot fire upwards: get above it. Dodges a thrown thing it can see, but not while it fires or cools.
-**Ways to win.** Rubble or a spike into a rotor; hook an arm and pull it into a wall; tether an arm to something heavy; send its slugs and rockets back; ride it and spike the hatch; puck; drop something on it; make it shoot its friends.
+**Fight.** Circles 20 to 28 m out and 9 to 16 m up, uses buildings as cover. Aim: red laser and rising whine 0.9 s. Burst: 6 slugs. Then it cools for 2.5 s with the hatch open. Every third attack two slow homing rockets instead (catchable). Cannot fire upwards: get above it. Dodges a thrown thing it can see, but not while it fires or cools.
+**Ways to win.** Rubble or a spike into a rotor; hook it while it stands open and swing it into a wall (in step it carries you off instead); tether an arm to something heavy; send its slugs and rockets back; ride it and spike the hatch; puck; drop something on it; make it shoot its friends.
 
 ## Kites: seven on one cable
 **Look.** Manta-like, 2.4 m span, 1.9 m long, 80 kg, thick middle with a glowing core seen from above and below, two flaps, a cable reel in the tail and a ring in the nose. The leader is 1.35 times as big (120 kg) with a crest. Chain of seven, 6 m of cable between each.
@@ -26,11 +26,11 @@ So every flyer is a real physical thing: rigid bodies with true masses, moved on
 ## Balloonist: bombs under a gas bag
 **Look.** Bag 9.5 m long, 6 m thick, dark cloth gores between steel hoops, straps, patches; three glowing valves (top, two at the back). Under it a hunched one-eyed cab with two long arms and a rack of four bombs, each on a glowing clamp. Two small fans.
 **Flight.** Floats: gas carries the weight, a burner trims it slowly. Cut the bombs and it shoots up; hang on it and it sinks.
-**Fight.** Drifts to 16 to 24 m over the player at 6 m/s, shows a red ring where the bomb will land, lets go. If the player is level or higher it lobs one. Builds a new bomb every 5 s.
-**Ways to win.** Set off a bomb on its rack; punch holes (each one is a jet that pushes the bag about and lets it down); cut all bombs loose so it rises into the force field and bursts; catch a bomb and throw it back; pull it down; tether it to the train; or leave it up and use its bombs on the others.
+**Fight.** Comes over the player (10 m/s from afar, 6 near), hangs 16 to 20 m up, shows a red ring where the bomb will land, lets go. If the player is level or higher it lobs one. Builds a new bomb every 5 s. No single accident ends it: down in the street it patches its bag and goes up again, until less than half of its hull is left.
+**Ways to win.** Set off a bomb on its rack; punch holes (each one is a jet that pushes the bag about and lets it down); pull all bombs off so it rises into the force field and falls down; catch a bomb and throw it back; pull it down; tether it to the train; or leave it up and use its bombs on the others.
 
 ## Magpie: steals rubble and drops it on you
 **Look.** Bird, 7 m wings, 4.2 m long with the long tail, 250 kg. Black with off-white wing panels and belly like a real magpie, pickaxe beak, one eye, two big three-toed claws. Glowing shoulder joints; a glowing cell in the chest that shows when the claws are full.
-**Flight.** Flaps, glides, banks. Lifts up to 500 kg, slower the heavier it is.
-**Fight.** Perches and looks about; picks loose rubble (likes shiny things best: bombs, pucks, resonators); swoops, grabs, climbs over the player, red ring, drops it where the player will be. With nothing to steal it rakes the player with its claws.
-**Ways to win.** Tether its cargo to something heavy (it is greedy and will not let go: it is torn out of the sky); let it steal a bomb; break a shoulder and it comes down and hops; hook it and swing it; catch what it drops and throw it back; reel up to it and spike it.
+**Flight.** Flaps, glides, banks. Lifts up to 1,500 kg, slower the heavier it is.
+**Fight.** Perches and looks about; picks loose rubble (likes shiny things best: bombs, pucks, resonators); swoops, grabs, climbs over the player, red ring, drops it where the player will be. After each drop, and with nothing to steal, it dives at the player twice with its claws; then it rests on a perch.
+**Ways to win.** Tether its cargo to something heavy (it is greedy and will not let go: it is torn out of the sky); let it steal a bomb; crack a wing, then take it off: it comes down and hops; hook it while it is out of step and swing it; catch what it drops and throw it back; reel up to it and spike it.

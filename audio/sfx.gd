@@ -22,8 +22,12 @@ const SOUND_SPEED := 340.0
 const ARM := 8.0                  ## Metres: the suit's own sounds nearer than this are heard inside it.
 const RING := 0.55                ## From this much daze on the ears ring.
 const FRONT := 0.22               ## Seconds a sound may not be cut off for the next one of its kind.
+## Signals that the music plays itself, on its beat (music.gd: STINGS).
+const FIGURES := {&"task_done": &"task", &"wave_start": &"wave", &"boss_start": &"boss"}
 
 ## How deep inside a building the ear is, 0..1. Felt out by itself; a scene may ask for more by setting it.
+## Its own dice: a sound must not change what the game rolls next.
+static var _luck := RandomNumberGenerator.new()
 var inside := 0.0
 ## How fierce the fight is, 0..1. Worked out by itself from robots, blows and the hull; set it to ask for more.
 var heat := 0.0
@@ -160,6 +164,7 @@ func _ready() -> void:
 	music_box.name = "Music"
 	add_child(music_box)
 	add_child(SfxSuit.new())
+	add_child(SfxPassing.new())
 	Settings.changed.connect(func(n: StringName, _v: Variant) -> void:
 		if String(n).begins_with("volume_"):
 			_read_volumes())
@@ -198,12 +203,12 @@ func cue(id: StringName, at: Variant = null, power := 1.0, surface: Variant = &"
 	var stuff := ""
 	var played := 0.0
 	for l in c.layers:
-		if power < l.from or power >= l.to or (l.chance < 1.0 and randf() > l.chance):
+		if power < l.from or power >= l.to or (l.chance < 1.0 and _luck.randf() > l.chance):
 			continue
 		var g := l.db + clampf(l.grow * log(power) / log(2.0), -18.0, 9.0) + _by_distance(l, d)
 		if g < -60.0:
 			continue
-		var p := pow(power, -l.deep) * (1.0 + randf_range(-l.vary, l.vary))
+		var p := pow(power, -l.deep) * (1.0 + _luck.randf_range(-l.vary, l.vary))
 		var file := l.s
 		if file.contains("%s"):
 			if stuff == "":
@@ -295,8 +300,8 @@ func ui(id: StringName) -> void:
 			_unknown(id)
 		return
 	if music_box and not AudioServer.is_bus_mute(AudioServer.get_bus_index(&"Music")):
-		if id in [&"task_new", &"task_done", &"wave_start", &"boss_start"]:
-			music_box.call(&"sting", id)
+		if FIGURES.has(id):
+			music_box.call(&"sting", FIGURES[id])
 		elif id in [&"win", &"lose"]:
 			music(id)
 			return
@@ -306,7 +311,7 @@ func ui(id: StringName) -> void:
 ## &"title", &"calm", &"fight", &"boss", &"win", &"lose", &"off".
 func music(mood: StringName) -> void:
 	if music_box:
-		music_box.call(&"set_mood", mood)
+		music_box.call(&"mood", mood)
 
 
 ## Dull ears after something far too loud: 0..1, coming back over some seconds.
@@ -439,9 +444,9 @@ func _take(file: String) -> AudioStream:
 		return null
 	if takes.size() == 1:
 		return takes[0]
-	var i := randi() % takes.size()
+	var i := _luck.randi() % takes.size()
 	if i == int(_last_take.get(file, -1)):
-		i = (i + 1 + randi() % (takes.size() - 1)) % takes.size()
+		i = (i + 1 + _luck.randi() % (takes.size() - 1)) % takes.size()
 	_last_take[file] = i
 	return takes[i]
 
@@ -573,7 +578,7 @@ func _play_thuds(dt: float) -> void:
 					stuff = _stuff(t.s, t.at)
 				file = file % stuff
 			var g: float = l.db + float(t.g) + _by_distance(l, (t.at as Vector3).distance_to(_at))
-			_shot(l, file, t.at, minf(g, 6.0), randf_range(0.88, 1.13) * clampf(pow(kg / usual, -0.10), 0.72, 1.3))
+			_shot(l, file, t.at, minf(g, 6.0), _luck.randf_range(0.88, 1.13) * clampf(pow(kg / usual, -0.10), 0.72, 1.3))
 	_thuds.clear()
 
 
@@ -667,7 +672,7 @@ func _run_loop(lp: Loop, dt: float) -> void:
 				n3.unit_size = l.reach
 				n3.attenuation_filter_cutoff_hz = 4200.0
 				n3.position = lp.at
-			n0.call(&"play", randf() * s.get_length())
+			n0.call(&"play", _luck.randf() * s.get_length())
 		v.loud = loud
 		var pitch := lerpf(l.p0, l.p1, part) * lp.pitch
 		if not ear:
@@ -798,8 +803,6 @@ func _feel_heat(dt: float) -> void:
 	var want := clampf(minf(foes, 0.6) + _stir * 0.06 + (0.22 * (1.0 - hull) if foes > 0.0 else 0.0), 0.0, 1.0)
 	want = maxf(want, heat)
 	fierce = lerpf(fierce, want, 1.0 - exp(-dt / (1.6 if want > fierce else 7.0)))
-	if music_box and &"heat" in music_box:
-		music_box.set(&"heat", fierce)
 
 
 ## In slow motion every sound of the world sinks; a hitstop is too short to hear. The music keeps its beat.

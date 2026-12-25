@@ -9,8 +9,8 @@ from maker import sound
 import dsp
 from breaking import ROCK, boom, close, gone, norm, rain, stone, two
 from exo import CATCH, LOWS, TIN, motor, rattle
-from real import BLAST, CLANG, CREAK, DEEP, IRON, JUNK, POUR, SHEET, SHOT, STONE, _raw, big, cutout, dense, felt, pick, rec, scatter
-from robots import around, arc, groan, metal, restless, still, weight
+from real import BLAST, CLANG, DEEP, IRON, POUR, SHEET, SHOT, STONE, _raw, big, cutout, dense, felt, pick, rec
+from robots import CHORD, arc, around, blend, groan, organ, restless, still
 
 
 def held(name, t, rate=1.0, lo=0.0):
@@ -166,20 +166,34 @@ def suit_shut(i):
 
 @sound("scenes/breath", lufs=-25, peak=-6, push=2)
 def breath(i):
-    """Two breaths in a helmet: in through the nose, out against the glass."""
-    t = 2.6
+    """One breath in a helmet: in through the nose, out against the glass."""
+    t = 1.5
     y = zeros(t)
-    for at, inn, out in ((0.0, 0.62, 0.66), (1.32, 0.52, 0.72)):
-        n = bp(pink(inn), 350, 6500, 1)
-        a = formant(n, ((950, 3, 0), (1900, 4, 1), (3300, 4, 1), (5200, 4, -4))) * env(inn, (0, 0), (inn * 0.35, 0.8), (inn * 0.8, 1), (inn, 0)) ** 1.3
-        y = add(y, a / np.max(np.abs(a)), at, db(-3))
-        n = bp(pink(out), 160, 4200, 1)
-        b = formant(n, ((520, 3, 2), (1250, 4, 0), (2450, 4, -4))) * env(out, (0, 0), (0.05, 1), (out * 0.4, 0.55), (out, 0)) ** 1.2
-        y = add(y, b / np.max(np.abs(b)), at + inn + 0.05, db(0))
+    inn, out = 0.60, 0.78
+    n = bp(pink(inn), 350, 6500, 1)
+    a = formant(n, ((950, 3, 0), (1900, 4, 1), (3300, 4, 1), (5200, 4, -4))) * env(inn, (0, 0), (inn * 0.35, 0.8), (inn * 0.8, 1), (inn, 0)) ** 1.3
+    y = add(y, a / np.max(np.abs(a)), 0.0, db(-3))
+    n = bp(pink(out), 160, 4200, 1)
+    b = formant(n, ((520, 3, 2), (1250, 4, 0), (2450, 4, -4))) * env(out, (0, 0), (0.05, 1), (out * 0.4, 0.55), (out, 0)) ** 1.2
+    y = fit(add(y, b / np.max(np.abs(b)), inn + 0.05), t)
     d = secs(0.0009)                                            # the helmet: a small hard room round the head
     for g, k in ((0.42, 1), (0.25, 2.3), (0.16, 3.9)):
         y = y + g * np.concatenate([np.zeros(int(d * k)), y])[: len(y)]
     return hp(y, 120)
+
+
+@sound("scenes/eyes", lufs=-22, push=4)
+def eyes(i):
+    """A cold lamp catches: two false starts, a third, and then it holds."""
+    t = 1.15
+    y = zeros(t)
+    for at, long, g in ((0.0, 0.055, 0.6), (0.17, 0.085, 0.8), (0.33, 0.04, 0.6), (0.47, 0.68, 1.0)):
+        m = saw(np.full(secs(long), 100.0)) * 0.5 + square(np.full(secs(long), 200.0), width=0.2) * 0.4
+        buzz = norm(hp(drive(m, 10), 700) + 0.35 * bp(white(long), 2500, 9000) * np.abs(m))
+        line = env(long, (0, 0.2), (0.012, 1), (min(0.09, long * 0.6), 0.45), (long, 0.0 if long > 0.2 else 0.3))
+        glass = norm(struck(0.25, "glass", 3400, "glass", 12000, 8, 0.2))
+        y = add(add(add(y, buzz * line, at + 0.006, 0.5 * g), glass, at, 0.35 * g), norm(gone(rec("switch_02", 1.7), 0.05)), at, 0.7 * g)
+    return fit(y, t)
 
 
 @sound("scenes/boot", lufs=-21, push=4)
@@ -245,40 +259,71 @@ def visor(i):
 
 @sound("scenes/swell", lufs=-14, push=5)
 def swell(i):
-    """Something as big as a house pushes from below: a growl you feel, the paving that bends, the first cracks."""
-    t = 3.2
-    up = env(t, (0, 0.05), (0.6, 0.45), (1.05, 1), (1.4, 0.8), (t, 0))
-    low = bp(brown(t), 34, 120, 1) * (0.55 + 0.45 * np.abs(wobble(t, 7)))
-    stone_ = norm(rain(t, POUR + ["bfh1_rock_breaking_02"], 5 + 14 * up, (0.20, 0.42), stereo=False, piece=1.4))
-    y = mix((norm(low) * up, 2), (stone_ * up, -5), (groan(t, glide(t, (0, 9), (1.1, 31), (t, 12)), struck(1.6, "plate", 74, "iron", 1900, 24, 1.4), 0.3) * up, 0))
-    for k, at in enumerate((0.12, 0.38, 0.55, 0.74, 0.86, 0.96, 1.04, 1.10)):
+    """Something as big as a house pushes from below: a growl you feel, then the paving cracks, and then it is there (1.1 s)."""
+    t = 2.2
+    up = env(t, (0, 0.04), (0.5, 0.32), (1.05, 1), (1.3, 0.6), (t, 0))
+    low = bp(brown(t), 38, 140, 1) * (0.5 + 0.5 * np.abs(wobble(t, 7)))
+    stone_ = norm(rain(t, POUR + ["bfh1_rock_breaking_02"], 3 + 14 * up, (0.22, 0.45), piece=1.2))
+    y = mix((norm(low) * up, 2), (stone_ * up, -4), (groan(t, glide(t, (0, 9), (1.05, 42), (t, 12)), struck(1.6, "plate", 74, "iron", 1900, 24, 1.4), 0.3) * up, 1))
+    for k, at in enumerate((0.44, 0.63, 0.76, 0.87, 0.95, 1.02, 1.08)):
         c = mix((big(pick(ROCK, k), ((0.55, 0), (0.33, 1))), 0), (slap(0.2, 700, 9000, 0.06), -4), (knock(0.3, 170, 70, 0.03, 0.15), -3))
-        y = add(y, norm(gone(c, 0.4)), at, db(-8 + k))
-    return drive(felt(close(y, t, 0.5), -5, -3), 5)
+        y = add(y, norm(gone(c, 0.35)), at, db(-9 + 1.2 * k))
+    return drive(felt(close(y, t, 0.4), -5, -3), 5)
+
+
+def heave(k):
+    """One push of the house: brick grinds on stone, fast at first and then slower, and something in it is bent."""
+    t = 0.98
+    v = env(t, (0, 0), (0.05, 1), (0.28, 0.72), (0.65, 0.3), (t, 0))
+    y = two(mix((stone(k, 1.4, 1.8 + 0.4 * (k == 0), 1, 0, 1), 2), (gone(dense(big(pick(BREAKSBIG, k), ((0.34, 2), (0.62, 0))), 11), 0.6, 0.05), 2),
+                (gone(hp(rec(pick(SHOT, k), 0.8), 500), 0.3), -2), (knock(0.8, 140, 48, 0.07, 0.45), -6), (slap(0.3, 600, 10000, 0.08), -3)))
+    grind = np.stack([norm(rain(t, POUR, 34 * v, (0.26, 0.6), piece=0.7)) for _ in range(2)], 1) * v[:, None]
+    grit = rain(t, STONE, 70 * v, (0.35, 1.2), stereo=True) * v[:, None]
+    low = np.stack([bp(brown(t), 45, 190, 1) for _ in range(2)], 1) * (v * (0.5 + 0.5 * np.abs(wobble(t, 9))))[:, None]
+    bent = groan(t, glide(t, (0, 74), (0.4, 38), (t, 12)), struck(1.6, "plate", (84, 66, 75)[k], "iron", 2300, 26, 1.5), 0.3) * v ** 0.5
+    y = add(y, grind, 0.02, db(-1))
+    y = add(y, norm(grit), 0.02, db(-8))
+    y = add(y, norm(low), 0.0, db(-6))
+    return add(y, pan(bent, (0.4, 0.62, 0.45)[k]), 0.03, db(-4))
 
 
 @sound("scenes/rise", lufs=-11.5, push=7)
 def rise(i):
-    """The roof comes through the street and does not stop coming: the burst, tons that slide off it, pipes that tear."""
+    """A brick house comes up through the paving in three heaves (0, 0.85, 1.72 s), and for a second it rains grit."""
     t = 4.2
-    going = env(t, (0, 0.2), (0.35, 0.8), (1.0, 1), (2.4, 0.75), (3.0, 0.3), (t, 0))
-    y = two(mix((boom(2, 2.6, 2.0, 0.9), -9), (stone(1, 2.2, 2.6, 1, 2, 1), 2), (gone(dense(big(ROCK[0], ((0.30, 2), (0.55, 1), (0.9, 0))), 11), 1.0, 0.06), 4),
-                (gone(dense(big("bfh1_breaking_03", ((0.36, 2), (0.7, 0))), 11), 0.9, 0.05), 4), (gone(dense(rec("cannon_05", 0.5), 9), 0.9, 0.04), 2),
-                (gone(hp(rec(SHOT[0], 0.8), 500), 0.35), 1), (knock(1.6, 140, 46, 0.09, 0.7), -6), (slap(0.35, 600, 11000, 0.10), 0)))
-    y = fit(y, t)
-    slabs = rain(t, POUR + BREAKSBIG, 6 * going, (0.24, 0.55), stereo=True, piece=1.3) * going[:, None]
-    grit = rain(t, STONE, 30 * going, (0.3, 1.1), stereo=True) * going[:, None]
-    y = add(add(y, slabs, 0.0, db(-6)), grit, 0.05, db(-10))
-    low = np.stack([bp(brown(t), 45, 170, 1) for _ in range(2)], 1) * (going * (0.45 + 0.55 * np.abs(wobble(t, 6))))[:, None]
-    y = add(y, low / np.max(np.abs(low)), 0.0, db(-7))
-    for at, f, d in ((0.45, 84, -4), (1.30, 66, -3), (2.20, 75, -5)):                       # its frame is bent as it comes through
-        g = groan(1.3, glide(1.3, (0, 18), (0.5, 62), (1.3, 14)), struck(1.6, "plate", f, "iron", 2300, 26, 1.5), 0.3) * env(1.3, (0, 0), (0.25, 1), (1.3, 0))
-        y = add(y, pan(g, uni(0.3, 0.7)), at, db(d))
-    for k, at in enumerate((0.62, 1.02, 1.62, 2.05, 2.48)):                                 # what was a street falls back on it
-        c = mix((dense(rec(pick(DEEP + BLAST, k * 3 + 1), 0.45), 8), 0), (big(pick(ROCK, k), ((0.5, 0), (0.9, -2))), -1), (slap(0.15, 600, 8000, 0.05), -4))
-        y = add(y, pan(norm(gone(c, 0.55, 0.02)), uni(0.2, 0.8)), at, db(-4))
-    y = close(in_room(y, "far", -20), t, 0.4)
-    return drive(felt(y, -5, -5), 5)
+    y = two(fit(mix((boom(2, 2.6, 2.0, 0.9), -9), (knock(1.6, 140, 46, 0.09, 0.7), -7), (slap(0.35, 600, 11000, 0.10), -2)), t))
+    for k, at in enumerate((0.0, 0.85, 1.72)):
+        h = heave(k)
+        y = add(y, h / np.max(np.abs(h)), at, db((1, -1, 0)[k]))
+    going = env(t, (0, 0), (0.3, 0.5), (1.8, 0.8), (2.6, 1), (3.6, 0.35), (t, 0))
+    y = add(y, rain(t, STONE, 34 * going, (0.35, 1.3), stereo=True) * going[:, None], 0.0, db(-11))
+    y = add(y, rain(t, BREAKSBIG, 3 * going, (0.28, 0.5), stereo=True, piece=1.0) * going[:, None], 0.0, db(-9))
+    return drive(felt(close(in_room(y, "far", -20), t, 0.4), -5, -5), 5)
+
+
+def wound(name, line):
+    """A recorded machine whose speed follows a line: 1 is as recorded. It really runs down."""
+    x = loop_of(_raw(name), 0.12)
+    at = np.cumsum(line) % (len(x) - 1)
+    k = at.astype(int)
+    return norm(x[k] + (x[k + 1] - x[k]) * (at - k))
+
+
+@sound("scenes/dies", lufs=-12, push=7)
+def dies(i):
+    """The heart of the house gives out: the motor chokes, coughs, catches once more, and all its pipes run out of air."""
+    t = 3.8
+    speed = glide(t, (0, 1.0), (0.5, 0.92), (0.62, 0.42), (0.9, 0.84), (1.35, 0.62), (1.5, 0.30), (1.85, 0.52), (2.4, 0.26), (3.0, 0.15), (t, 0.11))
+    lives = env(t, (0, 1), (0.55, 1), (0.61, 0.06), (0.80, 0.10), (0.86, 1), (1.40, 0.9), (1.46, 0.05), (1.68, 0.08), (1.76, 0.9), (2.3, 0.75), (2.36, 0.06), (2.55, 0.6), (3.2, 0.4), (t, 0))
+    motor_ = mix((wound("machine_08", speed * 2.6), 0), (wound("machine_06", speed * 0.9), -4), (wound("machine_11", speed * 1.1), -8))
+    pipes = organ(t, CHORD, glide(t, (0, 1.22), (0.7, 1.0), (1.6, 0.8), (2.6, 0.5), (t, 0.36)), (300, 1500), 0.022, -24, 0.0)
+    y = blend((norm(drive(motor_, 6)) * lives, 1),
+              (pipes * env(t, (0, 0), (0.06, 1), (0.58, 1), (0.66, 0.45), (0.95, 0.9), (1.9, 0.75), (3.2, 0.3), (t, 0)), -3),
+              (groan(2.6, glide(2.6, (0, 20), (0.5, 78), (1.5, 34), (2.6, 9)), struck(2.0, "plate", 58, "iron", 2100, 28, 1.8), 0.3) * env(2.6, (0, 0), (0.4, 1), (2.6, 0)), -4, 0.7))
+    for k, at in enumerate((0.63, 1.48, 2.38)):                                             # it coughs
+        c = blend((gone(dense(rec(pick(BLAST, k + 1), 0.55), 9), 0.35, 0.02), 0), (gone(dense(rec(pick(LOWS, k), 0.5), 8), 0.4, 0.02), -1), (hiss(0.5, 1500, 0.4) * decay(0.5, 0.35, 0.01), -7, 0.02))
+        y = add(y, norm(c) * np.max(np.abs(y)), at, db((-1, -2, -4)[k]))
+    return drive(felt(close(in_room(y, "square", -17), t, 0.4), -4, -4), 5)
 
 
 # ---------------------------------------------------------------- the ending

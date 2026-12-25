@@ -42,6 +42,7 @@ func _setup() -> void:
 	body_most = 0.05
 	body_tilt = 0.05
 	gives *= 0.85
+	reels = 0.15                 # out of step its own code lets it sag already (vehicle.gd: `_slump`)
 	rolls = true
 	_parts_of_it()
 

@@ -83,16 +83,35 @@ def free(name, rate=1.0):
     return dsp.pitched(x, rate) if abs(rate - 1) > 1e-6 else x
 
 
+def leans(fn, seen):
+    """The source of everything of the studio's that a recipe calls, and the lists it reads."""
+    codes, names = [fn.__code__], set()
+    while codes:
+        c = codes.pop()
+        names |= set(c.co_names)
+        codes += [k for k in c.co_consts if inspect.iscode(k)]
+    for n in sorted(names):
+        g = fn.__globals__.get(n)
+        if n in seen or g is None:
+            continue
+        if inspect.isfunction(g) and g.__module__ not in ("dsp", "real") and getattr(g, "__code__", None):
+            if os.path.dirname(os.path.abspath(g.__code__.co_filename)) == HERE:
+                seen[n] = inspect.getsource(g)
+                leans(g, seen)
+        elif isinstance(g, (int, float, str, tuple, list, dict)):
+            seen[n] = repr(g)
+    return seen
+
+
 def stamp(name):
-    """Changes when the recipe, its module or the tools change."""
+    """Changes when the recipe, what it calls or the tools change."""
     s = SOUNDS[name]
-    mod = sys.modules[s["fn"].__module__]
     h = hashlib.sha1()
     h.update(inspect.getsource(s["fn"]).encode())
+    h.update(repr(sorted(leans(s["fn"], {}).items())).encode())
     h.update((FORMAT + repr([s[k] for k in ("n", "lufs", "peak", "loop", "plain", "cut", "fade", "push")])).encode())
     for f in ("dsp.py", "real.py"):
         h.update(open(os.path.join(HERE, f), "rb").read())
-    h.update(getattr(mod, "SHARED", "").encode())
     return h.hexdigest()[:12]
 
 

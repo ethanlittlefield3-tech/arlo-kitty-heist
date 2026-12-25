@@ -25,6 +25,7 @@ func run() -> void:
 	await _into_a_wall()
 	await _real_rubble()
 	await _wing()
+	await _one_fork()
 	await _pulled_down()
 	await _weight()
 	await _dies_with_cargo()
@@ -262,8 +263,8 @@ func _bait() -> void:
 			check(came, "The player's gravity puck tempts it into the puck's own pull")
 			await until(func() -> bool: return m.global_position.distance_to(belt.puck.at) < 6.0, 2.0)
 			belt.puck.press()
-			await ticks(3)
-			check(hull - m.hull > 10.0 and m.stun_left > 0.3, "Flipped at that moment, the puck blows it out of the sky (%.0f points)" % (hull - m.hull))
+			await ticks(60)
+			check(hull - m.hull > 10.0 and m.is_open(), "Flipped at that moment, the puck hurts it (%.0f points), and a second later it still stands open" % (hull - m.hull))
 		else:
 			var took := await until(func() -> bool: return m.mind == Magpie.Mind.GLOAT and belt.puck.state != GravityPuck.Is.PULL, 4.0)
 			check(came and took, "Left alone, the bird steals the puck")
@@ -273,7 +274,11 @@ func _into_a_wall() -> void:
 	await _start(Vector3(0, 12, -12))
 	var belt := _belt()
 	await ticks(30)
-	belt.haul.begin(Grip.on(m.core, m.core.global_position))
+	var on := Grip.on(m.core, m.core.global_position)
+	check(not on.is_haulable(), "In step it can not be swung: the hook only holds")
+	m.open_up(2.0, &"trip")
+	check(on.is_haulable(), "Thrown out of step it can be")
+	belt.haul.begin(on)
 	await ticks(100)
 	var far := m.global_position.distance_to(exo.global_position + Vector3.UP * 2.35)
 	var bird := m
@@ -282,7 +287,7 @@ func _into_a_wall() -> void:
 	GadgetKit.shove(m.core, (Vector3(0, 9, -33) - m.global_position).normalized() * 42.0)
 	await ticks(90)
 	var lost: float = hull - bird.hull if is_instance_valid(bird) else hull
-	check(far < belt.haul.length + 2.5, "The grapple yanks it down and swings it (%.1f m from the exo)" % far)
+	check(far < belt.haul.length + 2.5, "Then the grapple yanks it down and swings it (%.1f m from the exo)" % far)
 	check(not is_instance_valid(bird) or bird.dead or lost > 40.0 or bird.wings < 2,
 		"Thrown into a wall it is hurt badly (%.0f points, %d wings left)" % [lost, bird.wings if is_instance_valid(bird) else 0])
 
@@ -318,7 +323,13 @@ func _wing() -> void:
 	var w := m.part(&"wing_l")
 	Hit.deal(w, Hit.make(Hit.PILE, 100.0, w.global_position, Vector3.DOWN, exo))
 	await ticks(2)
-	check(w.loose and not m.has(&"wing_l") and not m.dead, "A hit of 100 on a shoulder takes the wing off")
+	Hit.deal(w, Hit.make(Hit.PILE, 100.0, w.global_position, Vector3.DOWN, exo))
+	await ticks(2)
+	check(not w.loose and not m.dead and m.hull > m.max_hull * 0.45, "A hit of 100 on a shoulder cracks the wing, and one right after it does no more (%.0f left)" % m.hull)
+	await until(func() -> bool: return m._stood > 1.1, 8.0)
+	Hit.deal(w, Hit.make(Hit.PILE, 100.0, w.global_position, Vector3.DOWN, exo))
+	await ticks(2)
+	check(w.loose and not m.has(&"wing_l") and not m.dead, "When it has caught itself, the next one takes the wing off")
 	var down := await until(func() -> bool: return m.mind == Magpie.Mind.HOP, 12.0)
 	check(down and not m.dead and m.hull <= m.max_hull / 3.0 + 0.1, "It comes down on the wing it has left, alive with a third of its hull (%.0f)" % m.hull)
 	await until(func() -> bool: return _flat(m.global_position, exo.global_position) < 3.4, 25.0)
@@ -327,9 +338,24 @@ func _wing() -> void:
 	check(pecks.call().size() > 0, "On the ground it hops after the player and pecks for 8")
 	var other := m.part(&"wing_r")
 	var bird := m
-	Hit.deal(other, Hit.make(Hit.PILE, 100.0, other.global_position, Vector3.DOWN, exo))
-	await ticks(3)
+	for i in 2:
+		if is_instance_valid(bird) and not bird.dead:
+			await until(func() -> bool: return m._stood > 1.1, 8.0)
+			Hit.deal(other, Hit.make(Hit.PILE, 100.0, other.global_position, Vector3.DOWN, exo))
+			await ticks(3)
 	check(not is_instance_valid(bird) or bird.dead, "With both wings gone it is dead")
+
+
+## Five seconds of a resonator on its body, and on a wing: one press of a button.
+func _one_fork() -> void:
+	for id: StringName in [&"body", &"wing_l"]:
+		await _start(Vector3(0, 20, -10))
+		await ticks(90)
+		for i in 300:
+			if is_instance_valid(m) and not m.dead:
+				m.shake(m.part(id).global_position, 1.0, DT)
+			await ticks(1)
+		check(is_instance_valid(m) and not m.dead and m.hull01() > 0.6 and m.wings == 2, "One fork on its %s is not the end of it, and takes no wing off (%.2f of its hull left, %d wings)" % [id, m.hull01() if is_instance_valid(m) else 0.0, m.wings if is_instance_valid(m) else 0])
 
 
 func _pulled_down() -> void:
@@ -362,6 +388,8 @@ func _dies_with_cargo() -> void:
 	var b := _block(200.0, Vector3(10, 0, 10))
 	await _carrying()
 	var bird := m
+	m.hull = m.max_hull * 0.3
+	m.hull_floor = -INF
 	Hit.deal(m.core, Hit.make(Hit.SPIKE, 900.0, m.global_position, Vector3.DOWN, exo))
 	await ticks(2)
 	check(bird.dead and bird.cargo == null, "It lets go of the cargo when it dies")
@@ -427,8 +455,8 @@ func _open_for() -> void:
 	check(m.is_open() and m.cargo == null, "Hit while it carries, it lets go and stands open")
 	var hull := m.hull
 	Hit.deal(m.core, Hit.make(Hit.PILE, 120.0, m.global_position, Vector3.UP, exo, exo))
-	check(not m.dead and hull - m.hull > 100.0 and hull - m.hull < m.max_hull * 0.65,
-		"One heavy blow then costs it more than half, not all (%.0f of %.0f)" % [hull - m.hull, m.max_hull])
+	check(not m.dead and hull - m.hull > 90.0 and m.hull > m.max_hull * 0.49,
+		"One heavy blow then costs it nearly half, never more (%.0f of %.0f)" % [hull - m.hull, m.max_hull])
 	check(not m.is_open(), "And the opening is used")
 
 
@@ -440,7 +468,17 @@ func _one_crash() -> void:
 	var hull := m.hull
 	for id: StringName in [&"body", &"wing_l", &"wing_r"]:
 		Hit.deal(m.part(id), Hit.make(Hit.CRUSH, 300.0, m.part(id).global_position, Vector3.UP))
-	check(not m.dead and m.wings == 1, "One crash takes one wing, not both (%d left, hull %.0f of %.0f)" % [m.wings, m.hull, hull])
+	check(not m.dead and m.wings == 2 and m.hull > hull * 0.49, "One crash cracks its wings, but takes none (hull %.0f of %.0f)" % [m.hull, hull])
+	m.hauled(false)
+	m.flung = false
+	await ticks(10)
+	await until(func() -> bool: return m._stood > 1.1, 12.0)
+	m.hull = m.max_hull
+	m.hauled(true)
+	for id: StringName in [&"body", &"wing_l", &"wing_r"]:
+		if m.part(id):
+			Hit.deal(m.part(id), Hit.make(Hit.CRUSH, 300.0, m.part(id).global_position, Vector3.UP))
+	check(not m.dead and m.wings == 1, "The next one takes one of them, not both (%d left, hull %.0f)" % [m.wings, m.hull])
 
 
 func _perches() -> void:

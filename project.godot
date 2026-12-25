@@ -70,6 +70,10 @@ anti_aliasing/quality/use_taa=false
 
 [shader_globals]
 
+dust_map={
+"type": "sampler2D",
+"value": ""
+}
 light_box={
 "type": "sampler3D",
 "value": ""

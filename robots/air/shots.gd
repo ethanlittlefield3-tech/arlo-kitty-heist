@@ -27,6 +27,7 @@ const BACK_SPEED := 1.25
 const BACK_AMOUNT := 1.6
 ## A part this far off the crosshair is still the one he means.
 const BACK_WIDE := deg_to_rad(14.0)
+const BACK_TURN := 90.0   ## m/s2 it may still bend its way toward that
 
 static var _here: AirShots
 
@@ -39,6 +40,7 @@ var _by := PackedInt64Array()   # who fired it, as an instance id: a robot may b
 var _skip: Array[Array] = []
 var _passed := PackedByteArray()
 var _his := PackedByteArray()   # 1: the player sent it back
+var _mark: Array[RobotPart] = []  # and what at
 var _back_until := -1
 var _mm := MultiMesh.new()
 var _query := PhysicsRayQueryParameters3D.new()
@@ -95,6 +97,7 @@ func add(from: Vector3, velocity: Vector3, amount: float, by: Node) -> void:
 	_by.append(by.get_instance_id() if by else 0)
 	_passed.append(0)
 	_his.append(0)
+	_mark.append(null)
 	var skip: Array[RID] = []
 	if by is Robot:
 		for p in (by as Robot).parts:
@@ -119,6 +122,10 @@ func _physics_process(dt: float) -> void:
 	while i >= 0:
 		var a := _at[i]
 		var v := _vel[i]
+		if _mark[i] and is_instance_valid(_mark[i]):
+			# Sent back, it finds what he looked at, also when that sinks away meanwhile.
+			v = v.move_toward((_mark[i].global_position - a).normalized() * v.length(), BACK_TURN * dt)
+			_vel[i] = v
 		var b := a + v * dt
 		_left[i] -= dt
 		_query.from = a
@@ -172,7 +179,8 @@ func _goes_back(i: int, at: Vector3, who: Robot) -> bool:
 	elif Engine.get_physics_frames() > _back_until:
 		return false
 	var speed := _vel[i].length() * BACK_SPEED
-	var to := _meant(who, exo)
+	var mark := _meant(who, exo)
+	var to := mark.global_transform * mark.center_of_mass
 	to += who.velocity() * (to.distance_to(at) / speed)
 	var way := (to - at).normalized()
 	_at[i] = at
@@ -184,15 +192,16 @@ func _goes_back(i: int, at: Vector3, who: Robot) -> bool:
 	_skip[i] = [exo.get_rid()] as Array[RID]
 	_passed[i] = 1
 	_his[i] = 1
+	_mark[i] = mark
 	sent_back += 1
 	return true
 
 
 ## The part of it nearest to the crosshair, a weak one sooner than another.
-func _meant(who: Robot, exo: Exo) -> Vector3:
+func _meant(who: Robot, exo: Exo) -> RobotPart:
 	var eye := exo.eye.eye_now()
 	var look := exo.eye.forward()
-	var best := who.center()
+	var best := who.core
 	var least := BACK_WIDE
 	for p in who.parts:
 		if not is_instance_valid(p) or p.loose:
@@ -201,7 +210,7 @@ func _meant(who: Robot, exo: Exo) -> Vector3:
 		var off := look.angle_to(at - eye) * (0.6 if p.weak else 1.0)
 		if off < least:
 			least = off
-			best = at
+			best = p
 	return best
 
 
@@ -217,6 +226,7 @@ func _drop(i: int) -> void:
 		_skip[i] = _skip[last]
 		_passed[i] = _passed[last]
 		_his[i] = _his[last]
+		_mark[i] = _mark[last]
 	_at.resize(last)
 	_was.resize(last)
 	_vel.resize(last)
@@ -226,6 +236,7 @@ func _drop(i: int) -> void:
 	_skip.resize(last)
 	_passed.resize(last)
 	_his.resize(last)
+	_mark.resize(last)
 
 
 func _process(_dt: float) -> void:

@@ -132,6 +132,13 @@ func _ready() -> void:
 	throws = RobotThrow.new(robot, self)
 	feet = RobotFeet.new(robot, self)
 	_throw_wait = throw_every * randf_range(0.3, 0.8)
+	robot.opened.connect(_opened)
+
+
+## A cable that pulls tight opens it by itself (`Tether`): that is the opening for this one.
+func _opened(why: StringName, _seconds: float) -> void:
+	if why == &"tied":
+		_bared = _t
 
 
 ## Its highest place, in its core's space.

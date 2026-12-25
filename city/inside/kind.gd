@@ -17,6 +17,7 @@ var stand_tint := PackedColorArray()
 var bits: Array = []                  ## what it breaks into: [kind, Transform3D]
 var act: StringName = &""             ## what happens when it breaks: see InsideActs
 var reach := 0.0                      ## how far that goes, m
+var cling := 1.6                      ## m/s a push has to give it before it comes off its wall or ceiling
 var bounce := 0.05
 var grip := 0.7                       ## friction
 var ghost := false                    ## only to look at: a rug, papers. Never a body

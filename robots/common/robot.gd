@@ -28,6 +28,8 @@ signal died(hit: Hit)
 @export var size := 1.0
 
 var hull := 300.0
+## No blow takes it below this for now (flyer.gd: `chain_most`).
+var hull_floor := -INF
 var dead := false
 ## True once it has seen the player.
 var alert := false
@@ -64,8 +66,9 @@ var _wave_by := 0
 var _wave_kind: StringName = &""
 var _wave_paid := 0.0           # what its hull lost by that one
 var _down_used := false         # it lies there, and its opening has been used
-var _spent := 0.0               # seconds in which a fall is still the work of the big blow, not a new opening
+var _spent := 0.0               # seconds after the big blow in which nothing opens it again
 var _was_open := false
+var _wary := 0.0
 var _from_pile := false         # the stun that comes now is the piledriver's own
 var _sent_v := Vector3.ZERO     # how its body went into the step, and where its middle was
 var _sent_w := Vector3.ZERO
@@ -148,6 +151,12 @@ func _part_hit(part: RobotPart, other: Node3D, impulse: float, at: Vector3, spee
 		Hit.deal(other, back)
 
 
+## So much of its hull this blow leaves in any case. For what a robot does to itself: that never
+## finishes it, or the player wins by standing on a roof.
+func _least_hull(_hit: Hit) -> float:
+	return -INF
+
+
 ## A part takes a hit. Returns what the hull lost.
 func _part_hurt(part: RobotPart, hit: Hit) -> float:
 	if dead:
@@ -157,7 +166,7 @@ func _part_hurt(part: RobotPart, hit: Hit) -> float:
 	var from := hit.by.get_instance_id() if is_instance_valid(hit.by) else 0
 	var again: bool = hit.radius > 0.0 and _wave_at == Engine.get_physics_frames() and _wave_by == from and _wave_kind == hit.kind
 	if hit.push > 0.0 and not again:
-		part.push(hit.dir * hit.push, hit.at)
+		_push_of_blow(part, hit.dir * hit.push, hit.at)
 	if hit.stun > 0.0:
 		_from_pile = hit.kind == Hit.PILE or hit.kind == Hit.SPIKE
 		stun(hit.stun)
@@ -178,7 +187,7 @@ func _part_hurt(part: RobotPart, hit: Hit) -> float:
 		_wave_kind = hit.kind
 	part.hp -= hit.amount
 	part.set_scorch(clampf(1.0 - part.hp / part.max_hp, 0.0, 1.0))
-	hull -= lost
+	hull = maxf(hull - lost, minf(hull, maxf(hull_floor, _least_hull(hit))))
 	var power := clampf(hit.amount / 100.0, 0.3, 3.0)
 	if part.weak:
 		Fx.play(&"robot_weak_hit", hit.at, power, -hit.dir)
@@ -200,6 +209,17 @@ func _part_hurt(part: RobotPart, hit: Hit) -> float:
 	return lost
 
 
+## The push of a blow. It is meant for tons: a light part takes what moves it at `BLOWN_AT` m/s, and
+## the robot behind it takes the rest.
+const BLOWN_AT := 14.0
+
+func _push_of_blow(part: RobotPart, impulse: Vector3, at: Vector3) -> void:
+	var own := impulse.limit_length(part.mass * BLOWN_AT)
+	part.push(own, at)
+	if part != core and own != impulse and is_instance_valid(core):
+		core.push((impulse - own) * core.mass / mass_total, at)
+
+
 # --- an opening ----------------------------------------------------------------------------
 # Mashing at closed armour does little. Something has to throw the robot out of step first: a trip,
 # a jam, a stun, its own blow caught on the plate. Then it stands open for a moment, and one heavy
@@ -207,18 +227,29 @@ func _part_hurt(part: RobotPart, hit: Hit) -> float:
 
 ## What a heavy blow is worth in an opening, armour or not.
 const OPEN_HEAVY := 2.6
-## What a quick punch is worth on a closed robot. In an opening it finds no armour, no more.
+## What a quick punch is worth on a closed robot. In an opening it finds no armour, and on a glowing
+## spot a little more than that, no more: else hammering away would win.
 const SHUT_JAB := 0.5
+const OPEN_JAB := 1.3
+## Seconds after a heavy blow in an opening in which nothing opens it again.
+const SHUT_AGAIN := 2.0
 ## From this many points on a blow of the pile is a heavy one, also when nobody marked it.
 const HEAVY_BLOW := 45.0
 ## A stun shorter than this opens nothing.
 const OPENS_FROM := 0.35
+## From this weight on (kg) a robot that is in step can not be swung on the hook...
+const SWING_KG := 200.0
+## ...but with this share of its hull or less left it can.
+const NEARLY_DONE := 0.34
+## And for so long after it was swung (seconds) it does not let that happen again.
+const SWING_REST := 7.0
 
 
 ## It stands open for a moment: a heavy blow counts OPEN_HEAVY times now, wherever it lands.
-## Whatever throws a robot out of step calls this; `why` is one word for the display.
+## Whatever throws a robot out of step calls this; `why` is one word for the display. Right after the
+## big blow nothing opens it again (SHUT_AGAIN), or one cable would be two big blows.
 func open_up(seconds: float, why: StringName) -> void:
-	if dead or seconds <= 0.0:
+	if dead or seconds <= 0.0 or _spent > 0.0:
 		return
 	var was := is_open()
 	open_left = maxf(open_left, seconds)
@@ -233,13 +264,17 @@ func is_open() -> bool:
 
 func _say_open(why: StringName, seconds: float) -> void:
 	_was_open = true
-	Fx.play(&"robot_stagger", center(), size)
+	if motion == null:                 # RobotMotion shows and sounds it for as long as it lasts
+		Fx.play(&"robot_open", center(), size)
 	opened.emit(why, seconds)
 
 
 ## A blow of the pile, or a spike driven home: how much of it counts.
 func _in_the_opening(part: RobotPart, hit: Hit, share: float) -> float:
-	var punch := hit.kind == Hit.PILE and hit.via == hit.by
+	var own := hit.via == hit.by                # his fist or his body, not something he threw
+	if own and hit.kind == Hit.SLAM and not hit.heavy and hit.by_player():
+		return share if is_open() or hit.radius > 0.0 else share * SHUT_JAB
+	var punch := hit.kind == Hit.PILE and own
 	if not (punch or hit.kind == Hit.SPIKE) or not hit.by_player():
 		return share
 	if hit.heavy or hit.amount >= HEAVY_BLOW:
@@ -249,20 +284,21 @@ func _in_the_opening(part: RobotPart, hit: Hit, share: float) -> float:
 		return maxf(OPEN_HEAVY, share * 1.3)
 	if not punch:
 		return share
-	return maxf(share, 1.0) if is_open() else share * SHUT_JAB
+	return clampf(share, 1.0, OPEN_JAB) if is_open() else share * SHUT_JAB
 
 
 ## One opening, one heavy blow.
 func _use_opening() -> void:
 	open_left = 0.0
 	_down_used = is_down()
-	_spent = 1.5
+	_spent = SHUT_AGAIN
 	_was_open = false
 	closed_up.emit(true)
 
 
 func _mind_opening(dt: float) -> void:
 	open_left = maxf(open_left - dt, 0.0)
+	_wary = maxf(_wary - dt, 0.0)
 	_spent = maxf(_spent - dt, 0.0)
 	if not is_down():
 		_down_used = false
@@ -399,8 +435,9 @@ func can_act() -> bool:
 
 ## Ask this right before an attack begins: two robots at most attack at the same moment, on the ground
 ## and in the air together (`RobotTurns`). False: keep moving, and ask again. Not while it stands open.
-func may_attack() -> bool:
-	return not is_open() and RobotTurns.ask(self)
+## `close`: somebody has walked right up to it, and gets an answer whoever else is at it.
+func may_attack(close := false) -> bool:
+	return not is_open() and (RobotTurns.ask(self) or close)
 
 
 ## The attack is over, or came to nothing: the next one may.
@@ -466,6 +503,20 @@ func hauled(on: bool) -> void:
 	is_hauled = on
 	if on:
 		flung = true
+	elif mass_total >= SWING_KG:
+		_wary = SWING_REST
+
+
+## The hook asks this when it bites, and again while it swings the robot: for how many seconds from
+## now. INF: as long as he likes, that is anything light. A heavy one fights the hook as long as it
+## is in step: it answers 0, the hook only holds, and he goes to it as to a wall. Out of step, or
+## nearly done, it can be swung for a moment before it tears itself loose. And not twice in a row.
+func swings_for() -> float:
+	if dead or mass_total < SWING_KG:
+		return INF
+	if hull01() > NEARLY_DONE and (_wary > 0.0 or not is_open()):
+		return 0.0
+	return clampf(4.8 - mass_total / 310.0, 2.0, 4.0)
 
 
 func caught_by_puck(_on: bool) -> void:

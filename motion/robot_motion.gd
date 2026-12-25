@@ -107,6 +107,9 @@ var _round := 0.0                  # where it is in its reeling
 var _wild := 0.0                   # how much it reels, 0..1: little when it is only stunned
 var _glow_own := 1.0               # how its own code wants its lights,
 var _glow_set := -1.0              # and what they were set to here
+var _leak: RefCounted              # sparks and steam for as long as it stands open
+var _struck_at := Vector3.ZERO     # the last blow it took, and which way it came out again
+var _struck_out := Vector3.UP
 
 
 ## One part and the spring it hangs on.
@@ -451,6 +454,9 @@ func _stand_open(dt: float) -> void:
 	open = move_toward(open, to, dt * 10.0)
 	_wild = open * (0.25 if robot.open_why in [&"stun", &"down"] else 1.0)
 	_flare(dt)
+	if _leak and not robot.is_open():
+		_leak.call(&"stop")
+		_leak = null
 	if open <= 0.0 and absf(_ajar) < 0.004 and absf(_ajar_v) < 0.05:
 		_ajar = 0.0
 		return
@@ -654,6 +660,8 @@ static func _turned(by: Vector3) -> Basis:
 
 func _on_hurt(h: Hit) -> void:
 	var way := h.dir if h.dir != Vector3.ZERO else (robot.center() - h.at).normalized()
+	_struck_at = h.at
+	_struck_out = -way
 	flinch(h.at, way, clampf(maxf(h.amount / 100.0, h.push / 12000.0), 0.12, 2.2))
 
 
@@ -669,6 +677,9 @@ func _on_opened(_why: StringName, _seconds: float) -> void:
 	_wake()
 	_round = 0.0
 	_ajar_v += 26.0
+	Fx.play(&"robot_open", robot.center(), clampf(robot.size, 0.5, 3.0), Vector3.UP)
+	if _leak == null:
+		_leak = Fx.loop(&"robot_open", robot.core, robot.core.center_of_mass)
 	if robot.open_why in [&"stun", &"down"]:
 		return
 	_rv.x += 2.6 * reels * minf(gives, 1.3)
@@ -682,6 +693,7 @@ func _on_opened(_why: StringName, _seconds: float) -> void:
 func _on_closed(used: bool) -> void:
 	_wake()
 	if used:
+		Fx.play(&"robot_open_hit", _struck_at, clampf(robot.size, 0.7, 2.0), _struck_out)
 		_ajar_v += 40.0
 		_rv.x += 4.5 * minf(gives, 1.3)
 		_ov += Vector3(0.0, 0.5, 3.0) * minf(robot.size, 1.6)

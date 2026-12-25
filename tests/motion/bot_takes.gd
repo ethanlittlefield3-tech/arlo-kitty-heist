@@ -82,6 +82,24 @@ func take_act(f: Node) -> void:
 				f.bot.call(how, what)
 				return)
 
+## It comes for the player and does nothing else (a robot with `calm`).
+func take_come(f: Node) -> void:
+	f.lead = float(str(Game.args.get("lead", "2")))
+	f.bot.set(&"calm", true)
+
+## Its legs are swept from under it while it stands, or while it walks with `--walk=1`.
+func take_trip(f: Node) -> void:
+	f.lead = 1.5
+	f.bot.set(&"calm" if Game.args.has("walk") else &"idle", true)
+	f.at(0.0, func() -> void: f.bot.trip(f.bot.center() + Vector3.DOWN * 2.0, f.bot.core.global_basis.z, 1.0))
+
+## The Bulwark's shield is dragged aside for two seconds, to its left or (`--side=1`) its right.
+func take_guard(f: Node) -> void:
+	f.lead = 1.0
+	f.bot.set(&"idle", true)
+	var side := float(str(Game.args.get("side", "-1")))
+	f.at(0.0, func() -> void: f.bot.call(&"guard_off", f.bot.global_transform * Vector3(6.0 * side, 0, -5), 2.0))
+
 ## Parts come off: `--lose=PodFL,PodBR`, half a second apart.
 func take_lose(f: Node) -> void:
 	f.lead = 1.0

@@ -44,6 +44,8 @@ static func warm_list() -> Array:
 const STAND := 1.15                ## metres from the eye to what the hand holds: a bent arm
 const OVER := 0.85                 ## metres the eye may be over it: what is lower he kneels for
 const KNEEL := 0.95                ## metres he goes down at the most
+const STRETCH := 1.5               ## and with his arm as long as it gets
+const CLEAR := 0.4                 ## metres of air between his eye and what stands round it
 const GAIN := 8.0                  ## metres a second more than he came with: he never leaves faster
 const STEP_SPEED := 22.0           ## metres a second the suit comes at most
 const REACH_TIME := 0.14           ## seconds until the hand closes
@@ -63,7 +65,8 @@ const GRIP := {HeldPiece.Kind.PLATE: 0.85, HeldPiece.Kind.CLUB: 0.5, HeldPiece.K
 const END := 0.2                   ## share of its hull at which a robot is at its end
 const REELS := 3.5                 ## seconds it reels then, once
 const FINISH_REACH := 5.0          ## metres from the eye to its nearest side
-const SAFE := 0.4                  ## seconds after it in which nothing that falls off it hurts him
+const SAFE := 0.4                  ## seconds after it in which nothing that falls off it hurts him,
+const ALOFT := 2.0                 ## from when he stands again: what he ends high up falls with him
 const HULL_BACK := 30.0            ## points of hull for finishing one by hand
 const HULL_BACK_ARM := 10.0        ## and for an arm torn off
 
@@ -88,6 +91,7 @@ var _brace_on: Node3D              ## the pile is set against this while the lef
 var _brace := Transform3D.IDENTITY ## the tip of the pile, in its space
 var _ghosts: Array[RobotPart] = [] ## parts he does not bump into meanwhile
 var _safe := 0.0                   ## seconds that nothing hurts him yet
+var _aloft := 0.0                  ## and that they wait for him to land, at the most
 
 
 func _ready() -> void:
@@ -145,7 +149,9 @@ func holding() -> RigidBody3D:
 func tick(dt: float) -> bool:
 	t += dt
 	_seen_for -= dt
-	_safe -= dt
+	_aloft -= dt
+	if exo.on_foot or _aloft <= 0.0:
+		_safe -= dt
 	_watch()
 	for m: FinishMove in trailing.duplicate():
 		if not m.trail(dt, state == Is.FREE and m == move):
@@ -165,6 +171,7 @@ func tick(dt: float) -> bool:
 			if move.sealed:
 				trailing.append(move)
 			_safe = SAFE
+			_aloft = ALOFT
 			_go(Is.FREE)
 	if held != null:
 		_hold(dt)
@@ -350,14 +357,57 @@ func _hang_on(dt: float, within: float) -> void:
 		var kneel := clampf(away.y - OVER, 0.0, KNEEL)
 		exo.eye.legs.goal = Vector3.DOWN * kneel
 		var high := away.y - kneel
-		to = flat.normalized() * sqrt(maxf(STAND * STAND - high * high, 0.36)) - flat
+		to = _round_it(g, high, flat.normalized()) - flat
 	else:
 		away.y *= 0.5
 		if away.length() < 0.1:
 			away = -exo.eye.forward()
-		to = g + away.normalized() * STAND - eye
+		to = _clear(g + away.normalized() * STAND) - eye
 	exo.velocity = spot.velocity() + (to / maxf(within, dt)).limit_length(STEP_SPEED)
 	exo.move_and_slide()
+
+
+## On foot he steps round the grip, the short way, to where nothing else of that robot is in his face;
+## with his arm stretched if there is no such place nearer by.
+func _round_it(g: Vector3, high: float, way: Vector3) -> Vector3:
+	var others := _others()
+	var near := way * sqrt(maxf(STAND * STAND - high * high, 0.36))
+	for far: Vector3 in [near, way * sqrt(maxf(STRETCH * STRETCH - high * high, 0.36))]:
+		for i in 12:
+			for s: float in [1.0, -1.0]:
+				var to := far.rotated(Vector3.UP, 0.26 * i * s)
+				var at := g + Vector3.UP * high + to
+				if not others.any(func(o: Array) -> bool: return (o[1] as AABB).has_point((o[0] as Transform3D).affine_inverse() * at)):
+					return to
+	return near
+
+
+## In the air he is let out through the nearest side of what is in his face.
+func _clear(at: Vector3) -> Vector3:
+	for o in _others():
+		var box: AABB = o[1]
+		var l := (o[0] as Transform3D).affine_inverse() * at
+		if not box.has_point(l):
+			continue
+		var out := Vector3.ZERO
+		var least := INF
+		for axis in 3:
+			for side: float in [box.position[axis], box.end[axis]]:
+				if absf(side - l[axis]) < least:
+					least = absf(side - l[axis])
+					out = HeldPiece.unit(axis, side - l[axis])
+		at = (o[0] as Transform3D) * (l + out)
+	return at
+
+
+## The boxes round the other parts of the robot he pulls at, with room for his head: [place, box].
+func _others() -> Array[Array]:
+	var all: Array[Array] = []
+	if spot.on is RobotPart:
+		for p in (spot.on as RobotPart).robot.parts:
+			if p != spot.on and not p.loose and p.holder != spot.on:
+				all.append([p.global_transform, HeldPiece.box_round(p).grow(CLEAR)])
+	return all
 
 
 ## The right arm pushes while the left one pulls: the pile finds a hold a step to the right of the
@@ -529,12 +579,20 @@ func take(piece: RigidBody3D, on_it: Transform3D, called: StringName = &"torn") 
 	held.way = called
 	held.take(piece, on_it, exo.cam.global_transform)
 	_guarding = exo.raw.plate
+	_beat()
+
+
+## The heart of a robot goes on beating in his fist, until it blows up.
+func _beat() -> void:
+	if held.way == &"heart" and held.body is RobotPart:
+		(held.body as RobotPart).set_glow(1.3 + 0.5 * sin(Wreck.now * 11.0))
 
 
 func _hold(dt: float) -> void:
 	if holding() == null:
 		held = null
 		return
+	_beat()
 	# The fist is full: plate and palm keep out of it, the piece is the shield.
 	var down := exo.hands.left == Hands.GUARD
 	exo.inp.plate = false

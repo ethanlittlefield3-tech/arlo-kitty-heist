@@ -110,7 +110,7 @@ func rule_a_bomb_hurts_other_robots() -> void:
 	check(not r.dead, "and the Balloonist is not")
 
 
-func rule_a_block_into_the_rack_kills_it() -> void:
+func rule_a_block_into_the_rack() -> void:
 	var r := _one(Vector3(0, 20, 0), false)
 	await ticks(60)
 	var at := r.core.global_transform * Vector3(0, -2.2, -0.9)
@@ -118,8 +118,14 @@ func rule_a_block_into_the_rack_kills_it() -> void:
 	var b := throw(200.0, from, at, 20.0)
 	var t := from.distance_to(at) / 19.0
 	b.linear_velocity = (at + r.core.linear_velocity * t - from) / t + Vector3.UP * 6.0 * t
-	await until(func() -> bool: return not is_instance_valid(r) or r.dead, 3.0)
-	check(not is_instance_valid(r) or r.dead, "a 200 kg block at 20 m/s into the bomb rack sets it off and kills it")
+	await until(func() -> bool: return r.bomb_count() == 0, 3.0)
+	await ticks(30)
+	check(r.bomb_count() == 0 and not r.dead and r.hull01() < 0.6 and r.hull01() > 0.5 and r.is_open(), "a 200 kg block at 20 m/s into the bomb rack sets it off: four tenths of its hull are gone, and it reels (%.2f left)" % r.hull01())
+	await ticks(60 * 12)
+	check(not r.dead and r.bomb_count() >= 2 and r.core.global_position.y < 40.0, "it does not fly off without its bombs, and makes new ones (%d, %.0f m up)" % [r.bomb_count(), r.core.global_position.y])
+	r.bombs[r._best_bomb()].set_off(0.0, _who)
+	await ticks(20)
+	check(not is_instance_valid(r) or r.dead, "the second time ends it")
 
 
 func rule_one_hole() -> void:
@@ -127,13 +133,71 @@ func rule_one_hole() -> void:
 	await ticks(60)
 	Hit.deal(r.bag, Hit.make(Hit.PILE, 100.0, r.bag.global_transform * Vector3(2.9, 0.5, 0), Vector3.LEFT, _who))
 	check(r.holes.size() == 1, "one good blow of the pile makes a hole")
+	var from := r.core.global_position.y
+	var low := from
+	for i in 60 * 9:
+		await ticks(1)
+		low = minf(low, r.core.global_position.y)
+	check(r.holes.is_empty() and not r.dead and from - low > 4.0, "one hole lets it down into reach, and then it is patched (from %.0f m to %.0f)" % [from, low])
+	await ticks(60 * 8)
+	check(r.core.global_position.y > 13.0, "and it is up there again (%.0f m)" % r.core.global_position.y)
+
+
+func rule_two_holes() -> void:
+	var r := _one()
+	await ticks(60)
+	Hit.deal(r.bag, Hit.make(Hit.PILE, 100.0, r.bag.global_transform * Vector3(2.9, 0.5, 0), Vector3.LEFT, _who))
+	await ticks(120)
+	Hit.deal(r.bag, Hit.make(Hit.PILE, 100.0, r.bag.global_transform * Vector3(-2.9, 0.5, 0), Vector3.RIGHT, _who))
+	check(r.holes.size() == 2, "a second blow before that makes a second hole")
 	var t := 0.0
-	while t < 40.0 and is_instance_valid(r) and not r.dead and r.core.global_position.y > 3.4:
+	while t < 20.0 and is_instance_valid(r) and not r.dead and r.core.global_position.y > 3.4:
 		await ticks(6)
 		t += 0.1
-	check(t > 8.0 and t < 22.0, "one hole brings it down in about 20 s (%.1f)" % t)
-	await until(func() -> bool: return not is_instance_valid(r) or r.dead, 6.0)
-	check(not is_instance_valid(r) or r.dead, "and its own bombs finish it on the ground")
+	check(t > 2.0 and t < 12.0, "two holes bring it down to the street (%.1f s)" % t)
+	await until(func() -> bool: return r.bomb_count() == 0, 4.0)
+	await ticks(10)
+	check(r.bomb_count() == 0 and r.is_open() and not r.dead and r.hull01() > 0.45, "there its bombs go off, and it lies open (%.2f left)" % r.hull01())
+	await until(func() -> bool: return r.holes.is_empty(), 5.0)
+	var up := await until(func() -> bool: return r.core.global_position.y > 12.0, 14.0)
+	check(r.holes.is_empty() and up and not r.dead, "then it is patched and goes up again (%.0f m)" % r.core.global_position.y)
+
+
+func rule_nearly_done_it_stays_down() -> void:
+	var r := _one(Vector3(0, 14, 0))
+	await ticks(60)
+	r.hull = r.max_hull * 0.44
+	for x: float in [2.9, -2.9]:
+		Hit.deal(r.bag, Hit.make(Hit.TEAR, 9.0, r.bag.global_transform * Vector3(x, 0.5, 0), Vector3(-x, 0, 0).normalized(), _who))
+		await ticks(12)
+	await until(func() -> bool: return not is_instance_valid(r) or r.dead, 16.0)
+	check(not is_instance_valid(r) or r.dead, "with less than half of its hull left it does not get up again")
+
+
+## Under it when it comes down with a full rack.
+func rule_a_full_rack_is_one_blow() -> void:
+	var r := _one(Vector3(0, 20, 0), false)
+	await ticks(30)
+	for i in 4:
+		r.bombs[i].set_off(0.05 + 0.07 * i)
+	_who.global_position = r.core.global_position + Vector3(0, -3.6, 0)
+	await until(func() -> bool: return r.bomb_count() == 0, 2.0)
+	await ticks(5)
+	var sum := 0.0
+	for h: Hit in _who.get(&"hits"):
+		sum += h.amount
+	check(sum > 15.0 and sum < 62.0, "a rack of four that goes off beside you is one big blow, not four (%.0f points)" % sum)
+
+
+func rule_a_caught_bomb_opens_it() -> void:
+	var r := _one()
+	await until(func() -> bool: return r.mode == Balloonist.Mode.AFTER, 8.0)
+	var falling := get_tree().get_nodes_in_group(&"catchable").filter(func(n: Node) -> bool: return n is AirBomb and n.state == AirBomb.State.AIR)
+	_who.add_to_group(&"player")
+	if falling.size() > 0:
+		falling[0].caught(_who)
+	check(falling.size() > 0 and r.is_open(), "a bomb caught on its way down throws it out of step")
+	_who.remove_from_group(&"player")
 
 
 func rule_three_holes() -> void:
@@ -144,12 +208,11 @@ func rule_three_holes() -> void:
 		await ticks(12)
 	var t := 0.0
 	var fast := 0.0
-	while t < 20.0 and is_instance_valid(r) and not r.dead:
+	while t < 20.0 and not r.dead and r.core.global_position.y > 3.4:
 		await ticks(6)
 		t += 0.1
-		if is_instance_valid(r) and not r.dead:
-			fast = maxf(fast, maxf(r.bag.linear_velocity.length(), r.bag.angular_velocity.length() * 3.0))
-	check(t < 8.0, "three holes: it is down and gone within 8 s (%.1f)" % t)
+		fast = maxf(fast, maxf(r.bag.linear_velocity.length(), r.bag.angular_velocity.length() * 3.0))
+	check(t < 8.0, "three holes: it is down within 8 s (%.1f)" % t)
 	check(fast > 6.0, "and whirls about on the way (%.1f m/s)" % fast)
 
 
@@ -163,11 +226,27 @@ func rule_all_bombs_cut() -> void:
 	check(r.bomb_count() == 0 and r.runaway, "a spike opens the clamp, and with four bombs gone it can not hold itself down")
 	var high := 0.0
 	var t := 0.0
-	while t < 25.0 and is_instance_valid(r) and not r.dead:
+	while t < 25.0 and not r.dead and r.holes.is_empty():
 		high = maxf(high, r.core.global_position.y)
 		await ticks(6)
 		t += 0.1
-	check((not is_instance_valid(r) or r.dead) and high > 42.0, "it shoots up and bursts on the ceiling (%.0f m after %.1f s)" % [high, t])
+	check(r.holes.size() == 1 and high > 42.0, "it shoots up until the field tears its bag (%.0f m after %.1f s)" % [high, t])
+	var down := await until(func() -> bool: return r.core.global_position.y < 4.0, 12.0)
+	await ticks(20)
+	check(down and not r.dead and r.is_open() and r.hull01() < 0.9 and r.hull01() > 0.6, "from up there it comes down hard, and lies open (%.2f left)" % r.hull01())
+	var up := await until(func() -> bool: return r.core.global_position.y > 12.0, 16.0)
+	check(up and not r.runaway and not r.dead, "but it gets up once more (%.0f m)" % r.core.global_position.y)
+
+
+func rule_nearly_done_the_field_ends_it() -> void:
+	var r := _one(Vector3(0, 60, 0))
+	await ticks(60)
+	r.hull = r.max_hull * 0.3
+	for i in 4:
+		if r.bombs[i]:
+			Hit.deal(r.bombs[i], Hit.make(Hit.SPIKE, 120.0, r.bombs[i].global_position, Vector3.DOWN, _who))
+	await until(func() -> bool: return not is_instance_valid(r) or r.dead, 12.0)
+	check(not is_instance_valid(r) or r.dead, "with a third of its hull or less it bursts on the field")
 
 
 func rule_two_bombs_cut() -> void:
@@ -199,7 +278,7 @@ func rule_a_bomb_thrown_back() -> void:
 	b.went_off.connect(func(_at: Vector3) -> void: went.off = true)
 	await until(func() -> bool: return went.off, 3.0)
 	await ticks(30)
-	check(went.off and (not is_instance_valid(r) or r.dead or r.hull01() < 0.3), "a bomb thrown back at it kills it, or nearly")
+	check(went.off and not r.dead and r.hull01() < 0.6 and r.bomb_count() <= 2, "a bomb thrown back at it takes half its hull and its bombs (%.0f of 240, %d bombs left)" % [r.hull, r.bomb_count()])
 
 
 func _belt() -> GadgetBelt:
@@ -235,7 +314,7 @@ func rule_the_palm_robs_the_rack() -> void:
 	_look(r.core.global_position + r.core.linear_velocity * 0.3)
 	Input.action_release(&"palm")
 	await ticks(60)
-	check(not is_instance_valid(r) or r.dead or r.hull01() < 0.3, "and thrown back it does what a bomb does")
+	check(not is_instance_valid(r) or r.dead or r.hull01() < 0.6, "and thrown back it does what a bomb does")
 
 
 func rule_the_palm_catches_what_it_drops() -> void:
@@ -333,6 +412,17 @@ func rule_soft_bombs_have_a_fuse() -> void:
 	check(_off(c), "and takes the bomb beside it along")
 
 
+func rule_one_heavy_blow_is_not_the_end() -> void:
+	for where: StringName in [&"cab", &"bag"]:
+		var r := _one(Vector3(0, 20, 0), false)
+		await ticks(60)
+		r.open_up(2.0, &"jam")
+		var p: RobotPart = r.part(where)
+		Hit.deal(p, Hit.make(Hit.PILE, 200.0, p.global_transform * p.center_of_mass, Vector3.FORWARD, Game.exo, Game.exo))
+		check(not r.dead and r.hull01() > 0.4 and r.hull01() < 0.75, "a full ram in an opening, into the %s: it takes a good part of it, not all (%.2f left)" % [where, r.hull01()])
+		await ticks(5)
+
+
 func rule_valves_are_weak() -> void:
 	var r := _one(Vector3(0, 20, 0), false)
 	await ticks(30)
@@ -342,7 +432,7 @@ func rule_valves_are_weak() -> void:
 	await ticks(30)
 	var valve: Vector3 = r.weak_points()[0]
 	Hit.deal(r.bag, Hit.make(Hit.PILE, 100.0, valve, Vector3.DOWN, _who))
-	check(h - r.hull > cloth * 3.0 and h - r.hull > 50.0, "a gas valve hurts it far more than the cloth (%.0f against %.0f)" % [h - r.hull, cloth])
+	check(h - r.hull > cloth * 3.0 and h - r.hull > 45.0, "a gas valve hurts it far more than the cloth (%.0f against %.0f)" % [h - r.hull, cloth])
 
 
 func rule_stays_clear_of_buildings() -> void:
@@ -382,8 +472,8 @@ func rule_fire_eats_the_bag() -> void:
 	await ticks(60 * 4)
 	check(r.dead or r.holes.size() >= 3, "on fire, the cloth burns through again and again (%d holes in 5 s)" % r.holes.size())
 	check(not q.dead and q.holes.is_empty(), "water puts it out before that")
-	await until(func() -> bool: return r.dead, 8.0)
-	check(r.dead, "and it goes down in flames")
+	var down := await until(func() -> bool: return r.dead or r.core.global_position.y < 4.0, 8.0)
+	check(down, "and it goes down in flames")
 
 
 func rule_it_leaves_walls_alone() -> void:
@@ -431,16 +521,20 @@ func rule_swung_on_the_grapple() -> void:
 	h.exo = _who
 	add_child(h)
 	_look(r.bag.global_position)
-	h.begin(Grip.on(r.bag, r.bag.global_transform * Vector3(0, -1.0, -4.0)))
+	var on := Grip.on(r.bag, r.bag.global_transform * Vector3(0, -1.0, -4.0))
+	check(not on.is_haulable(), "in step it is too heavy to be swung: the hook only holds")
+	r.open_up(2.0, &"trip")
+	check(on.is_haulable(), "thrown out of step it can be")
+	h.begin(on)
 	await ticks(100)
-	check(is_instance_valid(r) and not r.dead and r.core.global_position.distance_to(h._pivot()) < h.length + 2.5, "the grapple yanks it down and swings it like anything else")
+	check(is_instance_valid(r) and not r.dead and h.is_active() and r.core.global_position.distance_to(h._pivot()) < h.length + 2.5, "then the grapple yanks it down and swings it (%.1f m)" % r.core.global_position.distance_to(h._pivot()))
 	check(r.bomb_count() == 2, "the jerk throws two of its bombs off, two stay on (%d)" % r.bomb_count())
 	_wall(Vector3(0, 12, -48), Vector3(40, 24, 2))
 	_look(Vector3(0, 12, -48))
 	await ticks(20)
 	h.release()
 	await until(func() -> bool: return not is_instance_valid(r) or r.dead, 3.0)
-	check(not is_instance_valid(r) or r.dead, "thrown into a wall, those two go off and it is gone")
+	check(is_instance_valid(r) and not r.dead and r.hull01() < 0.65 and r.hull01() > 0.5, "thrown into a wall, those two go off, and four tenths of it are gone (%.2f left)" % r.hull01())
 	h.queue_free()
 
 
@@ -488,4 +582,4 @@ func rule_the_resonator() -> void:
 	for i in 60 * 4:
 		q.core.shake(q.core.global_position, 1.0, 1.0 / 60.0)
 		await ticks(1)
-	check(q.bomb_count() == 0, "on the cab it shakes every bomb off the rack")
+	check(q.bomb_count() == 2, "on the cab it shakes two bombs off the rack (%d left)" % q.bomb_count())

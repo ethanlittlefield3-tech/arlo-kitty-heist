@@ -531,6 +531,8 @@ func _squeeze_wheels_out() -> void:
 
 
 func _burn(seconds: float, by: Node) -> void:
+	if _flat >= 0.0:
+		return                       # pressed flat: no tank, and no wheels to come down on
 	state = BURNING
 	fuse = seconds
 	if by:
@@ -633,8 +635,11 @@ func _on_its_rims(off: Array[int]) -> void:
 		for i in many:
 			MeshCut.without(a, from + i * each, from + i * each + (each if i in off else tyre)))
 	var r: float = _look.wheel_r
+	var owns := get_shape_owners()
 	for i in range(0, _look.wheels.size(), 2):
-		var id: int = get_shape_owners()[_look.boxes.size() + i / 2]
+		if _look.boxes.size() + i / 2 >= owns.size():
+			break                                # torn in two, it has fewer
+		var id: int = owns[_look.boxes.size() + i / 2]
 		var s := shape_owner_get_shape(id, 0) as BoxShape3D
 		var t := shape_owner_get_transform(id)
 		s.size.y -= r * (1.0 - CarLook.RIM)

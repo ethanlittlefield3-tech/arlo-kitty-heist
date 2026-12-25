@@ -83,10 +83,6 @@ static func _wing(s: float) -> StringName:
 	return &"wing_r" if s > 0.0 else &"wing_l"
 
 
-func hands() -> RipMoves:
-	return exo.moves as RipMoves
-
-
 # --- where things are ----------------------------------------------------------------------
 
 ## The hopper as he sees it from his side.

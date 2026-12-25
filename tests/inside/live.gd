@@ -7,7 +7,7 @@ var ins: CityInside
 func run() -> void:
 	ins = CityInside.me
 	var only := str(Game.args.get("part", ""))
-	for part: String in ["office", "ram", "jab", "hook", "shelves", "flat", "blast", "robots"]:
+	for part: String in ["office", "ram", "jab", "hook", "shelves", "flat", "blast", "robots", "swing"]:
 		if only == "" or part in only.split(","): await call(part)
 
 ## Puts the exo down at a place of a building's own space, looking at another one.
@@ -128,6 +128,17 @@ func blast() -> void:
 		await d.ticks([4, 10, 20, 40, 120][n]); tell("blast %d" % n); await d.snap("blast%d" % (n + 1))
 
 ## Three kinds of robots come for the exo through full rooms.
+## Lanterns in the tower's canteen and the punching bags of its gym, when something shakes them.
+func swing() -> void:
+	await stand(&"tower", Vector3(-15.5, 23.2, 7.6), Vector3(0, 25.6, 7.0))
+	await d.snap("swing_0")
+	Wreck.blast(CityFrame.made[&"tower"].p.xf * Vector3(-8.5, 24.0, 5.0), 3.0, 14.0, 500.0, d.exo)
+	for n in 6: await d.ticks(8 if n < 3 else 24); await d.snap("swing_%d" % (n + 1)); tell("%d swing" % ins.sway.count())
+	await stand(&"tower", Vector3(-1.9, 41.4, -8.2), Vector3(-1.9, 43.2, -10.6))
+	await d.snap("bag_0")
+	d.want.pile = true; await d.ticks(3); d.want.pile = false
+	for n in 3: await d.ticks(12); await d.snap("bag_%d" % (n + 1))
+
 func robots() -> void:
 	for q: Array in [[&"bulwark", &"tower", Vector3(-12.0, 0.2, 9.0), Vector3(10.0, 0.4, 9.0)], [&"bulwark", &"exchange", Vector3(-15.0, 27.7, 11.0), Vector3(15.0, 27.9, 10.0)], [&"hornet", &"garage", Vector3(-12.0, 0.2, 9.0), Vector3(10.0, 2.4, 3.0)], [&"paver", &"exchange", Vector3(-16.0, 0.2, 10.5), Vector3(14.0, 0.4, 10.5)]]:
 		if not ResourceLoader.exists(Game.ROBOTS[q[0]]): continue

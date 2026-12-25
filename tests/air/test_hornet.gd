@@ -263,9 +263,9 @@ func battery() -> void:
 	check(h.hull > 250.0, "A jab on the shut hatch hardly counts (hull %d)" % h.hull)
 	await until(func() -> bool: return h.doing == Hornet.Do.COOL and h._open > 0.9, 16.0)
 	Hit.deal(h.part(&"Battery"), Hit.make(Hit.SPIKE, 260.0, h.core.global_position + Vector3.UP, Vector3.DOWN, Game.exo))
-	check(alive() and h.hull < 40.0, "A spike in the open battery nearly kills it (hull %d of 260)" % h.hull)
-	Hit.deal(h.core, Hit.make(Hit.PILE, 140.0, h.core.global_position, Vector3.DOWN, Game.exo))
-	check(h.dead, "Then a good blow anywhere ends it")
+	check(alive() and absf(h.hull - 145.0) < 12.0, "A spike in the open battery takes 42 percent of it (hull %d of 260)" % h.hull)
+	Hit.deal(h.part(&"Battery"), Hit.make(Hit.SPIKE, 260.0, h.core.global_position + Vector3.UP, Vector3.DOWN, Game.exo))
+	check(alive(), "And a second one at once does not end it")
 	await ticks(200)
 
 
@@ -321,14 +321,22 @@ func out_of_step() -> void:
 		await ticks(1)
 		least = minf(least, h._open)
 		most = maxf(most, h._open)
-	check(high - h.core.global_position.y > 4.0 and h.core.global_position.y > 1.5, "It sinks into reach of somebody who jumps (from %.1f m to %.1f m)" % [high, h.core.global_position.y])
+	check(high - h.core.global_position.y > 3.0 and h.core.global_position.y > 1.5, "It sinks into reach of somebody who jumps (from %.1f m to %.1f m)" % [high, h.core.global_position.y])
 	check(most > 0.35 and least < 0.2, "And everybody can see it: the hatch claps over its battery")
 	var blow := ram(h.core)
-	check(blow.in_opening and absf(h.hull - 260.0 * 0.45) < 5.0, "A full ram in that moment takes more than half of it, armour or not (hull %d of 260)" % h.hull)
+	check(blow.in_opening and absf(h.hull - 260.0 * 0.6) < 5.0, "A full ram in that moment takes 40 percent of it, armour or not (hull %d of 260)" % h.hull)
 	check(not h.is_open(), "One blow for one opening")
+	await ticks(125)          # nothing opens it again before that
 	h.open_up(2.0, &"jam")
 	blow = ram(h.part(&"PodBL"))
-	check(blow.in_opening and h.dead, "The second one ends it")
+	check(blow.in_opening and alive() and h.rotors_left() == 3, "At a rotor it takes that off, and it still flies (hull %d)" % h.hull)
+	ram(h.core)
+	check(alive(), "Whatever else he does to it in that moment")
+	await until(func() -> bool: return not h.is_open(), 4.0)
+	await ticks(125)
+	h.open_up(2.0, &"jam")
+	ram(h.core)
+	check(h.dead, "The third one ends it")
 
 	# Its own rocket.
 	await fresh(Vector3(0, 14, -24), true)
@@ -358,8 +366,10 @@ func out_of_step() -> void:
 	h.hauled(true)
 	await ticks(30)
 	h.hauled(false)
-	await ticks(60)
-	check(h.is_open(), "Let go by the grapple it needs more than a second to find its balance")
+	await ticks(10)
+	check(not h.is_open(), "Let go by the grapple it finds its balance, and that is no new opening")
+	await ticks(130)
+	h.open_up(1.0, &"jam")
 	check(not h.may_attack(), "While it is open it does not start an attack")
 	await ticks(90)
 	check(not h.is_open() and h.may_attack(), "Then it has it back")
@@ -467,6 +477,8 @@ func against_the_exo() -> void:
 	h.calm = true
 	await ticks(12)
 	var pod := h.part(&"PodFL")
+	check(not RipSpot.can_come_off(pod), "In step it keeps its rotors")
+	h.open_up(3.0, &"guard")
 	look_at_it(pod)
 	await ticks(3)
 	look_at_it(pod)
@@ -476,7 +488,7 @@ func against_the_exo() -> void:
 		await ticks(1)
 		took += 1
 	plate = false
-	check(exo.moves.holding() == pod and not h.has(&"PodFL"), "Close enough, he tears a rotor off it with his hand (after %.1f s)" % (took / 60.0))
+	check(exo.moves.holding() == pod and not h.has(&"PodFL"), "Open and close enough, he tears a rotor off it with his hand (after %.1f s)" % (took / 60.0))
 	check(alive() and h.is_open(), "And it staggers off on three")
 	exo.moves.reset()
 	h.queue_free()
@@ -494,18 +506,51 @@ func against_the_exo() -> void:
 	wall.add_child(c)
 	yard_here.add_child(wall)
 	wall.global_position = Vector3(8.5, 15, 0)
+	# On his hook, in step: it can not be swung, it takes him for a ride.
 	h = put(&"hornet", Vector3(0, 12, -20))
 	h.calm = true
 	await ticks(20)
+	check(h.swings_for() == 0.0, "In step it is no wrecking ball: the hook only holds")
+	h.hooked(h.core, exo, &"grapple")
+	await ticks(2)
+	check(h.doing == Hornet.Do.TOW, "With him on the cable it flies off")
+	var was := h.core.global_position
+	var fast := 0.0
+	var tilt := 0.0
+	var rode := 0
+	while h.doing == Hornet.Do.TOW and rode < 400:
+		await ticks(1)
+		rode += 1
+		fast = maxf(fast, h.core.linear_velocity.length())
+		tilt = maxf(tilt, rad_to_deg(h.core.global_basis.y.angle_to(Vector3.UP)))
+	check(h.core.global_position.distance_to(was) > 20.0 and fast > 11.0, "Up and away (%d m, %.0f m/s)" % [h.core.global_position.distance_to(was), fast])
+	check(rode < 60 * 4 and tilt > 40.0 and exo.velocity.length() > 3.0, "After %.1f s it rolls over and throws him off (%d degrees)" % [rode / 60.0, tilt])
+	h.unhooked(h.core, exo, &"grapple")
+	h.queue_free()
+	await ticks(10)
+	exo.global_position = Vector3.ZERO
+	exo.velocity = Vector3.ZERO
+
+	h = put(&"hornet", Vector3(0, 12, -20))
+	h.calm = true
+	await ticks(20)
+	h.open_up(2.5, &"jam")
+	check(h.swings_for() > 2.0 and h.swings_for() < 3.0, "Open, it can be swung for %.1f s" % h.swings_for())
 	for i in 80:
 		look_at_it()
 		grapple = i > 3
 		await ticks(1)
-	check(h.is_hauled and h.core.global_position.distance_to(exo.global_position) < 15.0, "The grapple pulls it out of the sky")
+	check(h.is_hauled and h.core.global_position.distance_to(exo.global_position) < 15.0, "Then the grapple pulls it out of the sky")
 	check(h.shots_fired > 0, "On the hook its gun goes off at nothing (%d rounds)" % h.shots_fired)
 	exo.eye.yaw = -PI / 2.0
 	exo.eye.pitch = 0.25
 	await ticks(60)
-	check(not alive() or (h.hull < 160.0 and h.rotors_left() < 4), "Swung into a wall it loses a rotor and a good part of its hull (%d of 260)" % (h.hull if alive() else 0.0))
+	check(alive() and h.hull < 200.0 and h.rotors_left() == 3, "Swung into a wall it loses a rotor and a third of its hull (%d of 260)" % (h.hull if alive() else 0.0))
 	grapple = false
-	await ticks(60)
+	await until(func() -> bool: return not h.is_hauled, 2.0)
+	await ticks(5)
+	check(alive() and not h.is_hauled and not h.is_open(), "Let go it rights itself: being swung is no new opening")
+	await ticks(130)
+	h.open_up(2.0, &"jam")
+	check(alive() and h.hull > 140.0 and h.rotors_left() == 3, "Thrown at the wall and fallen on the street it is still in the fight (hull %d, %d rotors)" % [h.hull, h.rotors_left()])
+	check(h.is_open() and h.swings_for() == 0.0, "And for a while no opening lets it be swung again")

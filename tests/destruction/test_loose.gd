@@ -23,7 +23,7 @@ func piece(y: Node3D) -> Debris:
 ## Where the picture shows it.
 func seen_at(d: Debris) -> Vector3:
 	var t := Wreck._table
-	var i := d.slot * 12
+	var i := d.slot * 16
 	var mid := -d.rest_inv.origin
 	return Vector3(t[i] * mid.x + t[i + 1] * mid.y + t[i + 2] * mid.z + t[i + 3],
 			t[i + 4] * mid.x + t[i + 5] * mid.y + t[i + 6] * mid.z + t[i + 7],

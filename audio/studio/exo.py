@@ -29,45 +29,6 @@ def motor(t, f, whine=6.2, grit=0.4):
 
 # ---------------------------------------------------------------- feet
 
-@sound("exo/foot", n=7, lufs=-21, push=5)
-def foot(i):
-    """A foot of forty kilos is put down: sole, ankle, covers."""
-    t = 0.42
-    y = mix(
-        (gone(dense(rec(pick(LOWS, i), 0.86), 5), 0.32, 0.01), 0),
-        (knock(t, uni(140, 165), uni(56, 64), 0.016, 0.15), -2),
-        (gone(rec(pick(IRON, i), 1.15), 0.28), -6),
-        (gone(hp(rec(pick(TIN, i), 0.72), 400), 0.25), -6),
-        (slap(t, 1800, 7000, 0.02), -11),
-        (rattle(t, uni(2600, 3900)), -21, uni(0.01, 0.03)),
-        (hiss(0.16, uni(3600, 5200), 0.8) * decay(0.16, 0.13, 0.02), -27, uni(0.05, 0.09)),
-    )
-    return drive(close(y, t), 4)
-
-
-@sound("exo/foot_heavy", n=7, lufs=-17.5, push=6)
-def foot_heavy(i):
-    t = 0.62
-    y = mix(
-        (gone(dense(rec(pick(LOWS, i + 2), 0.64), 7), 0.48, 0.02), 0),
-        (knock(t, uni(140, 165), uni(48, 55), 0.022, 0.26), 0),
-        (gone(rec(pick(IRON, i), 0.9), 0.4), -2),
-        (gone(hp(rec(pick(TIN, i + 3), 0.6), 400), 0.35), -4),
-        (slap(t, 1600, 8000, 0.03), -8),
-        (rattle(t, uni(2200, 3400), 110), -18, uni(0.01, 0.03)),
-        (hiss(0.24, uni(3000, 4600), 0.7) * decay(0.24, 0.20, 0.02), -23, uni(0.06, 0.10)),
-    )
-    return drive(felt(close(y, t), -3, -6), 5)
-
-
-@sound("exo/leg", n=6, lufs=-30, push=2)
-def leg(i):
-    t = 0.26
-    f = glide(t, (0, uni(150, 190)), (0.09, uni(290, 380)), (t, uni(120, 170)))
-    y = motor(t, f, uni(5.6, 7.4)) * env(t, (0, 0), (0.03, 1), (0.14, 0.8), (t, 0))
-    return y + hiss(t, 5200, 0.6) * env(t, (0, 0), (0.12, 0), (0.15, 0.10), (t, 0))
-
-
 def ground(kind, i, big):
     t = 0.30 if not big else 0.45
     if kind == "concrete":
@@ -95,58 +56,6 @@ for _k in ("concrete", "metal", "glass", "dirt", "wood", "water"):
     sound("ground/%s_big" % _k, n=3, lufs=-19, push=4)(lambda i, k=_k: ground(k, i, True))
 
 
-@sound("exo/land", n=5, lufs=-15, push=7)
-def land(i):
-    """Four hundred and fifty kilos come down on their knees."""
-    t = 0.95
-    y = mix(
-        (gone(dense(rec(pick(["slam_02", "metal_09", "metal_08", "bfh1_hit_07", "weird_05"], i), 0.52), 8), 0.75, 0.03), 1),
-        (knock(t, 150, uni(46, 52), 0.035, 0.38), 1),
-        (gone(dense(rec(pick(IRON, i + 1), 0.62), 6), 0.6, 0.02), 0),
-        (gone(rec(pick(CLANG, i), 0.55), 0.6), -4),
-        (slap(t, 900, 8000, 0.06), -4),
-        (rattle(t, 2600, 170), -14, 0.02),
-        (gone(rec(pick(JUNK, i), 0.8), 0.5), -13, 0.04),
-        (motor(0.34, glide(0.34, (0, 260), (0.10, 130), (0.34, 190)), 5.2) * env(0.34, (0, 0), (0.03, 1), (0.34, 0)), -21, 0.03),
-        (hiss(0.5, 3400, 0.7) * decay(0.5, 0.42, 0.03), -16, 0.10),
-    )
-    return drive(felt(close(y, t), -4, -4), 6)
-
-
-@sound("exo/land_big", n=4, lufs=-12, push=8)
-def land_big(i):
-    """From the roof: the street gives."""
-    t = 1.8
-    y = mix(
-        (land(i), 0),
-        (stone(i, 1.6, 2.2, 1, 0, 2), 0, 0.004),
-        (bang(t, 0.8, 0.35, 0.6), -4),
-        (gone(dense(rec("cannon_02", 0.42), 7), 0.9, 0.03), -5),
-    )
-    return drive(felt(close(y, t), -4, -5), 5)
-
-
-@sound("exo/settle", n=3, lufs=-28)
-def settle(i):
-    t = 0.7
-    f = glide(t, (0, 210), (0.2, uni(120, 150)), (0.45, uni(170, 200)), (t, 150))
-    return mix((motor(t, f, 5.0) * env(t, (0, 0), (0.05, 1), (0.5, 0.5), (t, 0)), 0), (hiss(t, 3800, 0.7) * decay(t, 0.5, 0.05), -7))
-
-
-@sound("exo/jump", n=4, lufs=-19, push=5)
-def jump(i):
-    t = 0.5
-    f = glide(t, (0, 130), (0.10, uni(380, 470)), (t, 260))
-    y = mix(
-        (knock(t, 90, uni(150, 180), 0.03, 0.13), -1),
-        (slap(t, 200, 1900, 0.05), -4),
-        (motor(t, f, 5.6) * decay(t, 0.36, 0.008), -11),
-        (hiss(t, uni(2600, 3400), 0.6) * decay(t, 0.30, 0.004), -6),
-        (struck(t, "pipe", uni(260, 330), "robot", 3000, 12, 0.6), -14),
-    )
-    return drive(y, 5)
-
-
 def jet(t, start, end, body=1.0, flutter=52.0):
     """Burning gas out of a narrow nozzle."""
     n = pink(t)
@@ -155,53 +64,6 @@ def jet(t, start, end, body=1.0, flutter=52.0):
     y = y + body * formant(n, [(170, 3.5, 5), (410, 3.0, 2), (930, 2.5, -3)])
     y *= 1 + 0.35 * sine(flutter * (1 + 0.1 * wobble(t, 12))) * (0.6 + 0.4 * wobble(t, 25))
     return drive(y * 0.5, 6)
-
-
-@sound("exo/burst", n=5, lufs=-16, push=5)
-def burst(i):
-    t = 0.75
-    y = mix(
-        (jet(t, uni(7200, 9000), 420) * decay(t, 0.62, 0.006), 0),
-        (knock(t, 130, uni(44, 52), 0.03, 0.26), 2),
-        (slap(t, 900, 9000, 0.02), -5),
-        (hiss(t, 6400, 0.5) * decay(t, 0.7, 0.05), -20),
-    )
-    return wide(drive(y, 4), 0.5, i + 1)
-
-
-@sound("exo/pop", n=4, lufs=-15, push=5)
-def pop(i):
-    t = 0.7
-    y = mix(
-        (jet(t, 9500, 300) * decay(t, 0.42, 0.003), 0),
-        (knock(t, 180, 55, 0.022, 0.22), 2),
-        (slap(t, 1200, 11000, 0.012), -3),
-        (jet(0.4, 5200, 700, 0.6) * decay(0.4, 0.26, 0.003), -4, 0.055),
-    )
-    return wide(drive(y, 5), 0.45, i + 11)
-
-
-@sound("exo/kick", n=5, lufs=-16, push=6)
-def kick(i):
-    """Off the wall: a boot on it, the leg, the jet."""
-    t = 0.6
-    y = mix(
-        (gone(dense(rec(pick(LOWS, i), 0.72), 6), 0.35, 0.01), 0),
-        (knock(t, 180, 70, 0.02, 0.18), 0),
-        (gone(rec(pick(ROCK, i), 0.8, stop=0.4), 0.3), -4),
-        (gone(rec(pick(TIN, i), 0.8), 0.3), -8),
-        (slap(t, 800, 7000, 0.05), -5),
-        (jet(0.45, 7000, 500) * decay(0.45, 0.3, 0.004), -4, 0.02),
-        (rain(0.5, STONE, env(0.5, (0, 0), (0.08, 26), (0.5, 0)), (0.7, 1.4)), -9, 0.05),
-    )
-    return drive(close(y, t), 5)
-
-
-@sound("exo/empty", n=3, lufs=-24)
-def empty(i):
-    t = 0.32
-    y = mix((struck(t, "bar", uni(900, 1200), "robot", 5000, 6, 0.3), 0), (hiss(t, 4800, 0.8) * decay(t, 0.12, 0.004), -4, 0.03), (slap(0.05, 1500, 6000, 0.006), -2, uni(0.09, 0.12)))
-    return y
 
 
 # ---------------------------------------------------------------- the hook
@@ -269,12 +131,12 @@ def hook_snap(i):
 
 @sound("exo/reel", loop=True, lufs=-22)
 def reel():
+    """The drum pulls the rope in: its teeth and the rope over them. Hardly a note, so it does not wail as it gets faster."""
     t = 1.0
-    f = np.full(secs(t), turns(196, t))
     drum, at = pulses(np.full(secs(t), 34.0), 0.004)
-    y = motor(t, f, 7.0, 0.7)
-    y = y * (0.75 + 0.25 * sine(turns(17, t), t)) + 0.9 * bp(drum * white(t), 900, 5200)
-    return y + 0.25 * bp(np.roll(drum, 300), 300, 900)
+    gear = motor(t, np.full(secs(t), turns(98, t)), 5.0, 0.7) * (0.75 + 0.25 * sine(turns(17, t), t))
+    rope = bp(np.tile(pink(t), 3), 500, 3600, 1)[secs(t): 2 * secs(t)] * (0.7 + 0.3 * sine(turns(34, t), t))
+    return 0.35 * gear + 1.3 * bp(drum * white(t), 700, 5200) + 0.5 * bp(np.roll(drum, 300), 300, 900) + 0.35 * rope
 
 
 @sound("exo/strain", loop=True, lufs=-24)
@@ -487,62 +349,16 @@ def plate_release(i):
 
 # ---------------------------------------------------------------- the body of the suit
 
-@sound("exo/thrust", loop=True, lufs=-19)
-def thrust():
-    t = 2.0
-    n = np.tile(pink(t), 2)
-    y = svf(n, 2600, 0.7, "lp") + formant(n, [(150, 3.5, 6), (390, 3, 2), (880, 2.5, -2)])
-    y = y[secs(t):] * (1 + 0.3 * sine(turns(47, t), t))
-    return wide(drive(y * 0.4, 6), 0.5, 5)
-
-
-@sound("exo/wind", loop=True, lufs=-24)
-def wind():
-    """Air over the hull at speed."""
-    t = 6.0
-    n = np.tile(pink(t), 2)
-    w = np.tile(0.75 + 0.25 * sine(turns(0.5, t), t) * sine(turns(0.33, t), t, 0.3), 2)
-    a = svf(n, 420 * w + 160, 0.9, "bp") * 1.3 + svf(n, 1500 * w, 1.6, "bp") * 0.5 + svf(n, 5200 * w, 0.9, "bp") * 0.22
-    n2 = np.tile(pink(t), 2)
-    b = svf(n2, 460 * w + 120, 0.9, "bp") * 1.3 + svf(n2, 1700 * w, 1.6, "bp") * 0.5 + svf(n2, 4800 * w, 0.9, "bp") * 0.22
-    return np.stack([a, b], 1)[secs(t):]
-
-
-@sound("exo/servo", loop=True, lufs=-28)
-def servo():
-    t = 1.5
-    f = np.full(secs(t), turns(148, t))
-    y = motor(t, f, 6.0, 0.25)
-    y2 = motor(t, np.full(secs(t), turns(148 * 1.26, t)), 4.6, 0.2)
-    return bp(np.tile(y + 0.4 * y2, 2), 220, 5200, 1)[secs(t):]
-
-
-@sound("exo/idle", loop=True, lufs=-34)
-def idle():
-    """The suit when nothing happens: a fan, a pump, a transformer."""
-    t = 4.0
-    y = 0.5 * sine(turns(60, t), t) + 0.35 * sine(turns(120, t), t, 0.2) + 0.12 * sine(turns(180, t), t, 0.4) + 0.05 * sine(turns(360, t), t, 0.1)
-    fan = svf(np.tile(pink(t), 2), 700, 1.2, "bp")[secs(t):] * (0.8 + 0.2 * sine(turns(23, t), t))
-    pump, _ = pulses(np.full(secs(t), 1.5), 0.09)
-    return drive(y * 0.5, 6) * 0.7 + fan * 0.35 + 0.10 * bp(pump * white(t), 200, 900)
-
-
-@sound("exo/slide", loop=True, lufs=-19)
-def slide():
-    t = 2.0
-    x = scrape(t + 0.4, 0.8 + 0.2 * wobble(t + 0.4, 9), 190, "robot", 1.6)
-    return loop_of(x, 0.4)
-
-
 @sound("exo/low", loop=True, lufs=-26)
 def low():
-    """The hull is nearly gone: a slow double pulse."""
+    """The hull is nearly gone: a slow heart under you, and with each beat the frame ticks. No alarm: the owner wants no sirens."""
     t = 1.2
     y = zeros(t)
-    for at, g in ((0.0, 1.0), (0.18, 0.7)):
-        b = sine(660, 0.11) * env(0.11, (0, 0), (0.008, 1), (0.09, 0.8), (0.11, 0)) + 0.35 * sine(1320, 0.11) * decay(0.11, 0.1)
-        y = add(y, b, at, g)[: secs(t)]
-        y = add(y, knock(0.3, 80, 48, 0.03, 0.2), at, 1.2 * g)[: secs(t)]
+    for at, g in ((0.0, 1.0), (0.20, 0.7)):
+        y = add(y, knock(0.4, 92, 46, 0.03, 0.24), at, 1.0 * g)[: secs(t)]
+        y = add(y, bp(brown(0.18), 140, 700, 1) * decay(0.18, 0.12, 0.004), at, 1.3 * g)[: secs(t)]
+        y = add(y, struck(0.25, "bar", 236, "wood", 1600, 6, 0.5), at, 1.7 * g)[: secs(t)]
+        y = add(y, slap(0.05, 1300, 6500, 0.007), at + 0.01, 0.35 * g)[: secs(t)]
     return y
 
 

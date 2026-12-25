@@ -32,6 +32,7 @@ func _names() -> void:
 			missing.append("%s (%s)" % [id, called[id].get_file()])
 	check(called.size() > 80, "The search finds the calls (%d names)" % called.size())
 	check(missing.is_empty(), "Every sound the game calls by name exists%s" % ("" if missing.is_empty() else ": missing " + ", ".join(missing)))
+	check((Sfx._cues[&"car_alarm"].layers as Array).is_empty(), "A car that is hit only blinks: there are no sirens in this game")
 
 
 func _scripts(dir: String) -> Array[String]:

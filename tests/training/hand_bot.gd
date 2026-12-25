@@ -77,7 +77,9 @@ func walk(to: Vector3, near: float, most := 600) -> bool:
 
 ## Hooks a loose thing and keeps it on the hook. True when it hangs.
 func hook(body: Node3D) -> bool:
-	if not await turn(body.global_position + Vector3.UP * 0.7):
+	if not body.is_inside_tree() or not await turn(body.global_position + Vector3.UP * 0.7):
+		return false
+	if not is_instance_valid(body) or not body.is_inside_tree():
 		return false
 	down(&"grapple")
 	for i in 120:

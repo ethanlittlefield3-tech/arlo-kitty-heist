@@ -12,8 +12,19 @@ signal acted(what: StringName)
 const G := 12.0
 const CLIMB := 0.6             ## A wheel rides up on things this high.
 const TOO_STRONG: Array[StringName] = [&"iron_ball", &"beams"]
+const SITS_FLAT := 2000.0      ## Kilograms of a thing that gives way once it sits on it with all its weight.
 const OPEN_MOST := 2.5         ## Seconds it stands open for one heavy blow, at most.
 const WRECKS := 2              ## So many dead ones lie about whole, for the player to throw.
+const BETWEEN := 2.2           ## Seconds between two of its blows at the player: time to get up and go.
+const ONE_RUN := 4.0           ## Seconds after it ran him over at full speed: once in one run is enough.
+const BEARS := 2.4             ## Seconds it puts up with somebody on its back.
+const WIDE := 2.0              ## Metres: a blow that reaches further is a wave.
+const OWN_FAULT := 0.45        ## What it feels of a blast that it set off itself, and its parts of what it knocked over.
+const LOOKS := 14.0            ## Metres ahead that it steers by.
+const SWINGS := 1.1            ## Seconds it backs up at a time where it has no room to turn round.
+const SEEKS := 3.0             ## Seconds it looks for water when it burns.
+const JOLTED := 4.0            ## Seconds without current until the next jolt can daze it again.
+const SHRUGS := 0.7            ## Seconds: a shorter stun (a street lamp it tore down) does not end what it is doing.
 
 static var _dead: Array = []
 
@@ -76,8 +87,9 @@ var turn := 0.0
 var handbrake := false
 ## It has stopped for something it does standing still, and is not to be called away.
 var parked := false
-## For tests and films: it does nothing by itself.
+## For tests and films: it does nothing by itself, or only drives to this place.
 var idle := false
+var sent_to := Vector3.INF
 ## Where steam comes out of it when it is thrown out of step, in the core's space.
 var vents: Array[Vector3] = []
 
@@ -118,6 +130,13 @@ var _slump := Vector3.ZERO     # how it hangs on its springs while it stands ope
 var _puffs := 0.0
 var _alarm_sent := 0.0
 var _shed: Array = []          # what came off it while it lived
+var _hit_wait := 0.0           # seconds until it may hurt the player again
+var _nudged := 0.0
+var _ridden := 0.0             # seconds somebody has been standing on it
+var _jolted := 0.0
+var _seeks := 0.0
+var _worst: RobotPart          # the piece that a wave met worst in this tick
+var _worst_dir := Vector3.UP
 
 
 func _ready() -> void:
@@ -156,6 +175,67 @@ func _on_lets_go(p: RobotPart) -> void:
 	core.apply_central_impulse((over - keeps) * p.mass)
 
 
+## A blow at the player. Whoever just had one is only pushed out of the way.
+func strike(who: Node3D, points: float, at: Vector3, dir: Vector3, push_: float, via: Node) -> bool:
+	if _hit_wait <= 0.0:
+		_hit_wait = BETWEEN
+		_nudged = 0.5
+		Hit.deal(who, Hit.make(Hit.SLAM, points, at, dir, self, via, push_))
+		return true
+	if _nudged <= 0.0:
+		_nudged = 0.5
+		Phys.push(who, dir.normalized() * push_ * 0.6, at)
+	return false
+
+
+## A blast reaches nearly every piece of a thing this long at once. It scorches them all, but only
+## the one it met worst comes off: a barrel of fuel does not take a truck to pieces. And what it did
+## to itself, driving over a barrel or a kiosk, costs it no wheel.
+func _part_hurt(p: RobotPart, hit: Hit) -> float:
+	if hit.kind == Hit.SHOCK and hit.stun > 0.0:
+		# Current that jumps to it again and again does not hold it there: it drives out of it.
+		if _jolted > 0.0:
+			hit.stun = 0.0
+		_jolted = JOLTED
+	var own := hit.by == self
+	var wave := hit.radius > WIDE
+	if not (own or wave) or p == core or dead:
+		return super(p, hit)
+	if own and wave:
+		hit.amount *= OWN_FAULT
+	var may := p.breaks
+	var had := p.hp
+	p.breaks = false
+	var lost := super(p, hit)
+	p.breaks = may
+	if own and not wave:
+		p.hp = lerpf(had, p.hp, OWN_FAULT)
+	if may and p.hp <= 0.0 and not dead:
+		hit.broke = true
+		var spared := p
+		if not is_instance_valid(_worst):
+			spared = null
+		elif p.hp / p.max_hp < _worst.hp / _worst.max_hp:
+			spared = _worst
+		if spared != p:
+			_worst = p
+			_worst_dir = hit.dir
+		if spared:
+			# It hangs on by a thread: the next blow takes it.
+			spared.hp = spared.max_hp * 0.1
+	return lost
+
+
+## The one piece that the last wave takes with it.
+func _let_go() -> void:
+	var p := _worst
+	_worst = null
+	if not is_instance_valid(p) or p.loose:
+		return
+	Fx.play(&"robot_part_off", p.global_position, size, _worst_dir)
+	p.break_off(_worst_dir * p.mass * 4.0)
+
+
 ## The body carries everything that hangs on it: a push on it moves the whole machine.
 func _weigh() -> void:
 	core.mass = _own_kg if core.loose else mass_total
@@ -192,7 +272,7 @@ func _clear_away() -> void:
 			_dead.remove_at(i)
 	if _dead.size() - _dead.find(self) <= WRECKS:
 		return
-	parts.append_array(_shed)
+	parts.append_array(_shed.filter(is_instance_valid))      # `Litter` may have taken one already
 	_shed.clear()
 	for p: Variant in parts:
 		if is_instance_valid(p) and (p as RobotPart).loose and not Wreck.is_kept(p) and OutOfSight.is_there(self, (p as RobotPart).global_position, 4.0):
@@ -207,6 +287,8 @@ func _clear_away() -> void:
 func open_up(seconds: float, why: StringName) -> void:
 	if why == &"stun" and Engine.get_physics_frames() - _wound_at < 4:
 		why = &"tied"
+	if why == &"stun" and seconds < SHRUGS:
+		return
 	super(minf(seconds, OPEN_MOST), why)
 
 
@@ -362,8 +444,33 @@ func drive_to(to: Vector3, speed: float, dt: float) -> float:
 	if bend > 0.5:
 		speed = minf(speed, sqrt(30.0 + 2.0 * brakes * 0.5 * maxf(far(aim) - 4.0, 0.0)))
 	steer_at(aim, speed)
+	if not skids and gas > 0.0 and absf(turn) >= 1.0 and _turns_into_a_wall(aim):
+		_backs = SWINGS
+		_back_turn = -turn
 	_mind_being_stuck(dt)
 	return far(to)
+
+
+## With its wheels hard over it would drive its nose into a wall before it looks at that place, and
+## behind it there is room: it turns round in several goes, as any driver would.
+func _turns_into_a_wall(aim: Vector3) -> bool:
+	var map := DriveMap.of(self)
+	var xf := core.global_transform
+	var nose := 2.0 - belly.position.z
+	if map.is_shut(xf * Vector3(0, 0, nose + 1.5)):
+		return false
+	var l := xf.affine_inverse() * aim
+	var r := base / tan(turns)
+	var side := signf(turn)
+	for i in range(1, 12):
+		var a := i * 0.25
+		var way := Vector3(-side * sin(a), 0, -cos(a))
+		var at := Vector3(-side * r * (1.0 - cos(a)), 0, -r * sin(a))
+		if map.is_shut(xf * (at + way * nose)):
+			return true
+		if way.dot(Vector3(l.x - at.x, 0, l.z - at.z).normalized()) > 0.93:
+			return false
+	return false
 
 
 ## Turns towards a place and goes there straight, as fast as the bend allows.
@@ -375,7 +482,8 @@ func steer_at(aim: Vector3, speed: float) -> void:
 		gas = speed * clampf(1.35 - absf(b), 0.0, 1.0)
 		return
 	var d := maxf(far(aim), 3.0)
-	var bend := 2.0 * sin(b) / d
+	# A place far off asks for no wider bend than one at `LOOKS`: it turns round first, then it goes.
+	var bend := 2.0 * sin(b) / minf(d, LOOKS)
 	if absf(b) > 1.9 and d < 16.0:
 		# It lies behind: back up with the wheels the other way.
 		gas = -5.0
@@ -427,8 +535,22 @@ func feet_left() -> int:
 
 ## Where the reactions send it: to water when it burns, to what it wants to throw. INF: nowhere.
 func called_to() -> Vector3:
+	if idle and sent_to.is_finite():
+		return sent_to
+	if _burns_on():
+		return Vector3.INF
 	var to: Variant = react.get(&"go_to")
 	return to if to is Vector3 else Vector3.INF
+
+
+func can_act() -> bool:
+	return super() or _burns_on() and stun_left <= 0.0
+
+
+## Water that it did not reach in a few seconds lies inside its own turn: it forgets about it and
+## fights on, burning.
+func _burns_on() -> bool:
+	return _seeks > SEEKS and react != null and react.busy and react.with == &"fire"
 
 
 ## Goes back for a moment, in a bend, and looks for another way.
@@ -437,6 +559,13 @@ func back_off(seconds: float) -> void:
 	_backs = seconds
 	_way_left = 0.0
 	_back_turn = -signf(bearing(target_at())) if randf() < 0.7 else signf(randf() - 0.5)
+
+
+## Out of its daze with its nose against a wall or in the field: first back, then on.
+func _from_the_wall() -> void:
+	var nose := core.global_position + ahead() * (2.0 - belly.position.z)
+	if not Phys.ray(self, core.global_position, nose, Layers.WORLD | Layers.FIELD).is_empty():
+		back_off(1.4)
 
 
 # ------------------------------------------------------------ springs and tyres
@@ -457,6 +586,12 @@ func _move(dt: float) -> void:
 		drive_to(called_to(), react.top_speed, dt)
 	if react is VehicleReact and (react as VehicleReact).winder.winds():
 		_wound_at = Engine.get_physics_frames()
+	_hit_wait -= dt
+	_nudged -= dt
+	_jolted -= dt
+	_seeks = _seeks + dt if react.fire > 0.0 and react.with == &"fire" else maxf(_seeks - dt, 0.0)
+	if _worst:
+		_let_go()
 	_show_open(dt)
 	if reels > 0.0:
 		stop()
@@ -538,6 +673,31 @@ func _move(dt: float) -> void:
 	_mind_tipping(b, dt)
 	_mind_hanging(dt, awake)
 	_grind()
+	if awake and not idle:
+		_mind_rider(dt)
+
+
+## On its back nobody would ever be hit: it bears that for a moment, rocks, and throws him off.
+func _mind_rider(dt: float) -> void:
+	var who := target
+	if not is_instance_valid(who) or not who.is_in_group(&"player"):
+		return
+	var l := core.global_transform.affine_inverse() * who.global_position
+	var on := absf(l.x) < 2.9 and l.y > belly.position.y + 1.0 and l.y < 4.8 and l.z > belly.position.z - 0.6 and l.z < belly.end.z + 0.8
+	_ridden = _ridden + dt if on else maxf(_ridden - dt * 2.0, 0.0)
+	if _ridden < BEARS * 0.6:
+		return
+	if motion is VehicleMotion:
+		(motion as VehicleMotion).poise(0.0, 0.0, 0.09 * signf(sin(_ridden * 14.0)), 3.0)
+	if _ridden < BEARS:
+		return
+	_ridden = 0.0
+	var side := core.global_basis.x * (signf(l.x) if absf(l.x) > 0.1 else 1.0)
+	core.push(Vector3.UP * core.mass * 2.0)
+	core.angular_velocity += core.global_basis.z * signf(side.dot(core.global_basis.x)) * 0.9
+	Fx.play(&"robot_step", who.global_position, 1.8, Vector3.UP)
+	_hit_wait = 0.0
+	strike(who, 10.0, who.global_position, side + Vector3.UP * 0.5, 450.0 * 11.0, core)
 
 
 ## What a turning push of one N m a kilogram does to its spin, in the world.
@@ -651,7 +811,9 @@ func _press(b: RigidBody3D, xf: Transform3D) -> void:
 	if b is InsideThing:
 		(b as InsideThing).take_hit(Hit.make(Hit.CRUSH, 200.0, b.global_position, Vector3.DOWN, self, self))
 		return
-	if b is CityThing and b.mass <= grinds and (b as CityThing).kind not in TOO_STRONG:
+	# With its wheels in the air all of its weight lies on that one thing.
+	var most := SITS_FLAT if _stuck > 0.4 or _hung > 0.2 else grinds
+	if b is CityThing and b.mass <= most and (b as CityThing).kind not in TOO_STRONG:
 		var c := b as CityThing
 		if c.bang > 0.0 or not c.bits.is_empty():
 			c.take_hit(Hit.make(Hit.CRUSH, 200.0, c.global_position, Vector3.DOWN, self, self))

@@ -102,21 +102,21 @@ func _chokes() -> void:
 	await ticks(30)
 	p.stun(4.0)
 	await ticks(25)
-	var lump := RigidBody3D.new()
-	var c := CollisionShape3D.new()
-	var b := BoxShape3D.new()
-	b.size = Vector3(0.9, 0.6, 0.9)
-	c.shape = b
-	lump.add_child(c)
-	lump.mass = 420.0
-	Game.home().add_child(lump)
-	Wreck.adopt(lump, &"concrete")
-	lump.global_position = p.part(&"throat").global_position + Vector3.UP * 2.6
+	_lump(p.part(&"throat").global_position + Vector3.UP * 2.6)
 	await _until(func() -> bool: return p.doing == Paver.JAM, 3.0)
 	check(p.doing == Paver.JAM, "Rubble in its throat makes it choke")
 	await _until(func() -> bool: return p.gutted, 4.0)
 	check(p.gutted and p.hull < p.max_hull * 0.6, "Then its hopper bursts from inside (hull %.0f)" % p.hull)
 	check(not p.has(&"wing_l") and not p.has(&"wing_r"), "The flaps fly off")
+	await _put(Vector3(0, 0, -24))
+	await ticks(30)
+	p.part(&"wing_l").break_off(Vector3(-900, 900, 0))
+	p.part(&"wing_r").break_off(Vector3(900, 900, 0))
+	await _until(func() -> bool: return p.flaps < 0.05 and p.doing == Paver.PROWL, 8.0)
+	check(p.flaps < 0.05, "(It holds shut what flaps it had)")
+	_lump(p.part(&"throat").global_position + Vector3.UP * 1.6)
+	await _until(func() -> bool: return p.doing == Paver.JAM, 3.0)
+	check(p.doing == Paver.JAM and not p.gutted, "With its flaps torn off its throat is never shut: it chokes even while it only drives about")
 
 
 ## The rooms keep their furniture in a pool, and count on getting it back.
@@ -154,6 +154,20 @@ func _eats_furniture() -> void:
 	if is_instance_valid(desk):
 		desk.free()
 	rooms.free()
+
+
+## 420 kg of concrete that falls from there.
+func _lump(at: Vector3) -> void:
+	var lump := RigidBody3D.new()
+	var c := CollisionShape3D.new()
+	var b := BoxShape3D.new()
+	b.size = Vector3(0.9, 0.6, 0.9)
+	c.shape = b
+	lump.add_child(c)
+	lump.mass = 420.0
+	Game.home().add_child(lump)
+	Wreck.adopt(lump, &"concrete")
+	lump.global_position = at
 
 
 func _fights() -> void:

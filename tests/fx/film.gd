@@ -8,6 +8,7 @@ const TIMES := {
 	&"thrust": [0.03, 0.12, 0.3, 0.6], &"land": [0.02, 0.12, 0.3, 0.8], &"car": [0.03, 0.15, 0.4, 0.9, 2.0, 4.0],
 	&"wall": [0.03, 0.15, 0.4, 0.9, 1.8, 3.5], &"tower": [1.0, 3.0, 5.0, 7.0, 9.0, 11.0], &"slide": [0.2, 0.5, 0.9],
 	&"puck": [0.3, 0.8, 1.6, 2.4], &"resonator": [0.2, 0.6, 1.2, 2.0], &"palm": [0.3, 0.8, 1.3, 1.8],
+	&"open": [0.05, 0.2, 0.7, 1.3], &"openhit": [0.02, 0.06, 0.12, 0.25, 0.5, 1.0],
 	&"tank": [0.2, 1.0, 2.5, 5.0], &"wire": [0.1, 0.5, 1.0], &"hydrant": [0.2, 0.8, 2.0],
 }
 
@@ -34,6 +35,8 @@ func shot(name_of: String) -> void:
 		await RenderingServer.frame_post_draw
 	get_viewport().get_texture().get_image().save_jpg(out_dir.path_join(name_of + ".jpg"), 0.9)
 	draw(false)
+	for b in Fx.banks.all:
+		print("%s: a cloud at (%.0f, %.0f, %.0f), %.0f m wide, %.0f tall, %.2f thick, %.1f s left%s" % [name_of, b.at.x, b.at.y, b.at.z, b.wide, b.tall, b.thick, b.left, ", running" if b.runs else ""])
 
 ## As every play run waits, but nothing is drawn meanwhile.
 func standing() -> bool:
@@ -97,7 +100,7 @@ func _stay() -> void:
 		DirAccess.remove_absolute(ask)
 		if words.is_empty() or words[0] == "quit":
 			return
-		for key: String in ["times", "spot", "to", "kind", "power"]:
+		for key: String in ["times", "spot", "to", "kind", "power", "far", "from", "look", "cue", "high", "dir", "go"]:
 			Game.args.erase(key)
 		for i in range(1, words.size()):
 			var pair := words[i].trim_prefix("--").split("=")
@@ -111,7 +114,7 @@ func _stay() -> void:
 
 ## Takes up what has changed in the effects since the game started.
 func _newest() -> void:
-	for at: Object in [Fx.marks, Fx.sunlight, Fx]:
+	for at: Object in [Fx.marks, Fx.sunlight, Fx.banks, Fx.coat, Fx]:
 		var script: GDScript = at.get_script()
 		var code := FileAccess.get_file_as_string(script.resource_path)
 		if script.source_code != code:
@@ -132,6 +135,16 @@ func _clean() -> void:
 	Fx.clear()
 	await ticks(3)
 
+## Between two pictures nothing is drawn, but what is in the air has to move on now and then: a system takes no more
+## new particles than it holds until the next time it moves, and all later dust of a long gap would be lost.
+func _air(moves: bool) -> void:
+	if Game.headless:
+		return
+	RenderingServer.render_loop_enabled = moves
+	if moves:
+		for p: RID in [Fx.puffs.rid, Fx.chips.rid, Fx.sparks.rid, Fx.glows.rid]:
+			RenderingServer.particles_request_process(p)
+
 ## The pictures of an act, each so many seconds after now.
 func _roll(act: StringName, look := Vector3.INF) -> void:
 	var at := 0.0
@@ -144,7 +157,9 @@ func _roll(act: StringName, look := Vector3.INF) -> void:
 		for i in steps:
 			if look.is_finite():
 				bot.turn_to(look, 1.0 / 60.0, 3.0)
+			_air(i % 6 == 5)
 			await get_tree().physics_frame
+		_air(false)
 		at = t
 		await shot("%s-%d" % [act, n])
 		n += 1
@@ -173,6 +188,10 @@ func _whole_wall() -> Dictionary:
 func _spot() -> Vector3:
 	var s := str(Game.args.get("spot", "-6,20")).split(",")
 	return Vector3(float(s[0]), 0.2, float(s[1]))
+
+func _point(key: String, otherwise: Vector3) -> Vector3:
+	var s := str(Game.args.get(key, "")).split(",", false)
+	return Vector3(float(s[0]), float(s[1]), float(s[2])) if s.size() == 3 else otherwise
 
 func _toward() -> Vector3:
 	var s := str(Game.args.get("to", "-6,-60")).split(",")
@@ -212,16 +231,79 @@ func _jab() -> void:
 	await _roll(&"jab")
 
 func _robot() -> void:
-	var kind := StringName(str(Game.args.get("kind", "bulwark")))
-	var at := _spot()
-	Game.spawn(kind, at + Vector3(0, 0.3, -7))
-	await _face(at, at + Vector3(0, 1.6, -7))
-	await wait(0.6)
-	var r := bot.nearest_robot()
-	await _face(r.global_position + Vector3(0, 0.1, 3.4), bot.heart(r))
+	await _before(await _one_robot())
 	bot.press(&"pile", 1.0)
 	await _until_struck()
 	await _roll(&"robot")
+
+## Something has thrown it out of step: seen from across the street.
+func _open() -> void:
+	var r := await _one_robot()
+	await _face(r.global_position + Vector3(0, 0.1, float(Game.args.get("far", "14"))), bot.heart(r))
+	r.call(&"stun", 4.0)
+	await _roll(&"open")
+
+func _openhit() -> void:
+	var r := await _one_robot()
+	await _before(r)
+	r.call(&"stun", 6.0)
+	bot.press(&"pile", 1.0)
+	await _until_struck()
+	await _roll(&"openhit")
+
+## The exo stands an arm's length from where the robot's hull really is.
+func _before(r: Node3D) -> void:
+	var heart := bot.heart(r)
+	var h := Phys.ray(Game.exo, heart + Vector3(0, 0, 14), heart, Layers.ROBOTS)
+	var at: Vector3 = h.position if not h.is_empty() else heart + Vector3(0, 0, 1)
+	await _face(Vector3(at.x, 0.2, at.z + 2.3), at)
+
+func _one_robot() -> Node3D:
+	var at := _spot()
+	Game.spawn(StringName(str(Game.args.get("kind", "paver"))), at + Vector3(0, 0.3, -7))
+	await _face(at, at + Vector3(0, 1.6, -7))
+	await wait(0.6)
+	return bot.nearest_robot()
+
+## Any effect by its name, in the street before the player: --cue=tank_burst --power=2 --far=9 --high=1.5 --dir=0,1,0
+func _cue() -> void:
+	var at := await _ahead()
+	Fx.play(StringName(str(Game.args.cue)), at, float(Game.args.get("power", "1")), _point("dir", Vector3.UP))
+	await _roll(StringName(str(Game.args.cue)))
+
+## The same for one that goes on, here at rest or flying: --cue=rocket_fly --go=12,0,0
+func _loop() -> void:
+	var n := Node3D.new()
+	add_child(n)
+	n.global_position = await _ahead()
+	var l: Object = Fx.loop(StringName(str(Game.args.cue)), n)
+	l.set(&"level", float(Game.args.get("power", "1")))
+	var go := _point("go", Vector3.ZERO)
+	if go != Vector3.ZERO:
+		n.create_tween().set_process_mode(Tween.TWEEN_PROCESS_PHYSICS).tween_property(n, "global_position", n.global_position + go * 4.0, 4.0)
+	await _roll(StringName(str(Game.args.cue)))
+	l.call(&"stop")
+	n.queue_free()
+
+func _ahead() -> Vector3:
+	var at := _spot() + Vector3(0, float(Game.args.get("high", "1.5")), -float(Game.args.get("far", "9")))
+	await _face(_spot(), _point("look", at))
+	return at
+
+func _puck() -> void:
+	await _face(_spot(), _spot() + Vector3(0, 0.4, -14))
+	bot.press(&"puck", 0.05)
+	await _roll(&"puck")
+
+func _resonator() -> void:
+	var w := _whole_wall()
+	if w.is_empty():
+		result(false, "No wall there")
+		return
+	var from: Vector3 = w.position + (w.normal * Vector3(1, 0, 1)).normalized() * 9.0
+	await _face(Vector3(from.x, 0.2, from.z), w.position)
+	bot.press(&"resonator", 0.05)
+	await _roll(&"resonator")
 
 func _thrust() -> void:
 	await _face(_spot(), _toward() + Vector3.UP * 3)
@@ -272,6 +354,9 @@ func _tower() -> void:
 					n += 1
 					var at: Vector3 = plan.xf * p.xf.origin
 					if n == 1:
-						await _face(at + Vector3(6, 0.2, 40), at + Vector3.UP * 14)
+						# --from=x,y,z --look=x,y,z: another place to stand
+						var from := _point("from", at + Vector3(6, 0.2, 40))
+						await _face(from, _point("look", at + Vector3.UP * 14))
+						Game.exo.set_physics_process(from.y < 3.0)
 					Wreck.blast(at + Vector3.UP * 1.5, 2.0, 1400.0, 3000.0, Game.exo)
 	await _roll(&"tower")

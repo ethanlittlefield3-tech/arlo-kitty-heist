@@ -163,7 +163,7 @@ func _out() -> void:
 	_core.set_meta(&"by", exo)
 	Wreck.adopt(_core, &"robot")
 	var on_it := _core.global_transform.affine_inverse() * Seen.hand(_core.global_position, _way(), _palm_back())
-	(exo.moves as RipMoves).take(_core, on_it, &"heart")
+	hands().take(_core, on_it, &"heart")
 
 
 ## Backwards out between two columns, the shortest way he came from.
@@ -204,6 +204,6 @@ func stop() -> void:
 	super()
 	if is_instance_valid(_cords):
 		_cords.finish()
-	if is_instance_valid(_core) and (exo.moves as RipMoves).holding() != _core:
+	if is_instance_valid(_core) and hands().holding() != _core:
 		_core.queue_free()
 
