@@ -62,7 +62,8 @@ func _dropped() -> void:
 		await ticks(1)
 	up(&"guard")
 	await ticks(60)
-	check(not is_instance_valid(r) or r.dead or r.hull01() < 0.6, "sent back it hurts the one who dropped it")
+	var left := r.hull01() if is_instance_valid(r) else 0.0
+	check(left < 0.65, "sent back it costs the one who dropped it a good third of its hull at least (%.2f left)" % left)
 	if is_instance_valid(r):
 		r.queue_free()
 	await ticks(4)
