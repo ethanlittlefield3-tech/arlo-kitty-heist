@@ -454,6 +454,23 @@ def make_bomb():
     part("Bomb", b, origin=o)
 
 
+def fix_colors(path):
+    """The exporter puts a plain white COLOR_0 in front of ours, and Godot reads only the first."""
+    d = open(path, "rb").read()
+    n = struct.unpack("<I", d[12:16])[0]
+    j = json.loads(d[20:20 + n])
+    rest = d[20 + n:]
+    for m in j["meshes"]:
+        for p in m["primitives"]:
+            a = p["attributes"]
+            if "COLOR_1" in a:
+                a["COLOR_0"] = a.pop("COLOR_1")
+    t = json.dumps(j, separators=(",", ":")).encode()
+    t += b" " * (-len(t) % 4)
+    open(path, "wb").write(struct.pack("<4sII", b"glTF", 2, 20 + len(t) + len(rest))
+                           + struct.pack("<I4s", len(t), b"JSON") + t + rest)
+
+
 reset()
 make_bag()
 make_valves()
@@ -494,3 +511,4 @@ if SHOT:
         preview(d + "/cab.png", (0.9, 1.5, -0.25), (900, 760), 24, 2.4, target=(0, 0, -0.35))
 else:
     finish("balloonist", size=512 if FAST else 1024, samples=8 if FAST else 24, ao=0.9, edge=0.03)
+    fix_colors(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "balloonist.glb"))
