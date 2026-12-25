@@ -27,6 +27,8 @@ var _burst_t := 0.0
 var _stuck := 0.0
 var _far := INF
 var _climb := false
+var _down := false                     ## on its way off a roof
+var _edge := Vector3.ZERO
 
 func _init(e: Exo) -> void:
 	exo = e
@@ -90,7 +92,10 @@ func think(inp: ExoInput, dt: float) -> void:
 	_turn(dt)
 	if inp.thrust:
 		return
-	var l := Basis(Vector3.UP, -exo.eye.yaw) * stick(p, v, at)
+	var push := stick(p, v, at)
+	if _down:
+		push = Vector3(_edge.x - p.x, 0, _edge.z - p.z).normalized()
+	var l := Basis(Vector3.UP, -exo.eye.yaw) * push
 	inp.move = Vector2(l.x, -l.z).limit_length()
 
 ## Where the stick points, in the world: always toward the ring, and across the way it flies.
@@ -115,6 +120,7 @@ func course(rings: Array) -> void:
 
 func passed() -> void:
 	next += 1
+	_down = false
 	_far = INF
 	_stuck = 0.0
 	_think = 0.0
@@ -125,6 +131,19 @@ func _count(what: String) -> void:
 func _free(inp: ExoInput, goal: Dictionary, p: Vector3, v: Vector3) -> void:
 	var at: Vector3 = goal.at
 	_look = at
+	# On a roof with the ring below: over the nearest edge, best on the side it is flown at from.
+	if not _down and exo.on_foot and p.y > at.y + 5.0:
+		_edge = _way_off(p, at - (goal.way as Vector3) * 12.0)
+		_down = _edge.is_finite()
+		if _down:
+			_count("off a roof")
+	if _down:
+		_down = p.y > _edge.y - 3.0 and Vector2(_edge.x - p.x, _edge.z - p.z).length() > 1.5
+		_look = Vector3(_edge.x, p.y - 3.0, _edge.z)
+		if exo.on_foot and Vector2(v.x, v.z).length() < 3.0 and _jump_t <= 0.0:
+			inp.jump = true          # something low stands in the way
+			_jump_t = 0.5
+		return
 	if exo.on_foot and absf(at.y - p.y) < goal.r * 0.85 and _floor_to(p, at):
 		return                      # just run through
 	var now := coast(p, v, goal)
@@ -223,6 +242,27 @@ func _hooks(p: Vector3, at: Vector3) -> Array[Vector3]:
 			if r and from.distance_to(r.position) > 7.0 and r.position.y > p.y - 14.0 and r.normal.y < 0.5:
 				out.append(r.position)
 	return out
+
+## The nearest place where the roof under it ends, with nothing high in between; INF for none.
+func _way_off(p: Vector3, side: Vector3) -> Vector3:
+	var space := exo.get_world_3d().direct_space_state
+	var from := p + Vector3.UP * 0.6
+	var best := Vector3.INF
+	var least := INF
+	for i in 16:
+		var way := Vector3.FORWARD.rotated(Vector3.UP, TAU * i / 16.0)
+		for far in range(2, 42, 2):
+			var to := from + way * far
+			if space.intersect_ray(PhysicsRayQueryParameters3D.create(from, to, Layers.WORLD, [exo.get_rid()])):
+				break
+			if space.intersect_ray(PhysicsRayQueryParameters3D.create(to, to + Vector3.DOWN * 7.0, Layers.WORLD, [exo.get_rid()])):
+				continue
+			var cost := far + Vector2(to.x - side.x, to.z - side.z).length() * 0.7
+			if cost < least:
+				least = cost
+				best = to + way * 3.0
+			break
+	return best
 
 ## There is floor all the way there.
 func _floor_to(p: Vector3, at: Vector3) -> bool:

@@ -248,6 +248,86 @@ func act_street() -> void:
 	hold(&"guard", false)
 
 
+## The load that hangs from the crane, taken with the hook, whirled and let go at a robot.
+func act_crane() -> void:
+	var c := get_tree().current_scene.find_children("*", "BigCrane", true, false)[0] as BigCrane
+	c.motor = false
+	var load_ := func() -> Vector3: return c.hung.global_transform * c.hung.center_of_mass
+	var at: Vector3 = load_.call()
+	await stand(Vector3(at.x, 0.1, at.z + 15.0), at)
+	var r := Game.spawn(&"bulwark", Vector3(at.x + 2.0, 0.2, at.z - 22.0))
+	await wait(0.5)
+	look(load_.call())
+	await eye("there")
+	hold(&"grapple")
+	await wait(1.1)
+	await eye("comes")
+	hold(&"pile")
+	await wait(1.3)
+	look(GadgetKit.middle(r))
+	await eye("whirl")
+	await side("whirl", 14.0, 4.0, 8.0, 0.0, 3.0)
+	hold(&"pile", false)
+	await ticks(10)
+	await eye("flies")
+	for i in 3:
+		await ticks(14)
+		if is_instance_valid(r):
+			look(GadgetKit.middle(r))
+		await eye("hits")
+	hold(&"grapple", false)
+
+
+## A car whirled over the head and thrown at a Bulwark across the street.
+func act_fight() -> void:
+	await stand(Vector3(0, 0.1, 16), Vector3(0, 2, -12))
+	var c := car(Vector3(-4, 0.1, 6), 0.7)
+	var r := Game.spawn(&"bulwark", Vector3(3, 0.2, -12))
+	await wait(0.4)
+	look(c.global_position + Vector3.UP * 0.8)
+	hold(&"grapple")
+	await wait(0.6)
+	hold(&"pile")
+	look(GadgetKit.middle(r))
+	await wait(1.1)
+	for i in 4:
+		look(GadgetKit.middle(r))
+		await ticks(7)
+		await eye("whirl")
+	hold(&"pile", false)
+	for i in 5:
+		await ticks(6)
+		await eye("flies")
+	hold(&"grapple", false)
+
+
+## A robot tied to a pillar, a puck on it, a fork in it: what one sees of it.
+func act_tie() -> void:
+	await stand(Vector3(0, 0.1, 6), Vector3(0, 2, -12))
+	var r := Game.spawn(&"bulwark", Vector3(-3, 0.2, -8))
+	await wait(0.4)
+	look(GadgetKit.middle(r))
+	await click(&"tether")
+	await ticks(8)
+	look(Vector3(7, 3.0, -15.3))
+	await click(&"tether")
+	await wait(0.3)
+	look(Vector3(1, 2.2, -12))
+	await eye("reels")
+	await wait(0.8)
+	await eye("tied")
+	if is_instance_valid(r):
+		look(GadgetKit.middle(r))
+		await click(&"puck")
+		await wait(0.6)
+		await eye("puck")
+		look(GadgetKit.middle(r) if is_instance_valid(r) else Vector3(0, 2, -12))
+		await click(&"resonator")
+		await wait(0.8)
+		await eye("fork")
+		await side("all", 6.0, 3.0, 0.0, 12.0, 2.0)
+
+
 # --- close up, in the studio (--studio) -------------------------------------------
 
 func act_cables() -> void:
