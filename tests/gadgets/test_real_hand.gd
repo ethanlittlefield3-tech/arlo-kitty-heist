@@ -80,9 +80,16 @@ func _hook_to_hand() -> void:
 	await ticks(70)
 	check(belt.haul.is_active(), "A real car hangs on the hook")
 	press(&"guard")
+	await ticks(20)
+	check(belt.haul.is_active() and not belt.palm.has(c), "Guard up: it stays on the hook")
+	var was := c.global_position.distance_to(exo.chest())
+	var far := 0.0
 	press(&"grapple", false)
-	await ticks(40)
-	check(not belt.haul.is_active() and belt.palm.has(c), "Guard up: the car goes from the hook into the hand")
+	for i in 40:
+		await ticks(1)
+		far = maxf(far, c.global_position.distance_to(exo.chest()))
+	check(not belt.haul.is_active() and belt.palm.has(c), "The hook let go behind the plate: the car goes into the hand")
+	check(far < was + 0.8, "without flying off first (from %.1f to %.1f m)" % [was, far])
 	check(c.state == BigCar.FINE, "and is still whole")
 	press(&"guard", false)
 	await ticks(30)

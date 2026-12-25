@@ -18,6 +18,7 @@ const SHOT_REACH := 15.0       ## rockets and bombs: nearer, but nearly all of t
 const SHOT_CONE := 0.85
 const MOST := 6                ## pieces
 const LOAD := 1900.0           ## kilograms in all, so one car, or a few pieces of wall
+const ROBOT_MOST := 330.0      ## kilograms: a kite, a crawler, a drone
 const HOLE := 0.5              ## metres free round the crosshair
 const TEAR_REACH := 8.0        ## metres it pulls pieces out of a wall from
 const TEAR_AFTER := 0.45       ## seconds of nothing else to catch before it does
@@ -124,6 +125,15 @@ func take(body: Node3D) -> void:
 		_pose(&"palm")
 
 
+## The hook lets go of this: the open palm has it if it can. False when it is shut, or too full.
+func hand_over(body: Node3D) -> bool:
+	if not on or _stays or held.size() >= MOST or weight() + Phys.mass(body) > LOAD \
+			or (GadgetKit.robot_of(body) and Phys.mass(body) > ROBOT_MOST):
+		return false
+	take(body)
+	return true
+
+
 ## Let everything fall: the exo is down.
 func drop() -> void:
 	_stays = false
@@ -222,7 +232,7 @@ func _look_for_more() -> void:
 		if off > CONE or far > REACH or held.size() >= MOST or body.has_meta(&"no_palm") or not Phys.movable(body):
 			continue
 		var kg := Phys.mass(body)
-		if kg > room or (GadgetKit.robot_of(body) and kg > 330.0):
+		if kg > room or (GadgetKit.robot_of(body) and kg > ROBOT_MOST):
 			continue
 		var score := far * 0.5 + off * 26.0
 		if score < best_score and _clear(xf.origin, mid, body):
@@ -231,7 +241,7 @@ func _look_for_more() -> void:
 	if best:
 		_take(best, false)
 	elif _dry > TEAR_AFTER and held.size() < MOST and room > 150.0 and not _under_fire():
-		_tear_out(xf.origin, look)
+		_tear_out(xf)
 
 
 ## The plate is busy with blows: no time to pull at walls.
@@ -246,19 +256,34 @@ func _clear(from: Vector3, to: Vector3, body: Node3D) -> bool:
 	return hit.is_empty() or hit.collider == body or hit.position.distance_to(to) < GadgetKit.radius(body) + 0.3
 
 
-## Nothing loose in sight: a piece of the wall under the crosshair will do.
-func _tear_out(from: Vector3, look: Vector3) -> void:
+## Nothing loose in sight: a piece of the wall under the crosshair will do, or of what is left of
+## it round the hole that the last piece left.
+func _tear_out(xf: Transform3D) -> void:
 	var skip: Array[RID] = []
 	for h in held:
-		if h.body is CollisionObject3D:
-			skip.append((h.body as CollisionObject3D).get_rid())
-	var hit := Phys.ray(self, from, from + look * TEAR_REACH, Layers.WORLD | Layers.LOOSE, skip)
-	if hit.is_empty() or not hit.collider.has_method(&"rip") or hit.collider is RigidBody3D:
-		return
-	_dry = 0.0
-	var chunk: RigidBody3D = hit.collider.call(&"rip", hit.position, _palm())
-	if chunk:
-		_take(chunk, false)
+		for b in GadgetKit.bodies(h.body):
+			skip.append(b.get_rid())
+	var tries := 0
+	var asked := {}
+	for i in 15:
+		var ring := 0.0 if i == 0 else (0.1 if i < 7 else 0.2)
+		var turn := i * TAU / 6.0 if i < 7 else i * TAU / 8.0
+		var look := (-xf.basis.z + (xf.basis.x * cos(turn) + xf.basis.y * sin(turn)) * ring).normalized()
+		var hit := Phys.ray(self, xf.origin, xf.origin + look * TEAR_REACH, Layers.WORLD | Layers.LOOSE, skip)
+		if hit.is_empty() or hit.collider is RigidBody3D or not hit.collider.has_method(&"rip"):
+			continue
+		var part := [hit.collider, hit.shape]
+		if asked.has(part):
+			continue
+		asked[part] = true
+		_dry = 0.0
+		var chunk: RigidBody3D = hit.collider.call(&"rip", hit.position, _palm())
+		if chunk:
+			_take(chunk, false)
+			return
+		tries += 1
+		if tries >= 3:
+			return
 
 
 func _take(body: Node3D, shot: bool) -> void:

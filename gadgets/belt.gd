@@ -41,6 +41,7 @@ func _ready() -> void:
 	for part: Node3D in [haul, tether, puck, palm, resonator]:
 		part.set(&"exo", exo)
 		add_child(part)
+	haul.hand = func(body: Node3D) -> bool: return palm.hand_over(body)
 	haul.took.connect(func(g: Grip) -> void: hauling.emit(g.body))
 	haul.threw.connect(func(body: Node3D, speed: float) -> void: threw.emit(body, speed))
 	tether.tied.connect(func(a: Node3D, b: Node3D) -> void: tethered.emit(a, b))

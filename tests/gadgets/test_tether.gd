@@ -8,6 +8,7 @@ func run() -> void:
 	await _tear()
 	await _trip()
 	await _limits()
+	await _quick()
 
 
 func _link(a: Vector3, b: Vector3) -> void:
@@ -139,4 +140,28 @@ func _limits() -> void:
 	look(Vector3(0, 60, 10))
 	await tap(&"tether")
 	check(belt.tether.open == null, "Fired at the sky, nothing happens")
+	await done()
+
+
+## Two presses in a row, the second while the first end is still in the air.
+func _quick() -> void:
+	await set_up()
+	var a := car(Vector3(-14, 0.5, -40))
+	var b := car(Vector3(14, 0.5, -42))
+	await ticks(20)
+	look(a.global_position)
+	await tap(&"tether", 1)
+	look(b.global_position)
+	await tap(&"tether", 1)
+	check(belt.tether.ready01() == 1.0, "The tether is ready again at once")
+	await ticks(30)
+	check(belt.tether.links.size() == 1, "Two quick presses tie two things (%d)" % belt.tether.links.size())
+	var ways := {}
+	var near := INF
+	for i in 120:
+		await ticks(1)
+		near = minf(near, a.global_position.distance_to(b.global_position))
+		ways[a.get_meta(&"way", &"")] = true
+	check(near < 6.0, "and pull them together (%.1f m)" % near)
+	check(ways.has(&"winch"), "What a tether pulls counts as a way of its own")
 	await done()
