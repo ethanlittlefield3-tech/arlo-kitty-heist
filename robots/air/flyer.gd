@@ -195,10 +195,12 @@ func _move(dt: float) -> void:
 	var want := want_vel * react.pace
 	if stun_left > 0.0 and not is_hauled:
 		want = _reel()
-	elif is_open() and not is_hauled:
-		want = _sag(want)
+	var grip := 1.0
+	if stun_left <= 0.0 and is_open() and not is_hauled:
+		want = _falter(want)
+		grip = 0.5
 	var a := (want - core.linear_velocity) * gain
-	var flat := Vector3(a.x, 0.0, a.z).limit_length(agility)
+	var flat := Vector3(a.x, 0.0, a.z).limit_length(agility * grip)
 	_thrust(Vector3(flat.x, clampf(a.y, -climb, climb), flat.z), dt)
 	_turn(dt)
 
@@ -213,7 +215,7 @@ func _reel() -> Vector3:
 
 ## Out of step (`open_up`) it lurches about and loses height, down into reach of somebody who stands
 ## in the street. That is how a flyer shows it, and what makes the moment worth something.
-func _sag(want: Vector3) -> Vector3:
+func _falter(want: Vector3) -> Vector3:
 	var me := core.global_position
 	var t := Engine.get_physics_frames() / 60.0
 	return Vector3(want.x * 0.3 + sin(t * 5.3) * 1.5, clampf((ground_at(me) + reach * 0.4 + 2.2 - me.y) * 1.3, -sags, 1.0), want.z * 0.3 + cos(t * 4.1) * 1.5)
