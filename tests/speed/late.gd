@@ -25,6 +25,7 @@ func _go() -> void:
 		var t1 := Time.get_ticks_msec()
 		await get_tree().process_frame
 		n += 1
+		_new_looks()
 		if Game.args.has("tell"):
 			print("  picture %d behind the cover took %d ms; %s" % [n, Time.get_ticks_msec() - t1, _all()])
 		main = get_tree().current_scene
@@ -50,8 +51,9 @@ func _go() -> void:
 		if ResourceLoader.exists(Game.ROBOTS[k]):
 			var r: Array = []
 			await _try(String(k), func() -> void: r.append(Game.spawn(k, front.call(24.0, 1.0))))
-			r[0].queue_free()
-			await _frames(1)
+			if not r.is_empty():
+				r[0].queue_free()
+				await _frames(1)
 	for a: StringName in [&"pile", &"plate", &"grapple", &"tether", &"puck", &"resonator", &"palm", &"thrust", &"jump"]:
 		await _try("button " + String(a), func() -> void: Input.action_press(a), 6)
 		Input.action_release(a)
@@ -85,7 +87,9 @@ func _try(what: String, does: Callable, frames := 3) -> void:
 			on = on or what.contains(o)
 		if not on:
 			return
+	_new_looks()
 	var was := _parts()
+	var had := _all()
 	var t := Time.get_ticks_usec()
 	does.call()
 	var made := (Time.get_ticks_usec() - t) / 1000.0
@@ -93,6 +97,10 @@ func _try(what: String, does: Callable, frames := 3) -> void:
 	var n := _parts() - was
 	rows.append([what, n])
 	print("%-28s %3d shaders made, %6.1f ms to bring it in" % [what, n, made])
+	if n > 0:
+		print("      before: %s\n      after:  %s" % [had, _all()])
+		for l in _new_looks():
+			print("      " + l)
 
 func _parts() -> int:
 	var n := 0
@@ -110,3 +118,58 @@ func _all() -> String:
 func _frames(n: int) -> void:
 	for i in n:
 		await get_tree().process_frame
+
+# ------------------------------------------------------------ what was new to look at
+
+var _seen := {}
+
+## Everything drawable in the world whose look (shader, kind of mesh, how it fades) was never
+## there before. A new look is a new shader to make; the path says whose it is.
+func _new_looks() -> PackedStringArray:
+	var out := PackedStringArray()
+	var todo: Array[Node] = [get_tree_root()]
+	while not todo.is_empty():
+		var n: Node = todo.pop_back()
+		todo.append_array(n.get_children(true))
+		if not n is GeometryInstance3D:
+			continue
+		var g := n as GeometryInstance3D
+		var mesh: Mesh = null
+		if g is MeshInstance3D:
+			mesh = (g as MeshInstance3D).mesh
+		elif g is MultiMeshInstance3D and (g as MultiMeshInstance3D).multimesh:
+			mesh = (g as MultiMeshInstance3D).multimesh.mesh
+		elif g is GPUParticles3D:
+			mesh = (g as GPUParticles3D).draw_pass_1
+		if mesh == null:
+			continue
+		for i in mesh.get_surface_count():
+			var m: Material = g.material_override
+			if m == null and g is MeshInstance3D:
+				m = (g as MeshInstance3D).get_active_material(i)
+			if m == null:
+				m = mesh.surface_get_material(i)
+			var over := g.material_overlay
+			var fade := g.transparency > 0.0 or g.visibility_range_fade_mode == GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
+			var kind := "%d %d" % [(mesh as ArrayMesh).surface_get_format(i), (mesh as ArrayMesh).surface_get_primitive_type(i)] if mesh is ArrayMesh else mesh.get_class()
+			for mat: Material in [m, over, m.next_pass if m else null]:
+				if mat == null and mat != m:
+					continue
+				var key := "%s | %s | fade %s | %s" % [_shader(mat), kind, fade, "shadow" if g.cast_shadow != GeometryInstance3D.SHADOW_CASTING_SETTING_OFF else "no shadow"]
+				if not _seen.has(key):
+					_seen[key] = true
+					out.append("%s: %s" % [str(n.get_path()).right(90), key.left(150)])
+	return out
+
+func _shader(m: Material) -> String:
+	if m == null:
+		return "no material"
+	if m is ShaderMaterial:
+		return (m as ShaderMaterial).shader.resource_path if (m as ShaderMaterial).shader else "empty"
+	var k := PackedStringArray()
+	for p in m.get_property_list():
+		if (p.type == TYPE_BOOL or (p.type == TYPE_INT and p.hint == PROPERTY_HINT_ENUM)) and not String(p.name).begins_with("resource"):
+			var v: Variant = m.get(p.name)
+			if v:
+				k.append("%s=%d" % [p.name, int(v)])
+	return "%s(%s)" % [m.get_class(), ",".join(k)]

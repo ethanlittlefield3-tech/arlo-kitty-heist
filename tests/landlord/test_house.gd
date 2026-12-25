@@ -44,12 +44,22 @@ func run() -> void:
 	check(standing() < before, "Its walls break like any other wall (%.0f%% stands)" % (standing() * 100.0))
 	check(standing() > 0.8, "and the rest stays up")
 
+	# What a support shows while it comes out.
+	check(not r._seats[2]._steam.visible and not r._seats[2]._scar.visible, "A support that stands well shows nothing")
+	r.supports[2].slid = 0.5
+	await ticks(150)
+	check(r._seats[2]._steam.visible and r._seats[2]._scar.visible, "One that is half out steams, and the steel it scraped over glows")
+	near(r.supports[2].slid, 1.0 / 3.0, 0.01, "Left alone it slides back to its last notch")
+	near(r._seats[2]._far, 0.5, 0.01, "and the mark stays where it was dragged to")
+	check(r._lamps.all(func(l: OmniLight3D) -> bool: return l.visible), "The lamps under its house light the deck")
+
 	# A corner without its support.
 	exo.global_position = r.core.global_position + Vector3(0, 0, 80)
 	r.supports[1].yank(exo)
 	await ticks(180)
 	check(r.house.vacant, "With a support gone there is a vacancy")
 	check(standing() > 0.6, "The house leans and still stands (%.0f%%)" % (standing() * 100.0))
+	check(r._seats[1]._far >= 1.0, "and its empty seat goes on steaming")
 
 	# The end.
 	r.die(Hit.make(Hit.PILE, 9999.0, r.heart.global_position, Vector3.DOWN, exo))
@@ -65,3 +75,4 @@ func run() -> void:
 			break
 	check(standing() < 0.05, "Its house comes down with it (%.0f%% stands)" % (standing() * 100.0))
 	check(fast < 40.0, "and no part of it flies off (%.0f m/s at most)" % fast)
+	check(not r._lamps.any(func(l: OmniLight3D) -> bool: return l.visible), "The lamps under it are out")
