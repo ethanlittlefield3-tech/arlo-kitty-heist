@@ -10,6 +10,7 @@ var trips: Array = []
 var shaken := 0.0
 var lines := 0
 var in_puck := false
+var swings := INF            ## what it answers when the hook asks how long it can be swung
 var limp: bool:
 	get: return is_hauled
 
@@ -90,3 +91,7 @@ func _tethered(_p: RobotPart, count: int) -> void:
 
 func caught_by_puck(on: bool) -> void:
 	in_puck = on
+
+
+func swings_for() -> float:
+	return swings

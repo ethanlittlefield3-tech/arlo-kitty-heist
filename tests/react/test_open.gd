@@ -36,11 +36,12 @@ func a_cable() -> void:
 	await ticks(3)
 	await link(r.center() + Vector3(0, 0, 1.0), Vector3(10.4, 4, -15.0))
 	r.react.heaves = 99
-	var on := await until(func() -> bool: return r.is_open() and r.react.with == &"cable", 240)
-	check(on >= 0 and r.open_why == &"tied", "While it gathers itself against a cable it stands open (after %.1f s)" % (on / 60.0))
+	var on := await until(func() -> bool: return r.is_open(), 240)
+	check(on >= 0 and r.open_why == &"tied", "The first pull of a cable throws it out of step (after %.1f s)" % (on / 60.0))
 	r._use_opening()
 	var again := await until(func() -> bool: return r.is_open(), 480)
 	check(again > 60 * 2.5, "One heavy blow uses that up, and the next one takes a while (%.1f s)" % (again / 60.0))
+	check(r.is_open() and r.open_why == &"tied" and r.react.with == &"cable", "It comes while it gathers itself against the cable")
 	await done()
 
 

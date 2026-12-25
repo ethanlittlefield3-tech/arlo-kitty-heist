@@ -20,10 +20,16 @@ const DART := 150.0            ## m/s, the flying end
 const PULL := 95000.0          ## newtons it can reel in with
 const REEL := 26.0             ## metres a second
 const REEL_SLOW := 9.0         ## by the wheel
+const LEASH := 7.0             ## and with a robot on it that holds out, tied to what does not come:
+const SHORT := 3.0             ## so far from that it stays, on a short leash, past its own size
 const SPARE := 28.0            ## metres it can be drawn out by what is stronger than it
 const HOLDS := 0.3             ## of a robot's weight: what weighs less on the other end just comes along
 const TIGHT := 0.2             ## seconds of a hard pull that throw it out of step
 const TIED := 2.2              ## seconds it stands open then
+const HUG := 40000.0           ## newtons in a cable between two parts of one robot
+## A cable on these is not one on the robot: the truck's door is held shut or comes off, and the
+## Paver's roller winds it up. What comes of that is their own business.
+const OWN_WAY: Array[StringName] = [&"door", &"drum"]
 
 
 ## One end on its way. It homes, so it always lands on what was aimed at.
@@ -296,7 +302,22 @@ func _mind(l: Link, delta: float) -> void:
 				if l.cable.reel_speed > 0.0:
 					GadgetKit.way(g.body, &"winch", 1.5)
 	var gap := l.cable.gap()
+	# Tied to itself a robot holds both ends with its own servos: the cable is tight, a door it holds
+	# stays shut, and no winch drags the robot along by its own bootstraps or tears it apart.
+	var to_itself := l.a.is_robot() and l.a.robot == l.b.robot
+	l.cable.only_drawn = to_itself
+	if to_itself:
+		l.cable.rest = minf(l.cable.rest, gap)
+		l.cable.felt(HUG, delta)
 	l.cable.pull_max = _winch(l, gap, delta) * (1.0 - l.wear * 0.8)
+	if l.cable.reel_speed > 0.0:
+		for g: Grip in [l.a, l.b]:
+			if _on_a_leash(g, l.b if g == l.a else l.a):
+				l.cable.reel_speed = LEASH
+				l.cable.reel_to = minf(GadgetKit.radius(g.body), 4.0) + SHORT
+				if gap < l.cable.reel_to + 0.5:
+					l.cable.reel_speed = 0.0       # near enough: from here on it just holds, and
+					l.cable.rest = maxf(l.cable.rest, gap)       # without a jerk
 	l.over = l.over + delta if gap > l.cable.rest * 1.3 + 4.0 else 0.0
 	if l.wear >= 1.0 or gap > l.long:
 		snap(l, (l.a.pos() + l.b.pos()) * 0.5)
@@ -310,11 +331,31 @@ func _mind(l: Link, delta: float) -> void:
 		_ring(l, delta)
 	if not l.cable.holds():      # the shaking may just have broken an end
 		return
-	if l.a.is_robot() and l.a.robot == l.b.robot:
-		_hobble(l, delta)
+	if to_itself:
+		if _walks_on(l):
+			_hobble(l, delta)
 	else:
 		_hold_tight(l, delta)
 		_trip(l, gap)
+
+
+## A robot whose engines hold against the winch, on a wall or on something much heavier: it is got in
+## bit by bit, and hangs there on a short leash instead of being smashed. Tied to a car it is the car
+## that flies.
+func _on_a_leash(g: Grip, other: Grip) -> bool:
+	return g.holds_out() and other.mass() > g.mass() * Cables.ENGINES
+
+
+## Does the cable hold on to what moves this robot? On one that drives only its wheels and tracks do.
+## A cable from its door to its own box lets it drive, and the door stays shut.
+func _walks_on(l: Link) -> bool:
+	var feet: Variant = l.a.robot.get(&"feet")
+	if not feet is Array or (feet as Array).is_empty():
+		return true
+	for f: Variant in feet:
+		if f is Object and f.get(&"part") in [l.a.body, l.b.body]:
+			return true
+	return false
 
 
 ## Leg to leg of one robot, or any part of it to any other: it walks, and falls over its own feet.
@@ -335,13 +376,15 @@ func _hold_tight(l: Link, delta: float) -> void:
 	if not l.cable.taut:
 		return
 	for g: Grip in [l.a, l.b]:
-		if not g.is_robot():
+		var part := g.body as RobotPart
+		if not g.is_robot() or part and part.id in OWN_WAY:
 			continue
 		var kg := g.mass()
 		var so_far: float = l.tight.get(g.robot, 0.0)
 		if so_far >= TIGHT or (l.b if g == l.a else l.a).mass() < kg * HOLDS:
 			continue
-		var hard := minf(l.cable.tension / minf(kg * 10.0, 60000.0), 1.0)
+		# At the end of a leash one good jerk does it.
+		var hard := minf(l.cable.tension / minf(kg * 10.0, 60000.0), 3.0 if g.holds_out() else 1.0)
 		l.tight[g.robot] = maxf(so_far + (hard - 0.3) * delta, 0.0)
 		if l.tight[g.robot] >= TIGHT:
 			l.cable.shake = 0.16
