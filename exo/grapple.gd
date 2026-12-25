@@ -27,7 +27,7 @@ var _fly_time := 0.0
 var _from := Vector3.ZERO
 var _miss := false
 var _wait := 0.0
-var _want := 0.0
+var _asked := false                  ## the button is down and has not fired yet
 var _back_from := Vector3.ZERO
 var _loop: Object
 var _strain: Object
@@ -49,6 +49,10 @@ func anchor() -> Vector3:
 	return grip.pos() if grip != null and grip.alive() else hook_at
 
 ## Close to the hook: the arms look for an edge to go over.
+func holds(thing: Node) -> bool:
+	return state == State.HELD and is_instance_valid(_on) and is_instance_valid(thing) \
+		and (_on == thing or (Phys.receiver(_on) != null and Phys.receiver(_on) == Phys.receiver(thing)))
+
 func arriving() -> bool:
 	return state == State.HELD and exo.chest().distance_to(anchor()) < 4.2 and reeling > 0.2
 
@@ -63,13 +67,14 @@ func lean(right: Vector3) -> float:
 
 func tick(dt: float) -> void:
 	_wait -= dt
-	_want -= dt
 	if exo._pressed(&"grapple"):
-		_want = 0.3
+		_asked = true
+	elif not exo.inp.grapple:
+		_asked = false
 	_look()
 	match state:
 		State.READY:
-			if _want > 0.0 and exo.inp.grapple and _wait <= 0.0 and not exo.plate.up and exo.alive and not hauling():
+			if _asked and _wait <= 0.0 and exo.alive and not hauling():
 				_fire()
 		State.FLYING:
 			_fly(dt)
@@ -99,29 +104,37 @@ func _look() -> void:
 	if state != State.READY:
 		can = false
 		return
+	can_hit = find()
+	can = not can_hit.is_empty()
+
+## What the hook would bite right now.
+func find() -> Dictionary:
 	var from := exo.eye.eye_now()
 	var f := exo.eye.forward()
-	can_hit = exo.ray(from, from + f * exo.tune.hook_range, MASK)
-	if not _good(can_hit):
-		can_hit = {}
-		# Nothing right under the crosshair: a near miss on an edge still counts.
-		var b := exo.eye.basis_now()
-		for ring: Vector2 in [Vector2(1.6, 6), Vector2(3.4, 8)]:
-			for i in int(ring.y):
-				var a := TAU * i / ring.y
-				var d := (f + (b.x * cos(a) + b.y * sin(a)) * tan(deg_to_rad(ring.x))).normalized()
-				var r := exo.ray(from, from + d * exo.tune.hook_range, MASK)
-				if _good(r) and (can_hit.is_empty() or r.distance < can_hit.distance):
-					can_hit = r
-			if not can_hit.is_empty():
-				break
-	can = not can_hit.is_empty()
+	var best := exo.ray(from, from + f * exo.tune.hook_range, MASK)
+	if _good(best):
+		return best
+	best = {}
+	# Nothing right under the crosshair: a near miss on an edge still counts. The street does not.
+	var b := exo.eye.basis_now()
+	for ring: Vector2 in [Vector2(1.6, 6), Vector2(3.4, 8)]:
+		for i in int(ring.y):
+			var a := TAU * i / ring.y
+			var d := (f + (b.x * cos(a) + b.y * sin(a)) * tan(deg_to_rad(ring.x))).normalized()
+			var r := exo.ray(from, from + d * exo.tune.hook_range, MASK)
+			if not _good(r) or (r.normal.y > 0.7 and r.position.y < exo.global_position.y + 0.5 and not Phys.movable(r.collider)):
+				continue
+			if best.is_empty() or r.distance < best.distance:
+				best = r
+		if not best.is_empty():
+			break
+	return best
 
 func _good(r: Dictionary) -> bool:
 	return not r.is_empty() and r.distance > 2.2 and is_instance_valid(r.collider) and not r.collider.has_meta(&"no_hook")
 
 func _fire() -> void:
-	_want = 0.0
+	_asked = false
 	state = State.FLYING
 	_t = 0.0
 	_from = exo.hand_l.global_position
@@ -147,6 +160,18 @@ func _fly(dt: float) -> void:
 		return
 	if _miss:
 		hook_at = _from + hook_dir * exo.tune.hook_speed * _t
+		if _t < 0.16:
+			# Fired a moment too early: what comes under the crosshair now is what was meant.
+			var late := find()
+			if not late.is_empty():
+				can_hit = late
+				grip = _grip(late)
+				_miss = false
+				_from = hook_at if hook_at.distance_to(late.position) < _from.distance_to(late.position) else _from
+				_fly_time = maxf(0.03, _from.distance_to(late.position) / exo.tune.hook_speed)
+				hook_dir = (late.position - _from).normalized()
+				_t = 0.0
+				return
 		if _t >= _fly_time:
 			exo.grapple_missed.emit()
 			Fx.play(&"grapple_miss", hook_at, 1.0, hook_dir)

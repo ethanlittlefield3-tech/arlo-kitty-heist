@@ -4,10 +4,11 @@ render_mode blend_mix, depth_draw_opaque, cull_back, diffuse_burley, specular_sc
 // the dirt stays where it is while the thing flies.
 // COLOR.rgb colour, COLOR.a wear; UV2.x what it is (BigShape's enum), UV2.y glow.
 
-instance uniform vec3 paint : source_color = vec3(1.0);   // the car's own colour, on PAINT that is white
-instance uniform float scorch = 0.0;                       // 0 new .. 1 burnt out
-instance uniform float lights = 0.0;                       // LIGHT parts: 0 off, 1 on, more flashes
-instance uniform float seed = 0.0;
+// The numbers keep them apart from the city's own_space (0) and scorch (1) on one and the same mesh.
+instance uniform vec3 paint : source_color, instance_index(2) = vec3(1.0);   // the car's own colour, on PAINT that is white
+instance uniform float scorch : instance_index(1) = 0.0;                       // 0 new .. 1 burnt out
+instance uniform float lights : instance_index(3) = 0.0;                       // LIGHT parts: 0 off, 1 on, more flashes
+instance uniform float seed : instance_index(4) = 0.0;
 
 varying vec3 own;
 varying vec3 own_n;
