@@ -4,6 +4,8 @@ extends Node3D
 ## --try="soft:sun.light_angular_distance=0.2,env.ssil_enabled=false;hard:sun.shadow_blur=0.3"
 ##     draws every view once for each named setting (sun., env., vp., solid., road., glass., sky.)
 ## --cams=x,y,z:x,y,z:fov;...   places of your own.  --live  with breaking buildings.  --frames=3
+## --near=40   works the light out only so far round the places (quick);  --rounds=3 of it
+## --break=x,y,z:radius:points;...   a second picture (_broken) after these blasts (with --live)
 
 const VIEWS := {
 	"square": [Vector3(0, 2.2, 56), Vector3(-10, 16, -30), 80.0],
@@ -47,19 +49,54 @@ func _ready() -> void:
 		var p := c.split(":"); var f := p[0].split_floats(","); var t := p[1].split_floats(",")
 		list.append(["cam%d" % n, Vector3(f[0], f[1], f[2]), Vector3(t[0], t[1], t[2]), float(p[2]) if p.size() > 2 else 80.0]); n += 1
 	for i in int(a.get("warm", "0")): await get_tree().process_frame
+	await _light(list, int(a.get("rounds", "3")), float(a.get("near", "0")), int(a.get("batch", "1500")))
 	var tries: PackedStringArray = str(a.get("try", "")).split(";", false)
 	if tries.is_empty(): tries = [""]
 	for one in tries:
 		var tag := one.get_slice(":", 0) if one != "" else ""
 		for s in (one.get_slice(":", 1).split(",", false) if one != "" else PackedStringArray()): _tweak(s)
-		for v in list:
-			cam.global_position = v[1]; cam.fov = v[3]
-			cam.look_at(v[2], Vector3.UP if absf((v[2] - v[1]).normalized().y) < 0.99 else Vector3.FORWARD); cam.reset_physics_interpolation()
-			for i in int(a.get("frames", "2")): await get_tree().process_frame
-			await RenderingServer.frame_post_draw
-			get_viewport().get_texture().get_image().save_jpg("%s_%s%s.jpg" % [a.get("out", "/tmp/look"), v[0], "" if tag == "" else "_" + tag], 0.92)
-			print(v[0], " ", tag, "  draw calls ", RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME), "  at ", Time.get_ticks_msec() / 1000.0)
+		for v in list: await _take(v, tag, int(a.get("frames", "2")))
+	if a.has("break"):
+		for b in str(a["break"]).split(";", false):
+			var f := b.get_slice(":", 0).split_floats(",")
+			Wreck.blast(Vector3(f[0], f[1], f[2]), float(b.get_slice(":", 1)), float(b.get_slice(":", 2)), 8.0)
+		for i in int(a.get("after", "20")): await get_tree().physics_frame
+		var light := LightVolume.now
+		var n0 := 0
+		while light and light.is_processing() and (not light.quiet or not light._torn.is_empty()) and n0 < 200:
+			n0 += 1
+			await get_tree().process_frame
+		print("light quiet again after %d frames" % n0)
+		for v in list: await _take(v, "broken", int(a.get("frames", "2")))
 	get_tree().quit()
+
+func _take(v: Array, tag: String, frames: int) -> void:
+	cam.global_position = v[1]; cam.fov = v[3]
+	cam.look_at(v[2], Vector3.UP if absf((v[2] - v[1]).normalized().y) < 0.99 else Vector3.FORWARD); cam.reset_physics_interpolation()
+	for i in frames: await get_tree().process_frame
+	await RenderingServer.frame_post_draw
+	get_viewport().get_texture().get_image().save_jpg("%s_%s%s.jpg" % [Game.args.get("out", "/tmp/look"), v[0], "" if tag == "" else "_" + tag], 0.92)
+	print(v[0], " ", tag, "  draw calls ", RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME), "  at ", Time.get_ticks_msec() / 1000.0)
+
+## The light volume works itself out over some frames: waits for so many rounds of it.
+func _light(list: Array, rounds: int, r: float, batch: int) -> void:
+	await get_tree().process_frame
+	var light := LightVolume.now
+	if light == null or not light.is_processing(): return
+	var t0 := Time.get_ticks_msec()
+	light._batch = batch
+	light._per_frame = batch
+	if r <= 0.0:
+		while light._sweep_round < rounds: await get_tree().process_frame
+	else:
+		light._sweep_round = 99
+		for v: Array in list:
+			for b in LightVolume._blocks_in(AABB(v[1] - Vector3.ONE * r, Vector3.ONE * r * 2.0)):
+				light._rounds[b] = LightVolume.TRUST.size() - rounds
+				light._line_up(b, 0)
+		await get_tree().process_frame
+		while not light.quiet: await get_tree().process_frame
+	print("light: %d rounds in %.1f s" % [rounds, (Time.get_ticks_msec() - t0) / 1000.0])
 
 func _tweak(s: String) -> void:
 	var key := s.get_slice("=", 0).strip_edges(); var v: Variant = str_to_var(s.get_slice("=", 1).replace("|", ","))

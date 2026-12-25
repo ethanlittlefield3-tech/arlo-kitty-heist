@@ -30,6 +30,8 @@ var _glow := 0.0
 var _col := Color.WHITE
 var box_xf: Array[Transform3D] = []
 var box_size := PackedVector3Array()
+var lamps: Array[Array] = []        # what glows: [middle, size, color, surface, glow], for the light volume
+var _paint := Color(0, 0, 0, 0)     # what it looks like from afar, by area (a = the area so far)
 
 static var _bi: PackedInt32Array    # index template of a beveled box: faces, then edges and corners
 static var _pi: PackedInt32Array    # index template of a plain box
@@ -112,7 +114,17 @@ func box(c: Vector3, s: Vector3, bevel := 0.03) -> CityMesher:
 				n[a] = signf(g[a])
 				b.v.append(xf * (c + p)); b.n.append(xf.basis * n); b.c.append(col); b.uv.append(Vector2.ZERO); b.uv2.append(Vector2(_layer, _glow))
 	for i in (_bi if bv > 0.0 else _pi): b.i.append(base + i)
+	_note(c, s, s.x * s.y + s.y * s.z + s.z * s.x)
 	return self
+
+## Keeps in mind what glows and what color the whole of it has: look/light_volume.gd asks.
+func _note(c: Vector3, s: Vector3, area: float) -> void:
+	if b == bufs.get(&"glass"): return
+	var l := int(_layer) & 31
+	if _glow > 0.0: lamps.append([xf * c, (xf.basis.x * s.x).abs() + (xf.basis.y * s.y).abs() + (xf.basis.z * s.z).abs(), _col, l, _glow])
+	else:
+		var q := LightVolume.SURFACE[l]
+		_paint += Color(q.r * _col.r, q.g * _col.g, q.b * _col.b, 1.0) * area
 
 ## Marks a box as solid (collision).
 func solid(c: Vector3, s: Vector3, turn := Basis.IDENTITY) -> CityMesher:
@@ -139,6 +151,7 @@ func quad(p0: Vector3, p1: Vector3, p2: Vector3, p3: Vector3, own_uv := false, u
 	vert(p1, n, Vector2(1, 0) * uv_size); vert(p2, n, Vector2(1, 1) * uv_size); vert(p3, n, Vector2(0, 1) * uv_size)
 	_layer = keep
 	b.i.append_array([q, q + 1, q + 2, q, q + 2, q + 3])
+	_note((p0 + p2) * 0.5, (p2 - p0).abs().max((p3 - p1).abs()), (p1 - p0).length() * (p2 - p1).length() * 0.5)
 	return self
 
 func tri(p0: Vector3, p1: Vector3, p2: Vector3) -> CityMesher:
@@ -153,6 +166,7 @@ func tube(p0: Vector3, p1: Vector3, r0: float, r1 := -1.0, seg := 10, caps := tr
 	var ax := (p1 - p0); var ln := ax.length()
 	if ln < 0.0001: return self
 	ax /= ln
+	if not flat: _note((p0 + p1) * 0.5, (p1 - p0).abs() + Vector3.ONE * (r0 + r1), 1.6 * ln * (r0 + r1))
 	var sx := ax.cross(Vector3.UP if absf(ax.y) < 0.9 else Vector3.RIGHT).normalized(); var sy := ax.cross(sx).normalized()
 	var slope := (r0 - r1) / ln
 	var dir := func(k: float) -> Vector3: var a := TAU * k / seg; return sx * cos(a) + sy * sin(a)
@@ -247,4 +261,6 @@ func piece(id: StringName, stuff: StringName, mass: float, hp: float, cut := Vec
 	var p := CityPiece.new()
 	p.id = id; p.mesh = mesh(); p.stuff = stuff; p.mass = mass; p.hp = hp; p.cut = cut; p.seen = seen; p.loose = loose
 	p.box_xf = box_xf; p.box_size = box_size
+	p.lamps = lamps
+	if _paint.a > 0.0: p.paint = Color(_paint.r / _paint.a, _paint.g / _paint.a, _paint.b / _paint.a)
 	return p

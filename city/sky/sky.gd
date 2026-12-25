@@ -31,6 +31,7 @@ func _ready() -> void:
 	env.fog_light_color = Color(0.80, 0.60, 0.48); env.fog_light_energy = 0.9; env.fog_sun_scatter = 0.08; env.fog_aerial_perspective = 0.75; env.fog_sky_affect = 0.0
 	env.adjustment_enabled = true; env.adjustment_contrast = 1.06; env.adjustment_saturation = 1.08
 	var we := WorldEnvironment.new(); we.environment = env; add_child(we)
+	add_child(LightVolume.new())
 	_best()
 
 ## Everything at its best. What a weaker card cannot afford is taken out again by `Quality`
