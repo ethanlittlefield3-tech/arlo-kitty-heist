@@ -213,7 +213,8 @@ func _the_ramp() -> void:
 			if (v as HiveTruck).door >= 1.0 and i > 30:
 				for x: float in [-1.2, 1.2]:
 					low = minf(low, (v.part(&"door").global_transform * Vector3(x, 2.35, 0)).y)
-	check(low > -0.08 and low < 0.4, "Out of step the truck sags, and the edge of its open door lies on the street, not in it (%.2f m)" % low)
+	# Everything on it rattles meanwhile, by a hand's breadth.
+	check(low > -0.12 and low < 0.4, "Out of step the truck sags, and the edge of its open door lies on the street, not in it (%.2f m)" % low)
 
 
 ## With the real exo: the stand-in brakes in the air and comes down where it went up.

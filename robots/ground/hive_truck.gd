@@ -861,7 +861,11 @@ func _pose(dt: float) -> void:
 		box.set_instance_shader_parameter(&"swell", maxf(swell, 0.07 + 0.05 * sin(Engine.get_physics_frames() * 0.03)))
 		box.set_instance_shader_parameter(&"heat", smoothstep(0.25, 1.0, swell))
 		if has(&"door"):
-			part(&"door").goal = h.goal * Transform3D(Basis(Vector3.RIGHT, _door_turns(h.goal)), part(&"door").rest.origin)
+			# By where the box really hangs, and where its hinge will be when the door has followed: rearing
+			# and reeling is laid over this afterwards.
+			var hangs := h.global_transform.orthonormalized()
+			hangs.origin.y += minf(Phys.velocity_at(h, hangs * part(&"door").rest.origin).y, 0.0) * dt * 2.0
+			part(&"door").goal = h.goal * Transform3D(Basis(Vector3.RIGHT, _door_turns(hangs)), part(&"door").rest.origin)
 	for id: StringName in [&"jack_l", &"jack_r"]:
 		if has(id):
 			var j := part(id)
@@ -908,7 +912,7 @@ func _door_turns(box: Transform3D) -> float:
 	var b := box.basis
 	var hinge := box * part(&"door").rest.origin
 	var high := hinge.y - DOOR.x * absf(b.x.y) - (feet[4].at.y + feet[5].at.y) * 0.5
-	return clampf(atan2(b.z.y, b.y.y) + acos(clampf(-high / DOOR.y, -1.0, 1.0)), minf(a, 1.7), a)
+	return clampf(atan2(b.z.y, b.y.y) + acos(clampf(-high / DOOR.y, -1.0, 1.0)), minf(a, 1.5), a)
 
 
 ## The door falls: slow at first, then all at once.
