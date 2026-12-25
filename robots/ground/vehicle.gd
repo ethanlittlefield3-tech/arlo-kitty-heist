@@ -13,6 +13,9 @@ const G := 12.0
 const CLIMB := 0.6             ## A wheel rides up on things this high.
 const TOO_STRONG: Array[StringName] = [&"iron_ball", &"beams"]
 const OPEN_MOST := 2.5         ## Seconds it stands open for one heavy blow, at most.
+const WRECKS := 2              ## So many dead ones lie about whole, for the player to throw.
+
+static var _dead: Array = []
 
 ## A place where a wheel or a stretch of track carries the body.
 class Foot extends RefCounted:
@@ -114,6 +117,7 @@ var _wound_at := -99           # physics frame a cable was last being wound up o
 var _slump := Vector3.ZERO     # how it hangs on its springs while it stands open: nose up, higher, right side up
 var _puffs := 0.0
 var _alarm_sent := 0.0
+var _shed: Array = []          # what came off it while it lived
 
 
 func _ready() -> void:
@@ -160,15 +164,40 @@ func _weigh() -> void:
 
 func _lost(p: RobotPart) -> void:
 	super(p)
+	if not dead:
+		_shed.append(p)
 	if is_instance_valid(core):
 		_weigh()
 
 
 func die(hit: Hit = null) -> void:
-	if not dead and is_instance_valid(core):
-		for p in parts:
-			_on_lets_go(p)
+	if not dead:
+		if is_instance_valid(core):
+			for p in parts:
+				_on_lets_go(p)
+		_dead.append(self)
 	super(hit)
+
+
+func _physics_process(dt: float) -> void:
+	super(dt)
+	if _wreck > 0.0 and Engine.get_physics_frames() % 20 == _phase:
+		_clear_away()
+
+
+## Of an older wreck a piece goes whenever nobody looks, also what came off it while it lived.
+func _clear_away() -> void:
+	for i in range(_dead.size() - 1, -1, -1):
+		if not is_instance_valid(_dead[i]):
+			_dead.remove_at(i)
+	if _dead.size() - _dead.find(self) <= WRECKS:
+		return
+	parts.append_array(_shed)
+	_shed.clear()
+	for p: Variant in parts:
+		if is_instance_valid(p) and (p as RobotPart).loose and not Wreck.is_kept(p) and OutOfSight.is_there(self, (p as RobotPart).global_position, 4.0):
+			(p as RobotPart).queue_free()
+			return
 
 
 # ------------------------------------------------------------ out of step
