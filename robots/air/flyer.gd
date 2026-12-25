@@ -8,7 +8,7 @@ extends Robot
 ## whatever pulls on one of them pulls against real lift.
 
 ## How far out and how high they go: the block with its force field.
-static var arena := AABB(Vector3(-112.0, 0.0, -112.0), Vector3(224.0, 60.0, 224.0))
+static var arena := AABB(Vector3(-112.0, 0.0, -112.0), Vector3(224.0, 90.0, 224.0))
 
 # What a kind sets in `_init`.
 ## Its most lift, in its own weights.
@@ -143,6 +143,22 @@ func clear(a: Vector3, b: Vector3) -> bool:
 	return Phys.ray(self, a, b, Layers.WORLD).is_empty()
 
 
+## No house within `free` metres of a place: it can be there.
+func fits(at: Vector3, free: float) -> bool:
+	var q := _fly_ball(free)
+	q.transform.origin = at
+	q.motion = Vector3.ZERO
+	return get_world_3d().direct_space_state.intersect_shape(q, 1).is_empty()
+
+
+## How far a ball `thick` metres wide on each side gets, up to `far`. A ray goes in at any window.
+func room_to(from: Vector3, way: Vector3, far: float, thick: float) -> float:
+	var q := _fly_ball(thick)
+	q.transform.origin = from
+	q.motion = way * far
+	return get_world_3d().direct_space_state.cast_motion(q)[0] * far
+
+
 ## Asks for a turn to attack: only two of them come at the player at once, the others wait, so there
 ## is always somebody to watch and somebody to go after. Give it back with `attack_over`.
 func may_attack() -> bool:
@@ -224,8 +240,11 @@ func _gravity() -> float:
 ## ZERO: straight on. Else the best of a dozen ways: the shortest that is open, with what is behind it
 ## looked at too. It keeps to one side of a house, and tries the other when it gets no nearer.
 func _way_round(me: Vector3, ahead: Vector3, d: float, speed: float) -> Vector3:
+	var wide := reach + 0.4
+	if not fits(me, wide):
+		return _way_out(me, ahead, wide)
 	var far := minf(d, clampf(speed * 1.3, 8.0, 22.0) + reach)
-	if _open_for(me, ahead, far) > far - 0.3:
+	if room_to(me, ahead, far, wide) > far - 0.3:
 		_fly_near = INF
 		return Vector3.ZERO
 	var now := Engine.get_physics_frames()
@@ -247,7 +266,7 @@ func _way_round(me: Vector3, ahead: Vector3, d: float, speed: float) -> Vector3:
 	for w in _FLY_WAYS:
 		var way := flat.rotated(Vector3.UP, w.x)
 		way = (way * cos(w.y) + Vector3.UP * (sin(w.y) + (clampf(ahead.y, -0.35, 0.35) if w.y == 0.0 else 0.0))).normalized()
-		var open := _open_for(me, way, far)
+		var open := room_to(me, way, far, wide)
 		if open < 1.5:
 			continue
 		var there := me + way * open
@@ -268,19 +287,37 @@ func _way_round(me: Vector3, ahead: Vector3, d: float, speed: float) -> Vector3:
 	return best
 
 
-## How far a body as wide as this one gets that way.
-func _open_for(from: Vector3, way: Vector3, far: float) -> float:
-	# A ray as well: the ball does not see a wall that it touches already.
-	var r := Phys.ray(self, from, from + way * (far + reach), Layers.WORLD)
-	var open := minf(from.distance_to(r.position) - reach, far) if r else far
-	if open < 0.5:
-		return 0.0
+## A wall is nearer than it is wide: it is in a gap, under a roof, between two floors. First of all it
+## goes where there is room for all of it.
+func _way_out(me: Vector3, ahead: Vector3, wide: float) -> Vector3:
+	var thin := wide * 0.6
+	while thin > 0.5 and not fits(me, thin):
+		thin *= 0.6
+	var best := Vector3.UP
+	var most := -INF
+	for i in 14:
+		var way := Vector3.UP if i == 12 else Vector3.DOWN
+		if i < 12:
+			var a := TAU * i / 12.0
+			way = Vector3(cos(a), [0.0, 0.45, -0.3][(i + _fly_wait) % 3], sin(a)).normalized()
+		var open := room_to(me, way, 14.0, thin)
+		var there := me + way * maxf(open - 0.3, 0.0)
+		var good := open * 0.5 + 4.0 * way.dot(ahead) + 3.0 * way.dot(_fly_dir)
+		# How soon there is room.
+		for t: float in [0.35, 0.65, 1.0]:
+			if open > 2.0 and fits(me.lerp(there, t), wide):
+				good += 22.0 - 14.0 * t
+				break
+		if good > most:
+			most = good
+			best = way
+	return best
+
+
+func _fly_ball(wide: float) -> PhysicsShapeQueryParameters3D:
 	if _fly_probe == null:
 		_fly_probe = PhysicsShapeQueryParameters3D.new()
-		var ball := SphereShape3D.new()
-		ball.radius = reach + 0.4
-		_fly_probe.shape = ball
+		_fly_probe.shape = SphereShape3D.new()
 		_fly_probe.collision_mask = Layers.WORLD
-	_fly_probe.transform.origin = from
-	_fly_probe.motion = way * far
-	return minf(open, get_world_3d().direct_space_state.cast_motion(_fly_probe)[0] * far)
+	(_fly_probe.shape as SphereShape3D).radius = wide
+	return _fly_probe

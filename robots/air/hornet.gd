@@ -37,10 +37,11 @@ const CRASH_LONG := 1.8
 const ROTOR_PUSH := 0.55
 const AIM_TIME := 0.9
 const COOL_TIME := 2.5
-const ROUNDS := 12
-const ROUND_GAP := 0.075
+## Few and heavy: each one is seen, heard and can be caught on the plate. All of them: 25 points.
+const ROUNDS := 6
+const ROUND_GAP := 0.115
 const ROUND_SPEED := 75.0
-const ROUND_AMOUNT := 4.0
+const ROUND_AMOUNT := 4.2
 const YAW_MASS := 1500.0      ## newton metres of turning force, all four rotors together
 const DASH_PUSH := 34.0       ## m/s2 for a fifth of a second
 const TILT := deg_to_rad(35.0)
@@ -49,6 +50,8 @@ const RIDER_WEIGHT := 3000.0  ## newtons
 ## It feels for walls all round (`_keep_off`).
 const FEELERS: Array[Vector3] = [Vector3(1, 0, 0), Vector3(0.7071, 0, 0.7071), Vector3(0, 0, 1), Vector3(-0.7071, 0, 0.7071),
 	Vector3(-1, 0, 0), Vector3(-0.7071, 0, -0.7071), Vector3(0, 0, -1), Vector3(0.7071, 0, -0.7071)]
+## As thick as this, or they go in at the windows and the rotors do not.
+const FEELER := 1.3
 ## The turret's reach, in the body's frame.
 const PITCH_LOW := deg_to_rad(-80.0)
 const PITCH_HIGH := deg_to_rad(12.0)
@@ -105,9 +108,12 @@ var _burning: Variant
 var _fall := 0.0
 var _was_v := Vector3.ZERO
 var _tied := 0             # cables on it
+var _leash := Vector3.ZERO # which way they pulled last
+var _yank_t := 0.0         # seconds into throwing itself against them; below 0 it rests
 var _puck := false         # a gravity puck has hold of it
 var _clock := 0.0
 var _low := false          # it limps, and the street is near
+var _bothered := 0.0       # seconds: somebody hit, holds or rides it, so what it runs into now counts
 var _crash_age := 9.0      # seconds since the last crash began, and since its last knock
 var _crash_rest := 9.0
 var _crash_left := 0.0     # what this crash may still cost the hull
@@ -324,10 +330,13 @@ func _brain(dt: float) -> void:
 			face(aim_point() - core.global_position)
 			_aim_turret(dt, 0.8, 0.0)
 			if since >= COOL_TIME:
-				_begin(Do.HIDE)
+				if randf() < 0.35:
+					_begin(Do.HIDE)
+				else:
+					_begin(Do.CIRCLE, randf_range(0.7, 1.4))
 		Do.HIDE:
-			if _spot == Vector3.INF or since > 4.0 or fly_to(_spot, 13.0, 2.5):
-				_begin(Do.CIRCLE, randf_range(1.2, 2.4))
+			if _spot == Vector3.INF or since > 2.6 or fly_to(_spot, 13.0, 2.5):
+				_begin(Do.CIRCLE, randf_range(0.6, 1.4))
 			face(core.linear_velocity if core.linear_velocity.length() > 5.0 else aim_point() - core.global_position)
 			_aim_turret(dt, 1.5, 0.0)
 		Do.DODGE:
@@ -381,21 +390,38 @@ func _drift(speed: float) -> Vector3:
 ## Goes round the player from place to place, and turns about now and then.
 func _circle(dt: float) -> void:
 	_spot_age += dt
-	if _tied > 0 and fmod(_clock, 3.6) < 1.5:
-		# On a cable: every few seconds it throws all it has against it, and may tear off its own rotor.
-		var tug := Vector3.ZERO
-		for p in parts:
-			if p != core and p.pull.length_squared() > 1.0e6:
-				tug += p.pull
-		if tug.length_squared() > 1.0e6:
-			fly_at(-tug.normalized() * 16.0 + Vector3.UP * 2.0)
-			return
+	if _tied > 0 and _yank():
+		return
 	if _spot_age > 3.2 or _spot == Vector3.INF:
 		_pick_spot()
 	if fly_to(_spot, 11.0 if not limping() else 5.0, 3.0):
 		_pick_spot()
 	face(aim_point() - core.global_position)
 	_aim_turret(dt, 1.6, 0.0)
+
+
+## On a cable: every few seconds it drops back to get some slack, and then throws all it has against
+## it. That may tear off its own rotor. False while it does something else.
+func _yank() -> bool:
+	var tug := Vector3.ZERO
+	for p in parts:
+		if p != core and p.pull.length_squared() > 1.0e6:
+			tug += p.pull
+	if tug.length_squared() > 1.0e6:
+		_leash = tug.normalized()
+	if _leash == Vector3.ZERO:
+		return false
+	_yank_t += get_physics_process_delta_time()
+	if _yank_t < 0.0:
+		return false
+	if _yank_t < 0.9:
+		fly_at(_leash * 10.0 + Vector3.UP * 1.0)
+	elif _yank_t < 3.2 and not (tug.length() > 3000.0 and _yank_t > 1.3):
+		fly_at(-_leash * 24.0 + Vector3.UP * 2.0)
+	else:
+		_yank_t = -1.8
+	face(aim_point() - core.global_position)
+	return true
 
 
 func _pick_spot() -> void:
@@ -412,10 +438,12 @@ func _pick_spot() -> void:
 		var a := now + _side * randf_range(0.35, 0.75) * (1.0 + k * 0.5)
 		var at := p + Vector3(cos(a) * _ring, 0.0, sin(a) * _ring)
 		at.y = maxf(p.y + _high, lowest)
-		if clear(core.global_position, at) and clear(at, p):
+		if not fits(at, reach + 1.6) or not clear(at, p):
+			continue
+		if clear(core.global_position, at):
 			_spot = at
 			return
-		if best == Vector3.INF and clear(at, p):
+		if best == Vector3.INF:
 			best = at
 		if k == 1:
 			_side = -_side
@@ -429,7 +457,7 @@ func _cover() -> Vector3:
 		var a := randf() * TAU
 		var at := core.global_position + Vector3(cos(a), 0.0, sin(a)) * randf_range(9.0, 20.0)
 		at.y = clampf(core.global_position.y + randf_range(-4.0, 3.0), lowest, 26.0)
-		if clear(core.global_position, at) and not clear(at, p):
+		if clear(core.global_position, at) and not clear(at, p) and fits(at, reach + 1.6):
 			return at
 	return Vector3.INF
 
@@ -508,6 +536,9 @@ func _tethered(_part: RobotPart, count: int) -> void:
 	if count > _tied and doing == Do.AIM:
 		_begin(Do.CIRCLE, 1.2)
 	_tied = count
+	if count == 0:
+		_leash = Vector3.ZERO
+		_yank_t = 0.0
 
 
 func hauled(on: bool) -> void:
@@ -610,7 +641,8 @@ func _shoot(dir: Vector3, wild: float, amount: float) -> void:
 	shots_fired += 1
 	_recoil = 1.0
 	Fx.play(&"hornet_shot", from, 1.0, dir)
-	core.apply_impulse(-dir * 14.0, from - core.global_position)
+	core.apply_impulse(-dir * 60.0, from - core.global_position)
+	motion.kick(&"Turret", -dir * 0.11, Vector3.ZERO)
 
 
 ## On the hook it fires in short bursts at nothing: whoever swings it has a gun that points
@@ -629,7 +661,7 @@ func _panic(dt: float) -> void:
 		return
 	_left -= 1
 	_gap = 0.09
-	_shoot(gun_dir(), 0.05, 3.0)
+	_shoot(gun_dir(), 0.05, ROUND_AMOUNT)
 
 
 func _fire_rockets(dt: float) -> void:
@@ -661,7 +693,7 @@ func _fire_rockets(dt: float) -> void:
 func _thrust(accel: Vector3, dt: float) -> void:
 	var g := _gravity()
 	var up := core.global_basis.y
-	var most := TILT_HARD if doing in [Do.DODGE, Do.SHAKE] else TILT
+	var most := TILT_HARD if doing in [Do.DODGE, Do.SHAKE] or (_tied > 0 and _yank_t > 0.0) else TILT
 	var live := rotors_running()
 	if live > 2 and not is_hauled and doing != Do.SHAKE:
 		accel = _keep_off(accel, dt)
@@ -779,8 +811,9 @@ func _keep_off(accel: Vector3, dt: float) -> Vector3:
 
 func _probe(k: int, way: Vector3, from: Vector3, v: Vector3) -> void:
 	_ways[k] = way
-	var r := Phys.ray(self, from, from + way * (reach + 3.0 + maxf(v.dot(way), 0.0) * 1.3), Layers.WORLD)
-	_room[k] = from.distance_to(r.position) if r else INF
+	var far := reach + 3.0 + maxf(v.dot(way), 0.0) * 1.3
+	var open := room_to(from, way, far, FEELER)
+	_room[k] = open + FEELER if open < far - 0.05 else INF
 
 
 ## The rotors do the turning (`_thrust`).
@@ -794,9 +827,12 @@ func face(dir: Vector3) -> void:
 
 
 func _move(dt: float) -> void:
+	# Full power against a cable.
+	climb = 12.0 if _yank_t > 0.0 and _tied > 0 else 6.5
 	super(dt)
 	_crash_age += dt
 	_crash_rest += dt
+	_bothered = maxf(_bothered - dt, 5.0 if tied() or _ridden > 0.0 or _puck else 0.0)
 	# Nothing in this city can throw it faster than this (two bodies that overlap might).
 	core.linear_velocity = core.linear_velocity.limit_length(75.0)
 	if is_hauled or flung:
@@ -853,6 +889,8 @@ func _process(dt: float) -> void:
 
 
 func _part_hurt(part: RobotPart, hit: Hit) -> float:
+	if hit.by == Game.exo and hit.by:
+		_bothered = 5.0
 	var amount := hit.amount
 	if hit.kind == Hit.CRUSH:
 		hit.amount = _of_crash(part, amount)
@@ -913,8 +951,13 @@ func _part_hit(part: RobotPart, other: Node3D, impulse: float, at: Vector3, spee
 		return
 	if speed < 4.0:
 		return
+	if not flung and _bothered <= 0.0 and not limping():
+		# It brushed against a house all by itself. The rings round the rotors are there for that.
+		Fx.thud(at, 80.0, speed, &"robot")
+		return
 	var by := _thrower()
-	var h := Hit.make(Hit.CRUSH, minf((speed - 4.0) * 8.5, 170.0), at, dir, by, other)
+	# And what it does to itself with nobody near it does not end it.
+	var h := Hit.make(Hit.CRUSH, minf((speed - 4.0) * 8.5, 170.0) * (1.0 if flung or _bothered > 0.0 else 0.2), at, dir, by, other)
 	h.speed = speed
 	_part_hurt(part, h)
 	if speed > 7.0:
