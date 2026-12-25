@@ -35,16 +35,39 @@ func _at_it(but: Array[StringName] = []) -> float:
 	return near
 
 func the_shield() -> void:
-	await _stand(Vector3(0.2, 0, 5.4), 0.12)
-	var shield := r.part(&"shield")
-	await click()
-	check(moves.state == RipMoves.Is.FINISH, "A robot at its end is finished from the front, also behind its shield")
-	var near := await _at_it()
-	check(shield.loose, "He tears the shield out of the way")
-	check(near > 0.3, "his eye never goes through it (%.2f m)" % near)
-	check(r.dead, "and ends the robot")
-	await ticks(60)
-	check(exo.hull >= 99.0, "What falls down there does not hurt him (%.0f)" % exo.hull)
+	for sag: float in [0.0, 1.35]:
+		var how := "a shield that hangs forward" if sag > 0.0 else "its shield"
+		await _stand(Vector3(0.2, 0, 5.4), 0.12)
+		r.sag = sag
+		await ticks(25)
+		r.hull = r.max_hull * 0.12
+		var shield := r.part(&"shield")
+		var boxes := shield.find_children("*", "CollisionShape3D", false, false)
+		var on := [INF, INF]
+		var by := [INF]
+		var watch := every_picture(func() -> void:
+			if moves.state != RipMoves.Is.FINISH:
+				return
+			for c: CollisionShape3D in boxes:
+				var l := (c.get_global_transform_interpolated().affine_inverse() * exo.cam.global_position).abs() - (c.shape as BoxShape3D).size * 0.5
+				by[0] = minf(by[0], l.max(Vector3.ZERO).length())
+			if not shield.loose:
+				var hand := exo.palm_l.global_position
+				for c: CollisionShape3D in boxes:
+					var l := (c.get_global_transform_interpolated().affine_inverse() * hand).abs() - (c.shape as BoxShape3D).size * 0.5
+					if l.max(Vector3.ZERO).length() < on[0]:
+						on[0] = l.max(Vector3.ZERO).length()
+						on[1] = hand.distance_to(exo.cam.global_position))
+		await click()
+		check(moves.state == RipMoves.Is.FINISH, "A robot at its end is finished from the front, also behind %s" % how)
+		var near := await _at_it()
+		watch.queue_free()
+		check(shield.loose, "He tears %s out of the way" % how)
+		check(on[0] < 0.12 and on[1] < 1.5, "his hand closes on its edge (%.2f m off it), at arm's length (%.2f m)" % on)
+		check(near > 0.3 and by[0] > 0.25, "his eye never goes through it, nor as it flies off (%.2f m)" % by[0])
+		check(r.dead, "and ends the robot")
+		await ticks(60)
+		check(exo.hull >= 99.0, "What falls down there does not hurt him (%.0f)" % exo.hull)
 
 func between_the_plates() -> void:
 	await _stand(Vector3(0.2, 0, -4.4), 0.12)
@@ -56,6 +79,12 @@ func between_the_plates() -> void:
 	for i in 45:
 		await ticks(1)
 		fast = maxf(fast, exo.velocity.length())
+	var heart := moves.holding() as RobotPart
+	var shine: Variant = null
+	if heart != null:
+		for m: Node in heart.find_children("*", "GeometryInstance3D", true, false):
+			shine = (m as GeometryInstance3D).get_instance_shader_parameter(&"glow")
+	check(shine is float and shine > 0.6, "Its heart still glows in his hand (%s)" % [shine])
 	check(near_all_let_him_by, "What is left of it lets him by for half a second")
 	check(fast < 8.0 and exo.global_position.y < 1.0, "and what is left of it does not throw him about (%.0f m/s, %.1f m up)" % [fast, exo.global_position.y])
 

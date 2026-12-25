@@ -8,6 +8,7 @@ var stands := true
 ## With a shield in front of it, plates that stand out round its heart, and bent arms.
 var armed := false
 var elbow := 0.0                   ## radians its arms are bent forward
+var sag := 0.0                     ## and its shield, when it can hold it no longer
 var _at := Vector3.ZERO
 
 func _init() -> void:
@@ -29,13 +30,22 @@ func _build() -> void:
 	spine.weak = true
 	if armed:
 		elbow = 1.3
-		_piece(&"shield", 700.0, c, Vector3(0, -0.4, -1.9), Vector3(3.0, 3.6, 0.4), Vector3.ZERO, Color(0.35, 0.36, 0.4)).set_meta(&"rip", &"never")
+		var shield := _piece(&"shield", 700.0, c, Vector3(0, -0.4, -1.9), Vector3(3.0, 3.6, 0.4), Vector3.ZERO, Color(0.35, 0.36, 0.4))
+		shield.set_meta(&"rip", &"never")
+		var ridge := CollisionShape3D.new()
+		ridge.shape = BoxShape3D.new()
+		(ridge.shape as BoxShape3D).size = Vector3(0.6, 3.4, 0.8)
+		ridge.position.z = -0.6
+		shield.add_child(ridge)
 		for s: float in [-1.0, 1.0]:
 			if s > 0.0:
 				_piece(&"mortar", 80.0, c, Vector3(0, 1.0, 0.75), Vector3(0.6, 0.7, 0.9), Vector3.ZERO, Color(0.22, 0.23, 0.26))
 			_piece(StringName("lid_l" if s < 0.0 else "lid_r"), 60.0, c, Vector3(0.6 * s, 0.1, 1.2), Vector3(0.14, 1.1, 1.5), Vector3.ZERO, Color(0.3, 0.31, 0.34))
 
 func _pose(_dt: float) -> void:
+	var shield := part(&"shield")
+	if shield != null and not shield.loose:
+		shield.goal = core.goal * shield.rest * Transform3D(Basis(Vector3.LEFT, sag), Vector3.ZERO)
 	for side: StringName in [&"l", &"r"]:
 		var up := part(StringName("arm_" + side))
 		var fist := part(StringName("fist_" + side))

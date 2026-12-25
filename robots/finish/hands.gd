@@ -553,12 +553,20 @@ func take(piece: RigidBody3D, on_it: Transform3D, called: StringName = &"torn") 
 	held.way = called
 	held.take(piece, on_it, exo.cam.global_transform)
 	_guarding = exo.raw.plate
+	_beat()
+
+
+## The heart of a robot goes on beating in his fist, until it blows up.
+func _beat() -> void:
+	if held.way == &"heart" and held.body is RobotPart:
+		(held.body as RobotPart).set_glow(1.3 + 0.5 * sin(Wreck.now * 11.0))
 
 
 func _hold(dt: float) -> void:
 	if holding() == null:
 		held = null
 		return
+	_beat()
 	# The fist is full: plate and palm keep out of it, the piece is the shield.
 	var down := exo.hands.left == Hands.GUARD
 	exo.inp.plate = false

@@ -32,7 +32,7 @@ func _write() -> void:
 	var weak := weak_spot(_to)
 	_chest = c.global_transform.affine_inverse() * (weak.global_transform * weak.center_of_mass) if weak != null \
 		else skin(c, (_to + Vector3.UP * 0.15).normalized())
-	_collar = skin(c, (_to + Vector3.UP * 0.9 + _axis * -0.35).normalized())
+	_collar = _above_the_chest(c)
 	key(&"eye", 0.0, exo.eye.eye_now())
 	key(&"grip", 0.0, 0.0)
 	_gate = _shield()
@@ -43,6 +43,18 @@ func _write() -> void:
 		key(&"left", 0.0, func() -> Transform3D: return Seen.hand(Seen.at(c) * _collar + _to * 0.5, -_to))
 	beat(0.01, throw_in.bind(func() -> Vector3: return Seen.at(_gate) * _gate.center_of_mass if is_instance_valid(_gate) else Seen.at(c) * _chest))
 	_blow_keys()
+
+
+## Half a metre up and to the left of the chest, on the side that faces him: where he sees his hand
+## take it, however tall it is.
+func _above_the_chest(c: RobotPart) -> Vector3:
+	var back := c.global_basis.inverse()
+	var box := HeldPiece.box_round(c)
+	var at := (_chest + back * (Vector3.UP * 0.55 - _axis * 0.45)).clamp(box.position, box.end)
+	var way := back * _to
+	var k := way.abs().max_axis_index()
+	at[k] = box.end[k] if way[k] > 0.0 else box.position[k]
+	return at
 
 
 func _blow_keys() -> void:
@@ -93,30 +105,47 @@ func _shield() -> RobotPart:
 	return null
 
 
-## He takes it by its edge on his left and flings it off to that side; then he is behind it.
+## Where he takes it, in its space: as far to his left as it goes, at the height of his hand, on the
+## side that faces him. It may stand upright or hang forward, and be thicker in its middle.
+func _outline() -> Vector3:
+	var high := exo.eye.eye_now().y - 0.4
+	var best := Vector3.ZERO
+	var most := -INF
+	for id in _gate.get_shape_owners():
+		var at := _gate.global_transform * _gate.shape_owner_get_transform(id)
+		var way := at.basis.inverse() * (_to - _axis * 2.0)
+		var up := (at.basis.inverse() * Vector3.UP).abs().max_axis_index()
+		for i in _gate.shape_owner_get_shape_count(id):
+			var box := HeldPiece.box_of(_gate.shape_owner_get_shape(id, i))
+			var l := box.get_center()
+			for k in 3:
+				if k != up:
+					l[k] = box.end[k] if way[k] > 0.0 else box.position[k]
+			var room := maxf(box.size[up] * 0.5 - 0.15, 0.0)
+			l[up] += clampf((high - (at * l).y) / at.basis[up].y, -room, room)
+			var left := (at * l).dot(-_axis)
+			if left > most:
+				most = left
+				best = _gate.global_transform.affine_inverse() * (at * l)
+	return best
+
+
+## He takes it by its edge on his left and flings it off to his right, like a gate; he comes in past
+## that edge.
 func _gate_keys() -> void:
-	var box := HeldPiece.box_round(_gate)
-	var back := _gate.global_transform.affine_inverse()
+	var place := _outline()
 	var eye := exo.eye.eye_now()
-	var half := box.size * 0.5
-	var side := back.basis * -_axis
-	var wide := side.abs().max_axis_index()
-	var up := (back.basis * Vector3.UP).abs().max_axis_index()
-	var place := box.get_center()
-	place[up] = clampf((back * (eye - Vector3.UP * 0.4))[up], box.position[up] + 0.2, box.end[up] - 0.2)
-	place[wide] += signf(side[wide]) * half[wide]
-	_edge = back * Transform3D(Basis(Vector3.UP, -_axis, _to), _gate.global_transform * place)
-	var deep := (back.basis * _to).abs().dot(half)
-	var before := func(out: float) -> Vector3:
-		var at := Seen.at(_gate) * place + _axis * 0.5 + _to * (deep + out)
+	_edge = _gate.global_transform.affine_inverse() * Transform3D(Basis(Vector3.UP, -_axis, _to), _gate.global_transform * place)
+	var before := func() -> Vector3:
+		var at := Seen.at(_gate) * place - _axis * 0.3 + _to * 1.05
 		return Vector3(at.x, eye.y, at.z)
-	var stands: Vector3 = before.call(0.8)
+	var stands: Vector3 = before.call()
 	_gate_at = clampf(eye.distance_to(stands) / 20.0, GRAB, 0.24)
 	_grab_at = _gate_at + PAST
 	_strike_at = _grab_at + 0.24
-	key(&"eye", _gate_at, before.bind(0.8))
-	key(&"eye", _gate_at + HEAVE, stands + _to * 0.25)
-	key(&"look", 0.0, func() -> Vector3: return Seen.at(_gate) * place + _axis * 0.5 if _on_him() else Seen.at(robot.core) * _chest)
+	key(&"eye", _gate_at, before)
+	key(&"eye", _gate_at + HEAVE, stands + _to * 0.2)
+	key(&"look", 0.0, func() -> Vector3: return Seen.at(_gate) * place + _axis * 0.3 if _on_him() else Seen.at(robot.core) * _chest)
 	key(&"look", _gate_at + HEAVE, func() -> Vector3: return Seen.at(robot.core) * _chest)
 	var hand := func(out: float) -> Transform3D: return (Seen.at(_gate) * _edge).translated(_to * out)
 	key(&"left", 0.0, hand.bind(0.5))
@@ -124,7 +153,7 @@ func _gate_keys() -> void:
 	key(&"left", _gate_at + HEAVE, hand.bind(0.0))
 	# Out with it, as far as his arm goes, and there he lets go.
 	var flung: Transform3D = _gate.global_transform * _edge
-	key(&"left", _gate_at + HEAVE + 0.07, flung.translated(-_axis * 0.5 + _to * 0.5))
+	key(&"left", _gate_at + HEAVE + 0.07, flung.translated(_axis * 0.9 + _to * 0.1))
 	key(&"grip", _gate_at, 1.0)
 	key(&"grip", _gate_at + HEAVE, 1.0)
 	key(&"grip", _gate_at + HEAVE + 0.07, 0.0)
@@ -132,7 +161,7 @@ func _gate_keys() -> void:
 		Fx.hit(Seen.at(_gate) * place, _to, 1.4, &"metal")
 		Fx.play(&"metal_groan", Seen.at(_gate) * place, 1.2, _to)
 		Game.hitstop(0.03)
-		exo.eye.push(Vector3(-0.2, 0, -0.4), Vector3(-0.1, 0.25, 0.15)))
+		exo.eye.push(Vector3(0.2, 0, -0.4), Vector3(-0.1, -0.25, -0.15)))
 	beat(_gate_at + HEAVE, _fling)
 
 
@@ -145,13 +174,13 @@ func _fling() -> void:
 		return
 	var at := _gate.global_transform * _edge.origin
 	_gate.break_off()
-	_gate.linear_velocity = (-_axis + Vector3.UP * 0.3 - _to * 0.1) * FLUNG
-	_gate.angular_velocity = Vector3.UP * 2.5 + _to * 0.8
+	_gate.linear_velocity = (_axis + Vector3.UP * 0.25) * FLUNG
+	_gate.angular_velocity = Vector3.UP * -1.5 - _to * 0.8
 	_gate.set_meta(&"struck", Wreck.now + 1.0)
-	Fx.play(&"robot_part_off", at, 1.8, -_axis)
-	Fx.play(&"metal_snap", at + _axis * 1.5, 1.4, -_axis)
+	Fx.play(&"robot_part_off", at, 1.8, _axis)
+	Fx.play(&"metal_snap", at + _axis * 1.5, 1.4, _axis)
 	Game.hitstop(0.05)
-	exo.eye.push(Vector3(-0.5, 0.1, 0.3), Vector3(0.1, 0.7, 0.5))
+	exo.eye.push(Vector3(0.5, 0.1, 0.3), Vector3(0.1, -0.7, -0.5))
 
 
 # --- the end -------------------------------------------------------------------------------
@@ -174,9 +203,8 @@ func _bend(_dt: float) -> void:
 		back * (0.3 * down - 0.16 * one - 0.4 * two) - under * 0.3 * down))
 	rattle(_axis, 0.25 * down + 0.5 * one + 0.9 * two)
 	if _on_him():
-		# It comes round its other edge towards him before it goes.
-		var open := (_gate.global_basis.inverse() * Vector3.UP).normalized()
-		puppet.bend(_gate, Transform3D(Basis(open, 0.12 * rise(_gate_at, _gate_at + HEAVE)), Vector3.ZERO))
+		# It gives a hand's width before it goes.
+		puppet.bend(_gate, Transform3D(Basis.IDENTITY, (_gate.global_basis.inverse() * _axis).normalized() * 0.15 * rise(_gate_at, _gate_at + HEAVE)))
 
 
 func _throw_off() -> void:
