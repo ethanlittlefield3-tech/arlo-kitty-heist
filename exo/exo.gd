@@ -86,6 +86,7 @@ var left_pose: StringName = &""
 var feet_was := Vector3.ZERO
 var feet_now := Vector3.ZERO
 
+var _moved := false              ## put somewhere else since the last step
 var _was := ExoInput.new()
 var _jump_wait := 0.0
 var _thrust_want := 0.0
@@ -282,8 +283,8 @@ func take_hit(h: Hit) -> float:
 
 func respawn(to: Transform3D) -> void:
 	var at := to.origin
-	global_transform = to
-	_take_turn()
+	put(to)
+	eye.yaw = to.basis.get_euler().y
 	eye.pitch = 0.0
 	velocity = Vector3.ZERO
 	hull = tune.hull
@@ -292,8 +293,6 @@ func respawn(to: Transform3D) -> void:
 	air_jumps = tune.air_jumps
 	mantling = false
 	cut_thrust()
-	feet_was = at
-	feet_now = at
 	_safe = at
 	grapple.let_go(&"respawn")
 	pile.reset()
@@ -304,12 +303,25 @@ func respawn(to: Transform3D) -> void:
 	eye.reset()
 	respawned.emit()
 
+## Somewhere else at once. The physics would take it for a move of fifty metres in one tick and
+## shoot away whatever the suit touches, so for that moment it is no moving body; and the block
+## it stood on, still turning far away, must not carry it any more.
+func put(to: Transform3D) -> void:
+	PhysicsServer3D.body_set_mode(get_rid(), PhysicsServer3D.BODY_MODE_STATIC)
+	global_transform = to
+	_take_turn()
+	force_update_transform()
+	PhysicsServer3D.body_set_mode(get_rid(), PhysicsServer3D.BODY_MODE_KINEMATIC)
+	feet_was = global_position
+	feet_now = global_position
+	_moved = true
+
 ## Whoever puts the suit somewhere may turn its root: the eye takes that turn over, and the root
 ## itself always stays straight.
 func _take_turn() -> void:
 	if global_basis.is_equal_approx(Basis.IDENTITY):
 		return
-	eye.yaw = wrapf(eye.yaw + global_basis.get_euler().y, -PI, PI)
+	eye.yaw = global_basis.get_euler().y
 	global_basis = Basis.IDENTITY
 
 ## What the display draws. Keys are the effects thread's.
@@ -326,7 +338,7 @@ func hud_state() -> Dictionary:
 func _physics_process(dt: float) -> void:
 	_take_turn()
 	if global_position.distance_to(feet_now) > 6.0:
-		feet_now = global_position               # put somewhere else: the eye must not glide there
+		put(global_transform)                    # put somewhere else: the eye must not glide there
 	_read(dt)
 	_since_hurt += dt
 	if alive and hull < tune.hull and _since_hurt > tune.repair_wait:
@@ -698,7 +710,10 @@ func _move(dt: float) -> void:
 	if on_foot and velocity.y <= 0.0:
 		velocity.y = 0.0
 	var was_on := on_foot
+	platform_floor_layers = 0 if _moved else SOLID
+	_moved = false
 	move_and_slide()
+	velocity = velocity.limit_length(tune.top)
 	_shove(before)
 	on_foot = is_on_floor() and _no_snap <= 0.0
 	if on_foot:
@@ -888,9 +903,7 @@ func _remember_safe(dt: float) -> void:
 			_safe = global_position
 	if global_position.y < -40.0:
 		velocity = Vector3.ZERO
-		global_position = _safe + Vector3.UP * 0.5
-		feet_was = global_position
-		feet_now = global_position
+		put(Transform3D(Basis.IDENTITY, _safe + Vector3.UP * 0.5))
 
 # --- over things ------------------------------------------------------------
 
