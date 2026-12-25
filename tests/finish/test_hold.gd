@@ -4,6 +4,7 @@ extends FinishCase
 func run() -> void:
 	await in_the_fist()
 	await thrown()
+	await on_the_run()
 	await shield()
 	await let_go()
 	await dropped()
@@ -43,6 +44,32 @@ func thrown() -> void:
 	check(hits[0].by == exo, "and he gets the credit")
 	check(hits.filter(func(h: Hit) -> bool: return h.via == arm).size() == 1, "One throw is one blow")
 	check(hits[0].via != null and hits[0].via.get_meta(&"way", &"") == &"arm", "It counts as its own way to win")
+
+## Neither his own run nor the robot's spoils his aim.
+func on_the_run() -> void:
+	for he: bool in [true, false]:
+		var who := "He runs to the side" if he else "The robot runs to the side"
+		var arm := await with_arm()
+		exo.global_position = Vector3(0, 0, 40)
+		await ticks(20)
+		var r := brute(Vector3(4, 0, 8))
+		await ticks(5)
+		var hits: Array[Hit] = []
+		r.hurt_taken.connect(func(h: Hit) -> void: hits.append(h))
+		exo.brain = func(i: ExoInput, dt: float) -> void:
+			i.take(want)
+			look_at_point(r.center())
+			if not he:
+				r._at.x -= 14.0 * dt
+		if he:
+			exo.velocity = Vector3(18, 3, 0)
+			exo._leave_floor()
+		else:
+			await ticks(40)
+		var fast := exo.velocity.length() if he else r.core.linear_velocity.length()
+		await click()
+		await until(func() -> bool: return not hits.is_empty(), 90)
+		check(fast > 12.0 and not hits.is_empty() and hits[0].via == arm, "%s (%.0f m/s): what he throws still hits it" % [who, fast])
 
 func shield() -> void:
 	var arm := await with_arm()

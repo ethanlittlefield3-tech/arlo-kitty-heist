@@ -15,7 +15,8 @@ func with_heart() -> RigidBody3D:
 	await ticks(3)
 	await click()
 	await until(func() -> bool: return r.dead and not moves.busy(), 90)
-	await ticks(4)
+	await until(func() -> bool: return exo.on_foot, 60)
+	await ticks(10)
 	return moves.holding()
 
 func at_robots() -> void:
@@ -56,4 +57,4 @@ func at_the_street() -> void:
 	await ticks(3)
 	await click()
 	await until(func() -> bool: return not seen.is_empty(), 90)
-	check(not seen.is_empty() and seen[0].distance_to(Vector3(0, 0, -16)) < 3.0, "It bursts on the street too, where he threw it (%s)" % [seen])
+	check(not seen.is_empty() and seen[0].distance_to(Vector3(0, 0, -16)) < 2.0, "It bursts on the street too, where he threw it (%s)" % [seen])

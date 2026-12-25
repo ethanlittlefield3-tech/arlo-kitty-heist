@@ -508,9 +508,9 @@ func _let_fly() -> void:
 	if not gap.is_empty():
 		from = eye + (gap.position - eye) * 0.4
 	var skip: Array[RID] = [piece.get_rid()]
-	var fast := lerpf(FAST, SLOW, held.heft)
-	var goal := GadgetKit.far_point(exo, 160.0, skip)
-	var v := GadgetKit.lob(from, goal, fast) + exo.velocity * 0.25
+	# What speed he has the way he looks goes into it; what he has to the side does not spoil his aim.
+	var fast := lerpf(FAST, SLOW, held.heft) + maxf(exo.velocity.dot(f), 0.0) * 0.6
+	var v := _aim(from, fast, skip)
 	var spin := exo.eye.basis_now() * (Vector3(2, 16, 0) if held.kind == HeldPiece.Kind.PLATE else Vector3(-11, 3, 0))
 	var lies := piece.global_basis
 	if held.kind == HeldPiece.Kind.PLATE:
@@ -532,6 +532,18 @@ func _let_fly() -> void:
 	exo.eye.push(Vector3(0.1, 0, -0.9), Vector3(-0.45, -0.5, -0.35))
 	exo.kick(-f * clampf(kg / 450.0, 0.15, 1.6))
 	threw.emit(piece, v.length())
+
+
+## The speed that takes it to what he looks at. A robot or a loose thing that runs is led all the way.
+func _aim(from: Vector3, fast: float, skip: Array[RID]) -> Vector3:
+	var hit := GadgetKit.pick(exo, 160.0, Layers.WORLD | Layers.LOOSE | Layers.ROBOTS, 1.3, skip)
+	if hit.is_empty() or not GadgetKit.moves(hit.collider):
+		return GadgetKit.throw_at(exo, from, fast, skip)
+	var runs := GadgetKit.speed(hit.collider)
+	var goal: Vector3 = hit.position
+	for i in 4:
+		goal = hit.position + runs * minf(from.distance_to(goal) / fast, 1.5)
+	return GadgetKit.lob(from, goal, fast)
 
 
 func _solid_again(id: int) -> void:
