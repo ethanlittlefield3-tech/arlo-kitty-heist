@@ -19,15 +19,23 @@ var t := 0.0                         ## seconds in this state (the arms read it)
 var back_time := 0.3
 var hit_something := false
 
+var gift := 0.0                      ## seconds in which the next click is a full ram
+
 var _aim := {}
 var _goal: Node3D
 var _goal_at := Vector3.ZERO         ## in the goal's own space
 var _loop: Object
+var _fresh := true                   ## the button was let go since something was in hand
+var _queued := 0.0                   ## a click that came while the arm was still busy
+var _held := 0.0                     ## seconds the button has been down
+var _came := Vector3.ZERO            ## the speed the suit brought into this blow
 
 func reset() -> void:
 	_go(State.READY)
 	level = 0.0
 	stage = 0
+	gift = 0.0
+	_queued = 0.0
 	_quiet()
 
 func _go(s: State) -> void:
@@ -39,14 +47,28 @@ func charging() -> bool:
 
 func tick(dt: float) -> void:
 	t += dt
-	spikes = spikes.filter(func(s: RailSpike) -> bool: return is_instance_valid(s) and not s.is_queued_for_deletion())
+	for i in range(spikes.size() - 1, -1, -1):
+		# A spike goes with what it stood in: what is left in the list then is no spike any more.
+		if not is_instance_valid(spikes[i]) or spikes[i].is_queued_for_deletion():
+			spikes.remove_at(i)
+	gift = maxf(0.0, gift - dt)
+	_held = _held + dt if exo.inp.pile else 0.0
+	_queued = maxf(0.0, _queued - dt)
+	if exo.hands_full():
+		_fresh = false                           # the button is for what is in hand: throw it
+		_queued = 0.0
+	elif not exo.inp.pile:
+		_fresh = true
+	if _fresh and exo._pressed(&"pile") and state != State.READY:
+		_queued = exo.tune.early
 	match state:
 		State.READY:
-			if exo.inp.pile and exo.alive and not _hauling() and not exo.plate.up:
-				if exo._pressed(&"pile") or t > 0.02:
-					_go(State.COCK)
-					level = 0.0
-					stage = 0
+			if _fresh and exo.alive and (exo.inp.pile or _queued > 0.0):
+				_go(State.COCK)
+				t = minf(_held, 0.2)             # time the button was already down counts
+				_queued = 0.0
+				level = 0.0
+				stage = 0
 		State.COCK:
 			_cock(dt)
 		State.LUNGE:
@@ -64,11 +86,8 @@ func tick(dt: float) -> void:
 			if t > 2.5:
 				_go(State.READY)
 
-func _hauling() -> bool:
-	return exo.grapple.state == ExoGrapple.State.HAULING
-
 func _cock(_dt: float) -> void:
-	if exo.plate.up or not exo.alive:
+	if not exo.alive:
 		reset()
 		return
 	var tune := exo.tune
@@ -89,6 +108,11 @@ func _cock(_dt: float) -> void:
 	_quiet()
 	ram = t >= tune.tap + 0.06
 	power = level if ram else 0.0
+	if gift > 0.0:
+		ram = true
+		power = 1.0
+		gift = 0.0
+	_came = exo.velocity
 	level = 0.0
 	stage = 0
 	exo.pile_charge.emit(0.0)
@@ -99,12 +123,15 @@ func _cock(_dt: float) -> void:
 		exo.velocity.y = minf(exo.velocity.y, -30.0)
 		Fx.play(&"thrust_burst", exo.chest() + Vector3.UP, 1.4, Vector3.UP)
 		return
+	_goal = null
 	_aim = find(tune.reach + (tune.lunge * lerpf(0.55, 1.0, power) if ram else 1.6))
 	if _aim.is_empty() or _aim.distance <= tune.reach - 0.5 or not _worth(_aim):
 		_strike()
 	else:
 		_goal = _aim.collider
 		_goal_at = _goal.global_transform.affine_inverse() * (_aim.position as Vector3)
+		if not exo.grapple.holds(_goal):
+			exo.grapple.let_go(&"ram")           # the cable would hold it back
 		_go(State.LUNGE)
 		exo.eye.burst(Vector3(0, 0, -0.7))
 		if exo.on_foot:
@@ -155,6 +182,7 @@ func find(far: float) -> Dictionary:
 
 func _lunge(_dt: float) -> void:
 	if not is_instance_valid(_goal):
+		_goal = null
 		_strike()
 		return
 	var at: Vector3 = _goal.global_transform * _goal_at
@@ -191,7 +219,10 @@ func _land_blow() -> void:
 		_go(State.BACK)
 		return
 	hit_something = true
-	var into := maxf(0.0, (exo.velocity - Phys.velocity_at(a.collider, a.position)).dot(f))
+	var theirs := Phys.velocity_at(a.collider, a.position)
+	var into := maxf(0.0, maxf((exo.velocity - theirs).dot(f), (_came - theirs).dot(f)))
+	if _goal != null:
+		into = maxf(tune.lunge_speed, (_came - theirs).dot(f))
 	var bonus := momentum(into)
 	var h := Hit.make(Hit.PILE, (lerpf(tune.ram_low, tune.ram_high, power) if ram else tune.jab_damage) * bonus,
 		a.position, f, exo, exo)
@@ -206,10 +237,25 @@ func _land_blow() -> void:
 	Fx.play(&"driver_hit", a.position, size, a.normal)
 	Fx.hit(a.position, a.normal, size, a.collider)
 	Game.hitstop(lerpf(0.05, 0.11, power) if ram else 0.028)
-	_recoil(a, f)
+	var wall: bool = not is_instance_valid(a.collider) or Phys.mass(a.collider) == INF
+	if ram and h.broke and wall:
+		_go_through(f)
+	else:
+		_recoil(a, f)
 	if ram and power >= 0.45 and not h.broke and is_instance_valid(a.collider):
 		_set_spike(a, f)
 	_go(State.BACK)
+
+## The wall is gone: out on the far side, with everything in hand for what comes next.
+func _go_through(f: Vector3) -> void:
+	var tune := exo.tune
+	exo.velocity = f * maxf(tune.through * lerpf(0.7, 1.0, power), _came.dot(f))
+	exo.through = 0.35
+	exo.air_jumps = tune.air_jumps
+	exo.charges = minf(tune.charges, exo.charges + 1.0)
+	exo.thrust_changed.emit(exo.charges)
+	if not exo.on_foot or f.y > 0.2:
+		exo._leave_floor()
 
 ## Going in fast makes it worse for them: up to twice the harm at 30 m/s.
 func momentum(speed: float) -> float:
@@ -307,7 +353,8 @@ func on_land(speed: float) -> void:
 	var at := exo.global_position
 	var under := exo.ray(at + Vector3.UP * 0.6, at + Vector3.DOWN * 0.6)
 	var radius := lerpf(5.0, 9.0, power) * force
-	exo.blast(at + Vector3.UP * 0.4, radius, lerpf(4000.0, 9000.0, power) * force, lerpf(45.0, 95.0, power) * force, Hit.SLAM)
+	exo.blast(at + Vector3.UP * 0.4, radius, lerpf(4000.0, 9000.0, power) * force, lerpf(45.0, 95.0, power) * force, Hit.SLAM,
+		Vector3.ZERO, PI, true)
 	if not under.is_empty():
 		var h := Hit.make(Hit.SLAM, lerpf(90.0, 180.0, power) * force, under.position, Vector3.DOWN, exo, exo, 9000.0 * force, 1.2)
 		h.radius = 1.8
@@ -329,4 +376,4 @@ func hud_state() -> Dictionary:
 	var ready := 1.0
 	if state == State.BACK:
 		ready = clampf(t / back_time, 0.0, 1.0)
-	return {ready = ready, charge = level, spikes = spikes.size()}
+	return {ready = ready, charge = 1.0 if gift > 0.0 else level, spikes = spikes.size()}

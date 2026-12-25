@@ -33,6 +33,28 @@ func run() -> void:
 		check(driven[0].amount > 160.0, "and that is the bigger blow (%.0f)" % driven[0].amount)
 	check(exo.pile.spikes.is_empty(), "the spike is used up")
 
+	# The thing a spike stood in is gone, and the spike with it.
+	await start()
+	d = target(Vector3(0, 1.5, -3.6))
+	want.pile = true
+	await ticks(75)
+	want.pile = false
+	await ticks(14)
+	check(exo.pile.spikes.size() == 1, "a spike stands in a robot")
+	await ticks(30)
+	d.free()
+	await ticks(3)
+	check(exo.pile.spikes.is_empty(), "when the robot is gone, its spike is no longer counted")
+	want.move = Vector2(0, 1)
+	await ticks(40)
+	want.move = Vector2.ZERO
+	check(flat_speed() > 8.0, "and the suit still walks (%.1f)" % flat_speed())
+	await ticks(30)
+	d = target(exo.global_position + Vector3(0, 1.5, -3.6))
+	await tap(&"pile", 3)
+	await ticks(12)
+	check(d.hits.size() == 1, "and the pile still strikes")
+
 	await start()
 	d = target(Vector3(0, 1.5, -10.0))
 	want.pile = true
