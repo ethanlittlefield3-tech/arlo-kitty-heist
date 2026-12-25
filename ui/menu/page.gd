@@ -10,7 +10,9 @@ var heading := ""
 var items: Array[MenuItem] = []
 var at := 0
 var top := 330.0                 ## where the list begins
+var reach := 760.0               ## how far right of a line's beginning the mouse still picks it
 var ink := Ink.new()
+var _spike_x := X
 var _spike_y := 0.0
 var _spike_in := 0.0             ## 0 out, 1 driven home
 var _hit := 9.0
@@ -47,6 +49,7 @@ func _ready() -> void:
 	at = clampi(at, 0, maxi(items.size() - 1, 0))
 	while at < items.size() - 1 and not items[at].can_pick():
 		at += 1
+	_spike_x = _line_x(at)
 	_spike_y = _line_y(at)
 	modulate.a = 0.0
 
@@ -63,9 +66,10 @@ func _process(dt: float) -> void:
 		return
 	_steer(dt)
 	var want := _line_y(at)
-	if absf(_spike_y - want) > 0.5:
+	if absf(_spike_y - want) > 0.5 or absf(_spike_x - _line_x(at)) > 0.5:
 		_spike_in = maxf(_spike_in - dt / 0.05, 0.0)       # pull it out, move, drive it in
 		if _spike_in <= 0.0:
+			_spike_x = _line_x(at)
 			_spike_y = want
 	elif _spike_in < 1.0:
 		_spike_in = minf(_spike_in + dt / 0.06, 1.0)
@@ -74,6 +78,10 @@ func _process(dt: float) -> void:
 	for i in items.size():
 		items[i].lit = Look.ease_to(items[i].lit, 1.0 if i == at else 0.0, 18.0, dt)
 	queue_redraw()
+
+## Where a line begins, from the left. A page with columns has its own answer to these two.
+func _line_x(_i: int) -> float:
+	return X
 
 func _line_y(i: int) -> float:
 	var y := top
@@ -143,10 +151,9 @@ func _input(e: InputEvent) -> void:
 			items[m].click(p.x, self)
 
 func _under(p: Vector2) -> int:
-	if p.x < X - 90.0 or p.x > X + 760.0:
-		return -1
 	for i in items.size():
-		if items[i].can_pick() and absf(p.y - _line_y(i)) < items[i].high() * 0.5:
+		var x := p.x - _line_x(i)
+		if items[i].can_pick() and x > -90.0 and x < reach and absf(p.y - _line_y(i)) < items[i].high() * 0.5:
 			return i
 	return -1
 
@@ -161,7 +168,7 @@ func _draw() -> void:
 		Look.write(self, heading, Vector2(X, top - 74.0), 64, Look.INK, 0.0, true)
 	for i in items.size():
 		var into := 1.0 - pow(1.0 - clampf((_t - i * 0.025) / 0.22, 0.0, 1.0), 3.0)
-		items[i].draw(self, Vector2(X - (1.0 - into) * 40.0, _line_y(i)), into)
+		items[i].draw(self, Vector2(_line_x(i) - (1.0 - into) * 40.0, _line_y(i)), into)
 	_over_words()
 
 ## More shapes under and over the list.
@@ -176,7 +183,7 @@ func _draw_spike() -> void:
 	if items.is_empty():
 		return
 	var shake := maxf(0.0, 1.0 - _hit / 0.16) * 3.0
-	var tip := Vector2(lerpf(X - 128.0, X - 26.0, _spike_in * _spike_in) + sin(_hit * 150.0) * shake, _spike_y)
+	var tip := Vector2(lerpf(_spike_x - 128.0, _spike_x - 26.0, _spike_in * _spike_in) + sin(_hit * 150.0) * shake, _spike_y)
 	var long := 116.0
 	ink.poly([tip, tip + Vector2(-20, -8), tip + Vector2(-long, -8), tip + Vector2(-long, 8), tip + Vector2(-20, 8)], Look.HOT, 2.5)
 	ink.box(Rect2(tip.x - long - 12.0, tip.y - 14.0, 14.0, 28.0), 3.0, Look.HOT, 2.5)
