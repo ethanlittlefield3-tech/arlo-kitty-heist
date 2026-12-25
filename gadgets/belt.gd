@@ -73,6 +73,7 @@ func _find_exo() -> Node3D:
 
 func _physics_process(_delta: float) -> void:
 	GadgetKit.forget_ways()
+	GadgetKit.harden_parts()
 	if exo == null or exo.get(&"input_on") == false:
 		haul.wind = false
 		if palm:
