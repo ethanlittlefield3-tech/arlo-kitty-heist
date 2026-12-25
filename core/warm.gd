@@ -59,7 +59,7 @@ func _all() -> void:
 	cam.rotation.x = -0.25
 	var mute := AudioServer.is_bus_mute(0)
 	AudioServer.set_bus_mute(0, true)
-	var exo := Game.exo
+	var exo: Variant = Game.exo          # after starting over it is one that is gone already
 	var flat := CanvasLayer.new()
 	flat.layer = -100
 	flat.add_child(Flat.new())
@@ -79,7 +79,7 @@ func _all() -> void:
 	await get_tree().process_frame
 	if shown and is_instance_valid(city):
 		city.show()
-	Game.exo = exo
+	Game.exo = exo if is_instance_valid(exo) else null
 	AudioServer.set_bus_mute(0, mute)
 	if is_instance_valid(had):
 		had.make_current()
