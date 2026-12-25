@@ -22,6 +22,7 @@ var top: BigBody
 var hung: BigBody             ## the hook and what hangs on it
 var rope: BigRope
 var falling: BigBody
+var _torn := false
 var motor := true
 
 var angle := 0.0
@@ -199,7 +200,9 @@ func _topple(p: BigPart, hit: Hit) -> void:
 	top = null
 	if mast.parts:
 		mast._weigh()
-	falling.crash_radius = 3.5
+	falling.crash_radius = 4.5
+	falling.crash_scale = 3.0
+	falling.crashed.connect(_over_the_edge.bind(foot.y))
 	falling.tough = 0.5
 	falling.max_contacts_reported = 16
 	falling.angular_damp = 0.0
@@ -222,6 +225,31 @@ func _topple(p: BigPart, hit: Hit) -> void:
 	Fx.play(&"metal_groan", foot + Vector3.UP * 12.0, 3.0, lean)
 	toppled.emit(lean)
 	Wreck.let_go.emit(self, com, falling.mass)
+
+
+## The mast has fallen against something tall. It bends there and tears, and all that is above
+## goes on over the edge: without this a crane beside a building only leans on it.
+func _over_the_edge(_points: float, at: Vector3, other: Node3D, foot: float) -> void:
+	if _torn or not is_instance_valid(falling) or not other is CollisionObject3D:
+		return
+	if (other as CollisionObject3D).collision_layer & Layers.WORLD == 0 or at.y < foot + 9.0:
+		return
+	var p := falling.part_near(at)
+	if p == null or p.tag != &"mast":
+		return
+	_torn = true
+	_tear.call_deferred(p, at, falling._was_v, falling._was_w)
+
+
+func _tear(p: BigPart, at: Vector3, v: Vector3, w: Vector3) -> void:
+	if not is_instance_valid(falling) or not falling.parts.has(p):
+		return
+	if _hinge:
+		_let_hinge_go()
+	falling.linear_velocity = v
+	falling.angular_velocity = w
+	Fx.play(&"metal_groan", at, 3.0, v)
+	falling._cut(p, Hit.make(Hit.CRUSH, p.hp, at, v.normalized()))
 
 
 func _let_hinge_go() -> void:

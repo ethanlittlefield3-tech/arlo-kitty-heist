@@ -6,7 +6,7 @@ A sample PC game made with Godot 4.8 and Jolt physics. You wear a small, fast ex
 
 ## Play it from this folder (Windows)
 1. Right-click `setup\setup.ps1` > Run with PowerShell. It downloads Godot into `tools\` and checks it.
-2. Double-click `play.bat`. The first start takes a minute while Godot prepares the files.
+2. Double-click `play.bat`. It fetches the newest version, gets it ready (the first time takes a minute) and starts the game.
 
 Linux: `bash setup/setup.sh`, then `tools/godot/godot --path .`
 
