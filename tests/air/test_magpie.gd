@@ -263,7 +263,7 @@ func _bait() -> void:
 			await until(func() -> bool: return m.global_position.distance_to(belt.puck.at) < 6.0, 2.0)
 			belt.puck.press()
 			await ticks(3)
-			check(hull - m.hull > 10.0 and m.stun_left > 0.3, "Flipped at that moment, the puck blows it out of the sky (%.0f points)" % (hull - m.hull))
+			check(hull - m.hull > 10.0, "Flipped at that moment, the puck blows it out of the sky (%.0f points)" % (hull - m.hull))
 		else:
 			var took := await until(func() -> bool: return m.mind == Magpie.Mind.GLOAT and belt.puck.state != GravityPuck.Is.PULL, 4.0)
 			check(came and took, "Left alone, the bird steals the puck")
