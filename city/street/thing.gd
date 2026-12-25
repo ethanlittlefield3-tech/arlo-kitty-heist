@@ -31,7 +31,7 @@ func _blow() -> void:
 	var at := global_position + Vector3.UP * 0.4
 	Fx.play(&"blast", at, bang / 6.0, Vector3.UP)
 	queue_free()
-	Wreck.blast(at, bang, 150.0, 5200.0, _by)
+	Wreck.blast(at, bang, 150.0, 5200.0, _by if is_instance_valid(_by) else null)
 
 func _fall_apart(hit: Hit) -> void:
 	Fx.play(&"wall_break" if stuff != &"wood" else &"debris_break", global_position, 0.6, hit.dir)

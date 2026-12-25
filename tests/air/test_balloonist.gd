@@ -465,6 +465,7 @@ func rule_swung_on_the_grapple() -> void:
 	h.exo = _who
 	add_child(h)
 	_look(r.bag.global_position)
+	r.open_up(6.0, &"jam")           # in step it does not let itself be swung
 	h.begin(Grip.on(r.bag, r.bag.global_transform * Vector3(0, -1.0, -4.0)))
 	await ticks(100)
 	check(is_instance_valid(r) and not r.dead and r.core.global_position.distance_to(h._pivot()) < h.length + 2.5, "the grapple yanks it down and swings it like anything else")

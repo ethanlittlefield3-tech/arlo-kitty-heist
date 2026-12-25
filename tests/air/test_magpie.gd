@@ -273,6 +273,7 @@ func _into_a_wall() -> void:
 	await _start(Vector3(0, 12, -12))
 	var belt := _belt()
 	await ticks(30)
+	m.open_up(6.0, &"jam")           # in step it does not let itself be swung
 	belt.haul.begin(Grip.on(m.core, m.core.global_position))
 	await ticks(100)
 	var far := m.global_position.distance_to(exo.global_position + Vector3.UP * 2.35)

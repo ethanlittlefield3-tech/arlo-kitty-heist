@@ -105,7 +105,7 @@ func _the_blow() -> void:
 		up(&"pile")
 		await ticks(12)
 		check(not r.is_open() and mark.open.big() == 0.0, "the ram went in and used the opening")
-		await ticks(50)
+		await ticks(160)                     # so long it is on its guard
 	check(mark.knows(&"open"), "after three of them the button is known")
 	r.open_up(1.0, &"trip")
 	await ticks(10)

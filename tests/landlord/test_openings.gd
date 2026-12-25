@@ -74,6 +74,7 @@ func run() -> void:
 	# The columns its house stands on.
 	jab(r.supports[0], 100.0)
 	var shut := r.supports[0].slid
+	r._on_guard = 0.0
 	r.open_up(2.0, &"jam")
 	jab(r.supports[3], 100.0)
 	check(r.supports[3].slid > shut * 2.5, "In an opening a blow moves a support three times as far (%.2f and %.2f)" % [r.supports[3].slid, shut])
