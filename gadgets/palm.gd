@@ -1,9 +1,11 @@
 class_name MagnetPalm
 extends Node3D
-## The magnet palm. Held open it takes what is loose in front of it, rockets and bombs out of the
-## air, small robots too, and when there is nothing it pulls pieces out of the wall you look at.
-## They hang in a ring round the crosshair with their flat sides outwards: a shield with a hole to
-## look through. Let go, and one after the other they fly where you look.
+## The magnet palm, behind the plate: one button for the left hand. While it is up, rockets and
+## bombs that fly at you are caught, what lies loose where you look comes along, small robots too,
+## and when there is nothing it pulls pieces out of the wall in front of you. They hang in a ring
+## round the crosshair with their flat sides outwards: a shield with a hole to look through.
+## The pile button throws one where you look, letting go throws them all, and what the plate has
+## stored goes into the throw.
 ##
 ## What it holds stays a real body: it stops bullets, knocks on walls and pulls on its cables.
 
@@ -11,13 +13,14 @@ signal caught(body: Node3D)
 signal threw(body: Node3D)
 
 const REACH := 18.0            ## metres
-const CONE := 0.42             ## radians to each side
+const CONE := 0.3              ## radians to each side
 const SHOT_REACH := 15.0       ## rockets and bombs: nearer, but nearly all of the view
 const SHOT_CONE := 0.85
 const MOST := 6                ## pieces
 const LOAD := 1900.0           ## kilograms in all, so one car, or a few pieces of wall
 const HOLE := 0.5              ## metres free round the crosshair
-const TEAR_REACH := 13.0       ## metres it pulls pieces out of a wall from
+const TEAR_REACH := 8.0        ## metres it pulls pieces out of a wall from
+const TEAR_AFTER := 0.45       ## seconds of nothing else to catch before it does
 const RIPPLE := 0.04           ## seconds between two throws
 
 
@@ -34,6 +37,7 @@ class Held extends RefCounted:
 	var t := 0.0
 	var here := false          ## has reached its place
 	var turn := 0.0            ## its place on the ring
+	var way: StringName = &""  ## for the list of ways to win
 	var life := 0.0            ## which piece it is (GadgetKit.life)
 	var lost := 0.0
 
@@ -48,22 +52,30 @@ var _t := 0.0
 var _scan := 0
 var _spin := 0.0
 var _dry := 0.0                ## seconds since it last caught something
+var _stays := false            ## put into the hand while the button was up: it stays until thrown
+var _charge := 0.0             ## what the plate has stored, a tick ago
 var _throwing: Array[Held] = []
 var _next := 0.0
+var _sent := {}                ## what was just thrown is not caught again -> seconds
 var _ghosts := {}
 var _loop: RefCounted
 
 
 ## Call it every physics step: is the button down?
 func hold(down: bool) -> void:
+	if _stays:
+		if down or held.is_empty():
+			_stays = false
+		else:
+			return
 	if down and not on:
 		on = true
 		_t = 0.0
 		_dry = 0.0
 		_scan = 0
+		_charge = 0.0
 		_loop = Fx.loop(&"magnet_hold", exo.get(&"palm_l"))
-		_loop.level = 0.25
-		Fx.play(&"magnet_on", _palm())
+		_loop.level = 0.0
 		_pose(&"palm")
 	elif on and not down:
 		on = false
@@ -78,8 +90,43 @@ func hold(down: bool) -> void:
 			_next = 0.0
 
 
-## Let everything fall: the plate went up, or the exo is down.
+## Throws one of them, the heaviest, and keeps the rest. False when the hand is empty.
+func throw_one() -> bool:
+	if held.is_empty():
+		return false
+	var best := held[0]
+	for h in held:
+		if h.kg > best.kg:
+			best = h
+	held.erase(best)
+	_pose(&"throw")
+	_throw(best)
+	_dry = -0.2
+	_scan = 14
+	return true
+
+
+## Puts something into the hand from outside: a torn-off arm, the door of a car. What it had
+## makes room. With the button up it stays there until the pile button throws it.
+func take(body: Node3D) -> void:
+	if not is_instance_valid(body) or has(body):
+		return
+	var kg := Phys.mass(body)
+	held.sort_custom(func(a: Held, b: Held) -> bool: return a.kg > b.kg)
+	while not held.is_empty() and (weight() + kg > LOAD * 1.3 or held.size() >= MOST):
+		_free(held.pop_back())
+	_sent.erase(body)
+	_take(body, body.is_in_group(&"catchable"))
+	if not on:
+		on = true
+		_stays = true
+		_loop = Fx.loop(&"magnet_hold", exo.get(&"palm_l"))
+		_pose(&"palm")
+
+
+## Let everything fall: the exo is down.
 func drop() -> void:
+	_stays = false
 	if on:
 		on = false
 		_stop_loop()
@@ -123,12 +170,19 @@ func _stop_loop() -> void:
 func _physics_process(delta: float) -> void:
 	if not _ghosts.is_empty():
 		_harden(delta)
+	for body: Variant in _sent.keys():
+		_sent[body] -= delta
+		if _sent[body] <= 0.0 or not is_instance_valid(body):
+			_sent.erase(body)
 	_throw_next(delta)
 	if held.is_empty() and not on:
 		return
+	var plate: Object = exo.get(&"plate")
+	if plate and plate.has_method(&"level"):
+		_charge = maxf(_charge, plate.call(&"level"))
 	_t += delta
 	_dry += delta
-	if on:
+	if on and not _stays:
 		_scan -= 1
 		if _scan <= 0:
 			_scan = 3
@@ -138,7 +192,7 @@ func _physics_process(delta: float) -> void:
 			held.erase(h)
 	_carry(held, delta)
 	if _loop:
-		_loop.level = clampf(0.25 + weight() / LOAD, 0.0, 1.0)
+		_loop.level = clampf(0.25 + weight() / LOAD, 0.0, 1.0) if not held.is_empty() else 0.0
 
 
 # ------------------------------------------------------------ catching
@@ -151,7 +205,7 @@ func _look_for_more() -> void:
 	var best_score := INF
 	var room := LOAD - weight()
 	for body in near:
-		if has(body) or not is_instance_valid(body) or (leave.is_valid() and leave.call(body)):
+		if not is_instance_valid(body) or has(body) or _sent.has(body) or (leave.is_valid() and leave.call(body)):
 			continue
 		var shot := body.is_in_group(&"catchable")
 		var mid := GadgetKit.middle(body)
@@ -176,8 +230,14 @@ func _look_for_more() -> void:
 			best = body
 	if best:
 		_take(best, false)
-	elif _dry > 0.28 and held.size() < MOST and room > 150.0:
+	elif _dry > TEAR_AFTER and held.size() < MOST and room > 150.0 and not _under_fire():
 		_tear_out(xf.origin, look)
+
+
+## The plate is busy with blows: no time to pull at walls.
+func _under_fire() -> bool:
+	var plate: Object = exo.get(&"plate")
+	return plate != null and plate.get(&"last_eat") is float and float(plate.get(&"last_eat")) < 1.0
 
 
 ## Nothing solid between the eye and the thing.
@@ -211,6 +271,8 @@ func _take(body: Node3D, shot: bool) -> void:
 	if h.kg > 1e6:
 		h.kg = 40.0
 	h.heft = GadgetKit.heft(h.kg)
+	if not shot and not h.robot and GadgetKit.speed(body).length() > 7.0:
+		h.way = &"catch"
 	var size := GadgetKit.half(body) if not h.robot else Vector3.ONE * GadgetKit.radius(body) * 0.7
 	h.axes.sort_custom(func(a: int, b: int) -> bool: return size[a] < size[b])
 	h.tall = size[h.axes[1]]
@@ -227,6 +289,8 @@ func _take(body: Node3D, shot: bool) -> void:
 			for other in held:
 				if is_instance_valid(other.body) and other.body is PhysicsBody3D:
 					b.add_collision_exception_with(other.body)
+	if held.is_empty():
+		Fx.play(&"magnet_on", _palm())
 	held.append(h)
 	held.sort_custom(func(a: Held, b: Held) -> bool: return a.turn < b.turn)
 	_dry = 0.0
@@ -377,7 +441,7 @@ func _throw(h: Held) -> void:
 			skip.append(b.get_rid())
 	var from := GadgetKit.middle(h.body)
 	var ve: Vector3 = exo.get(&"velocity")
-	var fast := lerpf(60.0, 36.0, h.heft)
+	var fast := lerpf(60.0, 36.0, h.heft) * (1.0 + 0.5 * _charge)
 	var goal := GadgetKit.far_point(exo, 160.0, skip)
 	var hit := GadgetKit.pick(exo, 160.0, Layers.WORLD | Layers.LOOSE | Layers.ROBOTS, 1.3, skip)
 	if not hit.is_empty() and GadgetKit.moves(hit.collider):
@@ -387,7 +451,10 @@ func _throw(h: Held) -> void:
 	var falls := heart.gravity_scale if heart and not h.shot else 0.0
 	var v := GadgetKit.lob(from, goal, fast, GadgetKit.gravity() * falls) + ve * 0.25
 	GadgetKit.mine(h.body, exo)
+	if h.way != &"":
+		GadgetKit.way(h.body, h.way, 3.0)
 	_free(h)
+	_sent[h.body] = 1.2
 	if h.shot and h.body.has_method(&"thrown"):
 		h.body.call(&"thrown", exo, v)
 	else:
@@ -395,7 +462,7 @@ func _throw(h: Held) -> void:
 		var rb := h.body as RigidBody3D
 		if rb and not h.robot:
 			rb.angular_velocity += v.normalized().cross(Vector3.UP) * -lerpf(9.0, 3.0, h.heft)
-	Fx.play(&"magnet_throw", from, clampf(h.kg / 300.0, 0.5, 3.0), v)
+	Fx.play(&"magnet_throw", from, clampf(h.kg / 300.0, 0.5, 3.0) * (1.0 + _charge), v)
 	# It pushes back a little.
 	if exo.has_method(&"kick"):
 		exo.call(&"kick", -v.normalized() * clampf(h.kg / 450.0, 0.15, 2.6))
