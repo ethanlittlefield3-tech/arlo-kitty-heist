@@ -58,7 +58,9 @@ func run() -> void:
 		_key(KEY_SPACE, true)
 		await ticks(2)
 		check(scenes.now == null, "A key ends it at once at %.1f s" % at)
-		check(exo.velocity.y < 1.0 and exo.air_jumps == exo.tune.air_jumps, "and the suit does not jump from that key")
+		_key(KEY_SPACE, true, true)
+		await ticks(3)
+		check(exo.velocity.y < 1.0 and exo.air_jumps == exo.tune.air_jumps, "and the suit does not jump from that key, also when it is held")
 		_key(KEY_SPACE, false)
 		await _is_ready("Skipped at %.1f s" % at)
 	Scenes.forced = false
@@ -88,8 +90,9 @@ func _is_ready(when: String) -> void:
 	check(exo.arms.visible and not scenes.cradle.body.visible and scenes.cradle.step == null, "%s nothing of the scene is left in the way" % when)
 	check(not scenes.glass.visible, "%s the picture is clear" % when)
 
-func _key(k: Key, down: bool) -> void:
+func _key(k: Key, down: bool, again := false) -> void:
 	var e := InputEventKey.new()
+	e.echo = again
 	e.physical_keycode = k
 	e.keycode = k
 	e.pressed = down

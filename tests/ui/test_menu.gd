@@ -73,6 +73,7 @@ func run() -> void:
 	await _frames(20)
 	var shake: MenuItem = Menu.page.items[0]
 	var bar: float = MenuPage.X + MenuItem.Slide.VALUE_X
+	await _frames(60)                    # the wall has walked to this page
 	await _drag(Vector2(bar + 150.0, Menu.page._line_y(0)), Vector2(bar + 30.0, Menu.page._line_y(2)))
 	check(is_equal_approx(float(Settings.get_value(&"shake")), 0.1), "A slider follows the mouse, also when it leaves the line")
 	check(is_equal_approx(float(Settings.get_value(&"flashes")), 1.0) and shake.text == "Shake", "And no other slider moves with it")
@@ -125,7 +126,10 @@ func _pad(b: JoyButton) -> void:
 		Input.parse_input_event(e)
 		await _frames(3)
 
+## Both are points of the open page.
 func _drag(from: Vector2, to: Vector2) -> void:
+	from = Menu.page.get_global_transform_with_canvas() * from
+	to = Menu.page.get_global_transform_with_canvas() * to
 	var b := InputEventMouseButton.new()
 	b.button_index = MOUSE_BUTTON_LEFT
 	b.pressed = true

@@ -104,7 +104,7 @@ func _a_column() -> void:
 	while not s.loose and t < 240:
 		await ticks(1)
 		_calm()
-		fast = maxf(fast, boss.core.linear_velocity.length())
+		fast = maxf(fast, boss.core.linear_velocity.slide(Vector3.UP).length())
 		if not s.loose:
 			out = maxf(out, s.global_position.distance_to(s.goal.origin))
 		t += 1

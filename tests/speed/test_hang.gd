@@ -6,6 +6,14 @@ extends TestCase
 var b: Breakable
 var d: Debris
 var rng := RandomNumberGenerator.new()
+var looked := 0              # how many pieces the last search looked at
+
+## The whole search in one go: the pieces that no longer hang on, as [parts, chunks] each.
+func apart() -> Array[Array]:
+	var x := Hang.new(b, d)
+	x.go(1 << 30)
+	looked = x.looked
+	return x.came_off()
 
 ## Everything the element is joined to in the body: looks at all there is, slowly.
 func joined(e: int, all: Dictionary) -> PackedInt32Array:
@@ -108,9 +116,122 @@ func lose(n: int) -> void:
 func run() -> void:
 	for id: StringName in [&"tower", &"halden"]:
 		await house(id)
+		await halves(id)
+		await while_it_breaks(id)
 
-func house(id: StringName) -> void:
-	rng.seed = 7
+## A block that breaks its back is two blocks that nobody has looked at yet. Each needs a look only
+## along the break, and again that has to find what looking at everything finds.
+func halves(id: StringName) -> void:
+	rng.seed = 11
+	var y := await up(id)
+	var same := true
+	var cuts := 0
+	var most := 0
+	var us := 0
+	var pieces := 0
+	while cuts < 16 and d.count() > 60:
+		for i in 3:
+			lose(1 + rng.randi() % 20)
+		var before := Wreck.live.duplicate()
+		var had := d.count()
+		b._snap(d, Vector3.ZERO)
+		if d.count() == had:
+			break
+		cuts += 1
+		var both: Array[Debris] = [d]
+		for o: Debris in Wreck.live:
+			if o.house == b and not before.has(o) and o.count() > 30:
+				both.append(o)
+		var next := d
+		for o in both:
+			d = o
+			d.freeze = true
+			pieces += d.count()
+			var groups := slowly()
+			var knew := d.sure
+			var t := Time.get_ticks_usec()
+			var off := apart()
+			t = Time.get_ticks_usec() - t
+			us = maxi(us, t)
+			most = maxi(most, looked)
+			same = same and knew and off.size() == groups.size() - 1
+			for g: Array in off:
+				same = same and groups.has(named(g[0], g[1]))
+			b.let_off(d, off)
+			d.torn = 0.0
+			if d.house and d.count() > next.count():
+				next = d
+		d = next
+	print("%s: %d breaks between two storeys, %d pieces in the halves together, looked at %d at most, %.1f ms at most" % [id, cuts, pieces, most, us / 1000.0])
+	check(cuts > 2, "%s: its back was broken often enough (%d times)" % [id, cuts])
+	check(same, "%s: looking along the break finds every piece that no longer hangs on" % id)
+	y.queue_free()
+	await ticks(2)
+
+## In play the search takes many ticks, and the block goes on breaking all the while: pieces leave
+## it, parts are cut up, its back breaks. When all of that is over no loose body may hold a piece
+## that hangs on to nothing.
+func while_it_breaks(id: StringName) -> void:
+	rng.seed = 5
+	var y := await up(id)
+	var between := 0
+	var snaps := 0
+	var us := 0
+	for i in 160:
+		var all := bodies()
+		all.sort_custom(func(x: Debris, z: Debris) -> bool: return x.count() > z.count())
+		d = all[rng.randi() % mini(all.size(), 4)] if rng.randf() < 0.3 else all[0]
+		if d.count() < 60:
+			d = all[0]
+		if d.count() < 60:
+			break
+		if d.hang:
+			between += 1
+		if i % 23 == 11:
+			var had := d.count()
+			b._snap(d, Vector3.ZERO)
+			snaps += int(d.count() < had)
+		else:
+			lose(1 + rng.randi() % 14 if i % 9 else 60)
+			if d.house and d.count() > 0 and rng.randf() < 0.3 and not d.parts.is_empty():
+				b._cut(d.parts[rng.randi() % d.parts.size()])
+		if d.house:
+			b._come_apart(d)
+		for o in bodies():
+			if o.hang or o.torn > 0.0:
+				var t := Time.get_ticks_usec()
+				b.look_on(o, 12)
+				us = maxi(us, Time.get_ticks_usec() - t)
+	for i in 4000:
+		var busy := false
+		for o in bodies():
+			if o.hang or o.torn > 0.0:
+				busy = true
+				b.look_on(o, 40)
+		if not busy:
+			break
+	var bad := 0
+	var n := 0
+	for o in bodies():
+		d = o
+		n += 1
+		bad += int(slowly().size() != 1)
+	print("%s: %d losses in the middle of a search, %d broken backs, %.1f ms at most for 12 pieces and what came off" % [id, between, snaps, us / 1000.0])
+	check(between > 40 and snaps > 1, "%s: it lost enough while the search went on" % id)
+	check(bad == 0, "%s: afterwards nothing holds a piece that hangs on to nothing (%d of %d do)" % [id, bad, n])
+	y.queue_free()
+	await ticks(2)
+
+func bodies() -> Array[Debris]:
+	var out: Array[Debris] = []
+	for o: Debris in Wreck.live:
+		if o.house == b:
+			o.freeze = true
+			out.append(o)
+	return out
+
+## The whole building as one loose block in the air, with holes in it.
+func up(id: StringName) -> Node3D:
 	d = null
 	var y := yard(false)
 	Game.arena = y
@@ -131,6 +252,11 @@ func house(id: StringName) -> void:
 		if o.house == b and (d == null or o.count() > d.count()):
 			d = o
 	d.freeze = true
+	return y
+
+func house(id: StringName) -> void:
+	rng.seed = 7
+	var y := await up(id)
 	var all := d.count()
 	check(all > 400, "%s: the whole building is one loose block (%d pieces)" % [id, all])
 
@@ -151,20 +277,21 @@ func house(id: StringName) -> void:
 		var t := Time.get_ticks_usec()
 		var groups := slowly()
 		slow_us += Time.get_ticks_usec() - t
-		if rounds % 10 == 0:
+		var knew := rounds % 10 != 0
+		if not knew:
 			d.sure = false               # as if nobody knew it: this one goes through all of it
 		t = Time.get_ticks_usec()
-		var off := b._apart(d)
+		var off := apart()
 		t = Time.get_ticks_usec() - t
-		if not d.sure:
+		if not knew:
 			long_us += t
 			long_ones += 1
 		else:
 			quick_us += t
 			if off.is_empty():
 				whole_ones += 1
-				looks += Breakable.looked
-				most = maxi(most, Breakable.looked)
+				looks += looked
+				most = maxi(most, looked)
 		var came := []
 		var top := 0.0
 		for g: Array in off:

@@ -145,8 +145,11 @@ func speed_at(p: Vector3) -> Vector3:
 func tick(dt: float) -> void:
 	if done:
 		return
-	if d.house == null or d.parts.is_empty():
+	if d.house == null:
 		done = true
+		return
+	if d.parts.is_empty():
+		_free()                          # Only chunks are left of it: they fall by themselves.
 		return
 	_t += dt
 	# The turn: the weight pulls at its lever.
@@ -190,12 +193,14 @@ func tick(dt: float) -> void:
 		_booms += 1
 		_boom(_line(0.0), omega * _wide + _sink_v)
 		omega *= 0.88
-	if not _eat.is_empty() and (Engine.get_physics_frames() % 3 == 0):
+	# Two blocks that fall at once take turns with what costs most.
+	var beat := Engine.get_physics_frames() + d.slot
+	if not _eat.is_empty() and beat % 3 == 0:
 		_crush()
 		if d.house == null:
 			done = true
 			return
-	if Engine.get_physics_frames() % 4 == 0:
+	if beat % 4 == 0:
 		_what_is_in_the_way()
 	if _breaking >= 0 or (_stop == INF and theta > BREAK_AT):
 		_break_up()
@@ -221,7 +226,7 @@ func _boom(at: Vector3, speed: float) -> void:
 		Fx.play(&"crush_ring", _line(u), clampf(_tall / 12.0, 1.0, 5.0), way)
 	# Windows and small things shake loose all over.
 	var left := 7 + Wreck.quality * 3
-	for i in 60:
+	for i in 60 if d.parts.size() > 0 else 0:
 		var p := d.parts[randi() % d.parts.size()]
 		if h.role[p] == Breakable.GLASS and h.state[p] == Breakable.LOOSE:
 			h.shatter(p)
@@ -344,10 +349,7 @@ func _what_is_in_the_way() -> void:
 			_hurt(r as Node3D, inv)
 
 func _solid_near(q: Vector3) -> bool:
-	for p in h.near(q, 1.6):
-		if h._structural(p) and h.slot[p] == d.slot and h.state[p] == Breakable.LOOSE:
-			return true
-	return false
+	return h.carries_near(q, 1.6, d.slot)
 
 var _hurt_at := {}
 
@@ -393,8 +395,11 @@ func _break_up() -> void:
 			loose.append(e)
 	var m := d.at_rest()
 	var c := m * h._middle(whole, loose)
+	var lost := d.take_lost()
+	var sure := d.sure
 	h._take_out(d, whole, loose)
 	var o := Wreck.loosen(h, whole, loose, m, speed_at(c) * 0.96, axis * omega * randf_range(0.85, 1.25) + _side * randf_range(-0.08, 0.08))
+	h._halved(d, o, from, lost, sure)
 	if o:
 		o.set_meta(&"by", Wreck._who(d)) if Wreck._who(d) else null
 	Fx.play(&"building_groan", c, 4.0)
@@ -416,9 +421,12 @@ func _free() -> void:
 func _settle() -> void:
 	done = true
 	_clear_ground()
-	d.topple = null
 	if d.house == null:
 		return
+	if d.parts.is_empty():
+		_free()
+		return
+	d.topple = null
 	_boom(_line(0.0), 5.0)
 	d.freeze_mode = RigidBody3D.FREEZE_MODE_STATIC
 	d.collision_mask = Layers.LOOSE_MASK

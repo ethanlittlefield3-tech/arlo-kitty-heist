@@ -127,7 +127,7 @@ static func glass(w: float, h: float, nx := 1, ny := 1, frame := BRONZE, tint :=
 	m.mat(&"metal", frame)
 	for i in nx + 1: m.box(Vector3(-w / 2 + bar / 2 + (w - bar) * i / nx, h / 2, 0), Vector3(bar, h, 0.12), 0.0)
 	for i in ny + 1: m.box(Vector3(0, bar / 2 + (h - bar) * i / ny, 0), Vector3(w - bar, bar, 0.10), 0.0)
-	m.solid(Vector3(0, h / 2, 0), Vector3(w, h, 0.12))
+	m.solid(Vector3(0, h / 2, 0), Vector3(w, h, 0.12)).sun_bars(Vector3(0, h / 2, 0), w, h, nx, ny, bar + 0.02)
 	return put(m.piece(id, &"glass", w * h * 26.0, 1.0, Vector3i(maxi(1, roundi(w / 1.1)), maxi(1, roundi(h / 1.1)), 1)))
 
 ## A railing: posts and three bars, or a glass panel.
@@ -142,7 +142,7 @@ static func railing(w: float, tint := DARK, glassy := false) -> StringName:
 	if glassy: m.glass().box(Vector3(0, 0.55, 0), Vector3(w - 0.06, 0.9, 0.02), 0.0)
 	else:
 		for y in [0.38, 0.74]: m.box(Vector3(0, y, 0), Vector3(w, 0.04, 0.04), 0.0)
-	m.solid(Vector3(0, 0.55, 0), Vector3(w, 1.1, 0.08))
+	m.solid(Vector3(0, 0.55, 0), Vector3(w, 1.1, 0.08)).sun_bars(Vector3(0, 0.55, 0), w, 1.14, n, 1 if glassy else 3, 0.07)
 	return put(m.piece(id, &"glass" if glassy else &"steel", w * 14.0, 6.0 if glassy else 25.0, Vector3i(maxi(1, roundi(w / 1.75)), 1, 1), 160.0), &"none")
 
 ## A straight run of stairs climbing towards -z: `rise` up over `run`, its top step level with y = rise at z = -run/2.
