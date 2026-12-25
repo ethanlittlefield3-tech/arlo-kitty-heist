@@ -66,20 +66,18 @@ func _physics_process(_delta: float) -> void:
 		if palm:
 			palm.drop()
 		return
-	if Input.is_action_just_pressed(&"tether") and _hand_free():
-		if tether.press():
-			_pose(&"throw")
-	if Input.is_action_just_pressed(&"puck") and _hand_free():
-		if puck.press():
-			_pose(&"throw")
-	if Input.is_action_just_pressed(&"resonator") and _hand_free():
-		if resonator.press():
-			_pose(&"throw")
-	if _hand_free():
-		palm.hold(Input.is_action_pressed(&"palm"))
-	else:
-		palm.drop()
+	if Input.is_action_just_pressed(&"tether") and tether.press():
+		_pose(&"throw")
+	if Input.is_action_just_pressed(&"puck") and puck.press():
+		_pose(&"throw")
+	if Input.is_action_just_pressed(&"resonator") and resonator.press():
+		_pose(&"throw")
+	palm.hold(Input.is_action_pressed(&"palm"))
+	# The pile button belongs to what hangs on the hook or in the hand (`hand_full`).
 	haul.wind = haul.is_active() and Input.is_action_pressed(&"pile")
+	if Input.is_action_just_pressed(&"pile") and not haul.is_active():
+		palm.throw_one()
+	# Extras that nobody needs to know: the wheel lets cables in and out, the cut button drops them.
 	var wheel := int(Input.is_action_just_pressed(&"reel_in")) - int(Input.is_action_just_pressed(&"reel_out"))
 	if wheel != 0:
 		if haul.is_active():
@@ -90,13 +88,13 @@ func _physics_process(_delta: float) -> void:
 		tether.cut_all()
 
 
-## The plate covers the left arm: no gadgets behind it.
-func _hand_free() -> bool:
-	return exo.get(&"busy_l") != &"plate"
+## Something hangs on the hook or in the left hand: the pile button throws that, it does not strike.
+func hand_full() -> bool:
+	return haul.is_active() or not palm.held.is_empty()
 
 
 func _pose(called: StringName) -> void:
-	if exo.has_method(&"pose_l"):
+	if exo.has_method(&"pose_l") and not palm.on:
 		exo.call(&"pose_l", called)
 
 
