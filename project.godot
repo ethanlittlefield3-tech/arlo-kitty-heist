@@ -70,6 +70,18 @@ anti_aliasing/quality/use_taa=false
 
 [shader_globals]
 
+light_box={
+"type": "sampler3D",
+"value": ""
+}
+light_on={
+"type": "float",
+"value": 0.0
+}
+light_sun={
+"type": "vec4",
+"value": Vector4(4.2, 2.02, 0.68, 1)
+}
 wreck_bodies={
 "type": "sampler2D",
 "value": ""

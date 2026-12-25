@@ -13,9 +13,18 @@ class Shaky extends RigidBody3D:
 			queue_free()
 
 
+## A wall that counts how often it is torn at.
+class Torn extends StaticBody3D:
+	var points := 0.0
+	func take_hit(h: Hit) -> float:
+		points += h.amount
+		return h.amount
+
+
 func run() -> void:
 	await _gone()
 	await _shaken_to_pieces()
+	await _on_a_spike()
 
 
 func _gone() -> void:
@@ -58,4 +67,22 @@ func _shaken_to_pieces() -> void:
 	belt.tether.ring(a, 1.0)
 	await ticks(3)
 	check(belt.tether.links.is_empty(), "A line whose end is shaken to pieces is gone")
+	await done()
+
+
+## A rail spike goes deep: a cable on it tears far less at the wall than the claws of a clamp do.
+func _on_a_spike() -> void:
+	await set_up()
+	var both: Array[float] = []
+	for firm: float in [1.0, Grip.SPIKED]:
+		var w := Torn.new()
+		y.add_child(w)
+		w.global_position = Vector3(0, 2, -10)
+		var g := Grip.on(w, Vector3(0, 2, -9.5), Vector3.BACK)
+		g.firm = firm
+		for i in 120:
+			g.strain(Vector3(0, 0, 95000.0), 1.0 / 60.0)
+		both.append(w.points)
+		w.queue_free()
+	check(both[0] > 100.0 and both[1] < both[0] * 0.5, "On a rail spike a cable tears less than half as much at the wall (%.0f and %.0f points in 2 s)" % both)
 	await done()
