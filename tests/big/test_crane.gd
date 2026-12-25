@@ -61,3 +61,11 @@ func run() -> void:
 	check(lowest > -2.0, "Nothing falls through the street (%.1f)" % lowest)
 	check(furthest.x > 20.0 and furthest.z < 0.0, "It falls away from the blow and towards the arm (%s)" % furthest.round())
 	check(most > 5 and most < 40, "It breaks into pieces, not into dust (%d)" % most)
+
+	# Its wires have no shape while they hang on it.
+	var other := BigThings.make(CityPlans.get_plan(&"crane"), self) as BigCrane
+	other.position = Vector3(200, 0, 200)
+	await ticks(2)
+	var ties: Array[BigPart] = other.top.parts.filter(func(p: BigPart) -> bool: return p.tag == &"ties")
+	var wire := other.top._cut(ties[0], Hit.make(Hit.TEAR, 10.0, other.position + Vector3.UP * 60.0, Vector3.DOWN)) if ties else null
+	check(wire != null and wire.get_shape_owners().size() > 0, "A wire that comes off has a shape to land on")
