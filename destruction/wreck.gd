@@ -713,15 +713,57 @@ func retire(d: Debris) -> void:
 
 func _physics_process(dt: float) -> void:
 	now += dt
+	_t0 = Time.get_ticks_usec()
 	_made = 0
+	_presses = 0
 	_busy += 1
+	var from := Time.get_ticks_usec()
 	for b: Breakable in houses.duplicate():
 		b.tick(dt)
+	took("houses", from)
+	from = Time.get_ticks_usec()
 	_blows(dt)
+	_tell()
+	took("blows", from)
+	from = Time.get_ticks_usec()
 	_tidy()
+	took("tidy", from)
+	from = Time.get_ticks_usec()
 	_done()
+	took("back into the physics", from)
+
+const SPARE := 2500             ## Microseconds of a tick that what can wait may use up.
+const PRESSES := 3              ## Parts in a tick that give way a little under heavy blocks.
+const THUDS := 8                ## Landings in a tick that are seen and heard: the hardest ones.
+
+var _t0 := 0
+var _presses := 0
+var _heard: Array[Array] = []
+
+## Is there still time in this tick for something that nobody misses if it comes later, or never?
+func may() -> bool:
+	return Time.get_ticks_usec() - _t0 < SPARE
+
+## The hardest landings of this tick: thirty of them at once are one noise and one cloud.
+func _tell() -> void:
+	if _heard.size() > THUDS:
+		_heard.sort_custom(func(x: Array, y: Array) -> bool: return x[0] > y[0])
+	for i in mini(_heard.size(), THUDS):
+		var h := _heard[i]
+		Fx.thud(h[1], h[2], h[3], h[4])
+	_heard.clear()
+
+var counting := false           ## For the measuring scenes: `costs` keeps what took how long.
+var costs: Array[Array] = []    ## [tick, what, milliseconds]
+
+## Something that may take long, for the list of freezes. `from`: Time.get_ticks_usec() before it.
+func took(what: String, from: int) -> void:
+	Freezes.took(what, from)
+	if counting:
+		costs.append([Engine.get_physics_frames(), what, (Time.get_ticks_usec() - from) / 1000.0])
 
 const HARD := 2.6              ## A change of speed (m/s) in one tick that counts as a blow.
+const RUBBLE := 2500.0         ## Up to this many kg a loose piece is one of many.
 const HEAVY := 25000.0         ## From this many kg on a loose block goes through what is too weak for it.
 const TOUGH := 6500.0          ## Joules it costs to crush one point of a part's strength.
 
@@ -911,11 +953,20 @@ func _blow(b: RigidBody3D, v0: Vector3, w0: Vector3, v1: Vector3) -> void:
 	var d := b as Debris
 	var heavy := minf(b.mass, 9000.0)
 	var points := Hit.crush_points(heavy, speed)
-	Fx.thud(at, b.mass, speed, b.get_meta(&"surface", &"concrete"))
+	_heard.append([b.mass * speed * speed, at, b.mass, speed, b.get_meta(&"surface", &"concrete")])
 	var broke_it := false
 	var took := 0.0
 	var t: float = d.struck if d else float(b.get_meta(&"struck", 0.0))
-	if points > 4.0 and now >= t and is_instance_valid(other):
+	# Rubble that nobody threw does not crack the big block it lands on: that would cut the block up
+	# into thousands of pieces, and nobody could tell in the dust. Walls it only hurts when there is
+	# time, and hard enough.
+	var idle := false
+	if d and d.kg < RUBBLE and _who(b) == null:
+		if other is Debris:
+			idle = (other as Debris).kg > HEAVY or not may()
+		elif other is BreakBody:
+			idle = points < 12.0 or not may()
+	if points > 4.0 and not idle and now >= t and is_instance_valid(other):
 		var h := Hit.make(Hit.CRUSH, points, at, vc, _who(b), b)
 		h.speed = speed
 		h.shape = st.get_contact_collider_shape(best)
@@ -930,7 +981,7 @@ func _blow(b: RigidBody3D, v0: Vector3, w0: Vector3, v1: Vector3) -> void:
 		b.call(&"crashed", points, at, vc.normalized(), other)
 	if b.mass > 1500.0 and speed > 4.0:
 		landed.emit(at, b.mass, speed)
-	if d and d.house:
+	if d and d.house and (d.kg > RUBBLE or may()):
 		d.house.crash(d, at, speed)
 		if not is_instance_valid(d) or d.house == null:
 			return
@@ -1035,6 +1086,8 @@ func _plough(d: Debris, v0: Vector3, w0: Vector3, v1: Vector3, dt: float) -> voi
 	var cost := 0.0
 	var eaten := PackedInt32Array()
 	var broken := {}                     # house -> parts of standing buildings that burst
+	var wish: Array[Array] = []          # [times too much, house, part, where, body]: what bends under it
+	var flat := 0
 	for i in n:
 		var N := load[i]
 		var c := who[i]
@@ -1059,7 +1112,8 @@ func _plough(d: Debris, v0: Vector3, w0: Vector3, v1: Vector3, dt: float) -> voi
 			var q := theirs[i] >> 6
 			if c is Debris and (c as Debris).kg < d.kg * 0.04:
 				them = 7000.0 + (c as Debris).kg * 5.0
-				if N > them * patient and not is_kept(c as Debris):
+				if N > them * patient and flat < 8 and not is_kept(c as Debris):
+					flat += 1
 					retire(c as Debris)
 					cost += 40000.0
 					gave = true
@@ -1078,9 +1132,10 @@ func _plough(d: Debris, v0: Vector3, w0: Vector3, v1: Vector3, dt: float) -> voi
 						cost += o.kind[q].hp * TOUGH
 					gave = true
 				elif N > them:
-					o.press(q, at[i], N / them, c)
-				if d.house == null:
-					return
+					if c is BreakBody and o._cap.has(q):
+						o.press(q, at[i], N / them, c)
+					else:
+						wish.append([N / them, o, q, at[i], c])
 		if mine[i] >= 0:
 			var own := h.holds(mine[i], d)
 			if N > own * 1.4 * patient and own < them * 2.0 and not eaten.has(mine[i]) and eaten.size() < 18:
@@ -1091,8 +1146,18 @@ func _plough(d: Debris, v0: Vector3, w0: Vector3, v1: Vector3, dt: float) -> voi
 			freed += N
 		else:
 			held += N
+	if wish.size() > 1:
+		wish.sort_custom(func(x: Array, y: Array) -> bool: return x[0] > y[0])
+	for w in wish:
+		if _presses >= PRESSES or (_presses > 0 and not may()):
+			break
+		_presses += 1
+		if is_instance_valid(w[4]) and (w[4] as Node).is_inside_tree() and is_instance_valid(w[1]):
+			(w[1] as Breakable).press(w[2], w[3], w[0], w[4])
+		if d.house == null:
+			return
 	if speed > 2.0:
-		Fx.thud(worst, d.mass, speed, d.get_meta(&"surface", &"concrete"))
+		_heard.append([d.mass * speed * speed, worst, d.mass, speed, d.get_meta(&"surface", &"concrete")])
 	if d.kg > 60000.0 and speed > 4.0:
 		landed.emit(worst, d.kg, speed)
 	for o: Breakable in broken:
