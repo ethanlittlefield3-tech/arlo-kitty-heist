@@ -12,6 +12,7 @@ extends RefCounted
 const G := 12.0
 const BREAK_AT := 0.52          ## Radians at which a tall block starts to come apart, top first.
 const PIECE := 3                ## Storeys in each free block.
+const MOST_SECS := 8.0
 
 var d: Debris
 var h: Breakable
@@ -200,6 +201,11 @@ func tick(dt: float) -> void:
 		_break_up()
 	elif _stop < INF and (theta >= _stop * 0.97 or (theta > _stop * 0.8 and omega < 0.02)):
 		_settle()
+	elif _t > MOST_SECS:
+		# Wedged between things that hold: the physics takes over.
+		_clear_ground()
+		if d.house:
+			_free()
 
 ## The line where the block goes into the ground: `u` -1 to 1 along it.
 func _line(u: float) -> Vector3:

@@ -10,8 +10,10 @@ signal let_go(building: Node, at: Vector3, kg: float)
 signal landed(at: Vector3, kg: float, speed: float)
 signal building_down(building: Node)
 signal changed(area: AABB)
+signal blasted(at: Vector3, radius: float, amount: float, push: float, by: Node)   ## Just before a blast does its work.
 
 const MOST := 520              ## Loose bodies in all.
+const ROOM := 420              ## From here on new small pieces are dust and old ones are swept up.
 const MOST_AWAKE := 240        ## Of those, moving at once.
 const NEW_PER_TICK := 26       ## More than this many small pieces at once turn to dust.
 const SLOTS := 2048            ## Rows for moving bodies (0 is "stands still", 1 holds the clock).
@@ -80,6 +82,7 @@ func _exit_tree() -> void:
 ## An explosion: breaks parts, throws loose things, hurts robots and the exo in reach.
 func blast(at: Vector3, radius: float, amount: float, push := 0.0, by: Node = null) -> void:
 	var home := Game.home()
+	blasted.emit(at, radius, amount, push, by)
 	Fx.play(&"blast", at, clampf(radius / 5.0, 0.4, 4.0))
 	for b: Breakable in houses.duplicate():
 		b.strike(b._home().affine_inverse() * at, Vector3.UP, amount, radius, null, -1, true)
@@ -171,6 +174,8 @@ func keep(body: RigidBody3D, on_ := true) -> void:
 		_kept[body] = int(_kept.get(body, 0)) + 1
 		body.can_sleep = false
 		body.sleeping = false
+		if body is Debris:
+			rouse(body as Debris)
 	elif _kept.has(body):
 		_kept[body] -= 1
 		if _kept[body] <= 0:
@@ -199,6 +204,7 @@ func adopt(b: RigidBody3D, surface: StringName) -> void:
 ## that touches something would count as a blow.
 func pushed(b: RigidBody3D, dv: Vector3) -> void:
 	if b is Debris:
+		rouse(b as Debris)
 		(b as Debris).last_v += dv
 	elif _seen_v.has(b):
 		_seen_v[b][0] += dv
@@ -211,11 +217,24 @@ func _forget(b: RigidBody3D) -> void:
 ## Wakes whatever lies in an area: what it rests on may be gone.
 func wake(area: AABB) -> void:
 	for d in live:
-		if d.sleeping and area.grow(d.reach).has_point(d.global_position):
-			d.sleeping = false
+		if not d.in_moving and not d.settled and area.grow(d.reach).has_point(d.global_position):
+			rouse(d)
 	for b in others:
 		if b.sleeping and area.grow(2.0).has_point(b.global_position):
 			b.sleeping = false
+
+## Wakes one piece. The engine tells nobody when a script wakes a body, and a piece that is not in
+## `moving` does not move in the picture.
+func rouse(d: Debris) -> void:
+	if d.house == null or d.freeze:
+		return
+	d.sleeping = false
+	if not d.in_moving:
+		d.in_moving = true
+		d.last_v = d.linear_velocity
+		d.last_w = d.angular_velocity
+		d.quiet = 0.0
+		moving.append(d)
 
 ## The building or wall behind a collider, or null.
 func house_of(collider: Object) -> Breakable:
@@ -413,7 +432,7 @@ func loosen(h: Breakable, whole: PackedInt32Array, bits: PackedInt32Array, m: Tr
 		small = h.weight_of(whole, bits) < 1800.0
 	if small and not must:
 		_made += 1
-		if _made > NEW_PER_TICK or _awake + _made > MOST_AWAKE or live.size() > MOST:
+		if _made > NEW_PER_TICK or _awake + _made > MOST_AWAKE or live.size() > ROOM:
 			_to_dust(h, bits, m)
 			for p in whole:
 				h._vanish(p, _made < 40)
@@ -561,7 +580,7 @@ func reweigh(d: Debris) -> void:
 		if d.rests_at == INF:
 			loosen_bed(d)
 	else:
-		d.sleeping = false
+		rouse(d)
 
 ## Blocks that came to lie on something (higher than `above`) that is going now: they fall again.
 func unsettle(area: AABB, above: float) -> void:
@@ -627,6 +646,10 @@ const TOUGH := 6500.0          ## Joules it costs to crush one point of a part's
 func _blows(dt: float) -> void:
 	var g := Vector3(0, -12.0 * dt, 0)
 	_awake = 0
+	# Somebody else's script may have woken one without a word: an eighth of all is looked at each tick.
+	for i in range(Engine.get_physics_frames() % 8, live.size(), 8):
+		if not live[i].in_moving and not live[i].sleeping:
+			rouse(live[i])
 	var tick := Engine.get_physics_frames()
 	var crowd := moving.size() > MOST_AWAKE * 0.7
 	for d: Debris in moving.duplicate():
@@ -805,13 +828,13 @@ func _blow(b: RigidBody3D, v0: Vector3, w0: Vector3, v1: Vector3) -> void:
 		var h := Hit.make(Hit.CRUSH, points, at, vc, _who(b), b)
 		h.speed = speed
 		h.shape = st.get_contact_collider_shape(best)
-		if b.mass > 1200.0:
-			h.radius = clampf(minf(b.mass / 4000.0, 2.2), 0.8, 2.2)
+		h.radius = _girth(b) + 0.4                 # The hole has to let it through.
 		if not (other is Debris and (other as Debris).mass < b.mass * 0.25):
 			Hit.deal(other, h)
 		broke_it = h.broke
-		if d: d.struck = now + 0.12
-		else: b.set_meta(&"struck", now + 0.12)
+		var again := now + (0.03 if broke_it else 0.12)
+		if d: d.struck = again
+		else: b.set_meta(&"struck", again)
 	if b.has_method(&"crashed"):
 		b.call(&"crashed", points, at, vc.normalized(), other)
 	if b.mass > 1500.0 and speed > 4.0:
@@ -823,6 +846,34 @@ func _blow(b: RigidBody3D, v0: Vector3, w0: Vector3, v1: Vector3) -> void:
 	if broke_it and is_instance_valid(b):
 		b.linear_velocity = v0 * 0.7
 		b.angular_velocity = w0.lerp(b.angular_velocity, 0.4)
+
+## Half as wide as it is, the way it goes through a wall.
+func _girth(b: RigidBody3D) -> float:
+	if b is Debris:
+		return clampf((b as Debris).reach * 0.55, 0.3, 2.2)
+	if not b.has_meta(&"girth"):
+		var g := 0.4
+		for c in b.get_children():
+			var shape := (c as CollisionShape3D).shape if c is CollisionShape3D else null
+			var e := Vector3.ONE * 0.4
+			if shape is SphereShape3D:
+				e = Vector3.ONE * (shape as SphereShape3D).radius
+			elif shape is BoxShape3D:
+				e = (shape as BoxShape3D).size * 0.5
+			elif shape is CapsuleShape3D:
+				e = Vector3((shape as CapsuleShape3D).radius, (shape as CapsuleShape3D).height * 0.5, (shape as CapsuleShape3D).radius)
+			elif shape is CylinderShape3D:
+				e = Vector3((shape as CylinderShape3D).radius, (shape as CylinderShape3D).height * 0.5, (shape as CylinderShape3D).radius)
+			elif shape is ConvexPolygonShape3D:
+				var bx := AABB()
+				for q in (shape as ConvexPolygonShape3D).points:
+					bx = bx.expand(q)
+				e = bx.size * 0.5
+			var l := [e.x, e.y, e.z]
+			l.sort()
+			g = maxf(g, l[1])
+		b.set_meta(&"girth", clampf(g, 0.3, 2.2))
+	return b.get_meta(&"girth")
 
 ## Who threw it, if somebody did.
 func _who(b: Node) -> Node:
@@ -845,6 +896,7 @@ func _plough(d: Debris, v0: Vector3, w0: Vector3, v1: Vector3, dt: float) -> voi
 	var force := stop.length() / (12.0 * dt) * d.kg
 	# Lying still it does not grind itself and the heap under it to dust.
 	var patient := 1.0 if stop.length_squared() > 1.0 or v0.length_squared() > 0.5 else 4.0
+	patient *= 1.0 + clampf((now - d.born - 5.0) * 0.6, 0.0, 5.0)
 	var at := PackedVector3Array()
 	var mine := PackedInt32Array()
 	var who: Array[Node] = []
@@ -988,23 +1040,37 @@ func _tidy() -> void:
 			d.torn = 0.0
 			d.house._come_apart(d, true)
 			break
-	var spare := live.size() - (MOST - 60)
+	_sweep()
+
+var _broom := 0
+
+## Too many pieces: old small ones go, but never one that carries another, or the heap would start
+## to move again. Big ones stay as cover and as ammunition.
+func _sweep() -> void:
 	var tired := _awake > MOST_AWAKE
-	if spare <= 0 and not tired and Engine.get_physics_frames() % 20 != 0:
+	var full := live.size() > MOST - 20
+	if not full and ((live.size() <= ROOM and not tired) or Engine.get_physics_frames() % 5 != 0):
 		return
-	# The oldest small pieces go first; big ones stay as cover and as ammunition.
-	var look := 0
-	for d: Debris in live.duplicate():
-		if d.house == null or is_kept(d):
+	var gone := 0
+	for look in mini(live.size(), 40):
+		_broom += 1
+		if _broom >= live.size():
+			_broom = 0
+		var d := live[_broom]
+		if d.house == null or d.settled or d.topple or d.mass > (2500.0 if full else 900.0) or now - d.born < 2.5 or is_kept(d):
 			continue
-		var age: float = now - d.born
-		var small: bool = d.mass < 420.0
-		if (spare > 0 and small and age > 2.0) or (d.sleeping and small and age > 40.0) or (tired and small and age > 3.5 and d.linear_velocity.length() < 1.5):
-			retire(d)
-			spare -= 1
-			look += 1
-			if look >= 6:
-				break
+		if tired and live.size() <= ROOM and (d.sleeping or d.linear_velocity.length_squared() > 2.0):
+			continue
+		if not full and _carries(d):
+			continue
+		retire(d)
+		gone += 1
+		if gone >= (6 if full else 2):
+			break
+
+func _carries(d: Debris) -> bool:
+	var r := Phys.ray(d, d.global_position, d.global_position + Vector3.UP * (d.reach + 0.4), Layers.LOOSE, [d.get_rid()])
+	return not r.is_empty()
 
 func _process(_dt: float) -> void:
 	if fresh:

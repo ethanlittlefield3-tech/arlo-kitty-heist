@@ -88,6 +88,7 @@ func close() -> void:
 		PhysicsServer3D.body_set_space(get_rid(), _space)
 		_space = RID()
 		sleeping = false
+		Wreck.rouse(self)
 
 func add(rid: RID, xf: Transform3D, element: int) -> int:
 	PhysicsServer3D.body_add_shape(get_rid(), rid, xf)
