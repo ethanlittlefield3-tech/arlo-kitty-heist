@@ -25,6 +25,7 @@ class Foot extends RefCounted:
 	var up := Vector3.UP
 	var on: Object
 	var gap := 0.0              ## Metres it hangs lower than at rest; below 0 it is pressed up.
+	var floor_y := 0.0          ## Where the street counts for its spring: it comes up over an edge, it does not jump.
 	var lift := 0.0             ## Metres it sits above its place just now, eased for the eye.
 	var load := 0.0             ## What it carries: 1 is its share of a body at rest.
 	var slip := 0.0             ## m/s it slides over the street.
@@ -51,6 +52,11 @@ var skids := false
 var turns := 0.9
 ## From the front wheels to the back wheels, or from track to track.
 var base := 4.0
+## Rubble up to this many kilograms, and this large round, is gravel under it.
+var grinds := 700.0
+var grinds_round := 1.1
+## Where it grinds: from the street up to its belly, in the core's space.
+var belly := AABB(Vector3(-1.6, -1.3, -5.4), Vector3(3.2, 0.9, 9.6))
 ## How hard it is to turn over: the square of its girth (m²) about its cross, upright and long axis.
 var girth := Vector3(6.0, 7.0, 2.4)
 
@@ -89,16 +95,27 @@ var _backs := 0.0
 var _back_turn := 0.0
 var _slick := 0.0
 var _own_kg := 0.0
+var _phase := randi() % 4
+var _broke := 0
+var _under := PhysicsShapeQueryParameters3D.new()
 
 
 func _ready() -> void:
 	super()
+	DriveMap.of(self)
 	_ask.collision_mask = Layers.WORLD | Layers.LOOSE
+	var box := BoxShape3D.new()
+	box.size = belly.size
+	_under.shape = box
+	_under.collision_mask = Layers.LOOSE
 	_own_kg = core.mass
 	_weigh()
 	# The suit is no wall for ten tonnes: it is hit and thrown (`_run_over`), and gets out of the way.
 	for p in parts:
 		p.collision_mask &= ~Layers.PLAYER
+		# So much weight comes down hard on everything. It is built for that.
+		p.impact_scale = 0.1
+		p.impact_min = 20.0
 	# The plain reactions know nothing of a machine that weighs this much.
 	if react.get_script() == RobotReact:
 		_tune_react()
@@ -188,6 +205,9 @@ func drive_to(to: Vector3, speed: float, dt: float) -> float:
 		turn = _back_turn
 		return far(to)
 	var map := DriveMap.of(self)
+	if not map.ready_:
+		stop()
+		return far(to)
 	_way_left -= dt
 	if _way_left <= 0.0 or _way_to.distance_squared_to(to) > 50.0:
 		_way_left = randf_range(1.0, 1.5)
@@ -292,7 +312,7 @@ func _move(dt: float) -> void:
 	stands_on = 0
 	for f in feet:
 		f.stuck -= dt
-		_look_under(f, xf, b)
+		_look_under(f, xf, b, dt)
 		f.slip = 0.0
 		f.load = 0.0
 		if not f.touches:
@@ -303,8 +323,8 @@ func _move(dt: float) -> void:
 		var vf := v + w.cross(r) - under
 		var push := G - stiff * f.gap - rub * vf.dot(f.up)
 		if f.gap < -0.3:
-			push += stiff * 4.0 * (-0.3 - f.gap)
-		push = clampf(push, 0.0, G * 7.0)
+			push += stiff * 3.0 * (-0.3 - f.gap)
+		push = clampf(push, 0.0, G * 5.0)
 		f.load = push / G
 		var j := f.up * push * dt
 		if f.on is RigidBody3D:
@@ -352,6 +372,7 @@ func _move(dt: float) -> void:
 	var spin := core.angular_velocity.dot(b.y)
 	belt = Vector2(pace_now - spin * base * 0.5, pace_now + spin * base * 0.5)
 	_mind_tipping(b, dt)
+	_grind()
 
 
 ## What a turning push of one N m a kilogram does to its spin, in the world.
@@ -366,7 +387,8 @@ func _goes(f: Foot, go: float) -> float:
 	return go + f.side * wheel * turns * base * 0.5 * 1.9 if skids else go
 
 
-func _look_under(f: Foot, xf: Transform3D, b: Basis) -> void:
+func _look_under(f: Foot, xf: Transform3D, b: Basis, dt: float) -> void:
+	var stood := f.touches
 	f.touches = false
 	f.gap = droop
 	if not is_instance_valid(f.part) or f.part.loose:
@@ -381,7 +403,8 @@ func _look_under(f: Foot, xf: Transform3D, b: Basis) -> void:
 	f.at = r.position
 	f.up = r.normal
 	f.on = r.collider
-	f.gap = hub.distance_to(r.position) * signf((hub - r.position).dot(b.y)) - f.radius
+	f.floor_y = minf(f.at.y, f.floor_y + clampf(absf(pace_now) * 0.5, 0.8, 4.0) * dt) if stood else f.at.y
+	f.gap = (hub - Vector3(f.at.x, f.floor_y, f.at.z)).dot(b.y) - f.radius
 
 
 ## Its weight on what it stands on, when that is loose.
@@ -390,6 +413,33 @@ func _lean_on(f: Foot, dv: float) -> void:
 	if on.freeze or on.mass < 60.0:
 		return
 	Phys.push(on, -f.up * minf(dv * mass_total, on.mass * 0.5), f.at)
+
+
+## What lies under a machine of that weight does not hold it up: small rubble is ground to dust, a
+## larger block breaks. So it does not sit on the heap it has made.
+func _grind() -> void:
+	if (Engine.get_physics_frames() + _phase) % 4 != 0 or (absf(gas) < 0.5 and absf(pace_now) < 0.5) or stands_on == 0 and core.linear_velocity.length() > 3.0:
+		return
+	var xf := core.global_transform.orthonormalized()
+	if _stuck > 0.6 and Engine.get_physics_frames() - _broke > 20:
+		# It sits on what still stands: that gives way too.
+		_broke = Engine.get_physics_frames()
+		Wreck.crush(belly, xf, react.smash, Vector3.DOWN * 2.0)
+	_under.transform = xf * Transform3D(Basis.IDENTITY, belly.get_center())
+	var dust := false
+	for r in get_world_3d().direct_space_state.intersect_shape(_under, 24):
+		var d := r.collider as Debris
+		if d == null or d.fading or d.house == null or Wreck.is_kept(d):
+			continue
+		var at := d.global_position
+		if d.kg <= grinds and d.reach <= grinds_round:
+			if not dust:
+				dust = true
+				Fx.play(&"dust_fall", at, clampf(d.reach, 0.3, 1.0), Vector3.UP)
+			Wreck.retire(d)
+		elif Engine.get_physics_frames() - _broke > 15:
+			_broke = Engine.get_physics_frames()
+			d.take_hit(Hit.make(Hit.CRUSH, 130.0, at, Vector3.DOWN, self, self))
 
 
 ## Off its wheels: it lies until it has gathered itself (the feet of the reactions do that).

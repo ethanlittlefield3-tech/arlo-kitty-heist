@@ -91,6 +91,9 @@ func _init() -> void:
 	turns = 0.95
 	base = 3.44
 	girth = Vector3(6.1, 7.0, 2.6)
+	grinds = 2600.0
+	grinds_round = 1.8
+	belly = AABB(Vector3(-2.35, -1.9, -5.4), Vector3(4.7, 1.0, 8.7))
 
 
 func _build() -> void:
