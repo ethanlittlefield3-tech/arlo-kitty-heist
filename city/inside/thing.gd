@@ -19,10 +19,9 @@ var _strain := 0.0
 var _strain_at := 0
 var _jet: Object                      # the sound and the cloud of an extinguisher
 
-## Somebody else cleared it away (a Paver ate it): the room has to know, or it goes on drawing it.
 func push_mass() -> float: return mass
 
-## Somebody did away with it and never asked the rooms: the Paver's hopper swallowed it.
+## Somebody did away with it and never asked the rooms: they have to know, or they go on drawing it.
 func _exit_tree() -> void:
 	if item >= 0 and is_queued_for_deletion() and is_instance_valid(inside): inside.swallowed(self)
 

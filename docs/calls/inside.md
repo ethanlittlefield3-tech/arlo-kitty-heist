@@ -8,7 +8,7 @@ A thing in a room is an `InsideThing` (a `RigidBody3D` on `LOOSE`, group `loose`
 - **It only has a body near the exo** (12.5 m, or in the way of what flies fast). Elsewhere a robot walks through a picture. To give a place bodies for a moment: `CityInside.me.hot(where, radius, seconds)`.
 - Bodies come from a pool: a thing that broke leaves the tree and may be another chair half a second later. Ask `is_inside_tree()` before you use one you kept.
 - Thrown at a robot (meta `by`, faster than 9 m/s) a stool costs it about 9 points, a full fridge about 38.
-- May be freed like any other body (the Paver's hopper does): the rooms notice and forget it.
+- To do away with one for good (the Paver's hopper): `t.inside.crumble(t, dir, power, by)`. One that is simply freed is noticed too.
 - What hangs from a ceiling swings by itself, and lamps flicker, after a blast, a heavy fall, a step that shakes the picture (`Fx.shake`) and when the exo lands or rushes by (`sway.gd`; only drawn, at most 48 at once). For anything else that should set them going: `CityInside.me.jolt(where, reach, power)`.
 - Some do something when they break (`acts.gd`): gas bottles, paint heaters and fuel burn or blow a moment later; server racks, chargers, arcade machines and fuse boxes shock whoever is near; coolers, tanks, aquariums and drums of soap make robots wet; a loudspeaker throws robots back and stuns them; a forklift weighs a ton and a half; an extinguisher flies about; a piano is heard.
 
