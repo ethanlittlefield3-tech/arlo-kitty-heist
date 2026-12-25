@@ -25,6 +25,8 @@ const STUBBORN := 2.5                      ## seconds it will not let go of what
 const WARN := 0.9                          ## seconds the ring shows before it lets go
 const THROW := 14.0                        ## m/s it throws the cargo down with
 const FALL := 12.0                         ## the world's gravity, m/s2
+const FEELERS := 8                         ## ways it feels for walls, all round (`_keep_off`)
+const UNDER := 2.7                         ## metres of air it wants under its body for the wing beat
 
 ## Springs of the pose: what each one holds.
 enum { DIHEDRAL, BEAT, SWEEP, SWEEP_TIP, TWIST, HANG, FAN, TAIL_UP, TAIL_SIDE, THIGH, LEAN, SHIN, TOES, DOORS, JAW,
@@ -91,6 +93,8 @@ var _spot := Vector3.INF          # where the cargo will land
 var _ring: DangerRing
 var _tries: Dictionary[int, int] = {}
 var _rakes := 0
+var _raids := 0                   # things it took since it last sat down
+var _startled := 0.0              # seconds the player has been coming at it on its perch
 var _look := Vector3.FORWARD      # what the head turns to, a direction
 var _look_next := 0.0
 var _calling := 0.0
@@ -106,6 +110,10 @@ var _in_puck := false
 var _thrown := 0.0                # seconds it only tumbles after a hook, a hand or the puck let go
 var _sated := 0.0                 # seconds until a puck tempts it again
 var _loop: Object
+var _careful := false             # keeps off the walls this tick
+var _feeler := 0
+var _ways := PackedVector3Array() # the feelers: which way, and how far to the wall there
+var _space := PackedFloat32Array()
 
 
 func _init() -> void:
@@ -122,6 +130,9 @@ func _init() -> void:
 	_x.resize(SPRINGS)
 	_v.resize(SPRINGS)
 	_want.resize(SPRINGS)
+	_ways.resize(FEELERS + 5)
+	_space.resize(FEELERS + 5)
+	_space.fill(INF)
 
 
 func _build() -> void:
@@ -289,7 +300,11 @@ func _seek() -> void:
 		_choose()
 
 
+## After two raids it sits down for a while and looks at what it has done: the moment to get at it.
 func _choose() -> void:
+	if _raids >= 2 and _in_hand() == null and _find_perch():
+		go(Mind.TO_PERCH)
+		return
 	loot = _find_loot()
 	if loot:
 		_line_up_start()
@@ -318,9 +333,12 @@ func _to_perch() -> void:
 		face(_perch_dir)
 		if d < 0.55 and velocity().length() < 2.6:
 			go(Mind.PERCH)
+			_raids = 0
+			_startled = 0.0
 			Fx.thud(_perch, WEIGHT, 2.0)
-	if since > 14.0:
-		go(Mind.SEEK)
+	if since > 10.0 or (since > 3.0 and d > 3.0 and velocity().length() < 1.2):
+		_raids = 0
+		go(Mind.SEEK)    # it does not get there
 
 
 func _sit() -> void:
@@ -335,8 +353,12 @@ func _sit() -> void:
 			call_out()
 	var gone := Engine.get_physics_frames() % 12 == 0 \
 		and _perch.y - ground_at(_perch + Vector3.UP * 0.5) > 0.4
-	if _dragged.length() > 1600.0 or gone:
-		go(Mind.AWAY)    # pulled at, or the roof has gone from under it
+	# It takes it half a second to see that somebody is coming for it.
+	var coming := sight and (aim_point() - core.global_position).length() < 13.0 \
+		and target_velocity().dot(core.global_position - aim_point()) > 0.0 and target_velocity().length() > 5.0
+	_startled = _startled + get_physics_process_delta_time() if coming else 0.0
+	if _dragged.length() > 1600.0 or gone or _startled > 0.55:
+		go(Mind.AWAY)    # pulled at, frightened off, or the roof has gone from under it
 	elif since > 3.6 and randf() < 0.02 or since > 6.5:
 		loot = _find_loot()
 		if loot:
@@ -377,9 +399,9 @@ func _line_up_start() -> void:
 func _room(from: Vector3, g: Vector3, out: Vector3) -> bool:
 	if not Phys.around(self, from, reach + 0.4, Layers.WORLD, 1).is_empty():
 		return false
-	var side := out.cross(Vector3.UP) * 2.6
+	var side := out.cross(Vector3.UP) * 3.5
 	for k: float in [0.0, 1.0, -1.0]:
-		var low := g + Vector3.UP * 1.2 + side * k * 0.4
+		var low := g + Vector3.UP * 1.2 + side * k * 0.5
 		if not clear(from + side * k, low) or not clear(g - out * 9.0 + Vector3.UP * 8.0 + side * k, low):
 			return false
 	return true
@@ -797,6 +819,7 @@ func _grab(b: RigidBody3D) -> void:
 	_cargo_damp = b.angular_damp
 	b.angular_damp = 2.0
 	_out_of_hand(b)
+	_raids += 1
 	b.set_meta(&"by", self)
 	b.set_meta(&"stolen", true)
 	if b.has_method(&"caught"):
@@ -926,8 +949,11 @@ func _move(dt: float) -> void:
 				_thrust(_exact_a + ((_exact_v - core.linear_velocity) * 7.0).limit_length(26.0), dt)
 				_turn(dt)
 			else:
+				_careful = not is_hauled and stun_left <= 0.0 and _thrown <= 0.0 \
+					and not (mind == Mind.TO_PERCH and core.global_position.distance_to(_perch) < 8.0)
 				super(dt)
 	_is_exact = false
+	_careful = false
 	if cargo:
 		_carry(dt)
 	_was = core.linear_velocity
@@ -984,6 +1010,8 @@ func face(dir: Vector3) -> void:
 
 ## The wings carry the bird and its load, with a beat in it: up on the downstroke.
 func _thrust(accel: Vector3, dt: float) -> void:
+	if _careful:
+		accel = _keep_off(accel, dt)
 	_acc = _acc.lerp(accel, 1.0 - exp(-7.0 * dt))
 	var m := core.mass
 	var f := m * (accel + Vector3.UP * FALL)
@@ -992,6 +1020,48 @@ func _thrust(accel: Vector3, dt: float) -> void:
 	f = f.limit_length(lift * WEIGHT * FALL * control)
 	f += Vector3.UP * (-cos(_beat * TAU) * _x[BEAT] * 5.0 * m * control)
 	_send(f)
+
+
+## Whatever it wants, it does not fly into a wall or a roof by itself: near one it goes only as
+## fast as it can still stop. Three feelers a tick: one of eight all round, one of three the way it
+## goes (its middle and both wingtips, or the corner of a house slips through between them), and one
+## down or down ahead. The Hornet does the same.
+func _keep_off(accel: Vector3, dt: float) -> Vector3:
+	var me := core.global_position
+	var v := core.linear_velocity
+	_feeler = (_feeler + 1) % (FEELERS * 3)
+	_whisker(_feeler % FEELERS, Vector3.FORWARD.rotated(Vector3.UP, TAU * (_feeler % FEELERS) / FEELERS), me, v)
+	var ahead := Vector3(v.x, 0.0, v.z)
+	var fast := ahead.length()
+	if fast > 2.0:
+		ahead /= fast
+		var k := _feeler % 3
+		_whisker(FEELERS + k, ahead, me + ahead.cross(Vector3.UP) * (k - 1) * (reach + 0.4), v)
+	if _feeler % 2 == 0:
+		_whisker(FEELERS + 3, Vector3.DOWN, me, v)
+	else:
+		# Where it will be in a third of a second: the edge of a roof comes up from below.
+		_whisker(FEELERS + 4, Vector3.DOWN, me + ahead * fast * 0.35, v)
+	for k in FEELERS + 5:
+		if _space[k] == INF:
+			continue
+		var way := _ways[k]
+		var toward := v.dot(way)
+		_space[k] -= toward * dt
+		var left := _space[k] - (UNDER if k > FEELERS + 2 else reach + 0.8)
+		var may := sqrt(16.0 * left) if left > 0.0 else left * 1.5
+		if toward > may:
+			accel -= way * (maxf(accel.dot(way), 0.0) + (toward - may) * 4.5)
+			if k > FEELERS and k < FEELERS + 3:
+				# Only one wing would touch: past it on the other side.
+				accel -= way.cross(Vector3.UP) * (k - FEELERS - 1) * 7.0
+	return accel
+
+
+func _whisker(k: int, way: Vector3, from: Vector3, v: Vector3) -> void:
+	_ways[k] = way
+	var r := Phys.ray(self, from, from + way * (reach + 3.0 + maxf(v.dot(way), 0.0) * 1.2), Layers.WORLD)
+	_space[k] = from.distance_to(r.position) if r else INF
 
 
 ## Turns the body: nose along its way or toward what it faces, leaning into turns, nose up when it
@@ -1096,19 +1166,22 @@ func _carry(dt: float) -> void:
 # --- perches -------------------------------------------------------------------------------
 
 
-## Looks for the edge of a flat top, 8 to 45 m up, with a drop on the player's side.
+## Looks for the edge of a flat top 7 to 45 m over the street, with a drop on the player's side.
+## One it can fly to in a straight line comes first.
 func _find_perch() -> bool:
+	var found_one := false
 	var space := get_world_3d().direct_space_state
 	var mid := target.global_position if is_instance_valid(target) else core.global_position
-	for i in 6:
+	for i in 24:
 		var a := randf() * TAU
-		var d := randf_range(16.0, 44.0)
+		var d := randf_range(16.0, 56.0)
 		var at := mid + Vector3(cos(a), 0.0, sin(a)) * d
 		var top := _down(space, at, 90.0)
 		if top.is_empty() or top.normal.y < 0.96:
 			continue
+		# Not under the player when they stand on a roof themselves, and never out of their sight up there.
 		var y: float = top.position.y
-		if y - mid.y < 7.0 or y - mid.y > 45.0:
+		if y < 7.0 or y < mid.y - 12.0 or y - mid.y > 45.0:
 			continue
 		# Walk toward the player until the roof ends.
 		var dir := Vector3(-cos(a), 0.0, -sin(a))
@@ -1136,12 +1209,31 @@ func _find_perch() -> bool:
 				hi = half
 		var feet := lo - dir * 0.45
 		feet.y = y
-		if not clear(feet + Vector3.UP * 7.0, feet + Vector3.UP * 0.6):
+		# A parapet along the edge: that is what it sits on.
+		var rim := Vector3.ZERO
+		var hits := 0
+		for k in 8:
+			var r := _down(space, lo + dir * (0.05 + k * 0.12), y + 2.5)
+			if not r.is_empty() and r.position.y > y + 0.25:
+				if hits == 0 or absf(r.position.y - rim.y / hits) < 0.1:
+					rim += r.position
+					hits += 1
+		if hits > 0:
+			feet = rim / hits
+			y = feet.y
+		# Something to stand on right there, and room for the wings as it comes down.
+		var under := _down(space, feet, y + 1.5)
+		if under.is_empty() or absf(under.position.y - y) > 0.25 \
+				or not clear(feet + Vector3.UP * 8.0, feet + Vector3.UP * 0.6) \
+				or not Phys.around(self, feet + Vector3.UP * 5.3, reach + 0.1, Layers.WORLD, 1).is_empty():
 			continue
+		feet.y = under.position.y
 		_perch = feet
 		_perch_dir = dir
-		return true
-	return false
+		if clear(core.global_position, feet + Vector3.UP * 4.0):
+			return true
+		found_one = true
+	return found_one
 
 
 func _down(space: PhysicsDirectSpaceState3D, at: Vector3, from: float) -> Dictionary:
