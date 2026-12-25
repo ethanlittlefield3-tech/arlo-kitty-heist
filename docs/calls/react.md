@@ -25,6 +25,21 @@ What each means stands above it in `react.gd`. A kind that does something nobody
 `_notice(what)` (once, when it sees it), `_own_way(what, seconds, dt)` (every tick; true: it took care of
 it) or `_more(dt)`.
 
+## Fire, water, current, and each other (`feel.gd`, `elements.gd`)
+
+| Call | What for |
+| --- | --- |
+| `react.burn(seconds, by)` | Sets it on fire: `scald` hull a second, bad aim, and it passes to robots and cars beside it. `fireproof` stops that. Any blast of 45 points or more does it, and a burning car within 2.6 m |
+| `robot.douse()` | Water: out, and wet for 12 s: no fire, and current finds it |
+| `Elements.shock(robot, points, by, from)` | Current: a hit of kind `Hit.SHOCK` with a stun, on along every cable tied to it and over to wet robots within 9 m, a bit less each time. Draws the flashes. Answers how many it went through |
+| `react.fire`, `react.wet`, `react.grudge` | seconds left, seconds left, the robot it is angry with |
+| `Arc.between(a, b)` | One flash of current. `Arc.look()` is its material, for warming up |
+
+A robot hit by another robot for more than 20 points turns on it for 6 s: `target` may be a robot, so read
+its speed with `Phys.velocity_at(target, target.global_position)`, not with `.velocity`. One that runs into a
+fallen one falls over it. `startled(at, power)`: a building came down near by, a robot died, someone hit it.
+`robot.touched(part, other, impulse, at, speed)` is every contact.
+
 ## What it does
 
 - **Cable**: looks at it, leans against it, then heaves (`heave_every` apart). A car on the other end comes

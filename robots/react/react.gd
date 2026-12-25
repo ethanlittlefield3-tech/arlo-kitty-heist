@@ -1,5 +1,5 @@
 class_name RobotReact
-extends Node
+extends RobotFeel
 ## What a robot does about what is done to it. Every robot carries one: `robot.react`.
 ##
 ## It notices the cable, the fork, the spike, the puck; it looks at it, fights it, and gets rid of
@@ -9,7 +9,7 @@ extends Node
 ## What differs from kind to kind is in `kinds/`: numbers, and what only that kind does. How a
 ## reaction looks is the motion kit's business (`robot.motion`), when it is there.
 
-## It has seen what holds it: cable, fork, spike, puck, rubble.
+## It has seen what holds it: cable, fork, spike, puck, rubble. Also fire.
 signal noticed(what: StringName)
 ## One pull, shove or swat with all it has: where, which way, 0 to 1 how hard.
 signal heaved(what: StringName, at: Vector3, dir: Vector3, power: float)
@@ -42,7 +42,6 @@ var temper := 6.0
 
 # ------------------------------------------------------------ how it is doing
 
-var robot: Robot
 ## Too busy with something to think of anything else: `Robot._brain` waits.
 var busy := false
 ## With what: "" is nothing.
@@ -65,13 +64,9 @@ var _beat := 0.0               # seconds into the heave under way
 var _spin := 0.0               # rad/s it turns with, after something on its back
 var _lean := Vector3.ZERO      # the way it leans, before a heave
 var _size := 0.0
-var _half := Vector3.ONE       # half its size, in its core's space
-var _mid := Vector3.ZERO       # middle of that box
-var _n := 0
 var _hit_at := -1.0            # when it last ran into something
 var _pressed := 0.0            # seconds against something that does not break
 var _v0 := Vector3.ZERO        # its speed before it thought
-var _t := 0.0
 
 
 ## The one for this robot: its kind's own, or the plain one.
@@ -86,29 +81,20 @@ static func of(r: Robot) -> RobotReact:
 
 
 func _ready() -> void:
-	_n = randi() % 60
-	_measure()
-
-
-## How big it is with everything on.
-func _measure() -> void:
-	var back := robot.core.global_transform.affine_inverse()
-	var box := AABB()
-	for p in robot.parts:
-		for id in p.get_shape_owners():
-			for i in p.shape_owner_get_shape_count(id):
-				var s: AABB = back * p.global_transform * p.shape_owner_get_transform(id) * p.shape_owner_get_shape(id, i).get_debug_mesh().get_aabb()
-				box = s if box.size == Vector3.ZERO else box.merge(s)
-	_half = box.size * 0.5
-	_mid = box.get_center()
+	super()
 	_size = _half.length()
 
 
 # ------------------------------------------------------------ to fill in by a kind
 
-## Something new holds it. Called once for each: cable, fork, spike, puck, rubble.
+## Something new holds it. Called once for each: cable, fork, spike, puck, rubble, and fire.
 func _notice(_what: StringName) -> void:
 	pass
+
+
+func _caught_fire() -> void:
+	noticed.emit(&"fire")
+	_notice(&"fire")
 
 
 ## What only this kind does about it, every tick. True: it takes care of it, the plain way waits.
@@ -133,8 +119,9 @@ func spoil(dir: Vector3) -> Vector3:
 
 ## Called by the robot each tick, before it thinks.
 func tick(dt: float) -> void:
-	_t += dt
-	_n += 1
+	_feel(dt)
+	if robot.dead:
+		return
 	_v0 = robot.core.linear_velocity
 	var was := with
 	busy = false
@@ -142,8 +129,10 @@ func tick(dt: float) -> void:
 	pace = 1.0
 	_spin = 0.0
 	_lean = Vector3.ZERO
-	looks_at = Vector3.INF
+	looks_at = _look if _look_left > 0.0 else Vector3.INF
 	aim_off = maxf(aim_off - dt * 0.6, 0.0)
+	if fire > 0.0:
+		aim_off = maxf(aim_off, 0.22)
 	if walks:
 		if _n % 12 == 0:
 			_weigh_load()

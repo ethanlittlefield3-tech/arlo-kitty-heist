@@ -14,6 +14,8 @@ signal part_broken(part: RobotPart)
 signal stunned(seconds: float)
 ## A taut cable caught its legs, or it fell over something.
 signal tripped(at: Vector3, dir: Vector3, power: float)
+## Anything that touches a part harder than its `touch_min`, before `_part_hit` deals with it.
+signal touched(part: RobotPart, other: Node3D, impulse: float, at: Vector3, speed: float)
 signal died(hit: Hit)
 
 @export var hud_name := "ROBOT"
@@ -263,6 +265,12 @@ func take_hit(hit: Hit) -> float:
 ## `_move` too, not `stun_left` alone.
 func can_act() -> bool:
 	return stun_left <= 0.0 and not (react and react.busy)
+
+
+## Water went over it: no more fire, and current finds it for a while.
+func douse() -> void:
+	if react:
+		react.soak()
 
 
 ## Out of action for a moment.
