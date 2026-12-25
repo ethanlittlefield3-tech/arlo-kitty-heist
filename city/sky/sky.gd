@@ -31,13 +31,14 @@ func _ready() -> void:
 	env.fog_light_color = Color(0.80, 0.60, 0.48); env.fog_light_energy = 0.9; env.fog_sun_scatter = 0.08; env.fog_aerial_perspective = 0.75; env.fog_sky_affect = 0.0
 	env.adjustment_enabled = true; env.adjustment_contrast = 1.06; env.adjustment_saturation = 1.08
 	var we := WorldEnvironment.new(); we.environment = env; add_child(we)
+	add_child(LightVolume.new())
 	_best()
 
 ## Everything at its best. What a weaker card cannot afford is taken out again by `Quality`
 ## (core/quality.gd): shadow size and filter, SSIL, reflections, light shafts.
 func _best() -> void:
 	env.ssao_enabled = true; env.ssao_radius = 1.8; env.ssao_intensity = 2.2; env.ssao_power = 1.5; env.ssao_light_affect = 0.12; env.ssao_ao_channel_affect = 0.4
-	env.ssil_enabled = true; env.ssil_radius = 6.0; env.ssil_intensity = 0.9
+	env.ssil_enabled = false; env.ssil_radius = 6.0; env.ssil_intensity = 0.9
 	env.ssr_enabled = true; env.ssr_max_steps = 48; env.ssr_fade_in = 0.1; env.ssr_fade_out = 1.6
 	env.volumetric_fog_enabled = true
 	env.volumetric_fog_density = 0.0009; env.volumetric_fog_albedo = Color(0.95, 0.88, 0.80); env.volumetric_fog_emission = Color(0, 0, 0)
