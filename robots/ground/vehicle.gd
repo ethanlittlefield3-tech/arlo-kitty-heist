@@ -28,6 +28,7 @@ class Foot extends RefCounted:
 	var lift := 0.0             ## Metres it sits above its place just now, eased for the eye.
 	var load := 0.0             ## What it carries: 1 is its share of a body at rest.
 	var slip := 0.0             ## m/s it slides over the street.
+	var stuck := 0.0            ## Seconds it still can not turn.
 	var spin := 0.0             ## Radians it has turned.
 
 # ------------------------------------------------------------ numbers of its kind
@@ -62,6 +63,8 @@ var turn := 0.0
 var handbrake := false
 ## It has stopped for something it does standing still, and is not to be called away.
 var parked := false
+## For tests and films: it does nothing by itself.
+var idle := false
 
 # ------------------------------------------------------------ how it is doing
 
@@ -85,15 +88,39 @@ var _stuck := 0.0
 var _backs := 0.0
 var _back_turn := 0.0
 var _slick := 0.0
+var _own_kg := 0.0
 
 
 func _ready() -> void:
 	super()
 	_ask.collision_mask = Layers.WORLD | Layers.LOOSE
-	core.inertia = girth * core.mass
+	_own_kg = core.mass
+	_weigh()
+	# The suit is no wall for ten tonnes: it is hit and thrown (`_run_over`), and gets out of the way.
+	for p in parts:
+		p.collision_mask &= ~Layers.PLAYER
 	# The plain reactions know nothing of a machine that weighs this much.
 	if react.get_script() == RobotReact:
 		_tune_react()
+
+
+## The body carries everything that hangs on it: a push on it moves the whole machine.
+func _weigh() -> void:
+	core.mass = mass_total
+	core.inertia = girth * mass_total
+
+
+func _lost(p: RobotPart) -> void:
+	super(p)
+	if not dead and is_instance_valid(core) and p != core:
+		_weigh()
+
+
+func die(hit: Hit = null) -> void:
+	if not dead and is_instance_valid(core):
+		core.mass = _own_kg
+		core.inertia = girth * _own_kg
+	super(hit)
 
 
 ## Numbers for the plain reactions, until its kind has its own.
@@ -111,6 +138,14 @@ func foot(part: RobotPart, hub: Vector3, radius: float, steers := false, locks :
 	f.locks = locks
 	feet.append(f)
 	return f
+
+
+## Where a hand takes hold of a part, and the way it comes out.
+func _grip(p: RobotPart, at: Vector3, out: Vector3) -> void:
+	var m := Marker3D.new()
+	m.name = &"grip"
+	m.transform = Transform3D(Basis.IDENTITY, at).looking_at(at + out, Vector3.BACK if absf(out.y) > 0.9 else Vector3.UP)
+	p.add_child(m)
 
 
 # ------------------------------------------------------------ where things are
@@ -208,6 +243,13 @@ func skid(seconds: float) -> void:
 	_slick = maxf(_slick, seconds)
 
 
+## The track or wheel of a part can not turn for so long: a spike through it, a cable wound round it.
+func block(id: StringName, seconds: float) -> void:
+	for f in feet:
+		if is_instance_valid(f.part) and f.part.id == id:
+			f.stuck = maxf(f.stuck, seconds)
+
+
 ## Where the reactions send it: to water when it burns, to what it wants to throw. INF: nowhere.
 func called_to() -> Vector3:
 	var to: Variant = react.get(&"go_to")
@@ -232,6 +274,7 @@ func _move(dt: float) -> void:
 	var v := core.linear_velocity + Vector3.DOWN * G * dt
 	var w := core.angular_velocity
 	var inv := _light()
+	# Called away it drives even while the reactions keep its head busy.
 	var awake := stun_left <= 0.0 and not flung and not is_hauled and (can_act() or called_to().is_finite())
 	if not awake:
 		handbrake = false
@@ -248,6 +291,7 @@ func _move(dt: float) -> void:
 	var dw := Vector3.ZERO
 	stands_on = 0
 	for f in feet:
+		f.stuck -= dt
 		_look_under(f, xf, b)
 		f.slip = 0.0
 		f.load = 0.0
@@ -284,14 +328,14 @@ func _move(dt: float) -> void:
 		elif not awake:
 			slack *= 0.5
 		var t := Vector3.ZERO
-		if handbrake and f.locks:
-			# Its back wheels stand still: they slide, and hold less than a wheel that rolls.
+		if handbrake and f.locks or f.stuck > 0.0:
+			# It stands still: it slides, and holds less than one that rolls.
 			t = (-fwd * along - side * across) * holds_side
 			held *= 0.5
 		else:
 			t = fwd * clampf((want - along) * holds_along, -slack * dt, slack * dt) - side * across * holds_side
 		if t.length() > held:
-			f.slip = Vector2(across, along - want if skids or (handbrake and f.locks) else 0.0).length()
+			f.slip = Vector2(across, along - want if skids or f.stuck > 0.0 or (handbrake and f.locks) else 0.0).length()
 			t = t.normalized() * held
 		j = (j + t) / n
 		dv += j
@@ -299,6 +343,12 @@ func _move(dt: float) -> void:
 	core.linear_velocity = v + dv
 	core.angular_velocity = (w + dw).limit_length(9.0)
 	pace_now = v.dot(-b.z)
+	if not skids and awake and not handbrake and stands_on > 0:
+		# Two axles in a row at the back fight every bend. Its driver knows how to bring it round.
+		var most := hold * 0.9 / maxf(absf(pace_now), 2.0)
+		var round_ := clampf(pace_now * tan(wheel * turns) / base, -most, most)
+		var has_ := core.angular_velocity.dot(b.y)
+		core.angular_velocity += b.y * clampf((round_ - has_) * 0.25, -8.0 * dt, 8.0 * dt) * (stands_on / n)
 	var spin := core.angular_velocity.dot(b.y)
 	belt = Vector2(pace_now - spin * base * 0.5, pace_now + spin * base * 0.5)
 	_mind_tipping(b, dt)
