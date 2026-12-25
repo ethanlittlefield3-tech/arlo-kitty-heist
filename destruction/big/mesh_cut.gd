@@ -15,9 +15,14 @@ static func arrays(m: Mesh, s := 0) -> Array:
 	if not m.has_meta(KEEP[s]):
 		reads += 1
 		m.set_meta(KEEP[s], m.surface_get_arrays(s))
-	# Copies: packed arrays go by reference, and this mesh may be every other car's too.
+	# This mesh may be every other car's too.
+	return copy(m.get_meta(KEEP[s]))
+
+
+## Arrays of its own: packed arrays go by reference, a plain duplicate would still share them.
+static func copy(a: Array) -> Array:
 	var out := []
-	for x: Variant in m.get_meta(KEEP[s]) as Array:
+	for x: Variant in a:
 		out.append(null if x == null else x.duplicate())
 	return out
 
@@ -43,8 +48,8 @@ static func _bare(a: Array) -> void:
 
 ## Takes what lies inside all the `planes` (their fronts point out) out of `a`. `mine` says
 ## which triangles are asked at all: (kind, a, b, c, normal) -> bool. `a` keeps the rest; the answer is
-## what was cut out, or null when that is nothing.
-static func take(a: Array, planes: Array[Plane], area: AABB, mine: Callable) -> Array:
+## what was cut out. `most`: look at no more than so many triangles, from the start of the mesh.
+static func take(a: Array, planes: Array[Plane], area: AABB, mine: Callable, most := 1 << 30) -> Array:
 	_bare(a)
 	var v: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
 	var n: PackedVector3Array = a[Mesh.ARRAY_NORMAL]
@@ -60,7 +65,7 @@ static func take(a: Array, planes: Array[Plane], area: AABB, mine: Callable) -> 
 	var lo := area.position
 	var hi := area.end
 	var run := 0                 # what is not touched is kept in long stretches
-	for i in range(0, idx.size(), 3):
+	for i in range(0, mini(idx.size(), most * 3), 3):
 		var i0 := idx[i]
 		var i1 := idx[i + 1]
 		var i2 := idx[i + 2]
