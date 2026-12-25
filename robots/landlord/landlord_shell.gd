@@ -7,6 +7,7 @@ extends RigidBody3D
 const KG := 120.0
 const RADIUS := 5.5
 const POINTS := 42.0
+const DIRECT := 3.0             ## closer to the player's feet than this, it hits him in full
 const RETURNED := 190.0
 
 var by: Node
@@ -244,7 +245,13 @@ func burst() -> void:
 		LandlordMark.leave(Game.home(), street.position, 10.0, 20.0, 1.0)
 	# Whoever sent it may be gone by now.
 	var who: Node = by if is_instance_valid(by) else null
-	Wreck.blast(global_position, RADIUS, POINTS * 2.5 if who and who != mine else POINTS, 3200.0, who)
+	var points := POINTS * 2.5 if who and who != mine else POINTS
+	if who is Landlord and is_instance_valid((who as Landlord).target):
+		# On him or right beside him it is a big blow, and it takes the same wherever on him it burst.
+		var far := (who as Landlord).target.global_position.distance_to(global_position)
+		if far < DIRECT:
+			points = (who as Landlord).blow(points) / (1.0 - far / (RADIUS * 1.25))
+	Wreck.blast(global_position, RADIUS, points, 3200.0, who)
 	if _loop:
 		_loop.stop()
 	queue_free()

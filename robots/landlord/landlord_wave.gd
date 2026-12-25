@@ -92,7 +92,10 @@ func _run(dt: float) -> void:
 	if d.length() < r and d.length() >= before - 1.0 and up < 1.3 and up > -2.0:
 		_done = true
 		var way := d.normalized()
-		Hit.deal(who, Hit.make(Hit.SLAM, points * (0.5 + 0.5 * k), who.global_position - way, way + Vector3.UP * 0.9, by, by, 4200.0 * power * (0.4 + 0.6 * k)))
+		var harm := points
+		if points > 30.0 and by is Landlord:
+			harm = (by as Landlord).blow(points)
+		Hit.deal(who, Hit.make(Hit.SLAM, harm * (0.85 + 0.15 * k), who.global_position - way, way + Vector3.UP * 0.9, by, by, 4200.0 * power * (0.4 + 0.6 * k)))
 
 
 ## Over: the wave is thrown away with the robot that made it.

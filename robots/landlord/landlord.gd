@@ -22,6 +22,13 @@ const KNELT := 5.4
 const DECK := Vector3(11.0, 2.2, 13.0)
 const DECK_TOP := 1.1
 const BRACE := 7.0              ## seconds it holds the other supports tight after one is gone
+## What its blows take from the 100 points of the exo. The big ones are always shown 0.7 s ahead or
+## more, and never come twice within PAUSE.
+const STEP := 15.0
+const STOMP := 38.0
+const SLAM := 42.0
+const PAUSE := 1.5
+const SMALL := 18.0             ## what a big one does that comes too soon after another
 const LAMPS := 2.4              ## how bright the lamps under its house are
 const GAP := 3.0               ## from the deck to the house
 const HOUSE_AT := Vector3(0, 0, 0.6)
@@ -98,6 +105,7 @@ var _under := {}
 var _hums: Array[RefCounted] = []
 var _told := {}
 var _worker: Node             ## who last got a column out
+var _big_t := -99.0            ## when a big blow last landed
 var _brace := 0.0             ## seconds it still holds the other columns tight
 var _petals: Array[Node3D] = []
 ## How the deck and the house answer to all of it: motion/kinds/landlord.gd.
@@ -333,21 +341,31 @@ func _finish(rest: float) -> void:
 func _walk(dt: float) -> void:
 	_rest -= dt
 	var lame := 4 - legs_left()
+	var waits := false                    # beside the line, for the train
+	if is_instance_valid(target) and target.get(&"alive") == false:
+		# Down. It lets him get up, and comes for him where he is then.
+		_next_act = -1
+		_rest = maxf(_rest, 2.2)
 	if is_down():
 		_want = Vector3.ZERO
 	elif _mind_train(dt):
-		_next_act = -1
-		return
+		waits = true
+		if _want.length() > 0.5:
+			_next_act = -1
+			return
 	elif is_instance_valid(target):
 		if _next_act >= 0:
 			# It knows what it wants: it stops walking and gets its feet under it first.
 			_want = _want.move_toward(Vector3.ZERO, 7.0 * dt)
-			if _steady():
-				var what := _next_act as Do
-				_next_act = -1
-				_start(what)
+			# Turning on, it would go on stepping for seconds. Only a slam has to face him.
+			if _next_act != Do.SLAM or absf(angle_difference(_yaw, _yaw_to)) < 0.6:
+				_yaw_to = _yaw
+			_start_next()
 			return
 		_steer(dt, walk_speed * (1.25 if is_wild() else 1.0) * (1.0 - 0.22 * lame))
+	if waits and _next_act >= 0:
+		_start_next()
+		return
 	_next_act = -1
 	if _rest > 0.0 or not is_instance_valid(target) or is_down() and not _steady():
 		return
@@ -375,12 +393,22 @@ func _walk(dt: float) -> void:
 		# It likes this best.
 		for i in 4:
 			can.append(Do.KICK)
+	if waits:
+		# Only what it can do without a step.
+		can = can.filter(func(d: Do) -> bool: return d in [Do.VOLLEY, Do.KICK])
 	if can.size() > 1:
 		can = can.filter(func(d: Do) -> bool: return _last.is_empty() or d != _last[-1] or d == Do.STOMP)
 	if can.is_empty():
 		_rest = 0.4
 		return
 	_next_act = can.pick_random()
+
+
+func _start_next() -> void:
+	if _steady():
+		var what := _next_act as Do
+		_next_act = -1
+		_start(what)
 
 
 func _steady() -> bool:
@@ -513,6 +541,7 @@ func _do_stomp() -> void:
 			_finish(1.0)
 			return
 		_done = 1
+		Hud.mark(_leg.foot, &"danger")
 		Fx.play(&"landlord_call", _leg.foot.global_position, 0.5)
 	var reach := core.global_transform * Vector3(_leg.home.x, 0, _leg.home.z)
 	if act_t < UP:
@@ -529,9 +558,6 @@ func _do_stomp() -> void:
 		_want = core.global_basis * -Vector3(_leg.home.x, 0, _leg.home.z).normalized() * (1.1 if act_t < 0.55 else 0.0)
 	elif act_t < UP + WAIT:
 		_want = Vector3.ZERO
-		if _done == 1:
-			_done = 2
-			Hud.mark(_leg.foot, &"danger")
 	else:
 		if _leg.at.y > _stomp_at.y + 0.02:
 			_leg.hold(_stomp_at, 46.0, true)
@@ -675,7 +701,7 @@ func _do_slam() -> void:
 				_land(l, 2.6)
 			var mid: Vector3 = (front[0].at + front[1].at) * 0.5
 			Fx.play(&"landlord_slam", mid, 3.0)
-			_ring(mid, 36.0, 26.0, 1.5)
+			_ring(mid, 36.0, SLAM, 1.5)
 	elif act_t > UP + 1.5:
 		_finish(3.0)
 
@@ -930,13 +956,21 @@ func _spare(l: LandlordLeg) -> void:
 			d.y = 0.0
 			var way := d.normalized() if d.length() > 0.3 else (l.at - core.global_position).slide(Vector3.UP).normalized()
 			# A step is no attack: it hurts, but only what was aimed hurts badly.
-			_hurt(target, 26.0 if act == Do.STOMP else 14.0, l.at, way + Vector3.UP * 0.35, 6500.0)
+			_hurt(target, blow(STOMP) if act == Do.STOMP and l == _leg else STEP, l.at, way + Vector3.UP * 0.35, 6500.0)
 	elif _under.has(l):
 		_under[l] -= get_physics_process_delta_time()
 		if _under[l] <= 0.0 and not is_under:
 			_under.erase(l)
 			for p: RobotPart in [l.foot, l.shin]:
 				p.remove_collision_exception_with(target)
+
+
+## A big blow lands now: what it may take. Two of them at once would be no fight but an accident.
+func blow(points: float) -> float:
+	if _clock - _big_t < PAUSE:
+		return minf(points, SMALL)
+	_big_t = _clock
+	return points
 
 
 func _hurt(who: Node3D, points: float, at: Vector3, dir: Vector3, push_ns: float) -> void:
@@ -990,7 +1024,8 @@ func _mind_heart(dt: float) -> void:
 	for i in _petals.size():
 		_petals[i].rotation.x = 1.25 * smoothstep(0.0, 1.0, heart_open)
 	var beat := pow(maxf(sin(_clock * TAU * (1.6 if is_wild() else 0.9)), 0.0), 6.0)
-	glow = 0.75 + 0.65 * beat
+	# In steps: every step is sent to every part of it.
+	glow = 0.75 + snappedf(0.65 * beat, 0.05)
 	_shine.visible = heart_open > 0.05
 	_shine.light_energy = heart_open * (1.4 + 2.2 * beat)
 
