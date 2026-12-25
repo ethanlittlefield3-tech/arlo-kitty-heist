@@ -9,6 +9,9 @@ func run() -> void:
 	await _rocket()
 	await _a_little_early()
 	await _flick()
+	await _through_the_lump()
+	await _out_of_the_air()
+	await _cable_on_a_spike()
 	await all_done()
 
 
@@ -150,3 +153,97 @@ func _flick() -> void:
 		first = belt.tether.open.a if belt.tether.open.a else belt.tether.open.dart_a.to
 	check(first != null and first.body == d, "Pressed in the middle of a flick, it goes where you look now, not where you looked a picture ago")
 	await all_done()
+
+
+## The puck has gathered a heap, the plate has eaten a blow: let go behind the heap, all of it flies.
+func _through_the_lump() -> void:
+	await start()
+	var list: Array[RigidBody3D] = []
+	for i in 8:
+		var a := TAU * i / 8.0
+		list.append(crate(Vector3(cos(a) * 4.0, 0.4, -9.0 + sin(a) * 4.0), 120.0, 0.7))
+	var r := (load("res://tests/gadgets/bench_robot.gd") as GDScript).new() as Robot
+	r.position = Vector3(3.0, 0.1, -27.0)
+	place.add_child(r)
+	await ticks(20)
+	look(Vector3(0, 0.2, -9.0))
+	await click(&"puck")
+	await ticks(75)
+	var had := belt.puck.held
+	check(had >= 6, "The puck has a heap (%d of 8)" % had)
+	exo.plate.stored = exo.tune.plate_full * 0.7
+	look(GadgetKit.middle(r))
+	# Short: the plate only, the palm behind it has no time to take the heap apart.
+	press(&"guard")
+	await ticks(5)
+	press(&"guard", false)
+	var eye := exo.eye.eye_now()
+	var way := (GadgetKit.middle(r) - eye).normalized()
+	var hull := r.hull
+	await ticks(6)
+	var good := 0
+	var slow := INF
+	for b in list:
+		var v := b.linear_velocity
+		if v.normalized().angle_to(way) < 0.3 and v.length() > 20.0:
+			good += 1
+			slow = minf(slow, v.length())
+	check(good >= 6, "The wave takes the whole heap along to where you look (%d of 8, the slowest %.0f m/s)" % [good, slow])
+	check(belt.puck.state == GravityPuck.Is.REST, "and the puck is spent")
+	await ticks(50)
+	check(not is_instance_valid(r) or r.dead or r.hull < hull - 60.0, "It goes into the robot behind (%.0f of %.0f points left)" % [r.hull if is_instance_valid(r) else 0.0, hull])
+
+
+## A slam throws up what lies around, and the open palm takes it out of the air, also far to the sides
+## (half of the ring lies behind the exo).
+func _out_of_the_air() -> void:
+	await start(Vector3(0, 14, 0))
+	exo.global_position.y = 14.0
+	for i in 10:
+		var a := TAU * i / 10.0
+		var d := 2.5 + 1.8 * (i % 3)
+		crate(Vector3(cos(a) * d, 0.4, sin(a) * d), 60.0 + 30.0 * (i % 4), 0.7)
+	exo.eye.pitch = -1.2
+	press(&"pile")
+	await ticks(20)
+	press(&"pile", false)
+	var t := 0
+	while not exo.on_foot and t < 120:
+		await ticks(1)
+		t += 1
+	exo.eye.pitch = 0.0
+	await ticks(4)
+	press(&"guard")
+	await ticks(36)
+	check(belt.palm.held.size() >= 4, "Slam, then guard: what flew up hangs on the hand (%d of 10)" % belt.palm.held.size())
+	press(&"guard", false)
+	await ticks(20)
+
+
+## A rail spike that stands in a wall is the place for a cable: looked at, the clamp goes to its head.
+func _cable_on_a_spike() -> void:
+	await start()
+	var w := StaticBody3D.new()
+	w.collision_layer = Layers.WORLD
+	var c := CollisionShape3D.new()
+	var b := BoxShape3D.new()
+	b.size = Vector3(6, 6, 1)
+	c.shape = b
+	w.add_child(c)
+	w.position = Vector3(0, 3, -14)
+	place.add_child(w)
+	var s := RailSpike.new()
+	s.exo = exo
+	s.plant(w, Vector3(1.0, 3.0, -13.5), Vector3(0.3, 0, -1).normalized(), 0)
+	exo.pile.spikes.append(s)
+	await ticks(5)
+	look(s.head() + Vector3(0.12, 0.1, 0))
+	await click(&"tether")
+	await ticks(12)
+	var g: Grip = belt.tether.open.a if belt.tether.open else null
+	check(g != null and g.pos().distance_to(s.head()) < 0.1 and g.firm > 1.0, "A tether goes to the head of a rail spike and holds better there (%.2f m from it)" % (g.pos().distance_to(s.head()) if g else 99.0))
+	look(Vector3(-2.0, 3.0, -13.5))
+	await click(&"tether")
+	await ticks(12)
+	check(belt.tether.links.size() == 1 and belt.tether.links[0].b.firm == 1.0, "Beside it the wall itself is taken")
+	belt.tether.cut_all()

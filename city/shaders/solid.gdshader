@@ -4,6 +4,7 @@ shader_type spatial;
 // when it was built, so bricks and formwork run on from one part to the next.
 render_mode world_vertex_coords, diffuse_burley, specular_schlick_ggx, cull_back;
 #include "res://destruction/moving.gdshaderinc"
+#include "res://look/light.gdshaderinc"
 
 uniform sampler2DArray t_alb : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2DArray t_nrm : filter_linear_mipmap_anisotropic, repeat_enable;
@@ -103,6 +104,7 @@ void fragment() {
 	EMISSION = alb * v_glow * 2.2;
 
 	// bumps, without tangents in the mesh
+	vec3 flat_n = NORMAL;
 	vec3 px = dFdx(VERTEX), py = dFdy(VERTEX);
 	vec2 ux = dFdx(uv), uy = dFdy(uv);
 	vec3 qx = cross(py, NORMAL), qy = cross(NORMAL, px);
@@ -111,4 +113,5 @@ void fragment() {
 	float s = sign(dot(cross(px, py), NORMAL)) * inversesqrt(max(max(dot(t, t), dot(b, b)), 1e-20));
 	float nz = sqrt(max(0.0, 1.0 - dot(nxy, nxy)));
 	NORMAL = normalize(t * (s * nxy.x * bump) - b * (s * nxy.y * bump) + NORMAL * nz);
+	LOOK_LIGHT_N(flat_n);
 }

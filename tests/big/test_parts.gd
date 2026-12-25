@@ -17,6 +17,8 @@ func run() -> void:
 		var before := _tris(c._whole.mesh)
 		var spots := c.rip_spots()
 		check(spots.size() >= 4, "%s: there are things to tear off (%d)" % [kind, spots.size()])
+		for id: StringName in {&"pickup": [&"tailgate"], &"truck": [&"rollerdoor"], &"bus": [&"busdoor_front", &"busdoor_middle"]}.get(kind, []):
+			check(spots.any(func(s: Dictionary) -> bool: return s.id == id), "%s: the %s is one of them" % [kind, id])
 		var worst := 0.0
 		var said := ""
 		for s in spots:
@@ -40,6 +42,8 @@ func run() -> void:
 		twin.free()
 		if kind == &"sedan":
 			await _dents_stay_mine(y)
+		await ticks(1)
+		check(not c.has_node(^"Shade") and c._whole.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_ON, "%s: an open one throws its own shadow" % kind)
 		check(c.rip_spots().is_empty(), "%s: nothing comes off twice" % kind)
 		check(c.rip_off(spots[0].id) == null, "%s: asking again gives nothing" % kind)
 		check(c.mass < kg, "%s: it is lighter now" % kind)
