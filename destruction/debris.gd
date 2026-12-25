@@ -27,6 +27,7 @@ var lost := PackedInt32Array()        ## Elements that left it since somebody lo
 var topple: Topple                    ## Set while it goes over (topple.gd moves it).
 var settled := false                  ## Lies for good: a slope of floors that is not simulated.
 var rests_at := 0.0                   ## The height it came to lie at.
+var on_what: Array[Array] = []        ## What carries it while it is bedded: [body, element, slot, place].
 var boomed := 0.0
 var snapped := 0.0
 var struck := 0.0                     ## No new blow dealt before this moment.
@@ -74,21 +75,29 @@ func has_part(shape: int) -> bool:
 func part_info(shape: int) -> Dictionary:
 	return house.info(el[shape]) if house and shape >= 0 and shape < el.size() else {}
 
+## Out of the physics while its shapes change, back in at the end of the tick: see BreakBody.
 var _space := RID()
 var _deep := 0
 
 func open() -> void:
 	_deep += 1
-	if _deep == 1 and is_inside_tree():
+	if not _space.is_valid() and is_inside_tree():
 		_space = get_world_3d().space
 		PhysicsServer3D.body_set_space(get_rid(), RID())
 
 func close() -> void:
 	_deep -= 1
 	if _deep == 0 and _space.is_valid():
-		PhysicsServer3D.body_set_space(get_rid(), _space)
+		Wreck.reenter(self)
+
+## Back in the physics now: before somebody pushes it.
+func back() -> void:
+	if _space.is_valid() and _deep == 0:
+		if is_inside_tree():
+			PhysicsServer3D.body_set_space(get_rid(), _space)
 		_space = RID()
 		sleeping = false
+		Wreck.rouse(self)
 
 func add(rid: RID, xf: Transform3D, element: int) -> int:
 	PhysicsServer3D.body_add_shape(get_rid(), rid, xf)

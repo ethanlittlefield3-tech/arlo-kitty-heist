@@ -11,6 +11,7 @@ const EVERY := 60.0           ## Seconds between two
 const AFTER_WRECK := 75.0
 const STOPS := 8000.0         ## kg that throws it off
 const POINTS := 450.0
+const READY := 1.5            ## Seconds before it starts when it is put together, out of sight
 const STEP := 4.0             ## m between two places where the rail is looked at
 const MOST_WRECKS := 7
 
@@ -59,7 +60,8 @@ func _physics_process(dt: float) -> void:
 	if not running:
 		if auto or wait <= 0.0:
 			wait -= dt
-		if wait <= 0.0:
+		# Everything it needs is made a little at a time beforehand: one wagon a tick.
+		if wait <= READY and _prepare() and wait <= 0.0:
 			_start()
 		return
 	_run(dt)
@@ -80,13 +82,16 @@ func heading(s: float) -> Vector3:
 	return (place(s + 0.5) - place(s - 0.5)).normalized()
 
 
-func _look_over() -> void:
-	var s := 0.0
-	while s < _long:
-		var k := int(s / STEP)
-		_rail_ok[k] = _rail_at(s)
-		_clutter[k] = _blocked(s).size() > 0
-		s += STEP
+## Looks at some more of the line, while the city is whole. True when all of it is known.
+func _look_over(most := 1000) -> bool:
+	while _rail_ok.size() * STEP < _long:
+		if most <= 0:
+			return false
+		most -= 1
+		var k := _rail_ok.size()
+		_rail_ok[k] = _rail_at(k * STEP)
+		_clutter[k] = _blocked(k * STEP).size() > 0
+	return true
 
 
 func _rail_at(s: float) -> bool:
@@ -121,31 +126,35 @@ func whole() -> bool:
 
 # ---------------------------------------------------------------- running
 
+## One small step towards the next train. True when it stands ready at the start of the line.
+func _prepare() -> bool:
+	if not _look_over(16):
+		return false
+	if wagons.is_empty():
+		if wrecks and not whole():
+			wait = 20.0              # the line is closed: one wreck on broken rails is enough
+			return false
+		_tidy()
+		at = 0.0
+		speed = 0.0
+		broken = false
+	if wagons.size() < MAKE_UP.size():
+		wagons.append(_wagon(MAKE_UP[wagons.size()]))
+	return wagons.size() == MAKE_UP.size()
+
+
 func _start() -> void:
-	if _rail_ok.is_empty():
-		_look_over()
-	elif not whole() and wrecks:
-		wait = 20.0              # the line is closed: one wreck on broken rails is enough
-		return
-	_tidy()
-	at = 0.0
 	speed = SPEED
-	broken = false
 	running = true
 	_horns = 0
 	_hit.clear()
-	for i in MAKE_UP.size():
-		var b := _wagon(MAKE_UP[i])
-		wagons.append(b)
 	_set_places()
-	for w in wagons:
-		w.reset_physics_interpolation()
 	_roll = Fx.loop(&"train_roll", wagons[0])
 	coming.emit()
 
 
 func _wagon(kind: StringName) -> BigBody:
-	var b := BigBody.make(TrainLook.parts(kind), true, &"train")
+	var b := BigBody.make(TrainLook.parts(kind), true, &"train", kind)
 	b.stand(true)
 	b.name = String(kind).to_pascal_case()
 	b.push_as = 60000.0
@@ -156,7 +165,11 @@ func _wagon(kind: StringName) -> BigBody:
 	b.tough = 0.4
 	b.pieces_stay = 120.0
 	b.top_level = true
+	# In its place before it is in the world: moved there afterwards, it would sweep through
+	# the middle of the city in one tick and throw what stands there.
+	b.transform = _place_of(wagons.size())
 	add_child(b)
+	b.reset_physics_interpolation()
 	if kind == &"engine":
 		b._whole.set_instance_shader_parameter(&"lights", 1.0)
 	b._whole.set_instance_shader_parameter(&"seed", randf())
@@ -171,15 +184,17 @@ func _wagon(kind: StringName) -> BigBody:
 	return b
 
 
+func _place_of(i: int) -> Transform3D:
+	var mid := at - TrainLook.LONG * 0.5 - i * TrainLook.GAP
+	var a := place(mid + 5.0)
+	var b := place(mid - 5.0)
+	return Transform3D(Basis.looking_at(a - b, Vector3.UP), (a + b) * 0.5)
+
+
 func _set_places() -> void:
 	for i in wagons.size():
-		var w := wagons[i]
-		if not w.standing:
-			continue
-		var mid := at - TrainLook.LONG * 0.5 - i * TrainLook.GAP
-		var a := place(mid + 5.0)
-		var b := place(mid - 5.0)
-		w.global_transform = Transform3D(Basis.looking_at(a - b, Vector3.UP), (a + b) * 0.5)
+		if wagons[i].standing:
+			wagons[i].global_transform = _place_of(i)
 
 
 func _run(dt: float) -> void:
@@ -222,7 +237,10 @@ func _stop_roll() -> void:
 ## Looks at the rail and at what stands on it, just before the nose.
 func _ahead() -> void:
 	var k := int((at + 1.0) / STEP)
-	if _rail_ok.get(k, false) and not _rail_at(at + 1.0) and not _rail_at(at + 1.8):
+	# Rail at both ends of this stretch when the city was whole: the last one, where the line
+	# leaves the block, has only one, and the train goes on there as if there were more.
+	var had: bool = _rail_ok.get(k, false) and _rail_ok.get(k + 1, false)
+	if had and not _rail_at(at + 1.0) and not _rail_at(at + 1.8):
 		_derail()
 		return
 	var mask := Layers.LOOSE | Layers.ROBOTS | Layers.PLAYER
@@ -291,7 +309,12 @@ func _let_go(w: BigBody, side: float) -> void:
 	w.let_go(v, Vector3(0, side * 0.35, 0))
 	w.apply_central_impulse(w.global_basis.x * -side * w.mass * 1.6)
 	w.angular_damp = 0.4
-	w.linear_damp = 0.12
+	w.linear_damp = 0.0
+	w.crash_scale = 2.0
+	# It ploughs on instead of stopping where it lands.
+	var slick := PhysicsMaterial.new()
+	slick.friction = 0.28
+	w.physics_material_override = slick
 
 
 ## Every wagon leaves the line where the first one did, or where it stops.
@@ -320,22 +343,27 @@ func _cistern_broken(p: BigPart, hit: Hit, b: BigBody) -> bool:
 	b.cutter = Callable()
 	p.hp = 5000.0
 	p.max_hp = 5000.0
-	var by := hit.by
+	_cistern_goes_up(p, hit.by, b)
+	return true
+
+
+## A moment of fire, then the bang.
+func _cistern_goes_up(p: BigPart, by: Variant, b: BigBody) -> void:
 	var fire: Object = Fx.loop(&"fire", b, Vector3(0, 3.6, 0))
 	await get_tree().create_timer(0.9, false, true).timeout
 	fire.call(&"stop")
 	if not is_instance_valid(b) or p.body() != b:
-		return true
+		return
+	var who: Node = by if is_instance_valid(by) else null
 	var c := b.global_transform * (p.xf * Vector3(0, 2.5, 0))
 	Fx.play(&"blast", c, 3.5)
 	Fx.play(&"car_blast", c, 2.2)
-	Wreck.blast(c, 13.0, 420.0, 14000.0, by)
+	Wreck.blast(c, 13.0, 420.0, 14000.0, who)
 	b._draw_parts()
 	for q: BigPart in b._looks:
 		b._looks[q].set_instance_shader_parameter(&"scorch", 1.0)
 	if running and not broken:
 		_derail()
-	return true
 
 
 ## Old wrecks go, the furthest first, once nobody looks at them.

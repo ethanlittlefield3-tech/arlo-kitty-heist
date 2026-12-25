@@ -47,7 +47,11 @@ var wind := false              ## what hangs on the hook is wound up
 ##   hook   &"go" it pulls you there, &"bring" it comes to you
 ##   left   TEAR, or &"take" something loose comes into the hand
 ##   right  THROW, FINISH, HIT in reach, &"ram" a charged one gets there
-var mark := {hook = &"", left = &"", right = &"", hook_at = Vector3.ZERO, left_at = Vector3.ZERO, right_at = Vector3.ZERO}
+## hook_size and left_size are metres from the middle of the thing to its edge.
+var mark := {
+	hook = &"", left = &"", right = &"", hook_at = Vector3.ZERO, left_at = Vector3.ZERO, right_at = Vector3.ZERO,
+	hook_size = 0.0, left_size = 0.0,
+}
 
 var _l_down := false
 var _r_down := false
@@ -83,6 +87,7 @@ func busy() -> bool:
 
 ## Forgets every press: the exo is down, or somewhere else.
 func reset() -> void:
+	exo.raw.clear()
 	_set_left(&"")
 	_set_right(&"")
 	_l_down = false
@@ -189,7 +194,12 @@ func _coming() -> bool:
 	if g == null or g.get(&"state") != ExoGrapple.State.FLYING or not exo.get(&"inp").grapple:
 		return false
 	var grip: Object = g.get(&"grip")
-	return grip != null and grip.has_method(&"is_haulable") and grip.call(&"alive") and grip.call(&"is_haulable")
+	return grip != null and grip.has_method(&"is_haulable") and grip.call(&"alive") and _will_come(grip)
+
+
+## Pulled at, it comes: it is loose, or cracked and the suit stands on its feet.
+func _will_come(grip: Grip) -> bool:
+	return grip.is_haulable() or (exo.get(&"on_foot") == true and grip.comes_out())
 
 
 func _throwing(down: bool, dt: float) -> void:
@@ -223,20 +233,29 @@ func _look_ahead() -> void:
 	if g != null and g.get(&"can") == true:
 		var hit: Dictionary = g.get(&"can_hit")
 		if not hit.is_empty() and is_instance_valid(hit.collider):
-			mark.hook = &"bring" if Phys.movable(hit.collider) else &"go"
+			var grip := Grip.from_hit(hit)
+			mark.hook = &"bring" if grip != null and _will_come(grip) else &"go"
 			mark.hook_at = hit.position
+			mark.hook_size = 0.0
+			if mark.hook == &"bring":
+				mark.hook_size = 0.8                     # a piece of a wall
+				if grip.is_haulable():
+					mark.hook_at = GadgetKit.middle(hit.collider)
+					mark.hook_size = GadgetKit.radius(hit.collider)
 	mark.left = &""
 	var l := _offer(&"left")
 	if not l.is_empty():
 		mark.left = TEAR
 		mark.left_at = l.get("at", Vector3.ZERO)
+		mark.left_size = 0.4
 	else:
 		var palm: Object = _of_belt(&"palm")
 		if palm != null and palm.has_method(&"would_take"):
 			var body: Variant = palm.call(&"would_take")
 			if is_instance_valid(body):
 				mark.left = &"take"
-				mark.left_at = (body as Node3D).global_position
+				mark.left_at = GadgetKit.middle(body)
+				mark.left_size = GadgetKit.radius(body)
 	mark.right = &""
 	var r := _offer(&"right")
 	if not r.is_empty():

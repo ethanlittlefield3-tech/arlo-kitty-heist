@@ -23,6 +23,8 @@ var _loops: Array = []
 var _dent_at := -100
 var _alarmed := false
 var _glass := true
+var _gone := {}                # ids of what was torn off
+var _dents: Array[Array] = []  # [at, dir, deep, wide]: a door that comes off late has them too
 
 
 ## Puts a car on the street. `at`: middle of it on the ground, front towards -Z.
@@ -61,6 +63,7 @@ static func _with_wheels(a_kind: StringName, look: Dictionary) -> Mesh:
 		for w: Vector3 in look.wheels:
 			all.append(BigPart.make(1, &"", look.wheel, Transform3D(Basis.IDENTITY, w), 1.0, 1.0))
 		_whole_meshes[a_kind] = BigShape.merged(all)
+		MeshCut.arrays(_whole_meshes[a_kind])
 	return _whole_meshes[a_kind]
 
 
@@ -95,13 +98,173 @@ func _dent(hit: Hit, amount: float) -> void:
 	if dir.length() < 0.5:
 		dir = Vector3.DOWN
 	var k := clampf(amount / 100.0, 0.1, 1.6)
-	var m := BigShape.dented(_whole.mesh, back * hit.at, dir, 0.16 + 0.26 * k, 0.8 + 0.7 * k)
-	if m:
-		_whole.mesh = m
+	_crumple(back * hit.at, dir, 0.16 + 0.26 * k, 0.8 + 0.7 * k)
 	Fx.play(&"car_crush", hit.at, k, -hit.dir)
 	if _glass and k > 0.35:
 		_glass = false
 		Fx.play(&"glass_break", global_transform * Vector3(0, _look.high * 0.8, 0), 0.7, hit.dir)
+
+
+func _crumple(at: Vector3, dir: Vector3, deep: float, wide: float) -> void:
+	var m := BigShape.dented(_whole.mesh, at, dir, deep, wide)
+	if m:
+		_whole.mesh = m
+		if _dents.size() < 24:
+			_dents.append([at, dir, deep, wide])
+
+
+# ---------------------------------------------------------------- torn off by hand
+
+## What a hand can still tear off: [{id, at, out, kg}], all in the car's own space.
+func rip_spots() -> Array[Dictionary]:
+	if state == BURNING:
+		return []
+	return CarParts.spots(_look).filter(func(d: Dictionary) -> bool: return not _gone.has(d.id))
+
+
+## Tears it off. Answers the loose piece, exactly where it was (or null when it is gone already).
+## Its meta `rip_way` says what it is: cardoor, hood, wheel.
+func rip_off(id: StringName, by: Node = null) -> RigidBody3D:
+	if _gone.has(id) or _whole == null:
+		return null
+	var spot: Dictionary = {}
+	for d in CarParts.spots(_look):
+		if d.id == id:
+			spot = d
+	if spot.is_empty():
+		return null
+	_gone[id] = true
+	_alarm()
+	var body: BigBody
+	if String(id).begins_with("wheel"):
+		body = _wheel_off(int(String(id).get_slice("_", 1)), spot.kg)
+	else:
+		body = _panel_off(id, spot.kg)
+	body.set_meta(&"rip_way", &"wheel" if String(id).begins_with("wheel") else &"hood" if id == &"hood" else &"cardoor")
+	if by:
+		body.set_meta(&"by", by)
+	Game.home().add_child(body)
+	body.reset_physics_interpolation()
+	for u: StringName in [&"paint", &"seed", &"scorch"]:
+		body._whole.set_instance_shader_parameter(u, _whole.get_instance_shader_parameter(u))
+	body.add_collision_exception_with(self)
+	add_collision_exception_with(body)
+	get_tree().create_timer(1.2, true, true).timeout.connect(func() -> void:
+		if is_instance_valid(body) and is_instance_valid(self):
+			body.remove_collision_exception_with(self)
+			remove_collision_exception_with(body))
+	body.let_go(linear_velocity, angular_velocity)
+	body._goes_later(45.0)
+	return body
+
+
+func _panel_off(id: StringName, kg: float) -> BigBody:
+	var car := MeshCut.arrays(_whole.mesh)
+	var piece: Array
+	var back: Array
+	var room: Array
+	var boxes: Array = []
+	if id == &"hood":
+		var h: Dictionary = _look.hood
+		piece = CarParts.cut_hood(car, _look)
+		back = CarParts.hood_back(kind, _look)
+		if not _gone.has(&"bay"):
+			_gone[&"bay"] = true
+			CarParts.open_up(car, _look, h.z0, h.z1)
+			room = CarParts.bay(kind, _look)
+		var ys: Array = h.y
+		var y0: float = ys[0].y
+		var y1: float = ys[-1].y
+		var turn := Basis(Vector3.RIGHT, -atan2(y1 - y0, h.z1 - h.z0))
+		boxes = [[Vector3(h.half * 2.0, 0.07, h.z1 - h.z0), Vector3(0, (y0 + y1) * 0.5 - 0.01, (h.z0 + h.z1) * 0.5), turn]]
+	else:
+		var d: Dictionary = _look.door
+		var x := -1.0 if id == &"door_l" else 1.0
+		piece = CarParts.cut_door(car, _look, x)
+		back = CarParts.door_back(kind, _look, x)
+		if not _gone.has(&"cabin"):
+			_gone[&"cabin"] = true
+			CarParts.open_up(car, _look, _look.cabin.z0, _look.cabin.z1)
+			room = CarParts.cabin(kind, _look)
+		var r := Rect2(d.side[0], Vector2.ZERO)
+		for q: Vector2 in d.side:
+			r = r.expand(q)
+		var top: float = minf(d.belt, r.end.y)
+		var out: float = d.skin.call((r.position.y + top) * 0.5) - 0.06
+		boxes = [[Vector3(0.13, top - r.position.y, r.size.x), Vector3(x * out, (r.position.y + top) * 0.5, r.get_center().x), Basis.IDENTITY]]
+		if r.end.y > top + 0.1:
+			boxes.append([Vector3(0.06, 0.07, r.size.x * 0.6), Vector3(x * (d.house.call(r.end.y) - 0.02), r.end.y - 0.04, r.end.x - r.size.x * 0.3), Basis.IDENTITY])
+			boxes.append([Vector3(0.06, r.end.y - top, 0.07), Vector3(x * (d.house.call((r.end.y + top) * 0.5) - 0.02), (r.end.y + top) * 0.5, r.end.x - 0.04), Basis.IDENTITY])
+		if r.end.y > top + 0.1:
+			Fx.play(&"glass_break", global_transform * Vector3(x * out, top + 0.2, r.get_center().x), 0.5, global_basis * Vector3(x, 0, 0))
+	# What was hidden until now has to be as crumpled as the skin around it.
+	MeshCut.add(piece, _with_dents(back))
+	if room:
+		MeshCut.add(car, _with_dents(room))
+	var mat := BigShape.material()
+	_whole.mesh = MeshCut.mesh(car, mat)
+	mass = maxf(mass - kg, 200.0)
+	return _loose(MeshCut.mesh(piece, mat), boxes, kg, id)
+
+
+func _with_dents(a: Array) -> Array:
+	if _dents.is_empty():
+		return a
+	var m: Mesh = MeshCut.mesh(a, BigShape.material())
+	for d in _dents:
+		var n := BigShape.dented(m, d[0], d[1], d[2], d[3])
+		if n:
+			m = n
+	return MeshCut.arrays(m)
+
+
+## A body of its own for a piece whose mesh is still in the car's space. `boxes`: [size, middle, turn].
+func _loose(m: ArrayMesh, boxes: Array, kg: float, id: StringName) -> BigBody:
+	var mid: Vector3 = boxes[0][1]
+	if id != &"hood" and boxes.size() > 1:
+		mid.y += 0.12
+	var a := MeshCut.arrays(m)
+	a[Mesh.ARRAY_VERTEX] = Transform3D(Basis.IDENTITY, -mid) * (a[Mesh.ARRAY_VERTEX] as PackedVector3Array)
+	var p := BigPart.make(0, id, MeshCut.mesh(a, BigShape.material()), Transform3D.IDENTITY, kg, 500.0)
+	for b: Array in boxes:
+		p.box(b[0], b[1] - mid, b[2])
+	var one: Array[BigPart] = [p]
+	var body := BigBody.make(one, false, &"")
+	body.transform = global_transform * Transform3D(Basis.IDENTITY, mid)
+	body.tough = 0.2
+	return body
+
+
+func _wheel_off(i: int, kg: float) -> BigBody:
+	var from: int = MeshCut.points(_look.body)
+	var each: int = MeshCut.points(_look.wheel)
+	var car := MeshCut.arrays(_whole.mesh)
+	MeshCut.without(car, from + i * each, from + (i + 1) * each)
+	_whole.mesh = MeshCut.mesh(car, BigShape.material())
+	mass = maxf(mass - kg, 200.0)
+	# That corner has nothing to stand on any more: its axle's block shrinks to the other side.
+	var owner_id: int = get_shape_owners()[_look.boxes.size() + i / 2]
+	var other := i ^ 1
+	if _gone.has(StringName("wheel_%d" % other)):
+		shape_owner_set_disabled(owner_id, true)
+	else:
+		var s := shape_owner_get_shape(owner_id, 0) as BoxShape3D
+		var x := signf((_look.wheels[other] as Vector3).x)
+		var t := shape_owner_get_transform(owner_id)
+		t.origin.x = x * s.size.x * 0.375
+		s.size.x *= 0.25
+		shape_owner_set_transform(owner_id, t)
+	sleeping = false
+	var b := _wheel_body(kg)
+	b.transform = global_transform * Transform3D(Basis.IDENTITY, _look.wheels[i])
+	return b
+
+
+func _wheel_body(kg: float) -> BigBody:
+	var r: float = _look.wheel_r
+	var p := BigPart.make(0, &"wheel", _look.wheel, Transform3D.IDENTITY, kg, 400.0)
+	p.box(Vector3(r * 0.6, r * 1.7, r * 1.7))
+	return BigBody.make([p] as Array[BigPart], false, &"")
 
 
 func _alarm() -> void:
@@ -171,7 +334,8 @@ func _bang() -> void:
 	parts[0].hp = INF
 	Fx.play(&"car_blast", at, big)
 	Wreck.blast(at, BANG * big, BANG_POINTS, 8000.0, by)
-	_whole.mesh = BigShape.dented(_with_wheels_off(), _look.fuel, Vector3.UP, 0.3, 1.6)
+	_whole.mesh = _with_wheels_off()
+	_crumple(_look.fuel, Vector3.UP, 0.3, 1.6)
 	_whole.set_instance_shader_parameter(&"scorch", 1.0)
 	_whole.set_instance_shader_parameter(&"lights", 0.0)
 	mass *= 0.75
@@ -181,33 +345,22 @@ func _bang() -> void:
 	_throw_wheels()
 
 
-## The dents it has, without the wheels: they are at the end of the mesh.
+## The dents and holes it has, without the wheels: they have their own stretch of the mesh.
 func _with_wheels_off() -> Mesh:
-	var n: int = (_look.body as Mesh).surface_get_array_len(0)
-	var a := _whole.mesh.surface_get_arrays(0)
-	var keep := PackedInt32Array()
-	var idx: PackedInt32Array = a[Mesh.ARRAY_INDEX]
-	for i in range(0, idx.size(), 3):
-		if idx[i] < n and idx[i + 1] < n and idx[i + 2] < n:
-			keep.append(idx[i])
-			keep.append(idx[i + 1])
-			keep.append(idx[i + 2])
-	if keep.is_empty():
-		return _whole.mesh
-	a[Mesh.ARRAY_INDEX] = keep
-	var m := ArrayMesh.new()
-	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a)
-	m.surface_set_material(0, _whole.mesh.surface_get_material(0))
-	return m
+	var from: int = MeshCut.points(_look.body)
+	var each: int = MeshCut.points(_look.wheel)
+	var a := MeshCut.arrays(_whole.mesh)
+	MeshCut.without(a, from, from + each * _look.wheels.size())
+	return MeshCut.mesh(a, BigShape.material())
 
 
 func _throw_wheels() -> void:
-	var r: float = _look.wheel_r
 	for i in _look.wheels.size():
+		if _gone.has(StringName("wheel_%d" % i)):
+			continue
+		_gone[StringName("wheel_%d" % i)] = true
 		var side := signf((_look.wheels[i] as Vector3).x)
-		var p := BigPart.make(0, &"wheel", _look.wheel, Transform3D.IDENTITY, 60.0, 400.0)
-		p.box(Vector3(r * 0.6, r * 1.7, r * 1.7))
-		var w := BigBody.make([p] as Array[BigPart], false, &"")
+		var w := _wheel_body(60.0)
 		w.transform = global_transform * Transform3D(Basis.IDENTITY, _look.wheels[i])
 		Game.home().add_child(w)
 		w.reset_physics_interpolation()
