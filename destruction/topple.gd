@@ -244,6 +244,7 @@ func _line(u: float) -> Vector3:
 	return Vector3(0, ground, 0) + way * (_foot.dot(way) + maxf(out, _wide * cos(theta) * 0.6)) + _side * (_foot.dot(_side) + u * _half_side)
 
 func _boom(at: Vector3, speed: float) -> void:
+	d.batter(0.1)
 	Wreck.landed.emit(at, d.kg, speed)
 	Fx.thud(at, d.mass, speed, d.get_meta(&"surface", &"concrete"))
 	Fx.play(&"collapse", at, clampf(d.kg / 250000.0, 1.0, 8.0), Vector3.UP)
@@ -528,8 +529,10 @@ func _breaks_off(b: NewBlock) -> void:
 	var sure := d.sure
 	var o := b.let_go(speed_at(c) * 0.96, axis * omega * randf_range(0.85, 1.25) + _side * randf_range(-0.08, 0.08))
 	h._halved(d, o, _from, lost, sure)
-	if o and Wreck._who(d):
-		o.set_meta(&"by", Wreck._who(d))
+	if o:
+		o.batter(maxf(d.broken - o.broken, 0.0))
+		if Wreck._who(d):
+			o.set_meta(&"by", Wreck._who(d))
 	Fx.play(&"building_groan", c, 4.0)
 	if d.count() == 0:
 		Wreck.retire(d)

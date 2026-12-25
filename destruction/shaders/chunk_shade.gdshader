@@ -10,5 +10,5 @@ void vertex() {
 	rest_pos = VERTEX;
 	rest_normal = NORMAL;
 	piece_rand = 0.0;
-	piece_crack = wreck_move(VERTEX, NORMAL, TANGENT, BINORMAL, MODEL_MATRIX, INSTANCE_CUSTOM, vec4(0.0), 0.0);
+	piece_crack = wreck_move(VERTEX, NORMAL, TANGENT, BINORMAL, MODEL_MATRIX, INSTANCE_CUSTOM, vec4(0.0), 0.0).x;
 }

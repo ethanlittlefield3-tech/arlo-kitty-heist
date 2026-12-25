@@ -37,6 +37,7 @@ var on_what: Array[Array] = []        ## What carries it while it is bedded: [bo
 var boomed := 0.0
 var snapped := 0.0
 var struck := 0.0                     ## No new blow dealt before this moment.
+var broken := 0.0                     ## 0 to 1: how much its fall has cracked it, for the eye.
 var waits := false                    ## A blow it took has not been dealt with yet (Wreck._hits).
 
 func _init() -> void:
@@ -60,6 +61,11 @@ func at_rest() -> Transform3D:
 ## How far it leans, in radians.
 func lean() -> float:
 	return acos(clampf((global_basis * rest_inv.basis).y.normalized().y, -1.0, 1.0))
+
+## It was dropped or fell on something: more cracks run over it.
+func batter(much: float) -> void:
+	broken = minf(broken + much, 0.95)
+	Wreck.look(slot, broken, 1.0)
 
 func count() -> int:
 	return parts.size() + bits.size()
