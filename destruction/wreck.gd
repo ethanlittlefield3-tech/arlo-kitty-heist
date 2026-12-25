@@ -1190,7 +1190,7 @@ func _process(_dt: float) -> void:
 const ROUND := 16              ## Pictures it takes to look at every loose body once.
 const LEEWAY := 9.0            ## Metres round everything: a piece flies on until it is looked at again.
 
-var _to_meet: Array[Debris] = []
+var _to_meet: Array = []
 var _each := 1
 
 ## Goes through the loose bodies again and again, a few in each picture, and tells every drawing how
@@ -1207,7 +1207,10 @@ func _census() -> void:
 		_each = maxi(ceili(_to_meet.size() / float(ROUND - 1)), 8)
 		return
 	for i in mini(_each, _to_meet.size()):
-		var d: Debris = _to_meet.pop_back()
+		var x: Variant = _to_meet.pop_back()
+		if not is_instance_valid(x):
+			continue                         # Its house went with the scene since the round began.
+		var d: Debris = x
 		if d.house == null:
 			continue
 		var r := d.far + 0.5 + d.linear_velocity.length() * 0.6
