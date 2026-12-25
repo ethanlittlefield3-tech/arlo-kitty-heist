@@ -1578,27 +1578,50 @@ func _burn() -> void:
 
 # ================================================================ loose bodies
 
-## After something came off a loose body: whatever no longer hangs together goes its own way.
-func _come_apart(d: Debris, at_once := false) -> void:
+## After something came off a loose body: whatever no longer hangs together goes its own way. A
+## small one is gone through at once. A big one is looked at when what is going to break off has
+## done so, a little at a time (Wreck asks for it).
+func _come_apart(d: Debris) -> void:
 	if d.house != self:
 		return
 	if d.count() == 0:
 		Wreck.retire(d)
-		return
-	if d.count() > 30 and not at_once:
-		if d.torn == 0.0:
-			d.torn = Wreck.now + 0.12
-		return
+	elif d.count() <= SMALL:
+		d.lost = d.take_lost()
+		look_on(d, 1 << 30)
+	elif d.torn == 0.0:
+		d.torn = Wreck.now + (0.12 if d.count() < 200 else 0.25)
+
+const SMALL := 30
+
+## Goes on with the search for what no longer hangs on to a loose block, at most `looks` pieces
+## further, and lets that go when it is through. Answers how many pieces it took.
+func look_on(d: Debris, looks: int) -> int:
 	var from := Time.get_ticks_usec()
-	var off := _apart(d)
+	if d.hang == null:
+		d.torn = 0.0
+		d.hang = Hang.new(self, d)
+	var n := d.hang.go(looks)
+	var off := Hang.NONE
+	var through := d.hang.done
+	if through:
+		off = d.hang.came_off()
+		d.hang = null
 	Freezes.took("hangs together?", from)
-	d.lost.clear()
-	d.sure = true
-	var m := d.at_rest()
-	var v := d.linear_velocity
-	var w := d.angular_velocity
-	var com := d.global_position
+	if through:
+		let_off(d, off)
+	return n
+
+## Lets go of the groups [parts, chunks] that hang on to nothing any more.
+func let_off(d: Debris, off: Array[Array]) -> void:
 	if not off.is_empty():
+		var since := d.lost                  # went while the search was on: the next one starts there
+		var again: Array[Debris] = []
+		var m := d.at_rest()
+		var v := d.linear_velocity
+		var w := d.angular_velocity
+		var com := d.global_position
+		d.lost = PackedInt32Array()
 		d.open()
 		for g in off:
 			var whole: PackedInt32Array = g[0]
@@ -1608,8 +1631,13 @@ func _come_apart(d: Debris, at_once := false) -> void:
 			var o := Wreck.loosen(self, whole, loose, m, v + w.cross(c - com), w)
 			if o:
 				o.sure = true
+				if not since.is_empty():
+					o.lost = since.duplicate()
+					again.append(o)
 		d.close()
-		d.lost.clear()
+		d.lost = since
+		for o in again:
+			_come_apart(o)
 	Wreck.reweigh(d)
 
 func _take_out(d: Debris, whole: PackedInt32Array, loose: PackedInt32Array) -> void:
@@ -1633,121 +1661,7 @@ func _split_off(d: Debris, whole: PackedInt32Array, loose: PackedInt32Array, ext
 	_take_out(d, whole, loose)
 	Wreck.loosen(self, whole, loose, m, v + m.basis * extra, d.angular_velocity)
 
-static var looked := 0          ## How many pieces the last search had to look at (for the tests).
-const NONE: Array[Array] = []
 static var _nobody := PackedInt32Array()
-
-## The pieces of a loose body that no longer hang on to the rest of it, as [parts, chunks] each.
-## The heaviest group stays, so it is not in the answer.
-##
-## A big block loses something many times a second, and hardly ever does a piece come off with it.
-## So a search starts at everything that lay against the lost pieces. Searches that meet go on as
-## one, and the one that has found the most waits for the others: each of them either runs into it,
-## or runs out of pieces and has found a group that hangs on to nothing. So hardly more is looked
-## at than what lay against the lost pieces. Only a body nobody has looked at yet is gone through
-## as a whole.
-func _apart(d: Debris) -> Array[Array]:
-	var s := d.slot
-	var found := {}                      # element -> the search that found it
-	var queue := PackedInt32Array()
-	if d.sure:
-		for e in d.lost:
-			var round_it := _beside(e, s) if e >= 0 else PackedInt32Array()
-			var p := e >> 6 if e >= 0 else (-e >> 6) - 1
-			if (e & 63) == 0 and state[p] == CUT:
-				# Only cut up: its chunks are still there. But something may have leaned on the
-				# opening between them.
-				var b: Bits = bits[p]
-				for c in b.where.size():
-					if b.where[c] == s:
-						round_it.append(p * 64 + c + 1)
-			elif e < 0 and state[p] == LOOSE and slot[p] == s:
-				round_it.append(p * 64)
-			for x in round_it:
-				if not found.has(x):
-					found[x] = queue.size()
-					queue.append(x)
-	else:
-		for p in d.parts:
-			found[p * 64] = queue.size()
-			queue.append(p * 64)
-		for e in d.bits:
-			found[e + 1] = queue.size()
-			queue.append(e + 1)
-	var n := queue.size()
-	looked = 0
-	if n < 2:
-		return NONE
-	var lead := PackedInt32Array(range(n))       # searches that met: who speaks for whom
-	var first := PackedInt32Array(range(n))      # what each has found and not looked at yet, a chain
-	var last := PackedInt32Array(range(n))       # through `after`, by place in the queue
-	var after := PackedInt32Array()
-	var size := PackedInt32Array()
-	after.resize(n)
-	after.fill(-1)
-	size.resize(n)
-	size.fill(1)
-	var turns := PackedInt32Array(range(n))
-	var turn := 0
-	var big := 0                                 # the one that waits
-	var going := n
-	var ended := PackedInt32Array()
-	while going > 1:
-		var g := turns[turn]
-		var me := g
-		turn += 1
-		if lead[g] != g:
-			continue
-		if g == big:
-			turns.append(g)
-			continue
-		var i := first[g]
-		if i < 0:
-			ended.append(g)
-			going -= 1
-			continue
-		first[g] = after[i]
-		looked += 1
-		for x in _beside(queue[i], s):
-			var o: int = found.get(x, -1)
-			if o < 0:
-				found[x] = g
-				var k := queue.size()
-				queue.append(x)
-				after.append(-1)
-				if first[g] < 0:
-					first[g] = k
-				else:
-					after[last[g]] = k
-				last[g] = k
-				size[g] += 1
-				continue
-			while lead[o] != o:
-				lead[o] = lead[lead[o]]
-				o = lead[o]
-			if o == g:
-				continue
-			# They met: the smaller one goes on in the bigger one.
-			var small := g if size[g] < size[o] else o
-			g = o if small == g else g
-			lead[small] = g
-			size[g] += size[small]
-			if first[small] >= 0:
-				if first[g] < 0:
-					first[g] = first[small]
-				else:
-					after[last[g]] = first[small]
-				last[g] = last[small]
-			going -= 1
-			if small == big:
-				big = g
-		if size[g] > size[big]:
-			big = g
-		if lead[me] == me:                       # else the one it went into has its own turn
-			turns.append(me)
-	if ended.is_empty():
-		return NONE
-	return _off_it(d, queue, found, lead, ended)
 
 ## A block that was put together from parts that touch: only where chunks are missing from it can it
 ## be in two, so the first look at it need not go through all of it either.
@@ -1792,52 +1706,6 @@ func _find_seams() -> void:
 		_under[l] = PackedInt32Array(under[l].keys())
 
 ## Sorts what the searches found into groups; what they did not get to belongs to the last one.
-func _off_it(d: Debris, queue: PackedInt32Array, found: Dictionary, lead: PackedInt32Array, ended: PackedInt32Array) -> Array[Array]:
-	var no := {}
-	var wholes: Array[PackedInt32Array] = []
-	var chunks: Array[PackedInt32Array] = []
-	for g in ended:
-		no[g] = wholes.size()
-		wholes.append(PackedInt32Array())
-		chunks.append(PackedInt32Array())
-	var is_off := {}
-	for e in queue:
-		var g: int = found[e]
-		while lead[g] != g:
-			g = lead[g]
-		var i: int = no.get(g, -1)
-		if i >= 0:
-			is_off[e] = true
-			if (e & 63) == 0:
-				wholes[i].append(e >> 6)
-			else:
-				chunks[i].append(e - 1)
-	var out: Array[Array] = []
-	for i in wholes.size():
-		out.append([wholes[i], chunks[i]])
-	var rest_kg := weight_of(d.parts, d.bits)
-	var top := 0.0
-	var best := -1
-	for i in out.size():
-		var w := weight_of(out[i][0], out[i][1])
-		rest_kg -= w
-		if w > top:
-			top = w
-			best = i
-	if top <= rest_kg:
-		return out
-	# The heaviest one ended first: it stays, and the rest goes.
-	var whole := PackedInt32Array()
-	var loose := PackedInt32Array()
-	for p in d.parts:
-		if not is_off.has(p * 64):
-			whole.append(p)
-	for e in d.bits:
-		if not is_off.has(e + 1):
-			loose.append(e)
-	out[best] = [whole, loose]
-	return out
-
 ## The pieces of body `s` that lie against a piece. The piece itself may have left it already.
 func _beside(e: int, s: int) -> PackedInt32Array:
 	var out := PackedInt32Array()
@@ -2344,7 +2212,7 @@ func _snap(d: Debris, _at: Vector3) -> void:
 		return
 	var m := d.at_rest()
 	var c := m * _middle(whole, loose)
-	var lost := d.lost.duplicate()
+	var lost := d.take_lost()
 	var sure := d.sure
 	_take_out(d, whole, loose)
 	var v := d.last_v + d.last_w.cross(c - d.global_position)

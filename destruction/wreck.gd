@@ -528,7 +528,8 @@ func loosen(h: Breakable, whole: PackedInt32Array, bits: PackedInt32Array, m: Tr
 	d.struck = 0.0
 	d.torn = 0.0
 	d.sure = false
-	d.lost.clear()
+	d.lost = PackedInt32Array()
+	d.hang = null
 	d.topple = null
 	d.settled = false
 	var mid: Vector3 = h._middle(whole, bits)
@@ -1107,6 +1108,9 @@ func _plough(d: Debris, v0: Vector3, w0: Vector3, v1: Vector3, dt: float) -> voi
 		d.quiet = 0.0
 		d.sleeping = false
 
+## Pieces a tick that are looked at to see whether loose blocks still hang together (15 us each).
+const LOOKS := 40
+
 func _tidy() -> void:
 	# Give back what has finished shrinking.
 	while not _dying.is_empty() and _dying[0][0] <= now:
@@ -1128,11 +1132,14 @@ func _tidy() -> void:
 			retire(moving[i])
 		else:
 			i += 1
-	# Blocks that lost something: do they still hang together? One a tick, the count takes a while.
+	# Blocks that lost something: do they still hang together? A few pieces a tick, for all of them.
+	var looks := LOOKS
 	for d in moving:
-		if d.torn > 0.0 and now >= d.torn:
-			d.torn = 0.0
-			d.house._come_apart(d, true)
+		if d.hang == null and (d.torn == 0.0 or now < d.torn):
+			continue
+		var had := live.size()
+		looks -= d.house.look_on(d, looks)
+		if looks <= 0 or live.size() != had:            # what came off is enough for one tick
 			break
 	_sweep()
 
