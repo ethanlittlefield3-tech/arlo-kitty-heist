@@ -33,6 +33,7 @@ const FAST := 17.0
 const MOST := 5                       ## Crawlers of its own that run about at once.
 const HEAVY := 250.0                  ## Kilograms behind the door that keep it shut.
 const JAM_TIME := 4.0
+const JACK_HOLDS := 45.0              ## Points a jack takes while it carries the truck: one good kick.
 
 var doing := ROAM
 ## Seconds in what it does now.
@@ -62,6 +63,7 @@ var _goal := Vector3.INF
 var _goal_left := 0.0
 var _lines_up := 0.0
 var _hit_wait := 0.0
+var _fell_to := 0.0
 var _was_fast := 0.0
 var _nest_hurt := 99.0
 var _burnout := 0.0
@@ -95,6 +97,7 @@ func _init() -> void:
 	grinds_round = 1.3
 	belly = AABB(Vector3(-2.0, -1.35, -5.2), Vector3(4.0, 1.0, 9.4))
 	on_street = [&"door", &"jack_l", &"jack_r"]
+	vents = [Vector3(-0.8, 1.2, -4.7), Vector3(0.8, 1.2, -4.7), Vector3(-1.4, 0.4, -2.2), Vector3(1.4, 0.4, -2.2)]
 
 
 func _build() -> void:
@@ -262,9 +265,11 @@ func _begin(what: int) -> void:
 	_was_fast = 0.0
 	_burnout = 0.0
 	_step_to(BRAKES)
-	parked = what in [UNLOAD, JAM]
+	parked = what in [UNLOAD, DAZED, JAM]
 	if what != JAM:
 		swell = 0.0
+	else:
+		open_up(OPEN_MOST, &"jam")
 	if what == UNLOAD:
 		_to_come = mini(brood, MOST - alive())
 	acted.emit(NAMES[what])
@@ -299,7 +304,10 @@ func _brain(dt: float) -> void:
 		ROAM: _roam(dt)
 		RAM: _ram(dt)
 		SWING: _swing(dt)
-		DAZED: _calm_down()
+		DAZED:
+			stop()
+			if reels <= 0.0:
+				_calm_down()
 		UNLOAD, JAM: stop()
 
 
@@ -440,7 +448,34 @@ func _crash() -> void:
 	core.linear_velocity *= 0.3
 	hull = maxf(hull - 50.0, 1.0)
 	_begin(DAZED)
-	stun(2.8)
+	stun(OPEN_MOST)
+
+
+## What it was doing is over, and its door flies open.
+func _out_of_step(why: StringName) -> void:
+	if why == &"jam" or doing == JAM:
+		return
+	_ram_wait = maxf(_ram_wait, 2.5)
+	_unload_wait = maxf(_unload_wait, 3.0)
+	if doing != DAZED:
+		_begin(DAZED)
+
+
+func _sinks_to() -> float:
+	return _fell_to if _fell_to != 0.0 else super()
+
+
+## It stood on that jack: the whole corner comes down on the street.
+func _topple(side: float) -> void:
+	_fell_to = side
+	var at := core.global_transform * Vector3(side * 1.6, -0.6, -1.2)
+	Fx.play(&"metal_snap", at, 1.4, Vector3.UP)
+	Fx.play(&"robot_step", at, 2.4, Vector3.UP)
+	open_up(2.3, &"trip")
+	_slump = Vector3(-0.03, -0.12, -side * 0.12)
+	core.push(Vector3.DOWN * core.mass * 1.4, at)
+	core.angular_velocity -= core.global_basis.z * side * 1.1
+	_fell_to = 0.0
 
 
 func _on_stunned(_seconds: float) -> void:
@@ -509,6 +544,7 @@ func _unload(dt: float) -> void:
 			if _step_t > 0.45:
 				if door_held() != &"":
 					_step_to(HELD)
+					open_up(OPEN_MOST, &"jam")
 				else:
 					_open()
 		HELD:
@@ -679,6 +715,9 @@ func _on_part_off(p: RobotPart) -> void:
 				_begin(DAZED)
 		&"door":
 			door = 1.0
+		&"jack_l", &"jack_r":
+			if not dead and jacks > 0.4:
+				_topple(signf(p.rest.origin.x))
 
 
 # ------------------------------------------------------------ what it meets
@@ -776,7 +815,7 @@ func _move(dt: float) -> void:
 
 func _pose(dt: float) -> void:
 	ease_feet(dt)
-	if stun_left > 0.0 and doing == DAZED:
+	if doing == DAZED and (stun_left > 0.0 or reels > 0.0):
 		_door_to = 1.0
 		_door_speed = 3.0
 	var was := door
@@ -815,6 +854,10 @@ func _pose(dt: float) -> void:
 		if has(id):
 			var j := part(id)
 			j.goal = core.goal * Transform3D(Basis.IDENTITY, j.rest.origin + Vector3.DOWN * 0.62 * jacks)
+			# Out of its sleeve it is a weak spot, and one good kick takes it away.
+			if j.weak != (jacks > 0.5):
+				j.weak = jacks > 0.5
+				j.hp = minf(j.hp, JACK_HOLDS)
 	if has(&"plow"):
 		var p := part(&"plow")
 		var low := clampf(t * 3.0, 0.0, 1.0) if doing == RAM else 0.0

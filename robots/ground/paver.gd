@@ -38,6 +38,7 @@ const CHOKES := 240.0                  ## Kilograms in its throat that stop it: 
 const LEAST := 40.0                    ## Lighter bits it grinds up and never feels.
 const BITE := 1.3                      ## Metres round: what is larger lies on top and keeps the flaps open.
 const LINE := 8                        ## Slabs in a wave.
+const SLIDES := 0.18                   ## How well its belly holds on the street once a track is gone.
 
 var doing := PROWL
 ## Seconds in what it does now.
@@ -75,6 +76,10 @@ var _least_lift := 0.0
 var _held_open := 0.0
 var _prey := Vector3.INF
 var _look_wait := 0.0
+var _bare := 0.0                       # the side whose track went last: -1 left, 1 right
+var _dig := 0.0                        # seconds until it digs itself in, with a track gone
+var _haul := 0.0
+var _kick := 0.0                       # seconds the roller is still thrown up
 # What turns on it. Metres each belt and the roller have run, now and a tick ago.
 var _belts: Array[MultiMeshInstance3D] = []
 var _sprockets: Array[MultiMeshInstance3D] = []
@@ -110,6 +115,7 @@ func _init() -> void:
 	grinds = 2600.0
 	grinds_round = 1.8
 	belly = AABB(Vector3(-2.35, -1.9, -5.4), Vector3(4.7, 1.0, 8.7))
+	vents = [Vector3(-1.1, 1.2, 2.2), Vector3(1.1, 1.2, 2.2), Vector3(-1.0, 1.0, -0.6), Vector3(1.0, 1.0, -0.6)]
 
 
 func _build() -> void:
@@ -238,6 +244,7 @@ func _ready() -> void:
 func _ready_robot() -> void:
 	PaverWalls.warm()
 	stunned.connect(_on_stunned)
+	part_broken.connect(_on_part_off)
 	_hum = Fx.loop(&"paver_loop", core, Vector3(0, 0.8, 1.5))
 
 
@@ -271,7 +278,7 @@ func _begin(what: int) -> void:
 	doing = what
 	t = 0.0
 	power = 4.0
-	parked = what in [WAVE, JAM, SET]
+	parked = what in [WAVE, DAZED, JAM, SET]
 	acted.emit(NAMES[what])
 
 
@@ -295,7 +302,10 @@ func _brain(dt: float) -> void:
 		LAY: _lay(dt)
 		WAVE: _wave(dt)
 		CHARGE: _charge(dt)
-		DAZED: _calm_down()
+		DAZED:
+			stop()
+			if reels <= 0.0:
+				_calm_down()
 		JAM:
 			stop()
 			sway.rev(1.0)
@@ -312,6 +322,9 @@ func _prowl(dt: float) -> void:
 	var b := bearing(to)
 	if not is_instance_valid(target) or idle:
 		stop()
+		return
+	if feet_left() < feet.size():
+		_crawl(to, dt)
 		return
 	var high := to.y - (core.global_position.y - 1.9)
 	var same_floor := absf(high) < 7.0
@@ -330,6 +343,88 @@ func _prowl(dt: float) -> void:
 	else:
 		gas = 0.0
 		turn = clampf(b * 2.0, -1.0, 1.0)
+
+
+## A track is gone: it comes round on the other one, ploughing the street with its bare side. Both
+## are gone: it hauls itself along with its roller. Every few seconds it digs itself in, and there it
+## stands open.
+func _crawl(to: Vector3, dt: float) -> void:
+	var b := bearing(to)
+	_dig -= dt
+	if _dig <= 0.0:
+		_dig = randf_range(4.0, 5.5)
+		_drop(1.8)
+		return
+	if _wave_wait <= 0.0 and absf(b) < 0.4 and far(to) < 30.0 and has(&"drum") and _sees(to):
+		_begin(WAVE)
+		return
+	if feet_left() > 0:
+		gas = 3.0 if far(to) > 8.0 else 1.5
+		turn = clampf(b * 2.0, -1.0, 1.0)
+		sway.rev(1.0)
+		return
+	stop()
+	if not has(&"drum"):
+		return
+	# Up with the roller, down with it, and pull.
+	_haul += dt
+	if _haul < 0.55:
+		_lift_to = 0.5
+		_lift_speed = 2.2
+		return
+	_lift_to = -0.12
+	_lift_speed = 7.0
+	if lift < 0.03 and _haul < 2.0:
+		_haul = 2.0
+		var at := part(&"drum").global_position + Vector3.DOWN * 0.9
+		Fx.play(&"robot_step", at, 2.4, Vector3.UP)
+		Fx.hit(at, Vector3.UP, 1.6, &"asphalt")
+		_shock(at, 2.6, 12.0)
+		core.push((ahead() * 3.4 + Vector3.UP * 1.6) * core.mass)
+		core.angular_velocity += Vector3.UP * clampf(b, -0.7, 0.7) * 1.3
+	elif _haul > 2.7:
+		_haul = 0.0
+
+
+## The corner without a track falls on the street and digs itself in.
+func _drop(seconds: float) -> void:
+	stop()
+	var at := core.global_transform * Vector3(1.6 * _bare, -1.4, -0.8)
+	Fx.play(&"robot_step", at, 1.8, Vector3.UP)
+	Fx.play(&"metal_groan", at, 1.2, Vector3.UP)
+	core.push(Vector3.DOWN * core.mass * 1.2, at)
+	open_up(seconds, &"trip")
+
+
+func _sinks_to() -> float:
+	return _bare if _bare != 0.0 else super()
+
+
+## What it was doing is over. Its hopper flies open, and its own blow throws the roller up again.
+func _out_of_step(why: StringName) -> void:
+	if why == &"jam" or doing in [JAM, SET]:
+		return
+	_end_cast()
+	if doing != DAZED:
+		_begin(DAZED)
+	_lift_to = 0.0
+	_lift_speed = 1.3
+	if why == &"guard":
+		_kick = 0.16
+
+
+func _on_part_off(p: RobotPart) -> void:
+	if dead or not p.id in [&"track_l", &"track_r"]:
+		return
+	_bare = signf(p.rest.origin.x)
+	_dig = randf_range(4.5, 6.0)
+	# Steel on asphalt: it slides on its belly and on its roller, or it would lie there for good.
+	var ice := PhysicsMaterial.new()
+	ice.friction = SLIDES
+	for q: RobotPart in [core, part(&"fork"), part(&"drum"), part(&"mould")]:
+		if q and q != p:
+			q.physics_material_override = ice
+	_drop.call_deferred(2.4)
 
 
 ## The player is up in a building: it goes for what holds that building up.
@@ -523,6 +618,8 @@ func _slam(to: Vector3) -> void:
 	Fx.play(&"robot_step", from, 3.0, Vector3.UP)
 	Fx.hit(from, Vector3.UP, 3.0, &"asphalt")
 	_shock(from, 4.6, 22.0)
+	if is_open():
+		return      # Somebody caught it on a plate: nothing of it goes into the street.
 	var way := to - core.global_position
 	way.y = 0.0
 	way = react.spoil(way.normalized() if way.length() > 0.5 else ahead())
@@ -619,7 +716,7 @@ func _crash() -> void:
 	core.angular_velocity -= core.global_basis.x * 1.6
 	hull = maxf(hull - 40.0, 1.0)
 	_begin(DAZED)
-	stun(3.3)
+	stun(OPEN_MOST)
 
 
 func _on_stunned(_seconds: float) -> void:
@@ -694,6 +791,7 @@ func choke(at: Vector3, kg: float) -> void:
 		_end_cast()
 		_jam_left = JAM_TIME
 		_begin(JAM)
+		open_up(JAM_TIME, &"jam")
 
 
 func _mind_throat() -> void:
@@ -718,6 +816,11 @@ func _mind_throat() -> void:
 		var at := b.global_position
 		if b is Debris:
 			Wreck.retire(b)
+		elif b is InsideThing:
+			# Out of a room: it goes back to the rooms, which use it again.
+			if (b as InsideThing).gone:
+				continue
+			(b as InsideThing).inside.crumble(b, Vector3.DOWN, 1.0, self)
 		else:
 			b.queue_free()
 		choke(at, kg)
@@ -737,7 +840,7 @@ func _burst() -> void:
 			p.break_off((p.global_basis.y * 6.0 + p.global_basis.x * (-5.0 if id == &"wing_l" else 5.0)) * p.mass)
 	core.push(Vector3.DOWN * core.mass * 2.5)
 	_begin(DAZED)
-	stun(3.6)
+	stun(OPEN_MOST)
 	var h := Hit.make(Hit.BLAST, 460.0, at, Vector3.UP, Game.exo, self)
 	if gutted:
 		h.amount = max_hull
@@ -788,7 +891,8 @@ func _move(dt: float) -> void:
 
 func _pose(dt: float) -> void:
 	ease_feet(dt)
-	lift = move_toward(lift, _lift_to, _lift_speed * dt)
+	_kick -= dt
+	lift = move_toward(lift, 0.6, 8.0 * dt) if _kick > 0.0 else move_toward(lift, _lift_to, _lift_speed * dt)
 	var open := 0.0
 	match doing:
 		LAY: open = 0.8
@@ -796,7 +900,7 @@ func _pose(dt: float) -> void:
 		DAZED: open = 1.35
 		JAM: open = 0.7 + 0.3 * sin(t * 31.0 + _jam_left * 40.0)
 	_held_open -= dt
-	if stun_left > 0.0 or gutted or _held_open > 0.0 or feet_left() == 0:
+	if stun_left > 0.0 or reels > 0.0 or gutted or _held_open > 0.0 or feet_left() == 0:
 		open = 1.35
 	flaps = move_toward(flaps, open, dt * (7.0 if open > flaps else 2.6))
 	var bare := flaps > 0.35 or not has(&"wing_l") or not has(&"wing_r")

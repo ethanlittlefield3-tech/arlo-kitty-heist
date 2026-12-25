@@ -12,6 +12,7 @@ signal acted(what: StringName)
 const G := 12.0
 const CLIMB := 0.6             ## A wheel rides up on things this high.
 const TOO_STRONG: Array[StringName] = [&"iron_ball", &"beams"]
+const OPEN_MOST := 2.5         ## Seconds it stands open for one heavy blow, at most.
 
 ## A place where a wheel or a stretch of track carries the body.
 class Foot extends RefCounted:
@@ -74,6 +75,8 @@ var handbrake := false
 var parked := false
 ## For tests and films: it does nothing by itself.
 var idle := false
+## Where steam comes out of it when it is thrown out of step, in the core's space.
+var vents: Array[Vector3] = []
 
 # ------------------------------------------------------------ how it is doing
 
@@ -86,6 +89,10 @@ var pace_now := 0.0
 var belt := Vector2.ZERO
 ## Where the wheels or the two sides are turned to just now, -1 to 1.
 var wheel := 0.0
+## Seconds it still does nothing of its own: something threw it out of step.
+var reels := 0.0
+## 0 to 1: it stands open for a heavy blow, and shows it. Its lamps stutter with this.
+var alarm := 0.0
 
 var _ask := PhysicsRayQueryParameters3D.new()
 var _tipped := 0.0
@@ -103,6 +110,10 @@ var _broke := 0
 var _hung := 0.0
 var _solid := true
 var _under := PhysicsShapeQueryParameters3D.new()
+var _wound_at := -99           # physics frame a cable was last being wound up on it
+var _slump := Vector3.ZERO     # how it hangs on its springs while it stands open: nose up, higher, right side up
+var _puffs := 0.0
+var _alarm_sent := 0.0
 
 
 func _ready() -> void:
@@ -122,6 +133,8 @@ func _ready() -> void:
 		p.impact_scale = 0.1
 		p.impact_min = 20.0
 	part_broken.connect(_on_lets_go)
+	opened.connect(_on_opened)
+	closed_up.connect(_on_closed_up)
 	# The plain reactions know nothing of a machine that weighs this much.
 	if react.get_script() == RobotReact:
 		_tune_react()
@@ -156,6 +169,73 @@ func die(hit: Hit = null) -> void:
 		for p in parts:
 			_on_lets_go(p)
 	super(hit)
+
+
+# ------------------------------------------------------------ out of step
+
+
+## What stops it dead was on the cable that it wound up: then that is why.
+func open_up(seconds: float, why: StringName) -> void:
+	if why == &"stun" and Engine.get_physics_frames() - _wound_at < 4:
+		why = &"tied"
+	super(minf(seconds, OPEN_MOST), why)
+
+
+## To fill in by its kind: it was thrown out of step, and leaves what it was doing.
+func _out_of_step(_why: StringName) -> void:
+	pass
+
+
+## Which side it sinks to: -1 its left, 1 its right.
+func _sinks_to() -> float:
+	return signf(randf() - 0.5)
+
+
+func _on_opened(why: StringName, seconds: float) -> void:
+	_slump = Vector3(randf_range(-0.035, 0.02), -0.17, -_sinks_to() * 0.065)
+	if why == &"guard":
+		# Its own blow came back at it.
+		core.linear_velocity *= 0.3
+		core.push((Vector3.UP * 1.5 - ahead() * 2.2) * core.mass)
+		core.angular_velocity += core.global_basis.x * 0.9
+	if why not in [&"down", &"jam"]:
+		reels = maxf(reels, seconds)
+	_puffs = 0.0
+	for i in vents.size():
+		_steam(i, 1.5)
+	_out_of_step(why)
+
+
+## Hit hard while it stood open it needs a moment, but not all of the time it had left.
+func _on_closed_up(used: bool) -> void:
+	if used and reels > 0.0:
+		reels = clampf(reels, 0.7, 1.1)
+
+
+func _steam(i: int, power: float) -> void:
+	var v := vents[i]
+	Fx.play(&"steam", core.global_transform * v, power, (core.global_basis * Vector3(v.x, 0.9, v.z * 0.25)).normalized())
+
+
+## It hangs on its springs, its lamps stutter and steam comes out of it for as long as it stands open.
+func _show_open(dt: float) -> void:
+	reels = maxf(reels - dt, 0.0)
+	var now := is_open()
+	alarm = move_toward(alarm, 1.0 if now else 0.0, dt * (9.0 if now else 5.0))
+	if absf(alarm - _alarm_sent) > 0.02 or (alarm != _alarm_sent and alarm in [0.0, 1.0]):
+		_alarm_sent = alarm
+		for p in parts:
+			p._uniform(p, &"alarm", alarm)
+	if (now or reels > 0.0) and motion is VehicleMotion and not is_down():
+		(motion as VehicleMotion).poise(_slump.x, _slump.y, _slump.z, 1.5)
+	if now and not vents.is_empty():
+		_puffs -= dt
+		if _puffs <= 0.0:
+			_puffs = randf_range(0.18, 0.34)
+			_steam(randi() % vents.size(), randf_range(0.6, 1.1))
+
+
+# ------------------------------------------------------------ parts
 
 
 ## Numbers for the plain reactions, until its kind has its own.
@@ -337,6 +417,11 @@ func _move(dt: float) -> void:
 		handbrake = false
 	elif not parked and called_to().is_finite():
 		drive_to(called_to(), react.top_speed, dt)
+	if react is VehicleReact and (react as VehicleReact).winder.winds():
+		_wound_at = Engine.get_physics_frames()
+	_show_open(dt)
+	if reels > 0.0:
+		stop()
 	_slick -= dt
 	var hold := grip * (0.33 if _slick > 0.0 else 1.0)
 	wheel = move_toward(wheel, turn if awake else 0.0, dt * (4.0 if skids else 3.2))
@@ -524,6 +609,9 @@ func _grind() -> void:
 ## A barrel, a barrier: flat as a plate. What is too strong for that is squeezed out at its side.
 func _press(b: RigidBody3D, xf: Transform3D) -> void:
 	if b == null or b.freeze or b is RobotPart and not (b as RobotPart).loose:
+		return
+	if b is InsideThing:
+		(b as InsideThing).take_hit(Hit.make(Hit.CRUSH, 200.0, b.global_position, Vector3.DOWN, self, self))
 		return
 	if b is CityThing and b.mass <= grinds and (b as CityThing).kind not in TOO_STRONG:
 		var c := b as CityThing
