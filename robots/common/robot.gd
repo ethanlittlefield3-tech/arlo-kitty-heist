@@ -57,7 +57,6 @@ var _hooks: Dictionary[RobotPart, Array] = {}
 var _glow_sent := -1.0
 var _wreck := 0.0
 var _flash := 0.0
-var _gape: Object               # sparks and steam, as long as it stands open
 var _crash_at := -99            # physics frame it last crashed into something
 var _crash_points := 0.0
 var _wave_at := -1              # physics frame of the last wave that reached it
