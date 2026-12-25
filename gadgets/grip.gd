@@ -7,6 +7,7 @@ extends RefCounted
 var body: Node3D
 var rb: RigidBody3D          ## the same body, when physics moves it
 var actor: Node              ## who answers for it: the nearest one that can take a hit
+var robot: Node3D            ## the robot it is a part of, when it is
 var shape := 0
 var local := Vector3.ZERO    ## the point, in the body's own space
 var local_normal := Vector3.UP
@@ -29,6 +30,7 @@ static func on(node: Node3D, point: Vector3, normal := Vector3.UP, shape_index :
 	g.body = node
 	g.rb = node as RigidBody3D
 	g.actor = Phys.owner_of(node)
+	g.robot = GadgetKit.robot_of(node)
 	g.shape = shape_index
 	g.last = point
 	g._in_parts = node.has_method(&"has_part")
@@ -89,9 +91,9 @@ func mass() -> float:
 	return INF if _rider else Phys.mass(body)
 
 
-## Physics moves it, and nothing else has a say.
+## Physics moves it, and nothing else has a say: a part of a robot only once it is off.
 func is_rigid() -> bool:
-	return rb != null and not rb.freeze and not rb.has_method(&"push")
+	return rb != null and not rb.freeze and (not rb.has_method(&"push") or rb.get(&"loose") == true)
 
 
 ## Nothing we do moves it: a wall, the ground, a robot too big to care.
@@ -105,7 +107,7 @@ func is_haulable() -> bool:
 
 
 func is_robot() -> bool:
-	return actor != null and is_instance_valid(actor) and actor.is_in_group(&"robots")
+	return is_instance_valid(robot) and robot.is_in_group(&"robots") and body.get(&"loose") != true
 
 
 func push(impulse: Vector3) -> void:
