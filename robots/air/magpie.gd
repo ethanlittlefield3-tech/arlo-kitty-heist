@@ -118,6 +118,10 @@ var _blast_most := 0.0
 var _lost_tick := -10             # when its cargo blew up in its claws
 var _wing_side := 0.0             # which wing is left when one is gone: 1 right, -1 left
 var _spared := 0                  # until this physics frame that one stays on
+var _times := 0                   # how often it was in step again after something threw it out
+var _in_step := false
+var _cracked: Dictionary[StringName, int] = {}    # wings with a crack, and in which of those times they got it
+var _lost_in := -1                # in which of them it lost one
 var _tow := 0.0
 var _belt: GadgetBelt             # the player's gadgets
 var _in_puck := false
@@ -134,6 +138,7 @@ func _init() -> void:
 	super()
 	hud_name = "MAGPIE"
 	max_hull = 240.0
+	chain_most = 0.5
 	size = 0.9
 	lift = 3.4
 	agility = 15.0
@@ -166,7 +171,7 @@ func _build() -> void:
 	add_part(&"body", WEIGHT - 28.0, null, Transform3D.IDENTITY, [_m[&"Body"]], [
 		[body, Transform3D(Basis(Vector3.RIGHT, PI * 0.5), Vector3.ZERO)],
 		[head, Transform3D(Basis.IDENTITY, Vector3(0.0, 0.26, -1.32))]])
-	core.armor = 0.6
+	core.armor = 0.45
 	core.max_hp = 400.0
 	core.hp = 400.0
 	core.gravity_scale = 1.0
@@ -183,7 +188,7 @@ func _build() -> void:
 			[arm, Transform3D(Basis.IDENTITY, Vector3(side * 0.80, 0.0, 0.38))],
 			[hand, Transform3D(Basis.IDENTITY, Vector3(side * 2.24, 0.0, 0.24))]])
 		w.weak = true
-		w.weak_scale = 0.6
+		w.weak_scale = 0.45
 		w.max_hp = 60.0
 		w.hp = 60.0
 		w.tear_force = 9000.0
@@ -1049,6 +1054,9 @@ func _lose(points: float, kind: StringName, at: Vector3, dir: Vector3, by: Node 
 
 
 func _move(dt: float) -> void:
+	if _stood > 1.0 and not _in_step:
+		_times += 1
+	_in_step = _stood > 1.0
 	_feel_drag(dt)
 	while not _free.is_empty() and Engine.get_physics_frames() > int(_free[0][1]):
 		var f: Array = _free.pop_front()
@@ -1413,6 +1421,8 @@ func _part_hurt(p: RobotPart, hit: Hit) -> float:
 		lost = super(p, hit)
 		p.weak = false
 	else:
+		if p.hp <= hit.amount and _holds(p):
+			p.hp = hit.amount + 1.0
 		lost = super(p, hit)
 	if dead or hit.in_opening:
 		return lost
@@ -1455,6 +1465,8 @@ func _blasted(hit: Hit) -> float:
 	core.push(hit.dir * hit.push * 0.7, hit.at)
 	_drop(Vector3.ZERO)
 	stun(hit.stun)
+	if _in_puck or _thrown > 1.3:
+		open_up(1.8, &"dazed")        # greedy, and the puck was flipped under its beak
 	var lost := _lose(more, Hit.BLAST, hit.at, hit.dir, hit.by)
 	if not dead:
 		if points > 40.0:
@@ -1491,6 +1503,8 @@ func _hooked(_part: RobotPart, _by: Node, _kind: StringName) -> void:
 
 ## A Resonator on the body shakes the claws open and the bird to bits.
 func _shaken(p: RobotPart, at: Vector3, power: float, dt: float) -> void:
+	if p.hp <= power * 45.0 * dt and _holds(p):
+		p.hp = power * 45.0 * dt + 1.0
 	super(p, at, power, dt)
 	if p != core or dead:
 		return
@@ -1504,8 +1518,21 @@ func _shaken(p: RobotPart, at: Vector3, power: float, dt: float) -> void:
 ## A wing comes off when somebody pulls at it, or when the bird is thrown against something; never
 ## because it brushed a parked car by itself.
 func _part_torn(p: RobotPart) -> void:
-	if Engine.get_physics_frames() >= _spared and (flung or is_hooked(p) or is_hooked(core)):
+	if Engine.get_physics_frames() >= _spared and (flung or is_hooked(p) or is_hooked(core)) and not _holds(p):
 		super(p)
+
+
+## A wing takes two: the first hard blow or pull cracks it. Only when the bird has caught itself again
+## does the next one take it off, and never both of them in one go.
+func _holds(p: RobotPart) -> bool:
+	if p == core or _lost_in < _times and _cracked.get(p.id, _times) < _times:
+		return false
+	if not _cracked.has(p.id):
+		_cracked[p.id] = _times
+		p.set_scorch(1.0)
+		Fx.play(&"robot_stagger", p.global_position, 0.7)
+		call_out(0.8)
+	return true
 
 
 func _on_broken(p: RobotPart) -> void:
@@ -1516,6 +1543,7 @@ func _on_broken(p: RobotPart) -> void:
 	if p.id != &"wing_l" and p.id != &"wing_r" or dead:
 		return
 	wings -= 1
+	_lost_in = _times
 	_wing_side = -1.0 if p.id == &"wing_r" else 1.0
 	_drop(Vector3.ZERO)
 	call_out(1.5)

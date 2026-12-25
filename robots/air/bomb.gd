@@ -45,6 +45,7 @@ var _look: MeshInstance3D
 var _lit := -1.0
 
 static var _skin: ShaderMaterial
+static var _boomed := -1000 # the physics frame in which one went off last
 
 
 static func put(at: Transform3D, home: Node = null) -> AirBomb:
@@ -320,9 +321,12 @@ func _blow() -> void:
 	get_parent().remove_child.call_deferred(self)
 
 
-## The explosion by itself: the exo feels `HARM`, robots and walls a good deal more.
+## The explosion by itself: the exo feels `HARM`, robots and walls a good deal more. A whole rack that
+## goes off in one moment is one big blow for the exo, not four.
 static func boom(at: Vector3, cause: Node = null, via: Node = null) -> void:
-	Wreck.blast(at, REACH, HARM, 1500.0, cause)
+	var now := Engine.get_physics_frames()
+	Wreck.blast(at, REACH, HARM * (0.25 if absi(now - _boomed) < 40 else 1.0), 1500.0, cause)
+	_boomed = now
 	Wreck.hit(at, Vector3.DOWN, HEAVY, 3.4, Hit.BLAST, cause)
 	var done: Array[Node] = []
 	for n in Phys.around(Game.home(), at, REACH, Layers.ROBOTS, 32):
