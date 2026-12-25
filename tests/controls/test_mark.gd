@@ -44,10 +44,30 @@ func _signs() -> void:
 	exo.eye.pitch = 0.0
 	await ticks(20)
 	check(mark.shows(Hands.HIT) > 0.9, "a robot in reach: the wedge says that a blow lands")
+	exo.global_position.z += 6.0
+	await ticks(20)
+	check(mark.shows(&"ram") > 0.9 and mark.shows(Hands.HIT) == 0.0, "further away: a hollow wedge, only a ram gets there")
+	exo.global_position.z -= 6.0
+	exo.eye.yaw = PI * 0.5
+	box(Vector3(-9.0, 5, 0), Vector3(1, 10, 20))
+	await ticks(20)
+	check(mark.shows(&"ram") == 0.0, "a wall that far away: no wedge, or it would always be there")
+	exo.eye.yaw = 0.0
+	await ticks(20)
 	with_moves()
 	moves.offers[&"right"] = {what = Hands.FINISH, body = t, at = t.global_position, name = "Bulwark"}
 	await ticks(20)
 	check(mark.shows(Hands.FINISH) > 0.9 and mark.shows(Hands.HIT) == 0.0 and mark.button_for() == Hands.FINISH, "a robot at its end: the sign to finish it, and nothing else")
+
+	await begin()
+	c = crate(Vector3(0, 1.0, -4.0), 900.0, 1.6)
+	await ticks(20)
+	with_moves()
+	moves.offers[&"left"] = {what = Hands.TEAR, body = c, at = c.global_position, name = "Door"}
+	aim_at(c.global_position)
+	await ticks(20)
+	check(mark.shows(Hands.TEAR) > 0.9 and mark.shows(&"bring") == 0.0, "a door that comes off: a claw on it, and no corners round the car as well")
+	check(mark.button_for() == Hands.TEAR, "with the left hand's button beside it")
 
 func _learns() -> void:
 	await begin()
