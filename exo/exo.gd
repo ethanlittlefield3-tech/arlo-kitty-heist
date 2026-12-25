@@ -44,6 +44,8 @@ const GADGETS: Array[StringName] = [&"tether", &"puck", &"resonator"]
 ## What the feet, hands and hook can touch.
 const SOLID := Layers.WORLD | Layers.LOOSE | Layers.ROBOTS
 const THROUGH_KG := 2500.0       ## the heaviest piece that swings aside when it goes through a wall
+const RIDE := 0.1                ## seconds it stands on a light thing that moves before that takes it along
+const RIDE_KG := 900.0           ## what is this heavy (a car, a train) does so at once
 
 @export var tune: ExoTune
 
@@ -92,6 +94,7 @@ var feet_was := Vector3.ZERO
 var feet_now := Vector3.ZERO
 
 var _moved := false              ## put somewhere else since the last step
+var _ride := 0.0                 ## seconds it has been standing on something that moves
 var _was := ExoInput.new()
 var _jump_wait := 0.0
 var _thrust_want := 0.0
@@ -752,7 +755,9 @@ func _move(dt: float) -> void:
 	if on_foot and velocity.y <= 0.0:
 		velocity.y = 0.0
 	var was_on := on_foot
-	platform_floor_layers = 0 if _moved or get_platform_velocity().length() > tune.carry else SOLID
+	# What it stands on takes it along. What only slips under the feet (a kite, a wheel, a piece of
+	# rubble), or whirls, does not: the engine would give the suit all its speed.
+	platform_floor_layers = SOLID if _ride > RIDE and not _moved and get_platform_velocity().length() <= tune.carry else 0
 	_moved = false
 	velocity = velocity.limit_length(tune.top)
 	var was_at := global_position
@@ -767,6 +772,7 @@ func _move(dt: float) -> void:
 	_shove(before)
 	body.after_step(before)
 	on_foot = is_on_floor() and _no_snap <= 0.0
+	_ride_on(dt)
 	if on_foot:
 		_coyote = tune.coyote
 		if not was_on:
@@ -778,6 +784,17 @@ func _move(dt: float) -> void:
 		_air_time += dt
 		if velocity.y > 0.0 and is_on_ceiling():
 			velocity.y = minf(velocity.y, 0.0)
+
+func _ride_on(dt: float) -> void:
+	if not is_on_floor() or get_platform_velocity().length() < 0.3:
+		_ride = 0.0
+		return
+	if _ride == 0.0:
+		var under := ray(global_position + Vector3.UP * 0.3, global_position + Vector3.DOWN * 0.5)
+		var it: Object = under.get("collider")
+		if it is AnimatableBody3D or (it != null and Phys.mass(it) >= RIDE_KG and Phys.velocity_at(it, under.position).length() > 0.2):
+			_ride = RIDE
+	_ride += dt
 
 func _land(before: Vector3) -> void:
 	fall_speed = maxf(0.0, -before.y)

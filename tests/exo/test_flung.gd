@@ -6,6 +6,7 @@ const FLY := 400.0                     ## metres a second: nearly the most it le
 
 func run() -> void:
 	await _under_the_feet()
+	await _slips_under()
 	await _at_the_edge()
 	await _on_the_hook()
 	await _hanging_on_it()
@@ -18,12 +19,13 @@ func _car(at: Vector3, kg := 1400.0) -> RigidBody3D:
 ## The most the suit moved in one tick, as metres a second, and the most its speed ever was.
 func _worst(n: int, each := func(_i: int) -> void: pass) -> Dictionary:
 	var at := exo.global_position
-	var out := {moved = 0.0, speed = 0.0}
+	var out := {moved = 0.0, speed = 0.0, flat = 0.0}
 	for i in n:
 		each.call(i)
 		await ticks(1)
 		out.moved = maxf(out.moved, exo.global_position.distance_to(at) * 60.0)
 		out.speed = maxf(out.speed, exo.velocity.length())
+		out.flat = maxf(out.flat, flat_speed())
 		at = exo.global_position
 	return out
 
@@ -61,6 +63,18 @@ func _under_the_feet() -> void:
 		c.linear_velocity.x = 9.0
 		await ticks(1)
 	check((exo.global_position - c.global_position).distance_to(from) < 1.2 and exo.global_position.x > 18.0, "a truck that drives on takes it along (%.1f m)" % (exo.global_position.x - 12.0))
+
+## A kite, a wheel, a piece of rubble: for a tick or two it is the floor.
+func _slips_under() -> void:
+	await start()
+	var c := crate(Vector3(12, 0.45, 0), 150.0, 0.9)
+	await ticks(20)
+	exo.put(Transform3D(Basis.IDENTITY, Vector3(12, 0.95, 0)))
+	await ticks(10)
+	check(exo.on_foot and exo.global_position.y > 0.8, "it stands on something small")
+	c.linear_velocity = Vector3(28, 0, 0)
+	var r := await _worst(20)
+	check(r.flat < 3.0 and absf(exo.global_position.x - 12.0) < 1.0, "what slips from under the feet in a moment does not take the suit along (%.0f m/s, %.1f m)" % [r.flat, exo.global_position.x - 12.0])
 
 func _at_the_edge() -> void:
 	await start()
