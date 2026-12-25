@@ -6,7 +6,9 @@ static var _p := {}
 static func has(id: StringName) -> bool: return _p.has(id)
 static func piece(id: StringName) -> CityPiece: return _p[id]
 static func all() -> Array: return _p.values()
-static func put(p: CityPiece) -> StringName:
+## `shadow`: what the sun sees of it: box (its collision boxes), own (its mesh), none.
+static func put(p: CityPiece, shadow: StringName = &"box") -> StringName:
+	p.shadow = &"none" if p.stuff == &"glass" and shadow == &"box" else shadow
 	_p[p.id] = p
 	return p.id
 
@@ -141,7 +143,7 @@ static func railing(w: float, tint := DARK, glassy := false) -> StringName:
 	else:
 		for y in [0.38, 0.74]: m.box(Vector3(0, y, 0), Vector3(w, 0.04, 0.04), 0.0)
 	m.solid(Vector3(0, 0.55, 0), Vector3(w, 1.1, 0.08))
-	return put(m.piece(id, &"glass" if glassy else &"steel", w * 14.0, 6.0 if glassy else 25.0, Vector3i(maxi(1, roundi(w / 1.75)), 1, 1), 160.0))
+	return put(m.piece(id, &"glass" if glassy else &"steel", w * 14.0, 6.0 if glassy else 25.0, Vector3i(maxi(1, roundi(w / 1.75)), 1, 1), 160.0), &"none")
 
 ## A straight run of stairs climbing towards -z: `rise` up over `run`, its top step level with y = rise at z = -run/2.
 static func stairs(w: float, rise: float, run: float, tint := PALE) -> StringName:

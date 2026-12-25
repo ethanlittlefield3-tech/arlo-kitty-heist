@@ -1,6 +1,8 @@
 extends TestCase
 ## The play-test's own eyes: they have to see what is wrong, or a clean report means nothing.
 
+const SWEEP := "a solid is moved far in one tick and shoves what it touches"
+
 class Quiet extends PlayRun:
 	func _ready() -> void:
 		watch.run = self
@@ -48,6 +50,19 @@ func run() -> void:
 		Game.exo.global_position = Vector3(30, 10, 0)
 		await ticks(1)
 	check(_has(r, "the exo is inside something solid"), "An exo inside a wall is noted")
+
+	var block := AnimatableBody3D.new()
+	block.sync_to_physics = false
+	block.collision_layer = Layers.WORLD
+	block.position = Vector3(-40, 5, 0)
+	y.add_child(block)
+	await ticks(3)
+	block.position.x += 1.0
+	await ticks(2)
+	check(not _has(r, SWEEP), "A solid that moves fast is fine")
+	block.position.x += 30.0
+	await ticks(2)
+	check(_has(r, SWEEP), "A solid that is somewhere else a tick later is noted: it shoves whatever it touches")
 
 	var n := r.clock.numbers()
 	check(n.ticks > 20 and n.physics.worst > 0.0, "The clock splits a tick into scripts and physics")

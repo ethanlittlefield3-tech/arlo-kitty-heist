@@ -1,0 +1,66 @@
+extends TestCase
+## Doors, hoods and wheels come off a car.
+
+func run() -> void:
+	var y := yard()
+	await ticks(2)
+	var x := 0.0
+	for kind: StringName in CarLook.KINDS:
+		x += 14.0
+		var c := BigCar.park(kind, Transform3D(Basis(Vector3.UP, 0.4), Vector3(x, 0, 0)), Color(0.6, 0.2, 0.1))
+		y.add_child(c)
+		await ticks(3)
+		var kg := c.mass
+		var same := c._whole.mesh
+		var points := MeshCut.points(same)
+		CarParts.warm(kind)
+		var before := _tris(c._whole.mesh)
+		var spots := c.rip_spots()
+		check(spots.size() >= 4, "%s: there are things to tear off (%d)" % [kind, spots.size()])
+		var worst := 0.0
+		var said := ""
+		for s in spots:
+			var t0 := Time.get_ticks_usec()
+			var b := c.rip_off(s.id, y.exo) as BigBody
+			var ms := (Time.get_ticks_usec() - t0) / 1000.0
+			worst = maxf(worst, ms)
+			said += " %s %.1f" % [s.id, ms]
+			if b == null:
+				check(false, "%s: %s comes off" % [kind, s.id])
+				continue
+			var at := c.global_transform * (s.at as Vector3)
+			var mid := b.global_transform * b.center_of_mass
+			var box := b.parts[0].mesh.get_aabb()
+			var far := at.distance_to(mid)
+			if far > 1.6 or box.size.length() > 3.6 or box.size.length() < 0.5 or not b.has_meta(&"rip_way") or _tris(b.parts[0].mesh) < 60:
+				check(false, "%s: %s is whole and in its place (%.1f m, %s)" % [kind, s.id, far, box.size])
+		var after: Array = MeshCut.arrays(same)
+		var twin := BigCar.park(kind, Transform3D.IDENTITY)
+		check(twin._whole.mesh == same and (after[Mesh.ARRAY_VERTEX] as PackedVector3Array).size() == points and _tris(same) == before, "%s: the others of its kind stay whole" % kind)
+		twin.free()
+		check(c.rip_spots().is_empty(), "%s: nothing comes off twice" % kind)
+		check(c.rip_off(spots[0].id) == null, "%s: asking again gives nothing" % kind)
+		check(c.mass < kg, "%s: it is lighter now" % kind)
+		check(_tris(c._whole.mesh) > before / 3, "%s: the rest is still there" % kind)
+		print("%s: worst tear %.1f ms, %d faces, then %d" % [kind, worst, before, _tris(c._whole.mesh)], said)
+	await ticks(240)
+	for b: BigBody in get_tree().get_nodes_in_group(&"big"):
+		if b.global_position.y < -1.0:
+			check(false, "%s fell through the street" % b.name)
+
+	# A crumpled car, then a burnt one.
+	var d := BigCar.park(&"sedan", Transform3D(Basis.IDENTITY, Vector3(0, 0, 30)))
+	y.add_child(d)
+	await ticks(2)
+	Hit.deal(d, Hit.make(Hit.PILE, 60.0, d.global_position + Vector3(-0.95, 0.7, 0), Vector3.RIGHT, y.exo))
+	var door := d.rip_off(&"door_l") as BigBody
+	check(door != null and door.parts[0].mesh.get_aabb().size.x > 0.3, "A dented door keeps its dent")
+	Hit.deal(d, Hit.make(Hit.PILE, 300.0, d.global_position + Vector3(0.9, 0.7, 0), Vector3.LEFT, y.exo))
+	check(d.rip_spots().is_empty(), "Nobody reaches into a burning car")
+	await ticks(200)
+	check(d.state == BigCar.BURNT and d.rip_spots().size() == 2, "The burnt one still has a door and a hood")
+	check(d.rip_off(&"door_r") != null, "And they still come off")
+
+
+func _tris(m: Mesh) -> int:
+	return (MeshCut.arrays(m)[Mesh.ARRAY_INDEX] as PackedInt32Array).size() / 3

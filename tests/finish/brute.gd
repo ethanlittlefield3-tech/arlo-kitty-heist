@@ -1,7 +1,8 @@
 class_name TestBrute
 extends Robot
 ## A robot of grey boxes for the tests and pictures of tearing and finishing: a chest, a head, two
-## arms of two pieces, a shield, two legs. It stands where it was put and turns to nobody.
+## arms of two pieces, two legs, and a glowing heart in its back. It looks at -Z like every robot,
+## stands where it was put and turns to nobody.
 
 var stands := true
 var _at := Vector3.ZERO
@@ -13,7 +14,7 @@ func _init() -> void:
 
 func _build() -> void:
 	var c := _piece(&"core", 1800.0, null, Vector3(0, 2.2, 0), Vector3(1.5, 1.3, 1.0), Vector3.ZERO, Color(0.16, 0.17, 0.2))
-	var head := _piece(&"head", 160.0, c, Vector3(0, 0.95, 0.1), Vector3(0.5, 0.45, 0.5), Vector3.ZERO, Color(0.2, 0.21, 0.25))
+	var head := _piece(&"head", 160.0, c, Vector3(0, 0.95, -0.1), Vector3(0.5, 0.45, 0.5), Vector3.ZERO, Color(0.2, 0.21, 0.25))
 	head.weak = true
 	for s: float in [-1.0, 1.0]:
 		var side := "l" if s < 0.0 else "r"
@@ -21,7 +22,7 @@ func _build() -> void:
 		_piece(StringName("fist_" + side), 220.0, up, Vector3(0, -0.95, 0), Vector3(0.45, 0.9, 0.5), Vector3(0, -0.4, 0), Color(0.3, 0.3, 0.36))
 		var leg := _piece(StringName("leg_" + side), 300.0, c, Vector3(0.45 * s, -0.7, 0), Vector3(0.45, 1.4, 0.55), Vector3(0, -0.7, 0), Color(0.14, 0.15, 0.17))
 		leg.set_meta(&"rip", &"never")
-	var spine := _piece(&"heart", 60.0, c, Vector3(0, 0.1, -0.6), Vector3(0.5, 0.6, 0.3), Vector3.ZERO, Color(0.3, 0.9, 1.0))
+	var spine := _piece(&"heart", 60.0, c, Vector3(0, 0.1, 0.6), Vector3(0.5, 0.6, 0.3), Vector3.ZERO, Color(0.3, 0.9, 1.0))
 	spine.weak = true
 
 func _piece(id: StringName, kg: float, on: RobotPart, at: Vector3, box: Vector3, mid: Vector3, color: Color) -> RobotPart:

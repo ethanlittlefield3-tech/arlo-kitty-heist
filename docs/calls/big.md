@@ -17,6 +17,12 @@ robot counts for the player.
 | `BigTrain` | every minute; stops for nothing under 8 t; a gap in the line or 8 t on it throws it off | `call_now()`, `auto`, `whole()` | `coming`, `derailed(at)`, `hit_something(what)` |
 | `Flood` | the wave out of the tank: shoves, stuns 3 s, puts out fires, walls stop it | `Flood.start(at, dir, power, by)` | |
 
+## Tearing parts off a car
+- `car.rip_spots() -> [{id, at, out, kg}]`, in the car's own space: `door_l`, `door_r`, `hood`, `wheel_0`..`wheel_3`, as far as
+  it has them and they are still on. Empty while it burns.
+- `car.rip_off(id, by) -> RigidBody3D`: the loose piece, exactly where it was, with the car's dents, colour and scorch.
+  Meta `rip_way`: `cardoor`, `hood` or `wheel`. Null when it is gone already. About 5 ms, once.
+
 ## Bodies made of parts (`BigBody`, `BigPart`)
 - `take_hit(hit)`, `shake(at, power, delta)`, `rip(at, toward)`, `push(impulse, at)`, `velocity_at(at)`.
 - `part_near(at)`, `part_info(shape)`: what is there and how much it can still take.
