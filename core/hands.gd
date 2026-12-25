@@ -77,7 +77,7 @@ func in_hand() -> bool:
 
 
 func busy() -> bool:
-	return is_instance_valid(moves) and moves.call(&"busy")
+	return is_instance_valid(moves) and moves.has_method(&"busy") and moves.call(&"busy")
 
 
 ## Forgets every press: the exo is down, or somewhere else.
@@ -263,7 +263,7 @@ func _look_ahead() -> void:
 # ------------------------------------------------------------ small
 
 func _offer(hand: StringName) -> Dictionary:
-	if not is_instance_valid(moves):
+	if not is_instance_valid(moves) or not moves.has_method(&"offer"):
 		return {}
 	return moves.call(&"offer", hand)
 
