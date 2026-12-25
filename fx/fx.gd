@@ -18,6 +18,7 @@ const SHEETS: Array[String] = ["dust_burst", "smoke_loop", "fireball", "dust_wal
 enum {BURST, SMOKE, BALL, WALL, SPLASH, FLAME}
 const ROUND := 10                ## Added to a sheet: its pictures go round and round.
 
+const Sunlight := preload("res://fx/sunlight.gd")
 const PUFFS := 900               ## At most, on the best level. `Quality.fx` takes its part.
 const CHIPS := 1200
 const SPARKS := 1400
@@ -113,6 +114,7 @@ var _now := 0.0
 var _missed := 0.0               # seconds in which nothing was drawn (tests)
 var _trauma := 0.0
 var _sun: DirectionalLight3D
+var sunlight: Sunlight           ## where the sun reaches: sunlight.at(place)
 var _sun_look := 0.0
 var _picture := true             # false without a screen: only the counting is done
 var _k := 1.0                    # how much of everything this call gets
@@ -123,6 +125,11 @@ func _ready() -> void:
 	_make_systems()
 	_make_lights()
 	_learn()
+	if _picture:
+		sunlight = Sunlight.new()
+		add_child(sunlight)
+		_puff_look.set_shader_parameter(&"shade_map", sunlight.shade)
+		_puff_look.set_shader_parameter(&"shade_box", sunlight.box)
 	Quality.connect(&"changed", func(_l: int) -> void: _fit())
 	_fit()
 
@@ -567,6 +574,8 @@ func _learn() -> void:
 		for i in 3:
 			_does[&"dust_fall"].call(at + _about() * (1.0 + p), minf(0.4 + p * 0.2, 2.0), d)
 	_does[&"collapse"] = func(at: Vector3, p: float, _d: Vector3) -> void:
+		if sunlight:
+			sunlight.something_fell()
 		_plume(at, 1.6 + 0.75 * p, DUST.concrete)
 		_throw(at, Vector3.UP, 12.0 + 6.0 * p, 0.12, 5.0 + p, 0.0, CHIP.concrete, 1.4)
 	_does[&"crush_ring"] = func(at: Vector3, p: float, d: Vector3) -> void:
@@ -850,11 +859,12 @@ func _dim(dt: float) -> void:
 ## The clouds take their light from the city's own sun.
 func _see_sun() -> void:
 	var s := get_tree().get_first_node_in_group(&"sun") as DirectionalLight3D
-	if s == null:
+	if s == null or s == _sun:
 		return
 	_sun = s
 	var c := s.light_color.srgb_to_linear() * s.light_energy
 	var to := s.global_basis.z
+	sunlight.look(to)
 	for m: ShaderMaterial in [_puff_look, _chip_look]:
 		m.set_shader_parameter(&"sun_to", to)
 		m.set_shader_parameter(&"sun_light", Vector3(c.r, c.g, c.b))
