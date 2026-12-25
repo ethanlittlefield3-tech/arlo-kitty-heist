@@ -46,7 +46,7 @@ void vertex() {
 }
 
 void fragment() {
-	Coat c = paint(v_code, stands, v_at, v_n, UV, clamp(dot(NORMAL, VIEW), 0.0, 1.0));
+	Coat c = paint(v_code, stands, v_at, v_n, UV, clamp(dot(NORMAL, VIEW), 0.0, 1.0), 1.0);
 	ALBEDO = c.albedo;
 	METALLIC = c.metal;
 	ROUGHNESS = c.rough;
