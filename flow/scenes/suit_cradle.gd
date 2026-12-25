@@ -102,8 +102,7 @@ func done(exo: Node3D, moved: bool) -> void:
 func _put(exo: Node3D, height: float) -> void:
 	var at := global_transform * Vector3(0, height, 0)
 	if exo.has_method(&"respawn"):
-		var turn := global_basis.get_euler().y - (float(exo.eye.yaw) if exo.get(&"eye") else 0.0)
-		exo.call(&"respawn", Transform3D(Basis(Vector3.UP, turn), at))
+		exo.call(&"respawn", Transform3D(global_basis, at))
 	else:
 		exo.global_transform = Transform3D(global_basis, at)
 	exo.reset_physics_interpolation()

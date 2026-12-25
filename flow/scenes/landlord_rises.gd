@@ -203,10 +203,10 @@ func _clear_the_spot() -> void:
 	var out := off.normalized() if off.length() > 0.5 else -_sun
 	for turn: float in [0.0, 0.5, -0.5, 1.0, -1.0, 1.6, -1.6, 2.4, -2.4, PI]:
 		var p := _spot + out.rotated(Vector3.UP, turn) * (CLEAR + 4.0)
-		var ground := Phys.ray(boss, p + Vector3.UP * 2.6, p + Vector3.DOWN * 2.0, Layers.WORLD | Layers.LOOSE)
-		if ground and ground.normal.y > 0.8 and _room(ground.position):
+		var ground := SceneSpot.ground(boss, p)
+		if ground and SceneSpot.room(boss, ground.position):
 			if _exo.has_method(&"put"):
-				_exo.call(&"put", ground.position + Vector3.UP * 0.05)
+				_exo.call(&"put", Transform3D(Basis.IDENTITY, ground.position + Vector3.UP * 0.05))
 			else:
 				_exo.global_position = ground.position + Vector3.UP * 0.05
 				_exo.set(&"velocity", Vector3.ZERO)
@@ -214,16 +214,6 @@ func _clear_the_spot() -> void:
 					_exo.grapple.let_go(&"moved")
 			_exo.reset_physics_interpolation()
 			return
-
-func _room(at: Vector3) -> bool:
-	var q := PhysicsShapeQueryParameters3D.new()
-	var s := CapsuleShape3D.new()
-	s.radius = 0.7
-	s.height = 2.3
-	q.shape = s
-	q.transform = Transform3D(Basis.IDENTITY, at + Vector3.UP * 1.35)
-	q.collision_mask = Layers.WORLD | Layers.LOOSE | Layers.ROBOTS
-	return boss.get_world_3d().direct_space_state.intersect_shape(q, 1).is_empty()
 
 func finish() -> void:
 	_sign(CALL + 9.0)
