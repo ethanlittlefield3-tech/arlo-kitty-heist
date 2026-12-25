@@ -62,7 +62,7 @@ func _points(thing: Object, shape: int, into: float) -> float:
 		most = into * 6.2
 	elif into >= HARD_FROM:
 		most = 40.0                                  # it cracks: the next one goes through
-	var soft: bool = GIVES.has(stuff) and into >= float(GIVES[stuff]) and (stuff != &"steel" or role == PROP or part.get("carries", false) != true)
+	var soft: bool = GIVES.has(stuff) and into >= float(GIVES[stuff]) and (stuff != &"steel" or role == PROP or not bool(part.get("carries", false)))
 	return maxf(most, SOFT if soft else 0.0)
 
 ## Breaks what lies in the shape of the suit, `far` metres along the way.
