@@ -94,6 +94,7 @@ var _shaken: Array[AABB] = []
 var _doubt := {}                      # things whose support may be gone
 var _going: Array[Array] = []         # [thing, seconds left]: pieces that shrink away
 var _drying: Array[Array] = []        # [body, when it may be used again]
+var _bedtime := 0.0
 
 func _enter_tree() -> void: me = self
 func _exit_tree() -> void:
@@ -477,14 +478,17 @@ func _watch(dt: float) -> void:
 	for t in resting: if not t.sleeping and not t.freeze: woke.append(t)
 	for t in woke: stir(t)
 	var crowd := awake.size() > MOST_AWAKE or Wreck.moving.size() > 150
+	_bedtime -= dt                                     # all of a heap in one tick, or each wakes the next
+	var bed := _bedtime <= 0.0
+	if bed: _bedtime = 0.35 if crowd else 1.0
 	for t: InsideThing in awake.duplicate():
 		if t.gone: continue
 		if t.sleeping: _lie_down(t); continue
 		if t.burn > 0.0: InsideActs.jet(t, dt)
 		if t.global_position.y < -25.0: remove(t.item); continue
-		var slow := t.linear_velocity.length_squared() < (0.25 if crowd else 0.04) and t.angular_velocity.length_squared() < (0.8 if crowd else 0.3)
+		var slow := t.linear_velocity.length() + t.angular_velocity.length() * t.kind.radius < (0.8 if crowd else 0.4)      # its fastest corner
 		t.slow_for = t.slow_for + dt if slow and t.can_sleep else 0.0
-		if t.slow_for > (0.25 if crowd else 0.8): t.sleeping = true; _lie_down(t)
+		if bed and t.slow_for > (0.25 if crowd else 0.8): t.sleeping = true; _lie_down(t)
 	for i in range(_bits_from, kind.size()):
 		if state[i] != GONE and until[i] > 0.0 and now > until[i]: until[i] = 0.0; _going.append([i, 0.3])
 

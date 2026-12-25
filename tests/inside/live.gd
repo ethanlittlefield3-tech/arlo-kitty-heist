@@ -129,7 +129,8 @@ func blast() -> void:
 
 ## Three kinds of robots come for the exo through full rooms.
 func robots() -> void:
-	for q in [[&"bulwark", &"tower", Vector3(-12.0, 0.2, 9.0), Vector3(10.0, 0.4, 9.0)], [&"bulwark", &"exchange", Vector3(-15.0, 27.7, 11.0), Vector3(15.0, 27.9, 10.0)], [&"hornet", &"garage", Vector3(-12.0, 0.2, 9.0), Vector3(10.0, 2.4, 3.0)], [&"paver", &"exchange", Vector3(-16.0, 0.2, 10.5), Vector3(14.0, 0.4, 10.5)]]:
+	for q: Array in [[&"bulwark", &"tower", Vector3(-12.0, 0.2, 9.0), Vector3(10.0, 0.4, 9.0)], [&"bulwark", &"exchange", Vector3(-15.0, 27.7, 11.0), Vector3(15.0, 27.9, 10.0)], [&"hornet", &"garage", Vector3(-12.0, 0.2, 9.0), Vector3(10.0, 2.4, 3.0)], [&"paver", &"exchange", Vector3(-16.0, 0.2, 10.5), Vector3(14.0, 0.4, 10.5)]]:
+		if not ResourceLoader.exists(Game.ROBOTS[q[0]]): continue
 		var xf: Transform3D = CityFrame.made[q[1]].p.xf
 		await stand(q[1], q[2], q[3])
 		var r: Node3D = (load(Game.ROBOTS[q[0]]) as PackedScene).instantiate()

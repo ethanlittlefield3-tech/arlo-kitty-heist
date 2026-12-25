@@ -1,13 +1,13 @@
 class_name InsideLot9 extends RefCounted
 ## Lot 9 from inside: everything a building site is made of, none of it tied down. The gap in the
-## middle (x -7 to 0, z 0 to 7) and the other missing slabs stay free, so do the doors of the core.
+## middle (x -7 to 0, z 0 to 7) and the other missing slabs stay free, so does the door of the core.
 
 const T := preload("res://city/inside/tints.gd")
 
 static func fill(who: CityInside) -> void:
 	var q := InsideRooms.new(who, &"lot9", 71)
 	_yard(q)
-	for l in range(1, 9): _floor(q, l)
+	for l in range(1, CityLot9.DECK): _floor(q, l)      # the deck on top is the street's: the game begins there
 
 static func open(l: int, i: int, k: int) -> bool:
 	return i < 0 or k < 0 or i > 3 or k > 3 or CityLot9.core(i, k) or [i, k] in CityLot9.GAPS.get(l, [])
