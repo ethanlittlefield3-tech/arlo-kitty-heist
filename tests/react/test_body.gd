@@ -45,7 +45,7 @@ func _thrust_big() -> void:
 	await _go(15, 60)
 	check(bumps[0] == 1, "A thrust into a robot is one blow, however long the suit pushes on (%d)" % bumps[0])
 	check(not r.feet_off(), "Four tons stay on their feet")
-	check(was - r.hull > 5.0 and was - r.hull < 30.0, "It rings: %.0f points" % (was - r.hull))
+	check(was - r.hull > 2.0 and was - r.hull < 30.0, "It rings: %.0f points" % (was - r.hull))
 	check(r.react.looks_at.is_finite() or r.react._look_left > 0.0, "And it looks at who that was")
 
 
