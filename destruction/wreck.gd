@@ -28,6 +28,7 @@ var live: Array[Debris] = []
 var moving: Array[Debris] = []           ## Those of them that are awake.
 var bedded: Array[Debris] = []           ## Heavy blocks that lie still: not simulated.
 var others: Array[RigidBody3D] = []      ## Taken in with `adopt`.
+var litter := Litter.new()               ## Those of them that are left of robots.
 var making: Array[NewBlock] = []         ## Blocks in the making: their parts are still in their place.
 var quality := 1:              ## 0 low, 1 medium, 2 high: how many pieces fly.
 	set(q):
@@ -35,6 +36,7 @@ var quality := 1:              ## 0 low, 1 medium, 2 high: how many pieces fly.
 		room = LIMITS[quality][0]
 		most_awake = LIMITS[quality][1]
 		new_per_tick = LIMITS[quality][2]
+		litter.most = Litter.MOST[quality]
 var room: int = LIMITS[1][0]
 var most_awake: int = LIMITS[1][1]
 var new_per_tick: int = LIMITS[1][2]
@@ -215,7 +217,9 @@ func adopt(b: RigidBody3D, surface: StringName) -> void:
 	b.contact_monitor = true
 	if not others.has(b):
 		others.append(b)
-		b.tree_exiting.connect(_forget.bind(b), CONNECT_ONE_SHOT)
+		b.tree_exiting.connect(forget_body.bind(b), CONNECT_ONE_SHOT)
+		if surface == &"robot":
+			litter.add(b, now)
 
 ## Phys.push changed its speed by this much: that is no crash. Without it any sharp push on a thing
 ## that touches something would count as a blow.
@@ -226,10 +230,11 @@ func pushed(b: RigidBody3D, dv: Vector3) -> void:
 	elif _seen_v.has(b):
 		_seen_v[b][0] += dv
 
-func _forget(b: RigidBody3D) -> void:
+func forget_body(b: RigidBody3D) -> void:
 	others.erase(b)
 	_seen_v.erase(b)
 	_kept.erase(b)
+	litter.drop(b)
 
 ## Wakes whatever lies in an area: what it rests on may be gone.
 func wake(area: AABB) -> void:
@@ -1515,6 +1520,7 @@ func _tidy() -> void:
 		if looks <= 0 or live.size() != had:            # what came off is enough for one tick
 			break
 	_sweep()
+	litter.look(now)
 
 ## Is all of it in the ground?
 func _is_under(d: Debris) -> bool:
