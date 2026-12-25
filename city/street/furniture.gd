@@ -64,15 +64,13 @@ static func tree(kind: int) -> StringName:
 		var a := TAU * i / 5 + r.randf_range(-0.3, 0.3); var tip := Vector3(cos(a) * r.randf_range(1.1, 1.7), h + r.randf_range(0.8, 1.9), sin(a) * r.randf_range(1.1, 1.7))
 		m.tube(Vector3(0.05, h - 0.25 - 0.12 * i, 0.03), tip, 0.075, 0.03, 5, false); tips.append(tip)
 	m.tube(Vector3(0.06, h, 0.04), Vector3(0.1, h + 2.0, 0), 0.11, 0.04, 6, false); tips.append(Vector3(0.1, h + 2.4, 0)); tips.append(Vector3(0, h + 1.2, 0))
-	m.use(&"leaves")
-	for t in tips:
-		var s := r.randf_range(1.05, 1.5); var b := Basis(Vector3(r.randf(), r.randf(), r.randf()).normalized(), r.randf() * TAU).scaled(Vector3(1.0, 0.82, 1.0) * s)
-		var k := r.randf_range(0.78, 1.12); m._col = Color(k, k, k, 1); m._layer = 18.0; m._glow = 0.0
-		m.push(Transform3D(b, t)); var pf := PackedVector2Array()
-		for i in 6: var a := -PI / 2 + PI * i / 5; pf.append(Vector2(cos(a), sin(a)))
-		m.lathe(pf, 8, 0.0, TAU, 80.0)
+	var heart := Vector3(0.05, h + 1.1, 0)
+	for t: Vector3 in tips:
+		var s := r.randf_range(1.05, 1.5); CityFoliage.clump(m, t, Vector3(1.0, 0.82, 1.0) * s, 15, 1.25, heart, r)
+		m.push(Transform3D(Basis(Vector3(r.randf(), r.randf(), r.randf()).normalized(), r.randf() * TAU).scaled(Vector3(1.0, 0.82, 1.0) * s), t))
 		for q in 2: m.sun(Vector3.ZERO, Vector3.ONE * 1.2, Basis(Vector3(1, 1, 0).normalized(), 0.8 * q))
 		m.pop()
+	for q in 2: CityFoliage.card(m, Vector3(0.3 * q, 0.035 + 0.004 * q, -0.2 * q), Vector3.UP, 3.3, 1.1 * q, Vector3.UP, Color(0.95, 0.95, 0.95, 1.0), 3)
 	m.sun(Vector3(0.03, h / 2 + 0.3, 0.02), Vector3(0.24, h + 0.6, 0.24)); m.solid(Vector3(0, h / 2, 0), Vector3(0.36, h, 0.36)).solid(Vector3(0, h + 1.2, 0), Vector3(2.2, 2.4, 2.2))
 	return CityKit.put(m.piece(id, &"wood", 380.0, 35.0))
 
@@ -94,8 +92,8 @@ static func planter() -> StringName:
 	var m := CityMesher.new(); m.mat(&"board", CityKit.PALE)
 	for z in [-0.6, 0.6]: m.box(Vector3(0, 0.36, z), Vector3(4.0, 0.72, 0.16), 0.03)
 	for x in [-1.92, 1.92]: m.box(Vector3(x, 0.36, 0), Vector3(0.16, 0.72, 1.1), 0.03)
-	m.mat(&"dirt").box(Vector3(0, 0.55, 0), Vector3(3.7, 0.1, 1.05), 0.0); m.use(&"leaves"); m._layer = 18.0; m._glow = 0.0
-	for i in 5: m._col = Color(0.58, 0.62, 0.42) * (0.85 + 0.09 * (i % 3)); m.box(Vector3(-1.5 + i * 0.75, 1.0 + 0.05 * (i % 2), 0), Vector3(0.86, 0.9, 0.95), 0.22)
+	m.mat(&"dirt").box(Vector3(0, 0.55, 0), Vector3(3.7, 0.1, 1.05), 0.0); m.mat(&"leaves", Color(0.30, 0.33, 0.20)).box(Vector3(0, 0.92, 0), Vector3(3.5, 0.75, 0.8), 0.1)
+	var r := RandomNumberGenerator.new(); r.seed = 5; CityFoliage.hedge(m, Vector3(0, 0.98, 0), Vector3(3.7, 0.86, 0.96), Color(0.55, 0.62, 0.34), r)
 	m.solid(Vector3(0, 0.36, 0), Vector3(4.0, 0.72, 1.36))
 	return CityKit.put(m.piece(&"st_planter", &"concrete", 1900.0, 90.0, Vector3i(3, 1, 1)))
 
