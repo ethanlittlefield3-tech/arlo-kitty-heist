@@ -18,6 +18,8 @@ const CUES := {
 		{"s": "scenes/down", "db": -1.0, "ear": true, "bus": E, "vary": 0.02}]},
 
 	# ------------------------------------------------ the suit is put on (flow/scenes/opening_shot.gd)
+	&"suit_eyes": {"layers": [
+		{"s": "scenes/eyes", "db": -2.0, "reach": 8.0, "vary": 0.0}]},
 	&"suit_open": {"layers": [
 		{"s": "scenes/suit_open", "db": 0.0, "reach": 14.0, "bus": E, "vary": 0.0}]},
 	&"suit_plate": {"gap": 0.1, "most": 3, "layers": [
@@ -41,7 +43,7 @@ const CUES := {
 	&"house_rise": {"duck": -7.0, "stir": 3.0, "layers": [
 		{"s": "scenes/rise", "db": 1.0, "reach": 55.0, "vary": 0.0}]},
 	&"landlord_dies": {"duck": -8.0, "layers": [
-		{"s": "robots/landlord_die", "db": 0.0, "reach": 70.0}]},
+		{"s": "scenes/dies", "db": 0.0, "reach": 70.0, "vary": 0.0}]},
 
 	# ------------------------------------------------ the ending (flow/scenes/ending_shot.gd)
 	&"field_off": {"layers": [

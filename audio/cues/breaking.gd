@@ -77,6 +77,11 @@ const CUES := {
 		{"s": "breaking/haze", "db": -4.0, "q": -16.0, "p0": 0.92, "p1": 1.04, "reach": 18.0}]},
 	&"steam": {"gap": 0.2, "most": 2, "layers": [
 		{"s": "breaking/splash_m", "db": -6.0, "reach": 10.0, "vary": 0.05}]},
+	# Something heavy goes past your head (../passing.gd calls it a moment before it is nearest).
+	&"fly_by": {"gap": 0.08, "most": 4, "layers": [
+		{"s": "breaking/fly_s", "to": 0.55, "db": 0.0, "grow": 3.0, "reach": 5.0, "vary": 0.10},
+		{"s": "breaking/fly_m", "from": 0.55, "to": 1.5, "db": -1.0, "grow": 3.0, "reach": 7.0, "vary": 0.08},
+		{"s": "breaking/fly_l", "from": 1.5, "db": -1.0, "grow": 2.0, "reach": 10.0, "vary": 0.06}]},
 	&"live_wire": {"rise": 0.1, "fall": 0.3, "layers": [
 		{"s": "city/wires", "db": 3.0, "p0": 1.2, "p1": 1.4, "reach": 8.0}]},
 	&"spark": {"gap": 0.06, "most": 3, "layers": [

@@ -2,7 +2,6 @@
 
 Tones of the field, the horn and the wires sit on D and A, where the music is too.
 """
-import inspect
 import numpy as np
 from dsp import *
 from maker import sound
@@ -68,9 +67,6 @@ def thrush():
         g = f * (1, 1.19, 0.94, 1.33, 1.06)[k % 5]
         out += [(uni(0.08, 0.2), g, g * uni(0.9, 1.12), 1), (uni(0.02, 0.07), 1000, 1000, 0)]
     return chirp(out)
-
-
-SHARED = robots.SHARED + "".join(inspect.getsource(f) for f in (lay, steady, bed, tide, chirp, sparrow, swift, thrush))
 
 
 @sound("city/air", loop=True, lufs=-26)
@@ -164,11 +160,11 @@ def field_touch(i):
 
 @sound("city/train_horn", n=2, lufs=-12, push=6)
 def train_horn(i):
-    """Two chords on five horns: D minor, then a step up, long."""
+    """One chord on five horns, a short blast and a long one. Never two notes in turn: that would be an alarm."""
     t = 3.4
     y = zeros(t)
     for (a, long), notes in zip(((0.0, 0.85), (1.05, 1.9)) if i == 0 else ((0.0, 1.35), (1.5, 1.45)),
-                                ((146.8, 293.7, 349.2, 440.0, 523.3), (164.8, 329.6, 392.0, 493.9, 587.3))):
+                                ((146.8, 293.7, 349.2, 440.0, 523.3),) * 2):
         for f in notes:
             d = uni(-0.006, 0.006)
             line = f * (1 + d) * glide(long + 0.2, (0, 0.90), (0.10, 1.0), (long - 0.02, 1.0), (long + 0.2, 0.93)) * (1 + 0.002 * wobble(long + 0.2, 14))
@@ -217,32 +213,6 @@ def train_brake(i):
 
 
 # ---------------------------------------------------------------- cars
-
-@sound("city/car_alarm", n=3, loop=True, lufs=-18)
-def car_alarm(i):
-    """What a cheap car screams: a small horn that is too small for its job. Lights blink at the same beat."""
-    t = 2.4
-    y = zeros(t)
-    if i == 0:                       # the horn, on and off
-        for k in range(4):
-            long = 0.31
-            s = square(np.full(secs(long), 418.0), width=0.4) + 0.9 * square(np.full(secs(long), 512.0), width=0.45)
-            lay(y, s * env(long, (0, 0), (0.008, 1), (long - 0.03, 0.95), (long, 0)), 0.02 + 0.6 * k)
-    elif i == 1:                     # two notes, back and forth
-        for k in range(8):
-            f = (988.0, 740.0)[k % 2]
-            s = square(np.full(secs(0.295), f), width=0.5) + 0.3 * square(np.full(secs(0.295), f * 1.013), width=0.5)
-            lay(y, s * env(0.295, (0, 0), (0.004, 1), (0.28, 1), (0.295, 0)), 0.3 * k)
-    else:                            # it climbs, again and again
-        for k in range(4):
-            f = glide(0.52, (0, 620), (0.52, 1480))
-            lay(y, square(f, width=0.5) * env(0.52, (0, 0), (0.006, 1), (0.49, 1), (0.52, 0)), 0.6 * k)
-    y = around(lambda v: formant(v, [(900, 2.5, 0), (1750, 3, 2), (3100, 3.5, 0)]), y)
-    y = around(lambda v: drive(n1(v), 9), y)
-    h = room("street").mean(1)
-    wet = np.fft.irfft(np.fft.rfft(np.tile(y, 2)) * np.fft.rfft(np.pad(h, (0, max(0, 2 * len(y) - len(h))))[: 2 * len(y)]), 2 * len(y))[: len(y)]
-    return still(n1(y) + 0.10 * n1(wet))
-
 
 # ---------------------------------------------------------------- things in the rooms and on the street
 

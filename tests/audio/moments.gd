@@ -132,6 +132,81 @@ func moment_plate() -> float:
 	at(2.45, func() -> void: hit(40.0, Game.exo.global_position + Vector3(2, 2, -24), 1500.0))
 	return 5.0
 
+# --- the gadgets ------------------------------------------------------------
+
+## A button the belt reads itself.
+func button(what: StringName, from: float, to: float) -> void:
+	at(from, func() -> void: Input.action_press(what))
+	at(to, func() -> void: Input.action_release(what))
+
+## A loose block of that many kilos.
+func lump(where: Vector3, size: float, kg: float, surface := &"concrete") -> RigidBody3D:
+	var b := RigidBody3D.new()
+	b.mass = kg
+	b.collision_layer = Layers.LOOSE
+	b.collision_mask = Layers.LOOSE_MASK
+	b.add_to_group(&"loose")
+	b.set_meta(&"surface", surface)
+	var c := CollisionShape3D.new()
+	var box := BoxShape3D.new()
+	box.size = Vector3.ONE * size
+	c.shape = box
+	b.add_child(c)
+	b.position = where
+	Game.home().add_child(b)
+	return b
+
+## Fourteen of them, from a football to a stove, a few of steel.
+func heap(mid: Vector3, wide: float) -> void:
+	for i in 14:
+		var a := i * 2.4
+		var size := 0.35 + 0.07 * (i % 7)
+		lump(mid + Vector3(cos(a), 0, sin(a)) * wide * sqrt((i + 1) / 14.0) + Vector3.UP * (size * 0.5 + 0.05), size, 1500.0 * size * size * size, &"metal" if i % 4 == 1 else &"concrete")
+
+## One end on each of two blocks: they are hauled together. Then the rope is cut.
+func moment_tether() -> float:
+	var one := lump(on_ground(40, 24) + Vector3.UP * 0.6, 1.2, 1400.0)
+	var two := lump(on_ground(49, 23) + Vector3.UP * 0.6, 1.2, 1100.0, &"metal")
+	await stand(on_ground(44, 40), one.position)
+	look = func(t: float) -> Vector3: return one.global_position if t < 0.8 else two.global_position
+	button(&"tether", 0.6, 0.66)
+	button(&"tether", 1.7, 1.76)
+	button(&"cut", 4.2, 4.26)
+	return 6.0
+
+## It pulls the heap into a lump, holds it, and flips.
+func moment_puck() -> float:
+	var mid := on_ground(44, 24)
+	heap(mid, 7.0)
+	await stand(on_ground(44, 40), mid)
+	button(&"puck", 0.5, 0.56)
+	button(&"puck", 4.0, 4.06)
+	return 7.0
+
+## The fork goes into a wall and shakes it until it gives.
+func moment_fork() -> float:
+	var w := wall(11.0)
+	await stand(w[0], w[1] + Vector3.UP * 1.5)
+	button(&"resonator", 0.5, 0.56)
+	return 8.5
+
+## The palm fills itself, throws one, and then all of it.
+func moment_palm() -> float:
+	var mid := on_ground(44, 32)
+	heap(mid, 3.0)
+	await stand(on_ground(44, 40), mid)
+	press(&"plate", 0.5, 3.6)
+	press(&"pile", 2.4, 2.46)
+	return 5.5
+
+## Most of a ton on the hook, wound up and let go.
+func moment_swing() -> float:
+	var b := lump(on_ground(44, 26) + Vector3.UP * 0.6, 1.1, 900.0)
+	await stand(on_ground(44, 40), b.position)
+	press(&"grapple", 0.5, 4.2)
+	press(&"pile", 1.4, 4.1)
+	return 6.5
+
 # --- breaking ---------------------------------------------------------------
 
 ## A face of a real building with room in front of it: [where to stand, what to look at].

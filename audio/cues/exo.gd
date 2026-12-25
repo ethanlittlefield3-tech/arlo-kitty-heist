@@ -6,39 +6,32 @@ extends RefCounted
 const E := &"Exo"
 
 const CUES := {
-	# ------------------------------------------------ feet
-	&"step": {"gap": 0.09, "most": 3, "layers": [
-		{"s": "exo/foot", "db": -8.0, "grow": 4.0, "ear": true, "bus": E, "vary": 0.05},
-		{"s": "ground/%s", "db": -9.0, "grow": 5.0, "ear": true, "bus": E, "vary": 0.10}]},
-	&"step_heavy": {"gap": 0.09, "most": 3, "layers": [
-		{"s": "exo/foot_heavy", "db": -7.0, "grow": 4.0, "ear": true, "bus": E, "vary": 0.05},
-		{"s": "ground/%s_big", "db": -9.5, "grow": 4.0, "ear": true, "bus": E, "vary": 0.10}]},
-	&"leg": {"gap": 0.09, "most": 3, "layers": [
-		{"s": "exo/leg", "db": -1.0, "grow": 6.0, "deep": -0.25, "ear": true, "bus": E, "vary": 0.08}]},
-	&"land": {"gap": 0.12, "most": 2, "duck": -2.0, "layers": [
-		{"s": "exo/foot_heavy", "to": 0.45, "db": 1.0, "grow": 4.0, "ear": true, "bus": E},
-		{"s": "exo/land", "from": 0.45, "db": -3.0, "grow": 4.5, "deep": 0.10, "ear": true, "bus": E},
-		{"s": "exo/land_big", "from": 1.35, "db": -7.0, "grow": 6.0, "deep": 0.12, "ear": true, "bus": E},
-		{"s": "ground/%s_big", "db": -3.0, "grow": 4.0, "ear": true, "bus": E, "vary": 0.08},
-		{"s": "exo/settle", "from": 0.6, "wait": 0.20, "db": -1.0, "grow": 2.0, "ear": true, "bus": E}]},
-	&"slide_start": {"gap": 0.25, "most": 1, "layers": [
-		{"s": "ground/%s_big", "db": -5.0, "ear": true, "bus": E}]},
+	# ------------------------------------------------ feet. How the suit moves is the first set, the owner's pick.
+	&"step": {"gap": 0.08, "most": 3, "layers": [
+		{"s": "moves/step", "db": -10.5, "grow": 3.2, "deep": 0.11, "ear": true, "bus": E, "vary": 0.06}]},
+	&"step_heavy": {"gap": 0.10, "most": 3, "layers": [
+		{"s": "moves/step_heavy", "db": -8.5, "grow": 3.2, "deep": 0.11, "ear": true, "bus": E}]},
+	&"land": {"gap": 0.10, "most": 2, "layers": [
+		{"s": "moves/land_s", "to": 0.6, "db": -5.5, "grow": 3.2, "deep": 0.0, "ear": true, "bus": E},
+		{"s": "moves/land_m", "from": 0.6, "to": 1.8, "db": -5.5, "grow": 2.5, "deep": 0.0, "ear": true, "bus": E},
+		{"s": "moves/land_l", "from": 1.8, "db": -5.5, "grow": 1.8, "deep": 0.0, "ear": true, "bus": E}]},
+	&"slide_start": {"gap": 0.20, "most": 1, "layers": [
+		{"s": "moves/slide_start", "db": -11.0, "ear": true, "bus": E}]},
 
 	# ------------------------------------------------ leaving the ground
 	&"jump": {"gap": 0.08, "most": 2, "layers": [
-		{"s": "exo/jump", "db": -5.0, "ear": true, "bus": E},
-		{"s": "ground/%s", "db": -9.0, "ear": true, "bus": E}]},
+		{"s": "moves/jump", "db": -8.0, "ear": true, "bus": E}]},
 	&"double_jump": {"gap": 0.08, "most": 2, "layers": [
-		{"s": "exo/pop", "db": -6.0, "ear": true, "bus": E, "vary": 0.04}]},
+		{"s": "moves/double_jump", "db": -7.5, "ear": true, "bus": E, "vary": 0.04}]},
 	&"wall_kick": {"gap": 0.08, "most": 2, "layers": [
-		{"s": "exo/kick", "db": -5.0, "ear": true, "bus": E},
-		{"s": "ground/%s_big", "db": -6.0, "ear": true, "bus": E}]},
+		{"s": "moves/wall_kick", "db": -6.0, "ear": true, "bus": E}]},
 	&"thrust_burst": {"gap": 0.05, "most": 3, "stir": 0.05, "layers": [
-		{"s": "exo/burst", "db": -5.0, "grow": 4.0, "deep": 0.10, "ear": true, "bus": E}]},
+		{"s": "moves/burst", "db": -7.0, "grow": 3.0, "deep": 0.10, "ear": true, "bus": E, "vary": 0.06}]},
 	&"thrust_empty": {"gap": 0.2, "most": 1, "layers": [
-		{"s": "exo/empty", "db": -1.0, "ear": true, "bus": E}]},
-	&"thrust": {"rise": 0.03, "fall": 0.12, "layers": [
-		{"s": "exo/thrust", "db": -7.0, "q": -20.0, "p0": 0.85, "p1": 1.12, "ear": true, "bus": E}]},
+		{"s": "moves/empty", "db": -7.5, "ear": true, "bus": E, "vary": 0.04}]},
+	&"thrust": {"rise": 0.03, "fall": 0.10, "layers": [
+		{"s": "moves/thrust_a", "db": -5.0, "q": -15.0, "p0": 0.80, "p1": 1.12, "ear": true, "bus": E},
+		{"s": "moves/thrust_b", "db": -11.0, "q": -17.0, "p0": 0.85, "p1": 1.22, "lo": 0.2, "ear": true, "bus": E}]},
 
 	# ------------------------------------------------ the hook
 	&"grapple_fire": {"gap": 0.06, "most": 2, "layers": [
@@ -54,7 +47,7 @@ const CUES := {
 	&"grapple_snap": {"gap": 0.1, "most": 1, "duck": -3.0, "layers": [
 		{"s": "exo/hook_snap", "db": -3.0, "ear": true, "bus": E}]},
 	&"grapple_reel": {"rise": 0.04, "fall": 0.08, "layers": [
-		{"s": "exo/reel", "db": -8.0, "q": -14.0, "p0": 0.70, "p1": 1.45, "ear": true, "bus": E}]},
+		{"s": "exo/reel", "db": -8.0, "q": -14.0, "p0": 0.80, "p1": 1.25, "ear": true, "bus": E}]},
 	&"grapple_strain": {"rise": 0.08, "fall": 0.2, "layers": [
 		{"s": "exo/strain", "db": -7.0, "q": -24.0, "p0": 0.78, "p1": 1.30, "ear": true, "bus": E}]},
 
@@ -94,13 +87,12 @@ const CUES := {
 
 	# ------------------------------------------------ the body
 	&"wind": {"rise": 0.15, "fall": 0.25, "layers": [
-		{"s": "exo/wind", "db": -5.0, "q": -30.0, "p0": 0.75, "p1": 1.35, "ear": true, "bus": E}]},
-	&"servo": {"rise": 0.04, "fall": 0.12, "layers": [
-		{"s": "exo/servo", "db": -7.0, "q": -26.0, "p0": 0.70, "p1": 1.45, "ear": true, "bus": E}]},
-	&"suit_idle": {"rise": 0.8, "fall": 0.5, "layers": [
-		{"s": "exo/idle", "db": -3.0, "ear": true, "bus": E}]},
-	&"slide": {"rise": 0.04, "fall": 0.12, "layers": [
-		{"s": "exo/slide", "db": -9.0, "q": -20.0, "p0": 0.80, "p1": 1.20, "ear": true, "bus": E}]},
+		{"s": "moves/wind_a", "db": -9.0, "q": -26.0, "p0": 0.80, "p1": 1.30, "ear": true, "bus": E},
+		{"s": "moves/wind_b", "db": -15.0, "q": -24.0, "p0": 0.70, "p1": 1.35, "lo": 0.35, "ear": true, "bus": E}]},
+	&"servo": {"rise": 0.05, "fall": 0.12, "layers": [
+		{"s": "moves/servo", "db": -16.5, "q": -17.0, "p0": 0.70, "p1": 1.45, "ear": true, "bus": E}]},
+	&"slide": {"rise": 0.03, "fall": 0.10, "layers": [
+		{"s": "moves/slide", "db": -8.5, "q": -16.0, "p0": 0.80, "p1": 1.20, "ear": true, "bus": E}]},
 	&"hull_low": {"rise": 0.3, "fall": 0.4, "layers": [
 		{"s": "exo/low", "db": -7.0, "q": -12.0, "p0": 1.0, "p1": 1.12, "ear": true, "bus": E}]},
 	&"hurt": {"gap": 0.07, "most": 3, "stir": 0.5, "duck": -3.0, "layers": [
