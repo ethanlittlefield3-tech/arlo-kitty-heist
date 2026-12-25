@@ -586,21 +586,21 @@ func _throw_next(delta: float) -> void:
 
 
 func _throw(h: Held) -> void:
+	# What it holds, and what it has just thrown, is in the way of the crosshair, not what is meant.
 	var skip: Array[RID] = []
-	for other: Held in _throwing + ([h] as Array[Held]):
+	for other: Held in _throwing + held + ([h] as Array[Held]):
 		for b in GadgetKit.bodies(other.body):
 			skip.append(b.get_rid())
+	for body: Variant in _sent:
+		if is_instance_valid(body) and body is CollisionObject3D:
+			skip.append((body as CollisionObject3D).get_rid())
 	var from := GadgetKit.middle(h.body)
 	var ve: Vector3 = exo.get(&"velocity")
 	var fast := lerpf(60.0, 36.0, h.heft) * (1.0 + 0.6 * _charge)
-	var goal := GadgetKit.far_point(exo, 160.0, skip)
-	var hit := GadgetKit.pick(exo, 160.0, Layers.WORLD | Layers.LOOSE | Layers.ROBOTS, 1.3, skip)
-	if not hit.is_empty() and GadgetKit.moves(hit.collider):
-		goal += GadgetKit.speed(hit.collider) * minf(from.distance_to(goal) / fast, 1.2) * 0.9
 	# A rocket flies straight, a stone does not.
 	var heart := GadgetKit.heart(h.body) as RigidBody3D
 	var falls := heart.gravity_scale if heart and not h.shot else 0.0
-	var v := GadgetKit.lob(from, goal, fast, GadgetKit.gravity() * falls) + ve * 0.25
+	var v := GadgetKit.throw_at(exo, from, fast, skip, GadgetKit.gravity() * falls) + ve * 0.25
 	GadgetKit.mine(h.body, exo)
 	if h.way != &"":
 		GadgetKit.way(h.body, h.way, 3.0)

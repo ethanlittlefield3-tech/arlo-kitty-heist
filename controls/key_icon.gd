@@ -82,6 +82,15 @@ static func usual(what: StringName) -> int:
 	return TAP
 
 
+## How a prompt wants it pressed, by its first word: "Ram the wall" and "Let go" are a button held
+## and then let go, "Hold" is what it says, and everything else is pressed as usual.
+static func for_words(what: StringName, words: String) -> int:
+	var first := words.to_lower()
+	if first.begins_with("ram") or first.begins_with("let go") or first.begins_with("wind"):
+		return LET_GO
+	return HOLD if first.begins_with("hold") else usual(what)
+
+
 ## How wide the icon is at this height.
 static func width(what: StringName, height: float) -> float:
 	var b := _button(what)
