@@ -29,7 +29,8 @@ class Link extends RefCounted:
 	var over := 0.0            ## how long it has been stretched too far
 	var tripped := {}          ## robot -> when, so one line trips it once
 	var loop: RefCounted
-	var conduct := 0.0         ## a Resonator's shaking runs along it
+	var ring := 0.0            ## a Resonator's shaking runs along it, 0..1, and dies away slowly
+	var ring_from: Node3D      ## the end it comes from
 
 
 var exo: Node3D
@@ -137,8 +138,7 @@ func _process(delta: float) -> void:
 		if l.cable.holds():
 			_seat(l.clamp_a, l.a, l.b)
 			_seat(l.clamp_b, l.b, l.a)
-			l.conduct = move_toward(l.conduct, 0.0, delta * 1.5)
-			l.cable.flow = l.conduct
+			l.cable.flow = l.ring
 	if _dart:
 		_fly(delta)
 	elif open and open.a:
@@ -239,11 +239,30 @@ func _mind(l: Link, delta: float) -> void:
 		return
 	if l.loop:
 		l.loop.level = clampf(l.cable.tension / 120000.0, 0.0, 1.0)
+	if l.ring > 0.03:
+		_ring(l, delta)
 	_trip(l, gap)
 
 
+## A Resonator shakes one end: the cable carries it to the other, and on along the next cable.
+func ring(body: Node3D, power: float) -> void:
+	for l in on_body(body):
+		if power > l.ring:
+			l.ring = power
+			l.ring_from = body
+
+
+func _ring(l: Link, delta: float) -> void:
+	var end := l.b if l.ring_from == l.a.body else l.a
+	if end.body.has_method(&"shake"):
+		end.body.call(&"shake", end.pos(), l.ring, delta)
+	if l.ring > 0.3 and end.alive():
+		ring(end.body, l.ring * 0.8)
+	l.ring = move_toward(l.ring, 0.0, delta * 0.3)
+
+
 func _again(g: Grip) -> Grip:
-	var body := g.body if is_instance_valid(g.body) else null
+	var body := g.body if g.same() else null
 	var next := g.again(self)
 	if body:
 		GadgetKit.keep(body, false)
@@ -333,7 +352,7 @@ func _free(l: Link) -> void:
 	if l.loop:
 		l.loop.stop()
 	for g: Grip in [l.a, l.b]:
-		if g and is_instance_valid(g.body):
+		if g and g.same():
 			GadgetKit.keep(g.body, false)
 	l.cable.cut()
 	for n: Node in [l.clamp_a, l.clamp_b]:

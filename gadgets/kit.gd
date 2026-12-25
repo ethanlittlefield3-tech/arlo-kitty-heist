@@ -57,8 +57,20 @@ static func shove(body: Node3D, dv: Vector3) -> void:
 	var h := heart(body)
 	if h is RigidBody3D and not (h as RigidBody3D).freeze:
 		Phys.push(h, dv * (h as RigidBody3D).mass, middle(h))
+		no_crash(h as RigidBody3D, dv)
 	else:
 		Phys.push(h, dv * minf(Phys.mass(h), 1e6), h.global_position)
+
+
+## Wreck takes any sudden change of speed of a loose thing that touches something for a crash. This
+## one was ours: it is no crash.
+static func no_crash(rb: RigidBody3D, dv: Vector3) -> void:
+	if rb is Debris:
+		(rb as Debris).last_v += dv
+	else:
+		var seen: Dictionary = Wreck._seen_v
+		if seen.has(rb):
+			seen[rb][0] += dv
 
 
 ## A robot is told that something has taken hold of it, so that it can struggle.
@@ -74,8 +86,16 @@ static func tell(body: Node3D, by: Node, kind: StringName, on: bool) -> void:
 
 # ------------------------------------------------------------ things
 
+## Loose pieces of a building are used again after they crumbled (Debris): the same body, another
+## piece. This number says which one it is.
+static func life(body: Object) -> float:
+	return (body as Debris).born if body is Debris else 0.0
+
+
 ## How big it is: the radius of a ball round its middle. Worked out once.
 static func radius(body: Node3D) -> float:
+	if body is Debris:
+		return maxf((body as Debris).reach, 0.2)
 	if body.has_meta(&"g_radius"):
 		return body.get_meta(&"g_radius")
 	var r := 0.0
@@ -94,9 +114,20 @@ static func radius(body: Node3D) -> float:
 
 ## Half its length along each of its own axes. Worked out once.
 static func half(body: Node3D) -> Vector3:
+	var box := AABB()
+	if body is Debris:
+		# Its axes are still those of the building it came from.
+		var d := body as Debris
+		if d.house == null:
+			return Vector3.ONE * 0.4
+		for p in d.parts:
+			box = d.house.box[p] if box.size == Vector3.ZERO else box.merge(d.house.box[p])
+		for e in d.bits:
+			var b: AABB = d.house._chunk_box(e >> 6, e & 63)
+			box = b if box.size == Vector3.ZERO else box.merge(b)
+		return box.size * 0.5
 	if body.has_meta(&"g_half"):
 		return body.get_meta(&"g_half")
-	var box := AABB()
 	var co := body as CollisionObject3D
 	if co:
 		for id in co.get_shape_owners():
@@ -151,16 +182,11 @@ static func speed(body: Node3D) -> Vector3:
 	return Phys.velocity_at(body, body.global_position)
 
 
-## Held, tied or steered things must not be cleaned up under our hands. Counts, so a car that is
-## held and tethered stays kept until both let go.
+## Held, tied or steered things must not be cleaned up under our hands. Wreck counts who holds.
 static func keep(body: Node3D, on: bool) -> void:
 	var rb := body as RigidBody3D
-	if rb == null or not is_instance_valid(rb):
-		return
-	var n: int = maxi(rb.get_meta(&"g_kept", 0) + (1 if on else -1), 0)
-	rb.set_meta(&"g_kept", n)
-	if rb.is_in_group(&"loose"):
-		Wreck.keep(rb, n > 0)
+	if rb and is_instance_valid(rb):
+		Wreck.keep(rb, on)
 
 
 ## The player moves this now: what it hits is the player's doing.

@@ -34,6 +34,7 @@ class Held extends RefCounted:
 	var t := 0.0
 	var here := false          ## has reached its place
 	var turn := 0.0            ## its place on the ring
+	var life := 0.0            ## which piece it is (GadgetKit.life)
 	var lost := 0.0
 
 
@@ -203,6 +204,7 @@ func _tear_out(from: Vector3, look: Vector3) -> void:
 func _take(body: Node3D, shot: bool) -> void:
 	var h := Held.new()
 	h.body = body
+	h.life = GadgetKit.life(body)
 	h.shot = shot
 	h.robot = GadgetKit.robot_of(body) != null
 	h.kg = Phys.mass(body)
@@ -240,12 +242,13 @@ func _take(body: Node3D, shot: bool) -> void:
 
 
 func _still_there(h: Held) -> bool:
-	if not is_instance_valid(h.body) or not h.body.is_inside_tree() or h.body.is_queued_for_deletion():
+	if not is_instance_valid(h.body):
 		return false
-	if not h.shot and not Phys.movable(h.body):
-		_free(h)
-		return false
-	return true
+	if h.body.is_inside_tree() and not h.body.is_queued_for_deletion() and GadgetKit.life(h.body) == h.life \
+			and (h.shot or Phys.movable(h.body)):
+		return true
+	_free(h)
+	return false
 
 
 # ------------------------------------------------------------ holding
@@ -402,7 +405,8 @@ func _throw(h: Held) -> void:
 func _free(h: Held) -> void:
 	if not is_instance_valid(h.body):
 		return
-	GadgetKit.keep(h.body, false)
+	if GadgetKit.life(h.body) == h.life:
+		GadgetKit.keep(h.body, false)
 	GadgetKit.tell(h.body, exo, &"palm", false)
 	var r := GadgetKit.robot_of(h.body)
 	if r and r.has_method(&"hauled"):

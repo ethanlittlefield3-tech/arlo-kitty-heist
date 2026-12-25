@@ -382,7 +382,8 @@ func _drop_hold() -> void:
 		cable.cut()
 		cable = null
 	if grip and is_instance_valid(grip.body):
-		GadgetKit.keep(grip.body, false)
+		if grip.same():
+			GadgetKit.keep(grip.body, false)
 		GadgetKit.tell(grip.body, exo, &"grapple", false)
 		if _whole and is_instance_valid(grip.robot) and grip.robot.has_method(&"hauled"):
 			grip.robot.call(&"hauled", false)

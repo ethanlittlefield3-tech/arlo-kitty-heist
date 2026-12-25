@@ -19,6 +19,7 @@ var haul: Haul
 var tether: Tether
 var puck: GravityPuck
 var palm: MagnetPalm
+var resonator: Resonator
 
 
 func _ready() -> void:
@@ -33,13 +34,18 @@ func _ready() -> void:
 	palm = MagnetPalm.new()
 	palm.name = "Palm"
 	palm.leave = func(body: Node3D) -> bool: return haul.is_active() and haul.grip and haul.grip.body == body
-	for part: Node3D in [haul, tether, puck, palm]:
+	resonator = Resonator.new()
+	resonator.name = "Resonator"
+	resonator.tether = tether
+	resonator.puck = puck
+	for part: Node3D in [haul, tether, puck, palm, resonator]:
 		part.set(&"exo", exo)
 		add_child(part)
 	haul.took.connect(func(g: Grip) -> void: hauling.emit(g.body))
 	haul.threw.connect(func(body: Node3D, speed: float) -> void: threw.emit(body, speed))
 	tether.tied.connect(func(a: Node3D, b: Node3D) -> void: tethered.emit(a, b))
 	puck.thrown.connect(func() -> void: puck_thrown.emit())
+	resonator.stuck.connect(func() -> void: resonator_stuck.emit())
 	palm.caught.connect(func(body: Node3D) -> void: palm_caught.emit(body))
 	palm.threw.connect(func(body: Node3D) -> void: palm_threw.emit(body))
 
@@ -65,6 +71,9 @@ func _physics_process(_delta: float) -> void:
 			_pose(&"throw")
 	if Input.is_action_just_pressed(&"puck") and _hand_free():
 		if puck.press():
+			_pose(&"throw")
+	if Input.is_action_just_pressed(&"resonator") and _hand_free():
+		if resonator.press():
 			_pose(&"throw")
 	if _hand_free():
 		palm.hold(Input.is_action_pressed(&"palm"))
@@ -96,6 +105,7 @@ func hud_state() -> Array[Dictionary]:
 	return [
 		{id = &"tether", ready = tether.ready01(), left = tether.left(), on = tether.open != null},
 		{id = &"puck", ready = puck.ready01(), left = 1, on = puck.state == GravityPuck.Is.PULL},
+		{id = &"resonator", ready = resonator.ready01(), left = resonator.left, on = not resonator.forks.is_empty()},
 		{id = &"magnet", ready = 1.0, left = palm.held.size(), on = palm.on},
 	]
 
