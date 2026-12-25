@@ -1,13 +1,14 @@
 shader_type spatial;
 render_mode blend_premul_alpha, depth_draw_never, cull_back, fog_disabled, diffuse_burley, specular_schlick_ggx;
 #include "res://look/light.gdshaderinc"
-// The windows of a car, drawn over the car itself (`BigShape.car`): dark tinted glass with the
-// seats and the street behind it. Everything that is no window folds away. Once it burnt out or lies
+// The windows of a car, a surface of their own (`BigShape.car_mesh`): dark tinted glass with the
+// seats and the street behind it. Once it burnt out or lies
 // flat there is no glass left; `big.gdshader` knows that too.
 
 instance uniform float scorch : instance_index(1) = 0.0;
 instance uniform float seed : instance_index(4) = 0.0;
 instance uniform vec4 press : instance_index(6) = vec4(0.0);
+instance uniform float dusty : instance_index(8) = 0.0;
 
 varying vec3 own;
 
@@ -28,7 +29,7 @@ float noise(vec3 x) {
 
 void vertex() {
 	own = VERTEX;
-	if (abs(UV2.x - 3.0) > 0.5 || scorch > 0.7 || dot(press.xyz, press.xyz) > 0.5) {
+	if (scorch > 0.7 || dot(press.xyz, press.xyz) > 0.5) {
 		VERTEX = vec3(0.0);
 	} else {
 		// Pressed a little round: a flat pane would mirror one single spot of the sky.
@@ -76,9 +77,17 @@ void fragment() {
 	float soot = smoothstep(0.0, 0.5, scorch) * 0.8;
 	col *= 1.0 - soot;
 	cover = mix(cover, 1.0, soot);
+	if (dusty > 0.01) {
+		float up = (INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).y;
+		float lies = mix(0.35, 1.0, smoothstep(0.0, 0.75, up)) * dusty;
+		lies = smoothstep(0.0, 0.55, lies * (0.75 + 0.5 * broad) - 0.22 * noise(p * 9.0) * (1.0 - dusty * 0.6)) * 0.88;
+		col = mix(col, vec3(0.40, 0.375, 0.345) * lies, lies);
+		cover = mix(cover, 1.0, lies);
+		rough = mix(rough, 0.95, lies);
+	}
 	ALBEDO = col;
 	ROUGHNESS = rough;
-	SPECULAR = 0.8;
+	SPECULAR = 0.8 * (1.0 - rough);
 	// What it mirrors at a flat angle hides what is behind it.
 	ALPHA = mix(cover, 1.0, pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 5.0) * 0.9);
 	LOOK_MIRROR_N(NORMAL);

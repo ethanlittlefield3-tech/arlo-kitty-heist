@@ -18,6 +18,9 @@ instance uniform float gloss : instance_index(5) = 0.0;                        /
 instance uniform vec4 press : instance_index(6) = vec4(0.0);
 instance uniform vec4 roll : instance_index(7) = vec4(0.0);
 
+// Grey dust of a house that came down next to it: 0 none .. 1 it can hardly be told what colour it had.
+instance uniform float dusty : instance_index(8) = 0.0;
+
 varying vec3 own;
 varying vec3 own_n;
 varying flat float kind;
@@ -58,7 +61,7 @@ void vertex() {
 		float fold = sin(VERTEX.x * 6.1 + VERTEX.z * 3.3) * sin(VERTEX.z * 5.3 - VERTEX.x * 2.1);
 		float low = 0.32 * (1.0 - exp(-h * 1.7)) + 0.045 * fold * smoothstep(0.1, 0.6, h);
 		// What is dark inside goes under the skin, not through it.
-		low *= abs(UV2.x - 7.0) < 0.5 ? 0.5 : 1.0;
+		low *= UV2.y < -0.5 ? 0.3 : abs(UV2.x - 7.0) < 0.5 ? 0.5 : 1.0;
 		vec3 side = VERTEX - press.xyz * dot(VERTEX, press.xyz);
 		VERTEX += press.xyz * (low - h) * k + side * 0.07 * k * smoothstep(0.0, 0.8, h);
 		vec3 flat_n = normalize(press.xyz * (dot(NORMAL, press.xyz) * 3.0 + 0.6) + NORMAL + vec3(fold, 0.0, -fold) * 0.35);
@@ -205,6 +208,18 @@ void fragment() {
 		rough = mix(rough, 0.95, burn);
 	}
 	metal *= 1.0 - burn;
+	if (dusty > 0.01) {
+		// Thick on what faces the sky, whichever side that is now; thin and streaky on the rest.
+		float up = (INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).y;
+		float lies = mix(0.30, 1.0, smoothstep(0.0, 0.75, up)) * dusty * (1.0 - inside * 0.7);
+		lies = smoothstep(0.0, 0.55, lies * (0.75 + 0.5 * broad) - 0.22 * fine * (1.0 - dusty * 0.6));
+		lies *= k == 4 ? 0.5 : 0.93;
+		col = mix(col, vec3(0.40, 0.375, 0.345) * (0.85 + 0.3 * fine), lies);
+		rough = mix(rough, 0.97, lies);
+		metal *= 1.0 - lies;
+		SPECULAR = mix(SPECULAR, 0.2, lies);
+		CLEARCOAT *= 1.0 - lies;
+	}
 	float ember = smoothstep(0.35, 0.6, scorch) * smoothstep(1.0, 0.75, scorch) * smoothstep(0.62, 0.8, fine);
 	EMISSION += vec3(1.0, 0.28, 0.05) * ember * 2.0;
 	ALBEDO = col;

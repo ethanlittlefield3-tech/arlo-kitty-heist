@@ -79,6 +79,8 @@ func run() -> void:
 	await ticks(100)
 	check(under.parts[0].hp < 40.0, "A van dropped on a car crushes it (%.0f left)" % under.parts[0].hp)
 	await _rolled(y)
+	await _scrapes(y)
+	await _dusted(y)
 
 
 ## Under a roller a car becomes a plate that can be picked up and thrown.
@@ -105,3 +107,52 @@ func _rolled(y: Node3D) -> void:
 		check(c.global_position.y > -0.5 and c.global_position.y < 3.0, "%s: and it lands again (%.1f)" % [kind, c.global_position.y])
 		c.queue_free()
 		await ticks(2)
+
+
+## Steel on the street scrapes and throws sparks as long as it slides; tyres don't.
+func _scrapes(y: Node3D) -> void:
+	var roof := BigCar.park(&"sedan", Transform3D(Basis(Vector3.BACK, PI), Vector3(0, 1.6, 60)))
+	var tyres := BigCar.park(&"sedan", Transform3D(Basis.IDENTITY, Vector3(6, 0.05, 60)))
+	y.add_child(roof)
+	y.add_child(tyres)
+	await ticks(2)
+	roof.let_go(Vector3(0, 0, 14))
+	tyres.let_go(Vector3(0, 0, 14))
+	var heard := 0
+	var wrong := 0
+	var most := 0
+	for i in 60:
+		await ticks(1)
+		heard += int(roof._scrape != null)
+		wrong += int(tyres._scrape != null)
+		most = maxi(most, BigBody._scrapes)
+	check(heard > 15 and wrong == 0, "A car on its roof scrapes over the street, one on its wheels does not (%d and %d ticks of 60)" % [heard, wrong])
+	for i in 360:
+		if roof._scrape:
+			await ticks(1)
+	check(roof._scrape == null, "It is quiet when it lies still")
+	roof.let_go(Vector3(0, 0, 14))
+	await ticks(20)
+	roof.free()
+	tyres.free()
+	check(BigBody._scrapes == 0, "And when it is gone")
+
+
+## What comes down next to a car leaves its dust on it.
+func _dusted(y: Node3D) -> void:
+	var near := BigCar.park(&"hatch", Transform3D(Basis.IDENTITY, Vector3(6, 0, 90)))
+	var far := BigCar.park(&"hatch", Transform3D(Basis.IDENTITY, Vector3(80, 0, 90)))
+	y.add_child(near)
+	y.add_child(far)
+	await ticks(2)
+	Wreck.landed.emit(Vector3(0, 0, 90), 200.0, 9.0)
+	check(near._dust == 0.0, "A brick that falls raises no dust")
+	await ticks(1)
+	Wreck.landed.emit(Vector3(0, 0, 90), 90000.0, 9.0)
+	await ticks(130)
+	var lies: float = near._whole.get_instance_shader_parameter(&"dusty")
+	check(lies > 0.5 and far._dust == 0.0, "A house that comes down greys the car next to it, not the one down the street (%.2f)" % lies)
+	var door := near.rip_off(&"door_l") as BigBody
+	check(door._whole.get_instance_shader_parameter(&"dusty") == lies, "A door torn off it is as grey")
+	near.free()
+	far.free()
