@@ -30,6 +30,8 @@ var _glass := true
 var _gone := {}                # ids of what was torn off
 var _dents: Array[Array] = []  # [at, dir, deep, wide]: a door that comes off late has them too
 var _fresh: Array[Array] = []  # dents that wait for their picture
+var _jobs: Array[Array] = []   # [work, then, out]: changes to its mesh, one after the other
+var _task := -1                # the first of them is being worked out
 
 
 ## Puts a car on the street. `at`: middle of it on the ground, front towards -Z.
@@ -140,42 +142,94 @@ func _crumple(at: Vector3, dir: Vector3, deep: float, wide: float) -> void:
 	if _bent.has(self):
 		return
 	_bent.append(self)
-	if _bent.size() == 1:
-		get_tree().process_frame.connect(BigCar._press_next)
+	_watch()
 
 
-## Cars with dents nobody has seen yet. A blast hits a whole row of them at once, and a mesh takes
-## about 2 ms to make again: one car a picture, with everything that hit it since.
+## Cars with dents nobody has seen yet. A blast hits a whole row of them at once: one car a
+## picture, with everything that hit it since.
 static var _bent: Array[BigCar] = []
+## Cars whose mesh is being worked out on another thread.
+static var _busy: Array[BigCar] = []
+static var _watching := false
 
 
-static func _press_next() -> void:
+static func _watch() -> void:
+	if not _watching:
+		_watching = true
+		(Engine.get_main_loop() as SceneTree).process_frame.connect(BigCar._look_on)
+
+
+## Once a picture: shows what is ready, and starts on the next dented car.
+static func _look_on() -> void:
 	while not _bent.is_empty():
 		var c: Variant = _bent.pop_front()
 		if is_instance_valid(c) and (c as BigCar)._press_in():
 			break
-	if _bent.is_empty():
-		(Engine.get_main_loop() as SceneTree).process_frame.disconnect(BigCar._press_next)
+	for c: BigCar in _busy.duplicate():
+		if WorkerThreadPool.is_task_completed(c._task):
+			c._show()
+	if _bent.is_empty() and _busy.is_empty():
+		_watching = false
+		(Engine.get_main_loop() as SceneTree).process_frame.disconnect(BigCar._look_on)
 
 
-## Shows the dents that wait. False when there was nothing to do.
+## Has the dents that wait worked out. False when there was nothing to do.
 func _press_in() -> bool:
 	if _fresh.is_empty() or _whole == null:
 		return false
-	var a := _bent_arrays()
-	_whole.mesh = MeshCut.mesh(a, BigShape.car())
+	var fresh := _take_fresh()
+	_change(func(a: Array, _out: Dictionary) -> void: BigShape.press(a, fresh))
 	return true
 
 
-## The skin as it is now, with the dents that still waited.
-func _bent_arrays() -> Array:
-	var a := MeshCut.arrays(_whole.mesh)
-	BigShape.press(a, _fresh)
+func _take_fresh() -> Array[Array]:
+	var out := _fresh.duplicate()
 	for d in _fresh:
 		if _dents.size() < 24:
 			_dents.append(d)
 	_fresh.clear()
-	return a
+	return out
+
+
+## Changes its mesh without holding the game up: `work(arrays, out)` runs on another thread and
+## changes the arrays (or answers others in `out.car`); a picture or two later the car looks like
+## that, and `then(out)` is called. One after the other, in the order they were asked for.
+## `work` must keep away from the scene.
+func _change(work: Callable, then := Callable()) -> void:
+	_jobs.append([work, then, {}])
+	if _task < 0:
+		_work()
+
+
+func _work() -> void:
+	var a := MeshCut.arrays(_whole.mesh)
+	var work: Callable = _jobs[0][0]
+	var out: Dictionary = _jobs[0][2]
+	_task = WorkerThreadPool.add_task(func() -> void:
+		out.car = a
+		work.call(a, out), true, "car")
+	_busy.append(self)
+	_watch()
+
+
+func _show() -> void:
+	WorkerThreadPool.wait_for_task_completion(_task)
+	_task = -1
+	_busy.erase(self)
+	var job: Array = _jobs.pop_front()
+	if _whole:
+		_whole.mesh = MeshCut.mesh(job[2].car, BigShape.car())
+	if job[1]:
+		(job[1] as Callable).call(job[2])
+	if not _jobs.is_empty():
+		_work()
+
+
+## Waits until it looks as it should: for tests, and for a car that is about to be gone.
+func settle() -> void:
+	_press_in()
+	while _task >= 0:
+		_show()
 
 
 # ---------------------------------------------------------------- torn off by hand
@@ -252,28 +306,46 @@ func _panel_off(id: StringName, kg: float) -> BigBody:
 		if r.end.y > top + 0.1:
 			Fx.play(&"glass_break", global_transform * Vector3(x * out, top + 0.2, r.get_center().x), 0.5, global_basis * Vector3(x, 0, 0))
 	var room := &"bay" if id == &"hood" else &"cabin" if CarParts.panel(_look, id).is_empty() else &"hold"
-	var got: Dictionary
-	if _dents.is_empty() and _fresh.is_empty() and _gone.size() == 1:
-		got = CarParts.whole_cut(kind, id)
-	else:
-		var car := _bent_arrays()
-		got = CarParts.cut(car, kind, id, not _gone.has(room), _dents)
+	var as_new := _dents.is_empty() and _fresh.is_empty() and _gone.size() == 1
+	var open := not _gone.has(room)
 	_gone[room] = true
 	_own_shadow()                # plain boxes would let the sun shine on the floor inside
-	var mat := BigShape.car()
-	_whole.mesh = MeshCut.mesh(got.car, mat)
 	mass = maxf(mass - kg, 200.0)
-	return _loose(MeshCut.mesh(got.piece, mat), boxes, kg, id)
-
-
-## A body of its own for a piece whose mesh is still in the car's space. `boxes`: [size, middle, turn].
-func _loose(m: ArrayMesh, boxes: Array, kg: float, id: StringName) -> BigBody:
 	var mid: Vector3 = boxes[0][1]
 	if id != &"hood" and boxes.size() > 1:
 		mid.y += 0.12
-	var a := MeshCut.arrays(m)
-	a[Mesh.ARRAY_VERTEX] = Transform3D(Basis.IDENTITY, -mid) * (a[Mesh.ARRAY_VERTEX] as PackedVector3Array)
-	var p := BigPart.make(0, id, MeshCut.mesh(a, BigShape.car()), Transform3D.IDENTITY, kg, 500.0)
+	var body := _loose(boxes, mid, kg, id)
+	# What the cut needs is made here, not on the other thread, should nobody have done it yet.
+	CarParts.warm(kind)
+	var of := kind
+	var fresh := _take_fresh()
+	var dents := _dents.duplicate()
+	_change(func(a: Array, out: Dictionary) -> void:
+		var got: Dictionary
+		if as_new:
+			got = CarParts.whole_cut(of, id)
+		else:
+			BigShape.press(a, fresh)
+			got = CarParts.cut(a, of, id, open, dents)
+		out.car = got.car
+		out.piece = got.piece
+		out.piece[Mesh.ARRAY_VERTEX] = Transform3D(Basis.IDENTITY, -mid) * (out.piece[Mesh.ARRAY_VERTEX] as PackedVector3Array), _dress.bind(weakref(body)))
+	return body
+
+
+## The torn piece gets its look, in the same picture in which the car gets its hole.
+func _dress(out: Dictionary, who: WeakRef) -> void:
+	var body := who.get_ref() as BigBody
+	if body == null:
+		return
+	body.parts[0].mesh = MeshCut.mesh(out.piece, BigShape.car())
+	if body._whole:
+		body._whole.mesh = body.parts[0].mesh
+
+
+## A body of its own for a piece, `mid` of the car in its middle. `boxes`: [size, middle, turn].
+func _loose(boxes: Array, mid: Vector3, kg: float, id: StringName) -> BigBody:
+	var p := BigPart.make(0, id, ArrayMesh.new(), Transform3D.IDENTITY, kg, 500.0)
 	for b: Array in boxes:
 		p.box(b[0], b[1] - mid, b[2])
 	var one: Array[BigPart] = [p]
@@ -286,9 +358,10 @@ func _loose(m: ArrayMesh, boxes: Array, kg: float, id: StringName) -> BigBody:
 func _wheel_off(i: int, kg: float) -> BigBody:
 	var from: int = MeshCut.points(_look.body)
 	var each: int = MeshCut.points(_look.wheel)
-	var car := _bent_arrays()
-	MeshCut.without(car, from + i * each, from + (i + 1) * each)
-	_whole.mesh = MeshCut.mesh(car, BigShape.car())
+	var fresh := _take_fresh()
+	_change(func(a: Array, _out: Dictionary) -> void:
+		BigShape.press(a, fresh)
+		MeshCut.without(a, from + i * each, from + (i + 1) * each))
 	mass = maxf(mass - kg, 200.0)
 	_corner_drops(i)
 	sleeping = false
@@ -378,7 +451,7 @@ func flatten(from: Vector3, way: Vector3, by: Node = null) -> void:
 	_span = Vector2(mid.dot(_way) - reach - 0.6, mid.dot(_way) + reach + 0.6)
 	_own_shadow()
 	if state == FINE:
-		_whole.mesh = _with_wheels_off()
+		_wheels_off()
 		_squeeze_wheels_out()
 	_whole.set_instance_shader_parameter(&"press", Vector4(sky.x, sky.y, sky.z, low))
 	_whole.set_instance_shader_parameter(&"roll", Vector4(_way.x, _way.y, _way.z, _span.x))
@@ -470,7 +543,7 @@ func _bang() -> void:
 	Wreck.blast(at, BANG * big, BANG_POINTS, 8000.0, by)
 	_fresh.append([_look.fuel, Vector3.UP, 0.3, 1.6])
 	var off := _thrown_wheels()
-	_whole.mesh = _on_its_rims(off)
+	_on_its_rims(off)
 	_whole.set_instance_shader_parameter(&"scorch", 1.0)
 	_whole.set_instance_shader_parameter(&"lights", 0.0)
 	mass *= 0.75
@@ -480,13 +553,15 @@ func _bang() -> void:
 	_throw_wheels(off)
 
 
-## The dents and holes it has, without the wheels: they have their own stretch of the mesh.
-func _with_wheels_off() -> Mesh:
+## Keeps the dents and holes it has, but not the wheels: they have their own stretch of the mesh.
+func _wheels_off() -> void:
 	var from: int = MeshCut.points(_look.body)
 	var each: int = MeshCut.points(_look.wheel)
-	var a := _bent_arrays()
-	MeshCut.without(a, from, from + each * _look.wheels.size())
-	return MeshCut.mesh(a, BigShape.car())
+	var many: int = _look.wheels.size()
+	var fresh := _take_fresh()
+	_change(func(a: Array, _out: Dictionary) -> void:
+		BigShape.press(a, fresh)
+		MeshCut.without(a, from, from + each * many))
 
 
 ## Which wheels the bang tears off: one or two of those it still has.
@@ -501,19 +576,20 @@ func _thrown_wheels() -> Array[int]:
 
 ## The skin with its dents, the wheels in `off` gone and the tyres burnt from the others: it comes
 ## down on its rims.
-func _on_its_rims(off: Array[int]) -> Mesh:
+func _on_its_rims(off: Array[int]) -> void:
 	var from: int = MeshCut.points(_look.body)
 	var each: int = MeshCut.points(_look.wheel)
-	var a := _bent_arrays()
-	for i in off:
-		MeshCut.without(a, from + i * each, from + (i + 1) * each)
-	var u: PackedVector2Array = a[Mesh.ARRAY_TEX_UV2]
-	# A wheel starts with its tyre (`CarLook._wheel`).
-	var tyre := 0
-	while int(u[from + tyre].x + 0.5) == BigShape.RUBBER:
-		tyre += 1
-	for i in _look.wheels.size():
-		MeshCut.without(a, from + i * each, from + i * each + tyre)
+	var many: int = _look.wheels.size()
+	var fresh := _take_fresh()
+	_change(func(a: Array, _out: Dictionary) -> void:
+		BigShape.press(a, fresh)
+		var u: PackedVector2Array = a[Mesh.ARRAY_TEX_UV2]
+		# A wheel starts with its tyre (`CarLook._wheel`).
+		var tyre := 0
+		while int(u[from + tyre].x + 0.5) == BigShape.RUBBER:
+			tyre += 1
+		for i in many:
+			MeshCut.without(a, from + i * each, from + i * each + (each if i in off else tyre)))
 	var r: float = _look.wheel_r
 	for i in range(0, _look.wheels.size(), 2):
 		var id: int = get_shape_owners()[_look.boxes.size() + i / 2]
@@ -524,7 +600,6 @@ func _on_its_rims(off: Array[int]) -> Mesh:
 		shape_owner_set_transform(id, t)
 	for i in off:
 		_corner_drops(i)
-	return MeshCut.mesh(a, BigShape.car())
 
 
 func _throw_wheels(off: Array[int]) -> void:
@@ -543,3 +618,4 @@ func _throw_wheels(off: Array[int]) -> void:
 
 func _exit_tree() -> void:
 	_stop_loops()
+	settle()

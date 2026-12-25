@@ -27,6 +27,7 @@ func run() -> void:
 			var ms := (Time.get_ticks_usec() - t0) / 1000.0
 			worst = maxf(worst, ms)
 			said += " %s %.1f" % [s.id, ms]
+			c.settle()
 			if b == null:
 				check(false, "%s: %s comes off" % [kind, s.id])
 				continue
@@ -42,6 +43,7 @@ func run() -> void:
 		twin.free()
 		if kind == &"sedan":
 			await _dents_stay_mine(y)
+		check(worst < 6.0, "%s: nothing that is torn off holds the game up (%.1f ms at most)" % [kind, worst])
 		await ticks(1)
 		check(not c.has_node(^"Shade") and c._whole.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_ON, "%s: an open one throws its own shadow" % kind)
 		check(c.rip_spots().is_empty(), "%s: nothing comes off twice" % kind)
@@ -60,12 +62,30 @@ func run() -> void:
 	await ticks(2)
 	Hit.deal(d, Hit.make(Hit.PILE, 60.0, d.global_position + Vector3(-0.95, 0.7, 0), Vector3.RIGHT, y.exo))
 	var door := d.rip_off(&"door_l") as BigBody
+	d.settle()
 	check(door != null and door.parts[0].mesh.get_aabb().size.x > 0.3, "A dented door keeps its dent")
 	Hit.deal(d, Hit.make(Hit.PILE, 300.0, d.global_position + Vector3(0.9, 0.7, 0), Vector3.LEFT, y.exo))
 	check(d.rip_spots().is_empty(), "Nobody reaches into a burning car")
 	await ticks(200)
 	check(d.state == BigCar.BURNT and d.rip_spots().size() == 2, "The burnt one still has a door and a hood")
 	check(d.rip_off(&"door_r") != null, "And they still come off")
+
+	# Everything at once, and the car gone before any of it is drawn.
+	var e := BigCar.park(&"hatch", Transform3D(Basis.IDENTITY, Vector3(8, 0, 30)))
+	y.add_child(e)
+	await ticks(2)
+	var all: Array[BigBody] = []
+	for s in e.rip_spots():
+		all.append(e.rip_off(s.id) as BigBody)
+	Hit.deal(e, Hit.make(Hit.PILE, 30.0, e.global_position + Vector3(0.9, 0.7, 0), Vector3.LEFT, y.exo))
+	e.settle()
+	check(all.all(func(b: BigBody) -> bool: return _tris(b.parts[0].mesh) > 60 and b._whole.mesh == b.parts[0].mesh), "Torn to pieces in one moment, every piece gets its own look")
+	var f := BigCar.park(&"van", Transform3D(Basis.IDENTITY, Vector3(16, 0, 30)))
+	y.add_child(f)
+	await ticks(2)
+	var last := f.rip_off(&"door_r") as BigBody
+	f.free()
+	check(last._whole.mesh.get_surface_count() == 1, "A door keeps its look when its car is gone at once")
 
 
 func _tris(m: Mesh) -> int:
@@ -83,7 +103,7 @@ func _dents_stay_mine(y: Node3D) -> void:
 		Hit.deal(c, Hit.make(Hit.PILE, 20.0, c.global_position + Vector3(-0.9, 0.7, 0), Vector3.RIGHT, y.get(&"exo"), null, 3000.0))
 		await ticks(8)
 	c.rip_off(&"door_l", y.get(&"exo"))
-	await ticks(2)
+	c.settle()
 	check(CarParts.door_back(&"sedan", look, -1.0)[Mesh.ARRAY_VERTEX] == had, "A dented car's door leaves the doors of the others alone")
 	check(MeshCut.reads == reads, "Dents and a torn door never wait for the graphics card")
 	c.queue_free()
