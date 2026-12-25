@@ -45,6 +45,7 @@ func _ready() -> void:
 		add_child(scenes)
 	if Fx.has_method(&"warm_up"):
 		await Fx.call(&"warm_up")
+	await LightVolume.wait()             # the light in the streets and rooms is worked out
 	await Quality.settle()               # picks how rich the picture is, only the first time
 	Menu.connect(&"start", _on_start)
 	Menu.connect(&"resume", _on_resume)

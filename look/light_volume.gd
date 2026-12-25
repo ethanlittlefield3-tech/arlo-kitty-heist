@@ -15,7 +15,7 @@ extends Node
 ## the materials fall back to Godot's own light.
 ##
 ##   LightVolume.add_lamp(at, size, light)      a lamp that belongs to no building part (before it starts)
-##   LightVolume.now.settled                    the first light has been worked out, and is on
+##   await LightVolume.wait()                   until the first light has been worked out (behind a cover)
 ##   ... -- --light                             use it although no card is there (pictures in software)
 
 const CELLS := Vector3i(240, 80, 240)
@@ -91,6 +91,15 @@ var _measure := true
 
 static func add_lamp(at: Vector3, size: Vector3, light: Color) -> void:
 	_more_lamps.append([at, size, light])
+
+## Waits until the first light is worked out. Comes back at once where there is none to wait for.
+static func wait() -> void:
+	var tree := Engine.get_main_loop() as SceneTree
+	await tree.process_frame
+	while now != null and now.wanted() and not now.settled:
+		await tree.process_frame
+	if now != null and now.wanted() and now._live:
+		now._show(1.0)
 
 func _init() -> void:
 	name = &"LightVolume"
