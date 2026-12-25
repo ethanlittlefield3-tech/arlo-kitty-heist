@@ -22,6 +22,7 @@ var draw_most := 0.34              ## metres it is drawn out before it lets go
 var _rest := Transform3D.IDENTITY
 var _far := 0.0
 var _twist := 0.0
+var _palm := Transform3D.IDENTITY  ## how the hand lies on it, in its own space
 
 
 ## What a hand at `eye` could tear off this robot part, or null.
@@ -74,6 +75,52 @@ func _feel_for_a_grip(part: RobotPart, eye: Vector3) -> void:
 	var from := part.holder.global_transform * part.holder.center_of_mass if part.holder else mid
 	var away := (mid - from).normalized() * 0.7 + (eye - p).normalized() * 0.8
 	out = (part.global_basis.inverse() * away).normalized()
+
+
+## Where the hand will lie, for an eye at `eye`. Asked once, as it sets out. A limb is taken by its
+## free half, thumb towards the joint: so the rest of it stands up out of the fist when it is off.
+func lay_hand(eye: Vector3) -> void:
+	var part := on as RobotPart
+	var h := GadgetKit.half(part)
+	var com := part.center_of_mass
+	var long := h.max_axis_index()
+	var next := maxf(h[(long + 1) % 3], h[(long + 2) % 3])
+	if h[long] < next * 1.35:
+		_palm = _flat_hand(part.global_transform, eye)
+		return
+	var free := signf(com[long])
+	if absf(com[long]) < h[long] * 0.1:
+		var away := part.global_transform * com - (part.holder.global_transform * part.holder.center_of_mass if part.holder else eye)
+		free = 1.0 if (part.global_basis.inverse() * away)[long] >= 0.0 else -1.0
+	var axis := Vector3.ZERO
+	axis[long] = free
+	var middle := com + axis * clampf((at - com)[long] * free, h[long] * 0.05, h[long] * 0.55)
+	var p := part.global_transform * middle
+	var t := Seen.grip(p, part.global_basis * -axis, eye - p)
+	# An arm does not turn any way: the back of the hand is to the left or up.
+	var left := Vector3.UP.cross(eye - p).normalized() * -1.0
+	if t.basis.y.dot(left + Vector3.UP * 0.7) < -0.3:
+		t = Seen.grip(p, part.global_basis * axis, eye - p)
+	var back := part.global_basis.inverse() * t.basis.y
+	t.origin += t.basis.y * (back.abs().dot(h)) * 0.9
+	_palm = part.global_transform.affine_inverse() * t
+	at = _palm.origin
+
+
+## Fingers straight into it, at the grip.
+func _flat_hand(xf: Transform3D, _eye: Vector3) -> Transform3D:
+	var way_out := (xf.basis * out).normalized()
+	return xf.affine_inverse() * Seen.grip(xf * at, Vector3.UP if absf(way_out.y) < 0.95 else xf.basis.x, way_out)
+
+
+## The hand on it, in the world.
+func palm() -> Transform3D:
+	return Seen.at(on) * _palm
+
+
+## And how it lies on the piece that came off, in that piece's space.
+func palm_on_piece() -> Transform3D:
+	return _palm
 
 
 func alive() -> bool:
@@ -139,11 +186,6 @@ func take_out() -> RigidBody3D:
 	part.reparent(Game.home())
 	Wreck.adopt(part, &"robot")
 	return part
-
-
-## Where the hand holds, in the loose piece's own space.
-func in_piece() -> Vector3:
-	return at
 
 
 ## Makes `limb` one piece with `part`. The robot may still ask for the limb by its name, so its

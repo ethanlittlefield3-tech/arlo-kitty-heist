@@ -1,5 +1,5 @@
 extends Node3D
-## The Landlord in a yard, for pictures: --do=slam|stomp|volley|shake|kneel|die|strain|calm
+## The Landlord in a yard, for pictures: --do=slam|stomp|kick|volley|shake|kneel|die|strain|calm
 ## --in=<seconds until it does it> --exo=x,y,z
 
 var r: Landlord
@@ -18,6 +18,12 @@ func _ready() -> void:
 	match what:
 		"slam": r._start(Landlord.Do.SLAM)
 		"stomp": r._start(Landlord.Do.STOMP)
+		"kick":
+			for i in 3:
+				var car := BigCar.park([&"sedan", &"van", &"hatch"][i], Transform3D(Basis(Vector3.UP, 0.6 + i), Vector3(-5.5 + i * 6.0, 0.05, -8.5)), [Color.WHEAT, Color.GOLDENROD, Color.INDIAN_RED][i])
+				add_child(car)
+			await get_tree().physics_frame
+			r._start(Landlord.Do.KICK)
 		"volley": r._start(Landlord.Do.VOLLEY)
 		"shake": r._start(Landlord.Do.SHAKE)
 		"kneel": r.kneel()

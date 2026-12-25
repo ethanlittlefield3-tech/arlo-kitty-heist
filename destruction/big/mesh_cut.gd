@@ -3,14 +3,21 @@ extends RefCounted
 ## Cuts a piece out of a mesh made by `BigShape`, along flat faces: how a door comes off a car
 ## with the dents it has. Works on the arrays; the vertices that were there keep their places.
 
-## The arrays of a mesh's first surface, kept by the mesh itself: asking the graphics card for
+const KEEP: Array[StringName] = [&"arrays", &"arrays1", &"arrays2", &"arrays3"]
+
+## How often a mesh had to come back from the graphics card. In play it must stay as it is.
+static var reads := 0
+
+
+## The arrays of one surface of a mesh, kept by the mesh itself: asking the graphics card for
 ## them makes the whole picture wait. The caller may change what it gets.
-static func arrays(m: Mesh) -> Array:
-	if not m.has_meta(&"arrays"):
-		m.set_meta(&"arrays", m.surface_get_arrays(0))
+static func arrays(m: Mesh, s := 0) -> Array:
+	if not m.has_meta(KEEP[s]):
+		reads += 1
+		m.set_meta(KEEP[s], m.surface_get_arrays(s))
 	# Copies: packed arrays go by reference, and this mesh may be every other car's too.
 	var out := []
-	for x: Variant in m.get_meta(&"arrays") as Array:
+	for x: Variant in m.get_meta(KEEP[s]) as Array:
 		out.append(null if x == null else x.duplicate())
 	return out
 

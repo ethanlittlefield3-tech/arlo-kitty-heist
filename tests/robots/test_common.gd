@@ -30,6 +30,7 @@ func run() -> void:
 	var r := Box.new()
 	r.position = Vector3(20, 4, 0)
 	add_child(r)
+	r.motion.on = false                 # what lies on top of the pose is tested in tests/motion
 	await ticks(60)
 	var arm := r.part(&"arm")
 	var off := func() -> float: return (arm.global_position - r.core.global_transform * Vector3(1.6, 0, 0)).length()
@@ -53,7 +54,13 @@ func run() -> void:
 	var gone := [false]
 	r.died.connect(func(_h: Hit) -> void: gone[0] = true)
 	Hit.deal(r.part(&"eye"), Hit.make(Hit.PILE, 500.0, r.core.global_position, Vector3.FORWARD))
-	check(gone[0] and r.dead and r.core.loose, "A robot with no hull left dies and comes apart")
+	r.motion.on = true
+	check(gone[0] and r.dead, "A robot with no hull left is dead at once")
+	for i in 330:
+		if not is_instance_valid(r) or r.core.loose:
+			break
+		await ticks(1)
+	check(not is_instance_valid(r) or r.core.loose, "It falls over and comes apart")
 	await ticks(120)
 	check(r.core.global_position.y < 2.0, "What is left of it lies on the ground")
 

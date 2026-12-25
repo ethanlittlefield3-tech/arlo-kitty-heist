@@ -26,16 +26,22 @@ const THROUGH := preload("res://robots/finish/moves/through.gd")
 const HEART_OUT := preload("res://robots/finish/moves/heart_out.gd")
 const DRIVE_DOWN := preload("res://robots/finish/moves/drive_down.gd")
 
-const STAND := 1.9                 ## metres from the eye to what the hand holds
+const STAND := 1.15                ## metres from the eye to what the hand holds: a bent arm
+const OVER := 0.85                 ## metres the eye may be over it: what is lower he kneels for
+const KNEEL := 0.95                ## metres he goes down at the most
 const STEP_SPEED := 22.0           ## metres a second the suit comes at most
 const REACH_TIME := 0.14           ## seconds until the hand closes
 const PULL_TIME := 0.3             ## and until the piece is off
 const BOLTS: Array[float] = [0.3, 0.58, 0.84]
 const AIM := 0.1                   ## radians the crosshair may be off a part
 const KEEP := 0.2                  ## seconds an offer stays after the aim has slipped off
+const BRACE := 2.6                 ## metres from the eye in which the pile finds something to push against
 const WIND_UP := 0.09              ## seconds from the click to the piece leaving the hand
 const FAST := 58.0                 ## metres a second a light piece leaves with
 const SLOW := 40.0                 ## and a heavy one
+
+## How far the fingers close round what he holds.
+const GRIP := {HeldPiece.Kind.PLATE: 0.85, HeldPiece.Kind.CLUB: 0.5, HeldPiece.Kind.LUMP: 0.2}
 
 const END := 0.2                   ## share of its hull at which a robot is at its end
 const REELS := 3.5                 ## seconds it reels then, once
@@ -55,6 +61,10 @@ var _seen_for := 0.0
 var _bolt := 0
 var _tick := -1
 var _guarding := false             ## guard has been down since the piece is in the fist
+var _afoot := false                ## he began it standing on something
+var _brace_on: Node3D              ## the pile is set against this while the left hand pulls
+var _brace := Transform3D.IDENTITY ## the tip of the pile, in its space
+var _ghosts: Array[RobotPart] = [] ## parts he does not bump into meanwhile
 
 
 func _ready() -> void:
@@ -85,6 +95,10 @@ func go(o: Dictionary) -> void:
 	match o.what:
 		Hands.TEAR:
 			spot = o.spot
+			spot.lay_hand(exo.eye.eye_now())
+			_find_brace()
+			_pass_through(spot.on)
+			_afoot = exo.on_foot
 			_go(Is.REACH)
 		Hands.THROW:
 			throw_it()
@@ -148,6 +162,7 @@ func reset() -> void:
 	if spot != null:
 		spot.let_go()
 	spot = null
+	_solid()
 	if state == Is.FINISH:
 		move.stop()
 	_drop()
@@ -158,6 +173,8 @@ func _go(s: Is) -> void:
 	state = s
 	t = 0.0
 	_bolt = 0
+	if s != Is.REACH and s != Is.PULL:
+		exo.eye.legs.goal = Vector3.ZERO
 
 
 # --- finding something to tear off ---------------------------------------------------------
@@ -241,10 +258,11 @@ func _tear() -> void:
 	var at := spot.grip()
 	var called := spot.way
 	var piece := spot.come_off(exo)
-	var in_it := spot.in_piece()
+	var on_it := spot.palm_on_piece()
 	spot = null
+	_solid()
 	_go(Is.FREE)
-	take(piece, in_it, called)
+	take(piece, on_it, called)
 	Fx.play(&"robot_part_off", at, 1.4, way)
 	Game.hitstop(0.065)
 	exo.eye.push(Vector3(0, 0.1, 1.5), Vector3(0.7, -0.35, 0.5))
@@ -262,17 +280,64 @@ func _mend(points: float) -> void:
 	Fx.play(&"repair", exo.chest(), points / 30.0)
 
 
-## Holds the suit an arm's length from the grip, on foot or in the air, wherever that goes.
+## Holds the suit an arm's length from the grip, on foot or in the air, wherever that goes. For
+## what is low he goes down on one knee.
 func _hang_on(dt: float, within: float) -> void:
 	var g := spot.grip()
-	var away := exo.eye.eye_now() - g
-	away.y *= 0.5
-	if away.length() < 0.1:
-		away = -exo.eye.forward()
-	var eye := g + away.normalized() * STAND
-	var to := eye - exo.eye.eye_now()
+	var eye := exo.eye.eye_now()
+	var away := eye - g
+	var to: Vector3
+	if _afoot and away.y > -0.5:
+		var flat := Vector3(away.x, 0.0, away.z)
+		if flat.length() < 0.1:
+			flat = -exo.facing()
+		var kneel := clampf(away.y - OVER, 0.0, KNEEL)
+		exo.eye.legs.goal = Vector3.DOWN * kneel
+		var high := away.y - kneel
+		to = flat.normalized() * sqrt(maxf(STAND * STAND - high * high, 0.36)) - flat
+	else:
+		away.y *= 0.5
+		if away.length() < 0.1:
+			away = -exo.eye.forward()
+		to = g + away.normalized() * STAND - eye
 	exo.velocity = spot.velocity() + (to / maxf(within, dt)).limit_length(STEP_SPEED)
 	exo.move_and_slide()
+
+
+## The right arm pushes while the left one pulls: the pile finds a hold a step to the right of the
+## hand, on the same robot or car.
+func _find_brace() -> void:
+	_brace_on = null
+	var g := spot.palm().origin
+	var eye := exo.eye.eye_now()
+	eye = g + (eye - g).normalized() * STAND
+	var right := exo.eye.basis_now().x
+	var same := func(n: Object) -> bool:
+		return n == spot.on or n is RobotPart and spot.on is RobotPart and n != spot.on and (n as RobotPart).robot == (spot.on as RobotPart).robot
+	for to: Vector3 in [g + right * 0.8 - Vector3.UP * 0.12, g + right * 0.55 - Vector3.UP * 0.35, g + right * 1.2]:
+		var hit := exo.ray(eye, eye + (to - eye).normalized() * BRACE)
+		if hit.is_empty() or not same.call(hit.collider):
+			continue
+		_brace_on = hit.collider
+		var shoulder := eye + right * 0.42 - Vector3.UP * 0.42
+		_brace = _brace_on.global_transform.affine_inverse() * Seen.hand(hit.position, (hit.position - shoulder).normalized())
+		return
+
+
+## He gets close enough to pull: the robot's body does not keep him at arm's length.
+func _pass_through(n: Node3D) -> void:
+	_solid()
+	if n is RobotPart and (n as RobotPart).robot != null:
+		for p in (n as RobotPart).robot.parts:
+			p.add_collision_exception_with(exo)
+			_ghosts.append(p)
+
+
+func _solid() -> void:
+	for p: Variant in _ghosts:
+		if is_instance_valid(p):
+			(p as RobotPart).remove_collision_exception_with(exo)
+	_ghosts.clear()
 
 
 # --- ending a robot by hand ----------------------------------------------------------------
@@ -365,12 +430,12 @@ func _done_for(_h: Hit, r: Robot, by: FinishMove) -> void:
 
 # --- the piece in the fist -----------------------------------------------------------------
 
-## Puts a loose thing into the left fist, held at `at` (in its own space).
-func take(piece: RigidBody3D, at: Vector3, called: StringName = &"torn") -> void:
+## Puts a loose thing into the left fist. `on_it`: how the palm lies on it, in its own space.
+func take(piece: RigidBody3D, on_it: Transform3D, called: StringName = &"torn") -> void:
 	_drop()
 	held = HeldPiece.new()
 	held.way = called
-	held.take(piece, at, exo.cam.global_transform)
+	held.take(piece, on_it, exo.cam.global_transform)
 	_guarding = exo.raw.plate
 
 
@@ -417,8 +482,11 @@ func _let_fly() -> void:
 	var fast := lerpf(FAST, SLOW, held.heft)
 	var goal := GadgetKit.far_point(exo, 160.0, skip)
 	var v := GadgetKit.lob(from, goal, fast) + exo.velocity * 0.25
-	var spin := exo.eye.basis_now() * (Vector3(0, 16, 0) if held.kind == HeldPiece.Kind.PLATE else Vector3(-11, 3, 0))
-	piece.global_transform = Transform3D(piece.global_basis, from - piece.global_basis * piece.center_of_mass)
+	var spin := exo.eye.basis_now() * (Vector3(2, 16, 0) if held.kind == HeldPiece.Kind.PLATE else Vector3(-11, 3, 0))
+	var lies := piece.global_basis
+	if held.kind == HeldPiece.Kind.PLATE:
+		lies = held.flat(exo.eye.basis_now() * Basis(Vector3.BACK, 0.22))
+	piece.global_transform = Transform3D(lies, from - lies * piece.center_of_mass)
 	piece.add_collision_exception_with(exo)
 	get_tree().create_timer(0.5, false, true).timeout.connect(_solid_again.bind(piece.get_instance_id()))
 	GadgetKit.mine(piece, exo)
@@ -428,6 +496,9 @@ func _let_fly() -> void:
 	held.let_go(v, spin)
 	Wreck.pushed(piece, v)
 	held = null
+	# The arm is at the end of its throw at once, as with the gadgets: what follows is follow-through.
+	exo.arms.lead_l(Transform3D.IDENTITY, 0.0, 0.0, true)
+	exo.pose_l(&"throw")
 	Fx.play(&"magnet_throw", from, clampf(kg / 250.0, 0.6, 2.4), v)
 	exo.eye.push(Vector3(0.1, 0, -0.9), Vector3(-0.45, -0.5, -0.35))
 	exo.kick(-f * clampf(kg / 450.0, 0.15, 1.6))
@@ -458,6 +529,28 @@ func _drop() -> void:
 	_guarding = false
 
 
+# --- what is seen --------------------------------------------------------------------------
+
+## The arms have moved already in this frame (they hang on the eye, which comes first): the piece
+## goes where the hand is, and the hand is told where to be in the next one.
 func _process(dt: float) -> void:
-	if holding() != null:
-		held.draw(exo.cam.global_transform, exo.eye.turn_rate, dt)
+	match state:
+		Is.REACH, Is.PULL:
+			_draw_tear()
+		Is.FINISH:
+			move.lead_hands()
+	if holding() == null:
+		return
+	held.draw(exo.palm_l.global_transform)
+	var to := held.want(exo.eye.turn_rate, dt)
+	# Hanging low it goes with the run and the fall of the arm; held up or thrown it is firm.
+	var firm := maxf(maxf(held.up, held.back), held.fresh)
+	exo.arms.lead_l(to, lerpf(0.86, 1.0, firm), GRIP[held.kind], true)
+
+
+func _draw_tear() -> void:
+	var palm := spot.palm()
+	var reached := 1.0 if state == Is.PULL else smoothstep(0.0, REACH_TIME * 0.9, t)
+	exo.arms.lead_l(palm, reached, 1.0 if state == Is.PULL else 0.05, false)
+	if is_instance_valid(_brace_on):
+		exo.arms.lead_r(Seen.at(_brace_on) * _brace, reached, 1.0, false)

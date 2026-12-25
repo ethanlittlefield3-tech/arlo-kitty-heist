@@ -41,6 +41,7 @@ func _ready() -> void:
 	if a.has("scare"):                                       # --scare=1.5: the birds go up, the pictures begin after so many seconds
 		for f in (city.find_child("Life", true, false) as CityLife).flocks: f.scare(f._mid, 60.0)
 		await get_tree().create_timer(float(a.scare)).timeout
+	if a.has("casts"): casts(city, true)                           # --casts: what the sun has to draw, biggest first
 	var no := str(a.get("no", "")).split(",", false)         # --no=shadow,Cars,Things,street: what to leave out, for counting
 	for x in no:
 		if x == "shadow":
@@ -58,3 +59,29 @@ func _ready() -> void:
 		get_viewport().get_texture().get_image().save_jpg("%s_%s.jpg" % [a.get("out", "/tmp/look"), v[0]], 0.9)
 		print(v[0], "  draw calls ", RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME), "  triangles ", RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME), "  at ", Time.get_ticks_msec() / 1000.0)
 	get_tree().quit()
+
+static func tris(m: Mesh) -> int:
+	var n := 0
+	if m == null: return 0
+	for i in m.get_surface_count():
+		if m is ArrayMesh: n += ((m as ArrayMesh).surface_get_array_index_len(i) if (m as ArrayMesh).surface_get_array_index_len(i) > 0 else (m as ArrayMesh).surface_get_array_len(i)) / 3
+		else: n += (m.surface_get_arrays(i)[Mesh.ARRAY_INDEX] as PackedInt32Array).size() / 3
+	return n
+
+func _surfaces(g: GeometryInstance3D) -> int:
+	var m: Mesh = (g as MultiMeshInstance3D).multimesh.mesh if g is MultiMeshInstance3D else ((g as MeshInstance3D).mesh if g is MeshInstance3D else null)
+	return m.get_surface_count() if m else 1
+
+func casts(root: Node, a_top := false) -> void:
+	var by := {}; var all := 0; var seen_all := 0
+	for g: GeometryInstance3D in root.find_children("*", "GeometryInstance3D", true, false):
+		var n := 0; var what := ""
+		if g is MultiMeshInstance3D and (g as MultiMeshInstance3D).multimesh: var mm := (g as MultiMeshInstance3D).multimesh; n = tris(mm.mesh) * mm.instance_count; what = "x%d" % mm.instance_count
+		elif g is MeshInstance3D: n = tris((g as MeshInstance3D).mesh)
+		seen_all += n if g.cast_shadow != GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY else 0
+		if g.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF or n == 0: continue
+		var path := str(root.get_path_to(g)).split("/"); var key := path[0] if a_top else "/".join(path.slice(0, 2))
+		var q: Array = by.get(key, [0, 0, what]); q[0] += n; q[1] += _surfaces(g); by[key] = q; all += n
+	var keys := by.keys(); keys.sort_custom(func(x: String, y: String) -> bool: return by[x][0] > by[y][0])
+	print("CASTS ", all, " of ", seen_all, " seen")
+	for k in keys.slice(0, 45): print("  %8d  %3d draws  %s %s" % [by[k][0], by[k][1], k, by[k][2]])

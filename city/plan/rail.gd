@@ -15,7 +15,7 @@ static func pier() -> StringName:
 	m.pop()
 	m.solid(Vector3(0, h - 0.55, 0), Vector3(1.7, 1.1, 6.0)).solid(Vector3(0, h - 1.5, 0), Vector3(1.7, 1.4, 3.6))
 	m.mat(&"concrete", CityKit.WARM).box(Vector3(0, 0.35, 0), Vector3(2.1, 0.7, 2.8), 0.08)
-	return CityKit.put(m.piece(id, &"concrete", 14000.0, 420.0, Vector3i(1, 6, 3)))
+	return CityKit.put(m.sun_solid().piece(id, &"concrete", 14000.0, 420.0, Vector3i(1, 6, 3)))
 
 static func deck(ground := true) -> StringName:
 	var id := &"ra_deck" if ground else &"ra_track"
@@ -35,7 +35,7 @@ static func deck(ground := true) -> StringName:
 	for s in [-1.0, 1.0]: m.box(Vector3(0, -0.08, s * 0.75), Vector3(l, 0.16, 0.08), 0.0)
 	m.mat(&"metal", CityKit.SIGNAL).box(Vector3(0, y + 0.42, 1.75), Vector3(l, 0.12, 0.16), 0.0)
 	m.solid(Vector3(0, y + 0.10, 0), Vector3(l, 0.22, 3.2))
-	return CityKit.put(m.piece(id, &"concrete", 16000.0 if ground else 1500.0, 260.0, Vector3i(5, 1, 4)))
+	return CityKit.put(m.sun_solid().piece(id, &"concrete", 16000.0 if ground else 1500.0, 260.0, Vector3i(5, 1, 4)))
 
 static func make() -> CityPlan:
 	var p := CityPlan.new(); p.id = &"viaduct"; p.title = "The viaduct"; p.bay = Vector2(STEP * 2, 6.8); p.storey_h = CityLayout.RAIL_Y

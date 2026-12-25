@@ -48,5 +48,5 @@ void fragment() {
 	NORMAL = normalize(vec3(c + (n - 0.5) * 0.8, sqrt(max(1.0 - far_, 0.04))));
 	ALBEDO = dust * (0.7 + 0.5 * n);
 	ROUGHNESS = 1.0;
-	ALPHA = a * fade * (0.62 - 0.3 * own.y) * clamp(gap * 1.2, 0.0, 1.0) * clamp((-VERTEX.z - 0.6) * 0.5, 0.0, 1.0);
+	ALPHA = a * fade * (0.62 - 0.3 * own.y) * smoothstep(0.0, 1.0 + size * 0.5, gap) * smoothstep(0.6, 3.0 + size * 1.6, -VERTEX.z);
 }

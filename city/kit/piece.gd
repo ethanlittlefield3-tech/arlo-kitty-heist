@@ -12,6 +12,7 @@ class_name CityPiece extends Resource
 @export var cut := Vector3i.ONE                        ## chunks along x, y, z when it breaks
 @export var seen := 0.0                                ## how far away it is worth drawing, 0 = always
 @export var loose := false                             ## a free thing from the start
-@export var shadow: StringName = &"box"                ## what the sun sees: box (its collision boxes), own (its mesh), none
+@export var shadow: StringName = &"box"                ## what the sun sees: box (the blocks in `shade`), own (its mesh), none
+@export var shade: Array[Transform3D] = []             ## the blocks it is made of: a unit cube, put in its place
 @export var paint := Color(0.34, 0.34, 0.33)           ## its color from afar (linear), for the light it throws back
 @export var lamps: Array[Array] = []                   ## what glows on it: [middle, size, color, surface, glow]
