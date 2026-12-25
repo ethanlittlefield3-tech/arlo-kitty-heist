@@ -49,7 +49,7 @@ func _together() -> void:
 	a = car(Vector3(-9, 0.5, -20))
 	var r := robot(Vector3(10, 0.1, -22))
 	await ticks(20)
-	await _link(a.global_position, r.global_position + Vector3.UP * 1.6, true)
+	await _link(a.global_position, r.center(), true)
 	var top := 0.0
 	var pulled := 10.0
 	for i in 110:

@@ -19,6 +19,12 @@ func run() -> void:
 	bot = Game.spawn(&"no_such_robot", Vector3(-10, 0, -20))
 	Hit.deal(bot, Hit.make(Hit.CRUSH, 900.0, bot.global_position, Vector3.FORWARD, Game.exo, car))
 	check(named.size() == 2 and ways.beaten == 3, "The same way twice is counted but not new")
+	var other := Game.spawn(&"no_such_robot", Vector3(20, 0, -20))
+	var limb := RigidBody3D.new()
+	other.add_child(limb)
+	bot = Game.spawn(&"no_such_robot", Vector3(28, 0, -20))
+	Hit.deal(bot, Hit.make(Hit.CRUSH, 900.0, bot.global_position, Vector3.FORWARD, Game.exo, limb))
+	check(named.back() == &"robot", "A robot thrown into another one counts as such, whichever part of it hits")
 	for f: StringName in Tips.FIGHTS:
 		for wave: Array in Tips.FIGHTS[f].waves:
 			for r: Array in wave:

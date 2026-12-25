@@ -34,6 +34,7 @@ var wind := false
 var _kg := 1000.0
 var _heft := 0.4
 var _size := 1.0
+var _whole := false                   ## a robot hangs on it, not a single body
 var _arm := 0.0                       ## from its middle to where the hook sits
 var _turn := 1.0
 var _t := 0.0
@@ -56,32 +57,29 @@ func begin(g: Grip) -> void:
 	if is_active():
 		_let_go()
 	grip = g
-	_kg = g.mass()
-	_heft = GadgetKit.heft(_kg)
-	_size = GadgetKit.radius(g.body)
-	_arm = minf(g.pos().distance_to(_middle()), _size)
+	_weigh()
 	length = clampf(3.4 + _size * 1.7, 4.6, 12.0)
 	state = Is.YANK
 	_t = 0.0
 	wind = false
-	if exo is PhysicsBody3D and g.body is PhysicsBody3D:
-		_ghosts.erase(g.body)
-		(g.body as PhysicsBody3D).add_collision_exception_with(exo)
+	_soften()
 	GadgetKit.keep(g.body, true)
-	if g.actor and g.actor.has_method(&"hauled"):
-		g.actor.hauled(true)
+	if _whole and g.robot.has_method(&"hauled"):
+		g.robot.call(&"hauled", true)
+	GadgetKit.tell(g.body, exo, &"grapple", true)
 	global_position = _pivot()
 	cable = Cable.new()
 	cable.name = "HaulCable"
 	cable.muzzle = exo.get(&"hand_l")
 	add_child(cable)
 	cable.link(Grip.on_exo(self, exo), g)
+	cable.only_drawn = _whole
 	cable.thickness = 0.04
 	cable.shake = 0.12
 	GadgetKit.mine(g.body, exo)
 	# The jerk of the line going taut: most of the speed at once, the rest while it comes.
 	var to_me := _pivot() - _middle()
-	_shove((to_me.normalized() * _yank() * 0.62 - _speed().project(to_me.normalized())) * _kg)
+	_shove(to_me.normalized() * _yank() * 0.62 - _speed().project(to_me.normalized()))
 	_loop = Fx.loop(&"haul", g.body)
 	took.emit(g)
 
@@ -108,22 +106,40 @@ func reel(by: float) -> void:
 	length = clampf(length + by, 3.0 + _size, 16.0)
 
 
+## What hangs on it now: how heavy, how big, how far the hook sits from its middle.
+func _weigh() -> void:
+	_whole = grip.is_robot()
+	_kg = maxf(grip.mass(), 1.0)
+	_heft = GadgetKit.heft(_kg)
+	_size = GadgetKit.radius(grip.body)
+	_arm = minf(grip.pos().distance_to(_middle()), _size)
+
+
+## The exo is in the middle of the circle: what it swings goes past it, not into it.
+func _soften() -> void:
+	if exo is PhysicsBody3D:
+		for b in GadgetKit.bodies(grip.body):
+			_ghosts.erase(b)
+			b.add_collision_exception_with(exo)
+
+
 func _pivot() -> Vector3:
 	return exo.global_position + Vector3.UP * 2.35
 
 
 func _middle() -> Vector3:
-	return GadgetKit.middle(grip.body) if grip.is_rigid() else grip.pos()
+	return GadgetKit.middle(grip.body)
 
 
 func _speed() -> Vector3:
-	return GadgetKit.speed(grip.body) if grip.is_rigid() else grip.vel()
+	return GadgetKit.speed(grip.body)
 
 
 ## The gravity on it, which the hook's jets carry.
 func _falling() -> Vector3:
-	if grip.is_rigid():
-		return PhysicsServer3D.body_get_direct_state(grip.rb.get_rid()).total_gravity
+	var h := GadgetKit.heart(grip.body) as RigidBody3D
+	if h and not h.freeze:
+		return PhysicsServer3D.body_get_direct_state(h.get_rid()).total_gravity
 	return Vector3.DOWN * GadgetKit.gravity()
 
 
@@ -139,11 +155,9 @@ func _spin_speed() -> float:
 	return lerpf(37.0, 25.0, _heft)
 
 
-func _shove(j: Vector3) -> void:
-	if grip.is_rigid():
-		grip.rb.apply_central_impulse(j)
-	else:
-		grip.actor.push(j, _middle())
+## Changes its speed by this much.
+func _shove(dv: Vector3) -> void:
+	GadgetKit.shove(grip.body, dv)
 
 
 func _process(delta: float) -> void:
@@ -178,7 +192,13 @@ func _physics_process(delta: float) -> void:
 		else:
 			dropped.emit()
 		return
+	if _whole != grip.is_robot():
+		# The arm it hung on came off, or the robot fell apart: go on with what is left.
+		_weigh()
+		cable.only_drawn = _whole
+		_soften()
 	_t += delta
+	GadgetKit.way(grip.body, &"swing", 0.1)
 	var pivot := _pivot()
 	var ve: Vector3 = exo.get(&"velocity")
 	var r := _middle() - pivot
@@ -219,7 +239,7 @@ func _physics_process(delta: float) -> void:
 					_throw()
 					return
 	a = _keep_off_ground(a, rel)
-	_shove((a - _falling()) * _kg * delta)
+	_shove((a - _falling()) * delta)
 	if grip.is_rigid():
 		grip.rb.angular_velocity *= exp(-(0.6 if state == Is.SPIN else 2.2) * delta)
 	if state != Is.YANK:
@@ -327,7 +347,7 @@ func _throw() -> void:
 	if not hit.is_empty() and GadgetKit.moves(hit.collider):
 		to += GadgetKit.speed(hit.collider) * minf(from.distance_to(to) / fast, 1.2) * 0.85
 	var v := GadgetKit.lob(from, to, fast) + ve * 0.35
-	_shove((v - _speed()) * _kg)
+	_shove(v - _speed())
 	if grip.is_rigid():
 		grip.rb.angular_velocity += v.cross(Vector3.UP).normalized() * -lerpf(7.0, 2.5, _heft)
 	GadgetKit.mine(grip.body, exo)
@@ -356,10 +376,12 @@ func _drop_hold() -> void:
 		cable = null
 	if grip and is_instance_valid(grip.body):
 		GadgetKit.keep(grip.body, false)
-		if grip.actor and is_instance_valid(grip.actor) and grip.actor.has_method(&"hauled"):
-			grip.actor.hauled(false)
-		if exo is PhysicsBody3D and grip.body is PhysicsBody3D:
-			_ghosts[grip.body] = 0.5
+		GadgetKit.tell(grip.body, exo, &"grapple", false)
+		if _whole and is_instance_valid(grip.robot) and grip.robot.has_method(&"hauled"):
+			grip.robot.call(&"hauled", false)
+		if exo is PhysicsBody3D:
+			for b in GadgetKit.bodies(grip.body):
+				_ghosts[b] = 0.5
 	grip = null
 
 
