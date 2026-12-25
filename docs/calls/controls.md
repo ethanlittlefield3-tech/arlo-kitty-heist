@@ -26,6 +26,8 @@ Moves read nothing themselves. The exo fills `exo.raw` (what is pressed), `Hands
 | `exo.hands.full()`, `on_hook()`, `in_hand()` | is there something to throw |
 | signal `exo.hands.took(hand, job)` | the moment a press gets its job |
 
+Everything else asks `Controls.down(action)` and `Controls.tapped(action)`, never `Input`. The difference: a press made in a menu is not the game's until it was let go, so the A that picks "Go on" is no jump and the click no blow. What was held since before the menu opened goes on. Something that takes a press for itself (a scene that is skipped) says `Controls.take(event)`. In a menu A picks and B goes back (`ui_accept` has A from `Controls`; the engine's own has only keys).
+
 A press belongs to its job until it is let go. A press up to 0.25 s early, or while the hand is busy, still counts.
 
 A full left hand keeps what it has: a car just caught stays in it when a door passes the crosshair. Only scraps under 400 kg fall for the arm of a robot that reels, and they fall, they are not thrown.

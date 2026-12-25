@@ -90,28 +90,28 @@ func _physics_process(_delta: float) -> void:
 		palm.hold(hands.guard)
 		haul.wind = hands.wind
 	else:
-		palm.hold((Input.is_action_pressed(&"palm") or Input.is_action_pressed(&"guard")) and exo.get(&"busy_l") != &"rip")
-		haul.wind = haul.is_active() and Input.is_action_pressed(&"pile")
-		if Input.is_action_just_pressed(&"pile") and not haul.is_active():
+		palm.hold((Controls.down(&"palm") or Controls.down(&"guard")) and exo.get(&"busy_l") != &"rip")
+		haul.wind = haul.is_active() and Controls.down(&"pile")
+		if Controls.tapped(&"pile") and not haul.is_active():
 			palm.throw_one()
 	# Extras that nobody needs to know: the wheel lets cables in and out, the cut button drops them.
-	var wheel := int(Input.is_action_just_pressed(&"reel_in")) - int(Input.is_action_just_pressed(&"reel_out"))
+	var wheel := int(Controls.tapped(&"reel_in")) - int(Controls.tapped(&"reel_out"))
 	if wheel != 0:
 		if haul.is_active():
 			haul.reel(-1.1 * wheel)
 		else:
 			tether.reel(3.0 * wheel)
-	if Input.is_action_just_pressed(&"cut"):
+	if Controls.tapped(&"cut"):
 		tether.cut_all()
 
 
 ## Was its button pressed? A press a moment too early still counts: the exo remembers it.
 func _asked(what: StringName, wait: float) -> bool:
 	if not exo.has_method(&"early"):
-		return Input.is_action_just_pressed(what)
+		return Controls.tapped(what)
 	if wait <= 0.0:
 		return exo.call(&"early", what)
-	if wait > 0.24 and Input.is_action_just_pressed(what):
+	if wait > 0.24 and Controls.tapped(what):
 		Fx.play(&"gadget_empty", (exo.get(&"palm_l") as Node3D).global_position)
 	return false
 
