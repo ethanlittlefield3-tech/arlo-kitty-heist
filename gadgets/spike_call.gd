@@ -120,11 +120,13 @@ func _make(xf: Transform3D) -> RigidBody3D:
 func _physics_process(dt: float) -> void:
 	for f in _home.duplicate():
 		_fly_home(f, dt)
-	for b: Variant in _out.duplicate():
-		if not is_instance_valid(b):
-			_out.erase(b)
+	for n in range(_out.size() - 1, -1, -1):          # what is freed can't be erased from a typed list
+		if n >= _out.size():
+			continue
+		if is_instance_valid(_out[n]):
+			_fly_out(_out[n], dt)
 		else:
-			_fly_out(b, dt)
+			_out.remove_at(n)
 
 
 func _fly_home(f: Flight, dt: float) -> void:

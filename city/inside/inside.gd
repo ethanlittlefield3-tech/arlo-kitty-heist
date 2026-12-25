@@ -565,6 +565,12 @@ func remove(i: int) -> void:
 			elif state[n] == REST: _doubt[n] = true
 		tops.erase(i)
 
+## Its body was freed by somebody else: its picture and its shadow go with it.
+func lost(t: InsideThing) -> void:
+	var i := t.item
+	_part_from(t); t.gone = true
+	remove(i)
+
 func crumble(t: InsideThing, dir: Vector3, power: float, by: Node) -> void:
 	if t.gone: return
 	var i := t.item; var k := t.kind; var x := t.global_transform; var v := t.linear_velocity; var c := tint[i]
