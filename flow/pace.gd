@@ -27,9 +27,23 @@ func _unhandled_input(e: InputEvent) -> void:
 		_times.clear()
 		_at = 0
 
-## Shaders that had to be made while something was being drawn: each one is a hitch.
+static var _before := 0
+
+## Shaders that had to be made while somebody played, each one a hitch. (Those made in the
+## background afterwards, to draw faster, are none and are not in it.)
 static func made_late() -> int:
-	return RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_PIPELINE_COMPILATIONS_DRAW)
+	return _made() - _before
+
+## What was made up to now was made behind the loading cover.
+static func cover_off() -> void:
+	_before = _made()
+
+static func _made() -> int:
+	var n := 0
+	for k: RenderingServer.RenderingInfo in [RenderingServer.RENDERING_INFO_PIPELINE_COMPILATIONS_CANVAS, RenderingServer.RENDERING_INFO_PIPELINE_COMPILATIONS_MESH,
+			RenderingServer.RENDERING_INFO_PIPELINE_COMPILATIONS_SURFACE, RenderingServer.RENDERING_INFO_PIPELINE_COMPILATIONS_DRAW]:
+		n += RenderingServer.get_rendering_info(k)
+	return n
 
 func _process(dt: float) -> void:
 	if not visible:

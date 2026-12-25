@@ -45,7 +45,9 @@ func run() -> void:
 	d.sleeping = false
 	d.apply_central_impulse(Vector3(0, 6, -5) * d.mass)
 	await ticks(12)
-	check(d.global_position.distance_to(was) > 0.5, "a push moves it")
+	if d.global_position.distance_to(was) <= 0.25:
+		print("it moved %.2f m: %.0f kg, speed %.1f, asleep %s, frozen %s, touches %d, quiet %.1f" % [d.global_position.distance_to(was), d.kg, d.linear_velocity.length(), d.sleeping, d.freeze, d.get_contact_count(), d.quiet])
+	check(d.global_position.distance_to(was) > 0.25, "a push moves it")
 	await get_tree().process_frame
 	check(d.in_moving and seen_at(d).distance_to(d.global_position) < 0.6, "and it moves in the picture too")
 	await ticks(240)

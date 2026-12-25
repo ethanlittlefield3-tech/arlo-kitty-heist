@@ -1,7 +1,8 @@
 extends Node
 ## Is anything still made while somebody plays? Starts the real game, then does each thing for the
-## first time and says how many shaders had to be made for it at that moment (each one is a
-## hitch) and how long the first picture of it took. Needs a picture, drawn in software here:
+## first time and says how many shaders had to be made for it at that moment: each one is a
+## hitch. (Those made in the background afterwards, to draw faster, are none.) Needs a picture,
+## drawn in software here:
 ##   bash tests/speed/late.sh            (about a minute)
 ##   --only=landlord,spike               --cold (without the warming up, to compare)
 
@@ -38,6 +39,12 @@ func _go() -> void:
 		await _try("start", func() -> void: main.call(&"_play", &"free"))
 	var exo := Game.exo
 	exo.set(&"no_harm", true)
+	# The city was drawn behind the cover; without it each picture here takes a quarter of the time.
+	for h in Wreck.houses:
+		h.visible = false
+	if is_instance_valid(Game.city) and Game.city is Node3D:
+		(Game.city as Node3D).visible = false
+	await _frames(1)
 	var front := func(d: float, up := 0.0) -> Vector3: return exo.global_position - exo.global_basis.z * d + Vector3.UP * up
 	for k: StringName in Game.ROBOTS:
 		if ResourceLoader.exists(Game.ROBOTS[k]):
@@ -78,19 +85,21 @@ func _try(what: String, does: Callable, frames := 3) -> void:
 			on = on or what.contains(o)
 		if not on:
 			return
-	var before := Pace.made_late()
 	var was := _parts()
 	var t := Time.get_ticks_usec()
 	does.call()
 	var made := (Time.get_ticks_usec() - t) / 1000.0
 	await _frames(frames)
-	var n := Pace.made_late() - before
-	var now := _parts()
+	var n := _parts() - was
 	rows.append([what, n])
-	print("%-24s %3d shaders made while drawing, %3d before it, %5.1f ms to bring it in" % [what, n, now - was, made])
+	print("%-28s %3d shaders made, %6.1f ms to bring it in" % [what, n, made])
 
 func _parts() -> int:
-	return RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_PIPELINE_COMPILATIONS_SURFACE) + RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_PIPELINE_COMPILATIONS_MESH) + RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_PIPELINE_COMPILATIONS_CANVAS)
+	var n := 0
+	for k: RenderingServer.RenderingInfo in [RenderingServer.RENDERING_INFO_PIPELINE_COMPILATIONS_SURFACE, RenderingServer.RENDERING_INFO_PIPELINE_COMPILATIONS_MESH,
+			RenderingServer.RENDERING_INFO_PIPELINE_COMPILATIONS_CANVAS, RenderingServer.RENDERING_INFO_PIPELINE_COMPILATIONS_DRAW]:
+		n += RenderingServer.get_rendering_info(k)
+	return n
 
 func _all() -> String:
 	return "canvas %d, mesh %d, surface %d, draw %d, background %d" % [

@@ -30,6 +30,11 @@ var _glow := 0.0
 var _col := Color.WHITE
 var box_xf: Array[Transform3D] = []
 var box_size := PackedVector3Array()
+var shade: Array[Transform3D] = []  # the blocks a shadow shows: a unit cube, put in its place
+var hand: Array[Transform3D] = []   # the same, given by hand with `sun`: then only these count
+var odd := false                    # has cut-out or round shapes that must cast with the mesh itself
+var sun_thin := 0.16                # blocks thinner and smaller than this throw no shadow
+var sun_area := 0.35
 
 static var _bi: PackedInt32Array    # index template of a beveled box: faces, then edges and corners
 static var _pi: PackedInt32Array    # index template of a plain box
@@ -112,6 +117,32 @@ func box(c: Vector3, s: Vector3, bevel := 0.03) -> CityMesher:
 				n[a] = signf(g[a])
 				b.v.append(xf * (c + p)); b.n.append(xf.basis * n); b.c.append(col); b.uv.append(Vector2.ZERO); b.uv2.append(Vector2(_layer, _glow))
 	for i in (_bi if bv > 0.0 else _pi): b.i.append(base + i)
+	_cast(Transform3D(Basis.from_scale(s), c))
+	return self
+
+## Keeps a block for the sun (CityShade), if its shadow can be seen: not glass, lamps or thin bars.
+func _cast(q: Transform3D) -> void:
+	if b != bufs.get(&"solid") or _glow > 0.0: return
+	var s := [q.basis.x.length(), q.basis.y.length(), q.basis.z.length()]; s.sort()
+	if s[1] >= sun_thin and s[1] * s[2] >= sun_area: shade.append(xf * q)
+
+## A block that only the sun sees, for shapes that are not made of boxes.
+func sun(c: Vector3, s: Vector3, turn := Basis.IDENTITY) -> CityMesher:
+	hand.append(xf * Transform3D(turn * Basis.from_scale(s), c))
+	return self
+
+func sun_bar(p0: Vector3, p1: Vector3, w: float) -> CityMesher:
+	var y := (p1 - p0).normalized(); var x := y.cross(Vector3.BACK if absf(y.z) < 0.9 else Vector3.RIGHT).normalized()
+	return sun((p0 + p1) * 0.5, Vector3(w, (p1 - p0).length(), w), Basis(x, y, x.cross(y)))
+
+## The sun sees the solid boxes.
+func sun_solid() -> CityMesher:
+	for i in box_xf.size(): hand.append(box_xf[i] * Transform3D(Basis.from_scale(box_size[i]), Vector3.ZERO))
+	return self
+
+## Small things throw shadows too (street furniture).
+func fine(thin := 0.05, area := 0.06) -> CityMesher:
+	sun_thin = thin; sun_area = area
 	return self
 
 ## Marks a box as solid (collision).
@@ -154,7 +185,9 @@ func tube(p0: Vector3, p1: Vector3, r0: float, r1 := -1.0, seg := 10, caps := tr
 	if ln < 0.0001: return self
 	ax /= ln
 	var sx := ax.cross(Vector3.UP if absf(ax.y) < 0.9 else Vector3.RIGHT).normalized(); var sy := ax.cross(sx).normalized()
-	var slope := (r0 - r1) / ln
+	var slope := (r0 - r1) / ln; var rm := (r0 + r1) * 0.5 * 1.414
+	if rm > 0.14:                    # two square blocks across each other
+		for k in 2: _cast(Transform3D(Basis(sx, sy, -ax).rotated(ax, PI / 4 * k) * Basis.from_scale(Vector3(rm, rm, ln)), (p0 + p1) * 0.5))
 	var dir := func(k: float) -> Vector3: var a := TAU * k / seg; return sx * cos(a) + sy * sin(a)
 	if flat:
 		for k in seg:
@@ -183,6 +216,7 @@ func tube(p0: Vector3, p1: Vector3, r0: float, r1 := -1.0, seg := 10, caps := tr
 
 ## Turns a line of (radius, height) points round the y axis. Sharp where two pieces meet at more than `crease` degrees.
 func lathe(line: PackedVector2Array, seg := 20, from := 0.0, to := TAU, crease := 35.0) -> CityMesher:
+	if b == bufs.get(&"solid"): odd = true
 	for s in line.size() - 1:
 		var a := line[s]; var c := line[s + 1]
 		var d := (c - a).normalized(); var nf := Vector2(d.y, -d.x)
@@ -205,6 +239,7 @@ func lathe(line: PackedVector2Array, seg := 20, from := 0.0, to := TAU, crease :
 ## A flat outline (x right, y up), pulled from z0 to z1 (z1 > z0), front towards +z. Holes: cut the outline yourself.
 func plate(outline: PackedVector2Array, z0: float, z1: float, sides := true) -> CityMesher:
 	var pts := outline
+	if b == bufs.get(&"solid"): odd = true
 	if Geometry2D.is_polygon_clockwise(pts): pts = pts.duplicate(); pts.reverse()
 	var t := Geometry2D.triangulate_polygon(pts)
 	for f in 2:
@@ -232,19 +267,36 @@ func bar(p0: Vector3, p1: Vector3, w: float, d := -1.0, bevel := 0.0) -> CityMes
 # ---- the result
 
 func mesh() -> ArrayMesh:
-	var m := ArrayMesh.new()
+	var m := ArrayMesh.new(); var all := []
 	for key in [&"solid", &"leaves", &"glass"]:
 		var q: Buf = bufs.get(key)
 		if q == null or q.i.is_empty(): continue
 		var a := []; a.resize(Mesh.ARRAY_MAX)
 		a[Mesh.ARRAY_VERTEX] = q.v; a[Mesh.ARRAY_NORMAL] = q.n; a[Mesh.ARRAY_COLOR] = q.c; a[Mesh.ARRAY_TEX_UV] = q.uv; a[Mesh.ARRAY_TEX_UV2] = q.uv2; a[Mesh.ARRAY_INDEX] = q.i
-		m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a)
+		m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a); all.append(a)
 		var mt: Material = CityMats.solid() if key == &"solid" else (CityMats.glass() if key == &"glass" else CityMats.leaves())
 		m.surface_set_material(m.get_surface_count() - 1, mt)
+	m.set_meta(&"surfaces", all)     # WreckPiece cuts these: reading them back would wait for the graphics card
 	return m
 
 func piece(id: StringName, stuff: StringName, mass: float, hp: float, cut := Vector3i.ONE, seen := 0.0, loose := false) -> CityPiece:
 	var p := CityPiece.new()
 	p.id = id; p.mesh = mesh(); p.stuff = stuff; p.mass = mass; p.hp = hp; p.cut = cut; p.seen = seen; p.loose = loose
 	p.box_xf = box_xf; p.box_size = box_size
+	if not hand.is_empty(): p.shade = hand
+	elif stuff == &"glass": p.shadow = &"none"
+	elif odd: p.shadow = &"own"
+	else: p.shade = _shade()
 	return p
+
+## The blocks without those that lie on a bigger one like paint.
+func _shade() -> Array[Transform3D]:
+	var all := shade.duplicate(); all.sort_custom(func(x: Transform3D, y: Transform3D) -> bool: return absf(x.basis.determinant()) > absf(y.basis.determinant()))
+	var out: Array[Transform3D] = []
+	for q: Transform3D in all:
+		var lies := false
+		for w in out:
+			var a := w.affine_inverse() * q * AABB(Vector3.ONE * -0.5, Vector3.ONE); var g := Vector3(0.11 / w.basis.x.length(), 0.11 / w.basis.y.length(), 0.11 / w.basis.z.length()) + Vector3.ONE * 0.5
+			if AABB(-g, g * 2.0).encloses(a): lies = true; break
+		if not lies: out.append(q)
+	return out
