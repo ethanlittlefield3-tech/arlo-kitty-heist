@@ -23,6 +23,7 @@ var _aim := {}
 var _goal: Node3D
 var _goal_at := Vector3.ZERO         ## in the goal's own space
 var _loop: Object
+var _fresh := true                   ## the button was let go since something hung on the cable
 
 func reset() -> void:
 	_go(State.READY)
@@ -39,10 +40,17 @@ func charging() -> bool:
 
 func tick(dt: float) -> void:
 	t += dt
-	spikes = spikes.filter(func(s: RailSpike) -> bool: return is_instance_valid(s) and not s.is_queued_for_deletion())
+	for i in range(spikes.size() - 1, -1, -1):
+		# A spike goes with what it stood in: what is left in the list then is no spike any more.
+		if not is_instance_valid(spikes[i]) or spikes[i].is_queued_for_deletion():
+			spikes.remove_at(i)
+	if exo.grapple.hauling():
+		_fresh = false                           # the button winds up what hangs on the cable
+	elif not exo.inp.pile:
+		_fresh = true
 	match state:
 		State.READY:
-			if exo.inp.pile and exo.alive and not _hauling() and not exo.plate.up:
+			if exo.inp.pile and _fresh and exo.alive and not exo.plate.up:
 				if exo._pressed(&"pile") or t > 0.02:
 					_go(State.COCK)
 					level = 0.0
@@ -63,9 +71,6 @@ func tick(dt: float) -> void:
 			exo.velocity.y = minf(exo.velocity.y, -44.0)
 			if t > 2.5:
 				_go(State.READY)
-
-func _hauling() -> bool:
-	return exo.grapple.state == ExoGrapple.State.HAULING
 
 func _cock(_dt: float) -> void:
 	if exo.plate.up or not exo.alive:

@@ -9,6 +9,7 @@ extends Node3D
 ## breaks it hangs on to the piece that came loose. Robots that walk into a tight one trip.
 
 signal changed
+signal tied(a: Node3D, b: Node3D)
 
 const REACH := 60.0
 const MOST := 8
@@ -213,8 +214,10 @@ func _land() -> void:
 		l.cable.reel_speed = REEL
 	l.loop = Fx.loop(&"tether_strain", l.clamp_b)
 	links.append(l)
-	_told(l.a.actor)
-	_told(l.b.actor)
+	for end_ in [l.a, l.b]:
+		_told(end_.body)
+		GadgetKit.tell(end_.body, exo, &"tether", true)
+	tied.emit(l.a.body, l.b.body)
 	while links.size() > MOST:
 		cut(links[0])
 	changed.emit()
@@ -273,9 +276,9 @@ func _trip(l: Link, gap: float) -> void:
 	var hit := Phys.ray(self, a, b, Layers.ROBOTS, skip)
 	if hit.is_empty():
 		return
-	var who := Phys.owner_of(hit.collider)
+	var who := GadgetKit.robot_of(hit.collider)
 	var now := Time.get_ticks_msec() * 0.001
-	if who == l.a.actor or who == l.b.actor or now - float(l.tripped.get(who, -9.0)) < 2.5:
+	if who == null or who == l.a.robot or who == l.b.robot or now - float(l.tripped.get(who, -9.0)) < 2.5:
 		return
 	var along := (b - a).normalized()
 	var v := Phys.velocity_at(hit.collider, hit.position)
@@ -297,12 +300,12 @@ func _trip(l: Link, gap: float) -> void:
 			g.push(across * minf(kg, 9000.0) * 0.3 * hold)
 
 
-func _told(who: Node) -> void:
-	if who and is_instance_valid(who) and who.has_method(&"tethered"):
+func _told(body: Node3D) -> void:
+	if body.has_method(&"tethered"):
 		var n := 0
 		for l in links:
-			n += int(l.a.actor == who) + int(l.b.actor == who)
-		who.call(&"tethered", n)
+			n += int(l.a.body == body) + int(l.b.body == body)
+		body.call(&"tethered", n)
 
 
 ## The clamp sits on the surface and looks along the cable.
@@ -347,5 +350,6 @@ func _free(l: Link) -> void:
 		if n and is_instance_valid(n):
 			n.queue_free()
 	for g: Grip in [l.a, l.b]:
-		if g and is_instance_valid(g.actor):
-			_told(g.actor)
+		if g and is_instance_valid(g.body):
+			_told(g.body)
+			GadgetKit.tell(g.body, exo, &"tether", false)

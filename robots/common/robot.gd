@@ -182,8 +182,9 @@ func _die(_hit: Hit) -> void:
 
 ## Adds a part. `rest` is its place on the holder (on the robot, for the core). `look` is a mesh,
 ## or an array of meshes and nodes; `shapes` is an array of shapes or [shape, transform] pairs.
-func add_part(id: StringName, mass: float, on: RobotPart, rest: Transform3D, look: Variant = null, shapes: Array = []) -> RobotPart:
-	var p := RobotPart.new()
+## `made` is for a robot that brings its own kind of RobotPart.
+func add_part(id: StringName, mass: float, on: RobotPart, rest: Transform3D, look: Variant = null, shapes: Array = [], made: RobotPart = null) -> RobotPart:
+	var p := made if made else RobotPart.new()
 	p.name = String(id)
 	p.id = id
 	p.robot = self

@@ -27,6 +27,8 @@ var strength := INF
 var thickness := 0.035
 ## Drawn from here instead of from the first Grip (the exo's hand).
 var muzzle: Node3D
+## Holds nothing: somebody else moves what hangs on it.
+var only_drawn := false
 
 ## What it feels like right now.
 var tension := 0.0           ## newtons, smoothed

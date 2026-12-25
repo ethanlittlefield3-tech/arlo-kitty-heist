@@ -1,98 +1,92 @@
-extends RigidBody3D
-## A robot for the gadget tests: walks where it is told, can be tripped, swung and hurt.
+extends Robot
+## A robot for the gadget tests, made of parts like the real ones: a body, two legs, a head. It
+## walks where it is told, can be tripped, swung and hurt.
 
-signal died(hit: Hit)
+const TALL := 2.5
 
-var hud_name := "Dummy"
-var hull := 300.0
-var dead := false
 var walk := Vector3.ZERO
 var hits: Array[Hit] = []
 var trips: Array = []
 var shaken := 0.0
-var limp := false
 var lines := 0
+var in_puck := false
+var limp: bool:
+	get: return is_hauled
 
 
-func _init() -> void:
-	mass = 3000.0
-	collision_layer = Layers.ROBOTS
-	collision_mask = Layers.ROBOT_MASK
-	add_to_group(&"robots")
-	set_meta(&"surface", &"robot")
-	var c := CollisionShape3D.new()
-	var b := BoxShape3D.new()
-	b.size = Vector3(2.2, 3.4, 1.6)
-	c.shape = b
-	c.position.y = 1.7
-	add_child(c)
-	center_of_mass_mode = RigidBody3D.CENTER_OF_MASS_MODE_CUSTOM
-	center_of_mass = Vector3(0, 1.0, 0)
-	axis_lock_angular_x = true
-	axis_lock_angular_z = true
-	var m := MeshInstance3D.new()
-	var bm := BoxMesh.new()
-	bm.size = b.size
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = Color(0.09, 0.1, 0.12)
-	mat.metallic = 0.5
-	mat.roughness = 0.45
-	bm.material = mat
-	m.mesh = bm
-	m.position.y = 1.7
-	add_child(m)
-	var eye := MeshInstance3D.new()
-	var em := BoxMesh.new()
-	em.size = Vector3(1.3, 0.22, 0.1)
-	var glow := StandardMaterial3D.new()
-	glow.emission_enabled = true
-	glow.emission = Color(1.0, 0.16, 0.06)
-	glow.emission_energy_multiplier = 5.0
-	em.material = glow
-	eye.mesh = em
-	eye.position = Vector3(0.0, 2.8, -0.83)
-	add_child(eye)
+func _build() -> void:
+	hud_name = "Dummy"
+	max_hull = 300.0
+	var skin := StandardMaterial3D.new()
+	skin.albedo_color = Color(0.09, 0.1, 0.12)
+	skin.metallic = 0.5
+	skin.roughness = 0.45
+	var glow_ := StandardMaterial3D.new()
+	glow_.emission_enabled = true
+	glow_.emission = Color(1.0, 0.16, 0.06)
+	glow_.emission_energy_multiplier = 5.0
+	var body := add_part(&"core", 2000.0, null, Transform3D(Basis.IDENTITY, Vector3(0, TALL, 0)),
+		_box(Vector3(2.2, 1.7, 1.6), skin), [_shape(Vector3(2.2, 1.7, 1.6))])
+	for side: float in [-1.0, 1.0]:
+		add_part(StringName("leg%d" % int(side)), 400.0, body, Transform3D(Basis.IDENTITY, Vector3(side * 0.7, -1.65, 0)),
+			_box(Vector3(0.6, 1.5, 0.8), skin), [_shape(Vector3(0.6, 1.5, 0.8))])
+	var head := add_part(&"head", 200.0, body, Transform3D(Basis.IDENTITY, Vector3(0, 1.15, -0.2)),
+		_box(Vector3(1.0, 0.5, 0.8), glow_), [_shape(Vector3(1.0, 0.5, 0.8))])
+	head.weak = true
 
 
-func hull01() -> float:
-	return hull / 300.0
+func _box(size_: Vector3, mat: Material) -> BoxMesh:
+	var m := BoxMesh.new()
+	m.size = size_
+	m.material = mat
+	return m
 
 
-func hauled(on: bool) -> void:
-	limp = on
-	axis_lock_angular_x = false
-	axis_lock_angular_z = false
+func _shape(size_: Vector3) -> BoxShape3D:
+	var s := BoxShape3D.new()
+	s.size = size_
+	return s
 
 
-func tethered(n: int) -> void:
-	lines = n
+func _move(dt: float) -> void:
+	if flung:
+		core.gravity_scale = 1.0
+		return
+	core.gravity_scale = 0.0
+	var at := core.global_position
+	var floor_ := Phys.ray(self, at, at + Vector3.DOWN * 12.0, Layers.WORLD)
+	var high: float = at.y - floor_.position.y - TALL if not floor_.is_empty() else 1.0
+	var v := core.linear_velocity
+	var want := (walk if stun_left <= 0.0 else Vector3.ZERO) + Vector3.UP * clampf(-high * 8.0, -9.0, 4.0)
+	core.linear_velocity += (want - v).limit_length(26.0 * dt)
+	core.angular_velocity *= exp(-6.0 * dt)
+	var up := core.global_basis.y
+	core.angular_velocity += up.cross(Vector3.UP) * 30.0 * dt
 
 
 func trip(at: Vector3, dir: Vector3, power: float) -> void:
 	trips.append([at, dir, power])
-	axis_lock_angular_x = false
-	axis_lock_angular_z = false
-	apply_impulse(dir * mass * 2.5 * power, Vector3.UP * 3.0)
-
-
-func shake(_at: Vector3, power: float, delta: float) -> void:
-	shaken += power * delta
+	flung = true
+	core.push(dir * core.mass * 2.5 * power, core.global_position + Vector3.UP)
 
 
 func take_hit(h: Hit) -> float:
+	return super.take_hit(h)
+
+
+func _part_hurt(p: RobotPart, h: Hit) -> float:
 	hits.append(h)
-	hull -= h.amount
-	Phys.push(self, h.dir * h.push, h.at)
-	if hull <= 0.0 and not dead:
-		dead = true
-		h.broke = true
-		died.emit(h)
-	return h.amount
+	return super._part_hurt(p, h)
 
 
-func _physics_process(_delta: float) -> void:
-	if limp or dead or walk == Vector3.ZERO:
-		return
-	var dv := walk - linear_velocity
-	dv.y = 0.0
-	apply_central_force((dv * 6.0).limit_length(16.0) * mass)
+func _shaken(p: RobotPart, at: Vector3, power: float, dt: float) -> void:
+	shaken += power * dt
+	super._shaken(p, at, power, dt)
+
+
+func _tethered(_p: RobotPart, count: int) -> void:
+	lines = count
+
+
+func caught_by_puck(on: bool) -> void:
+	in_puck = on
