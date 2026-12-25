@@ -9,7 +9,7 @@ var jump := false
 var thrust := false
 var grapple := false
 var pile := false
-var plate := false
+var plate := false            ## the left hand's button, `guard`
 
 func clear() -> void:
 	move = Vector2.ZERO
@@ -27,7 +27,17 @@ func read() -> void:
 	thrust = _down(&"thrust")
 	grapple = _down(&"grapple")
 	pile = _down(&"pile")
-	plate = _down(&"plate")
+	plate = _down(&"guard")
+
+## The same presses as another one.
+func take(o: ExoInput) -> void:
+	move = o.move
+	turn = o.turn
+	jump = o.jump
+	thrust = o.thrust
+	grapple = o.grapple
+	pile = o.pile
+	plate = o.plate
 
 ## A press shorter than a tick still counts as one tick of holding.
 func _down(action: StringName) -> bool:

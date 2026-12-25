@@ -34,6 +34,10 @@ func _ready() -> void:
 	var list := []
 	for v in str(a.get("views", "")).split(",", false): list.append([v] + VIEWS[v])
 	var n := 0
+	if a.has("touch"):                                       # --touch=x,y,z: a ring on the field there
+		var q := str(a.touch).split_floats(","); city.field.touch(Vector3(q[0], q[1], q[2]), 1.6)
+		for i in 3: await get_tree().process_frame
+	if a.has("open"): city.field.open(float(a.open))
 	for c in str(a.get("cams", "")).split(";", false):
 		var p := c.split(":"); var f := p[0].split_floats(","); var t := p[1].split_floats(",")
 		list.append(["cam%d" % n, Vector3(f[0], f[1], f[2]), Vector3(t[0], t[1], t[2]), float(p[2]) if p.size() > 2 else 80.0]); n += 1

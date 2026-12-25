@@ -40,9 +40,9 @@ var _bodies := {}
 func _ready() -> void:
 	name = &"Ground"
 	var road := _body(&"asphalt"); _box(road, Vector3(0, -20, 0), Vector3(FAR * 2, 40, FAR * 2))      # deep: a falling building presses hard
-	var sheet := MeshInstance3D.new(); var pm := PlaneMesh.new(); pm.size = Vector2(FAR * 2, FAR * 2); sheet.mesh = pm; sheet.name = &"Streets"
+	var sheet := MeshInstance3D.new(); var pm := PlaneMesh.new(); pm.size = Vector2(1500, 1700); sheet.mesh = pm; sheet.name = &"Streets"
 	sheet.material_override = road_mat(); sheet.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	sheet.position.x = FAR - 176.0                          # the water begins west of here
+	sheet.position.x = 750.0 + CityFar.SHORE                          # the water begins west of here
 	add_child(sheet)
 	var m := CityMesher.new()
 	for p in PADS: _pad(m, Rect2(p[0], p[1], p[2], p[3]), p[4], p[5], p[6], p[7])
