@@ -2,7 +2,8 @@ class_name Tether
 extends Node3D
 ## The tether pulls any two things together. Press on the one, press on the other: a car to a
 ## robot, a drone to a falling tank, a robot to the train. Between two walls it is a tight line for
-## something to trip over. Pressed at nothing, the end in your hand is let go.
+## something to trip over, and from one leg of a robot to the other it brings that one down. Pressed
+## at nothing, the end in your hand is let go.
 ##
 ## That is all there is to know. (The wheel lets the cables out or in, the cut button drops them.)
 ##
@@ -43,6 +44,7 @@ class Link extends RefCounted:
 	var still := 0.0           ## seconds in which it came no nearer
 	var long := INF            ## drawn out further than this, it snaps
 	var tripped := {}          ## robot -> when, so one line trips it once
+	var hobble := 0.0          ## seconds a robot has walked with its own legs tied together
 	var loop: RefCounted
 	var ring := 0.0            ## a Resonator's shaking runs along it, 0..1, and dies away slowly
 	var ring_from: Node3D      ## the end it comes from
@@ -73,7 +75,7 @@ func left() -> int:
 func press() -> bool:
 	var g := Grip.from_hit(GadgetKit.aim(exo, REACH))
 	var first: Grip = (open.a if open.a else open.dart_a.to) if open else null
-	if g == null or (first and GadgetKit.heart(g.body) == GadgetKit.heart(first.body) and not g.is_fixed()):
+	if g == null or (first and g.body == first.body and not g.is_fixed()):
 		_drop_open()
 		Fx.play(&"gadget_empty", _hand())
 		return false
@@ -302,8 +304,24 @@ func _mind(l: Link, delta: float) -> void:
 		l.loop.level = clampf(l.cable.tension / 120000.0, 0.0, 1.0)
 	if l.ring > 0.03:
 		_ring(l, delta)
-	if l.cable.holds():          # the shaking may just have broken an end
+	if not l.cable.holds():      # the shaking may just have broken an end
+		return
+	if l.a.is_robot() and l.a.robot == l.b.robot:
+		_hobble(l, delta)
+	else:
 		_trip(l, gap)
+
+
+## Leg to leg of one robot, or any part of it to any other: it walks, and falls over its own feet.
+## The cable goes with the fall, so it has to be tied again for the next one.
+func _hobble(l: Link, delta: float) -> void:
+	var v := GadgetKit.speed(l.a.body) * Vector3(1, 0, 1)
+	l.hobble = l.hobble + delta if l.cable.taut and v.length() > 1.2 else 0.0
+	if l.hobble < 0.35 or not l.a.robot.has_method(&"trip"):
+		return
+	var mid := (l.a.pos() + l.b.pos()) * 0.5
+	l.a.robot.call(&"trip", mid, v.normalized(), 1.0)
+	snap(l, mid)
 
 
 ## How hard the winch pulls now: with all it has while they come nearer, or something holds one back.
@@ -373,8 +391,12 @@ func _trip(l: Link, gap: float) -> void:
 	if who == null or who == l.a.robot or who == l.b.robot or now - float(l.tripped.get(who, -9.0)) < 2.5:
 		return
 	var along := (b - a).normalized()
-	var v := Phys.velocity_at(hit.collider, hit.position)
-	var across := v - along * v.dot(along)
+	# The foot that meets it may just be standing: then it is the rest of the robot that falls over it.
+	var across := Vector3.ZERO
+	for v: Vector3 in [Phys.velocity_at(hit.collider, hit.position), GadgetKit.speed(hit.collider)]:
+		var a_ := v - along * v.dot(along)
+		if a_.length() > across.length():
+			across = a_
 	if across.length() < 1.2:
 		return
 	l.tripped[who] = now
