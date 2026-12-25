@@ -137,4 +137,4 @@ func let_go(velocity: Vector3, lean := Vector3.ZERO) -> void:
 	if not live.down:
 		var low := AABB(Vector3(-4.6, 0.4, -5.1), Vector3(9.2, LandlordTenement.H - 0.6, 10.2))
 		Wreck.crush(low, tray.global_transform * Transform3D(Basis.IDENTITY, Vector3.UP * BASE), 420.0, lean * 6.0)
-	live.let_all_go(velocity.limit_length(8.0) + Vector3.DOWN * 9.0 + lean * 4.5, Vector3.UP.cross(lean) * 0.55)
+	live.let_all_go(velocity.limit_length(8.0) + Vector3.DOWN * 9.0 + lean * 5.5, Vector3.UP.cross(lean) * 1.3)

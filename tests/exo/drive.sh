@@ -11,6 +11,6 @@ if [[ $dry == 1 ]]; then
   timeout "${LIMIT:-110}" "$G" --headless --path . --fixed-fps 60 res://tests/exo/drive.tscn -- --course="$course" --out="$out" "$@" 2>&1
 else
   export VK_ICD_FILENAMES=${VK_ICD_FILENAMES:-/usr/share/vulkan/icd.d/lvp_icd.json}
-  timeout "${LIMIT:-280}" xvfb-run -a -s "-screen 0 ${size}x24" "$G" --path . --windowed --resolution "$size" --rendering-driver vulkan --fixed-fps 60 \
+  timeout "${LIMIT:-100}" xvfb-run -a -s "-screen 0 ${size}x24" "$G" --path . --windowed --resolution "$size" --rendering-driver vulkan --fixed-fps 60 \
     res://tests/exo/drive.tscn -- --course="$course" --out="$out" "$@" 2>&1
 fi | grep -E "DRIVE|SCRIPT ERROR|Parse Error|^ +at:" 

@@ -228,6 +228,7 @@ func wake(area: AABB) -> void:
 ## Bodies whose shapes changed go back into the physics. Inside this script's own tick and in a
 ## blast that waits until the end, because a storey that is hit ten times then is rebuilt once;
 ## a blow from somebody else is done with at once, so nobody walks through a wall that is away.
+var redraw: Array[Breakable] = []       ## Houses whose drawing changed since the last picture.
 var _outside: Array[Node] = []
 var _busy := 0
 
@@ -481,6 +482,8 @@ func loosen(h: Breakable, whole: PackedInt32Array, bits: PackedInt32Array, m: Tr
 	d.quiet = 0.0
 	d.struck = 0.0
 	d.torn = 0.0
+	d.sure = false
+	d.lost.clear()
 	d.topple = null
 	d.settled = false
 	var mid: Vector3 = h._middle(whole, bits)
@@ -1120,6 +1123,10 @@ func _process(_dt: float) -> void:
 		_chunks_dirty = false
 		_chunks_img.set_data(256, CHUNK_ROWS, false, Image.FORMAT_RGBAF, _chunks.to_byte_array())
 		_chunks_tex.update(_chunks_img)
+	for h in redraw:
+		if is_instance_valid(h):
+			h.hand_over()
+	redraw.clear()
 	for s: CutSet in _cut_sets.values():
 		if s.dirty:
 			s.dirty = false

@@ -40,6 +40,7 @@ var house: LandlordHouse
 var path := LandlordPath.new()
 
 var act := Do.WALK
+var _burst := 0.0               ## seconds since the house came down on the heart
 var _shine: OmniLight3D        ## what the open heart throws on the deck
 var _next_act := -1            ## what it will do once it stands
 var _perch_t := 0.0
@@ -699,8 +700,8 @@ func _land(l: LandlordLeg, power: float) -> void:
 	if is_instance_valid(target) and power <= 1.0:
 		var d := target.global_position - l.at
 		d.y = 0.0
-		if d.length() < 6.0 and target.global_position.y < l.at.y + 1.5:
-			_hurt(target, 6.0, l.at, d.normalized() + Vector3.UP * 0.6, 2200.0)
+		if d.length() < 5.0 and target.global_position.y < l.at.y + 1.0:
+			_hurt(target, 3.0, l.at, d.normalized() + Vector3.UP * 0.6, 2200.0)
 
 
 ## Nobody is pushed through the street: whoever is under a foot is hurt and thrown clear.
@@ -716,7 +717,8 @@ func _spare(l: LandlordLeg) -> void:
 				p.add_collision_exception_with(target)
 			d.y = 0.0
 			var way := d.normalized() if d.length() > 0.3 else (l.at - core.global_position).slide(Vector3.UP).normalized()
-			_hurt(target, 34.0 if act == Do.STOMP else 22.0, l.at, way + Vector3.UP * 0.35, 6500.0)
+			# A step is no attack: it hurts, but only what was aimed hurts badly.
+			_hurt(target, 34.0 if act == Do.STOMP else 14.0, l.at, way + Vector3.UP * 0.35, 6500.0)
 	elif _under.has(l):
 		_under[l] -= get_physics_process_delta_time()
 		if _under[l] <= 0.0 and not is_under:
@@ -1086,7 +1088,14 @@ func _physics_process(dt: float) -> void:
 		_lean_now.y = 0.02 * sin(_clock * 40.0)
 	core.linear_velocity = core.linear_velocity.move_toward(Vector3(0, -_fall_v + _bounce_v * 0.5, 0), 40.0 * dt)
 	_turn_to(Basis(Vector3.UP, _yaw) * Basis(Vector3.RIGHT, _lean_now.x) * Basis(Vector3.BACK, _lean_now.y), dt)
-	_shine.light_energy = maxf(3.0 - _falling * 1.6, 0.0)
+	# The heart bursts under the house: one flash through every gap, then it dies down.
+	_shine.visible = true
+	if _crushed:
+		_burst += dt
+		_shine.omni_range = 26.0
+		_shine.light_energy = 16.0 * exp(-_burst * 3.5) + (0.8 if randf() < 0.4 else 0.0)
+	else:
+		_shine.light_energy = 3.0 + 1.5 * sin(_clock * 38.0)
 	glow = maxf(1.6 - _falling * 0.9, 0.0) * (0.6 + 0.4 * sin(_clock * 45.0))
 	if _crushed and y + core.linear_velocity.y * dt <= low + 1.2:
 		_lie_down()
@@ -1108,6 +1117,8 @@ func _lie_down() -> void:
 	var at := core.global_position
 	Fx.play(&"landlord_fall", at, 4.0)
 	Fx.play(&"collapse", Vector3(at.x, 0.3, at.z), 8.0)
+	# The whole street feels it; it hurts nobody.
+	LandlordWave.start(self, Vector3(at.x, _ground(at), at.z), 48.0, 0.0, 2.2)
 	_crush(Vector3(14, 4, 16), Transform3D(core.global_basis, at), 600.0, Vector3.DOWN * 12.0)
 	# To the side it was hit from less, and never square on.
 	var lean := core.global_basis * Vector3(-signf(_fall_lean.y), 0, 0.5 * signf(_fall_lean.x)).normalized()

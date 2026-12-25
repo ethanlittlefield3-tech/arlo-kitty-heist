@@ -233,7 +233,7 @@ func _process(_delta: float) -> void:
 	_arcs.clear()
 	var hand := _palm()
 	for h in held:
-		if not is_instance_valid(h.body):
+		if not is_instance_valid(h.body) or not h.body.is_inside_tree():
 			continue
 		var heart := GadgetKit.heart(h.body)
 		var mid := heart.get_global_transform_interpolated().origin

@@ -125,11 +125,15 @@ func _process(dt: float) -> void:
 	var hands: Hands = _exo.get(&"hands")
 	var m := hands.mark
 	var hook_out: bool = _exo.get(&"grapple").out()
-	if not hook_out and m.hook != &"":
-		on[m.hook] = true
-	# What the palm would take is what the hook would bring, mostly: one pair of corners will do.
-	if m.left == Hands.TEAR or (m.left == &"take" and (m.hook != &"bring" or hook_out)):
-		on[m.left] = true
+	# One thing, one sign: a claw on a door needs no corners round its car, and what the palm would
+	# take is mostly what the hook would bring.
+	if m.left == Hands.TEAR:
+		on[Hands.TEAR] = true
+	if m.hook == &"go" or (m.hook == &"bring" and m.left != Hands.TEAR):
+		if not hook_out:
+			on[m.hook] = true
+	if m.left == &"take" and (m.hook != &"bring" or hook_out):
+		on[&"take"] = true
 	if m.right != &"":
 		on[m.right] = true
 	for k: StringName in [&"go", &"bring", &"take", Hands.TEAR, Hands.THROW, Hands.FINISH, Hands.HIT, &"ram"]:
