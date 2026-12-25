@@ -11,7 +11,7 @@ extends RefCounted
 ## In the mesh: COLOR.rgb = colour, COLOR.a = wear (1 on edges), UV2.x = what it is made of,
 ## UV2.y = how much it glows.
 
-enum { PAINT, STEEL, RUBBER, GLASS, LIGHT, CONCRETE, WOOD, TRIM }
+enum { PAINT, STEEL, RUBBER, GLASS, LIGHT, CONCRETE, WOOD, TRIM, CHROME }
 
 static var _material: ShaderMaterial
 
@@ -151,6 +151,27 @@ func round_bar(r: float, length: float, mid: Vector3, axis: Vector3, sides := 14
 			ring.append(mid + ax * rings[e][0] + (x * cos(a) + y * sin(a)) * rings[e][1])
 		if rings[e][1] > 0.01:
 			face(ring, ax * (-1.0 if e == 0 else 1.0))
+	return self
+
+
+## Turned on a lathe around the X axis through `mid`: `side` is the outline as (x, radius), walked
+## from the left end over the outside to the right one.
+func lathe(side: PackedVector2Array, mid: Vector3, sides := 16, wear := 0.0) -> BigShape:
+	for k in side.size() - 1:
+		var p := side[k]
+		var q := side[k + 1]
+		var n := Vector2(p.y - q.y, q.x - p.x).normalized()
+		for s in sides:
+			var ids := []
+			for c: Vector2i in [Vector2i(0, s), Vector2i(1, s), Vector2i(1, s + 1), Vector2i(0, s + 1)]:
+				var r := q if c.x else p
+				var a := TAU * c.y / sides
+				var out := Vector3(0, sin(a), cos(a))
+				ids.append(_vert(mid + Vector3(r.x, 0, 0) + out * r.y, out * n.y + Vector3(n.x, 0, 0), wear))
+			if p.y > 0.001:
+				_i.append_array(PackedInt32Array([ids[0], ids[3], ids[1]]))
+			if q.y > 0.001:
+				_i.append_array(PackedInt32Array([ids[1], ids[3], ids[2]]) if p.y > 0.001 else PackedInt32Array([ids[0], ids[2], ids[1]]))
 	return self
 
 

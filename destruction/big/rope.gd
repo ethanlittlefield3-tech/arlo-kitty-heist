@@ -19,6 +19,15 @@ var tension := 0.0
 var cut := false
 var hp := 80.0
 
+## The winch it hangs on. Its brake holds this much (N): a harder pull draws cable out of it, up to
+## `longest`. Left alone it winds the load up again to where it hung. INF: the end is fixed.
+var brake := INF
+var longest := 0.0
+var winds := 2.5              ## m/s, up again
+
+var _home := 0.0
+var _calm := 0.0
+
 var _over := 0
 var _line: MeshInstance3D
 var _end: MeshInstance3D
@@ -103,6 +112,12 @@ func _physics_process(dt: float) -> void:
 	if l > 0.1:
 		_feel.global_transform = Transform3D(_along(d), (pa + pb) * 0.5)
 	tension = 0.0
+	_calm += dt
+	if _home <= 0.0:
+		_home = length
+	var up := _calm > 3.0 and length > _home
+	if up:
+		length = maxf(length - winds * dt, _home)
 	if l < length or l < 0.01:
 		return
 	var n := d / l
@@ -116,6 +131,13 @@ func _physics_process(dt: float) -> void:
 	var give := _give(a, pa, n) + _give(b, pb, n)
 	var j := apart / maxf(give, 0.000001)
 	tension = j / dt
+	if tension > brake and length < longest:
+		# More than the brake holds: cable runs out.
+		length = minf(l, longest)
+		tension = brake
+		j = brake * dt
+		if not up:
+			_calm = 0.0
 	if tension > strongest:
 		_over += 1
 		if _over > 5:

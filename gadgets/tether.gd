@@ -18,6 +18,7 @@ const DART := 150.0            ## m/s, the flying end
 const PULL := 95000.0          ## newtons it can reel in with
 const REEL := 26.0             ## metres a second
 const REEL_SLOW := 9.0         ## by the wheel
+const SPARE := 28.0            ## metres it can be drawn out by what is stronger than it
 
 
 ## One end on its way. It homes, so it always lands on what was aimed at.
@@ -38,6 +39,9 @@ class Link extends RefCounted:
 	var clamp_a: Node3D
 	var clamp_b: Node3D
 	var over := 0.0            ## how long it has been stretched too far
+	var near := INF            ## the shortest it has been
+	var still := 0.0           ## seconds in which it came no nearer
+	var long := INF            ## drawn out further than this, it snaps
 	var tripped := {}          ## robot -> when, so one line trips it once
 	var loop: RefCounted
 	var ring := 0.0            ## a Resonator's shaking runs along it, 0..1, and dies away slowly
@@ -251,6 +255,7 @@ func _tie(l: Link) -> void:
 	l.cable.coil = 0.0
 	l.cable.link(l.a, l.b)
 	l.cable.pull_max = PULL
+	l.long = l.cable.rest + SPARE
 	l.cable.shake = 0.1
 	if not (l.a.is_fixed() and l.b.is_fixed()):
 		l.cable.reel_to = 0.4
@@ -284,13 +289,12 @@ func _mind(l: Link, delta: float) -> void:
 				GadgetKit.mine(g.body, exo)
 				if l.cable.reel_speed > 0.0:
 					GadgetKit.way(g.body, &"winch", 1.5)
-	if l.wear > 0.0:
-		l.cable.pull_max = PULL * (1.0 - l.wear * 0.8)
-		if l.wear >= 1.0:
-			snap(l, (l.a.pos() + l.b.pos()) * 0.5)
-			return
 	var gap := l.cable.gap()
+	l.cable.pull_max = _winch(l, gap, delta) * (1.0 - l.wear * 0.8)
 	l.over = l.over + delta if gap > l.cable.rest * 1.3 + 4.0 else 0.0
+	if l.wear >= 1.0 or gap > l.long:
+		snap(l, (l.a.pos() + l.b.pos()) * 0.5)
+		return
 	if l.over > 0.35:
 		cut(l)
 		return
@@ -300,6 +304,28 @@ func _mind(l: Link, delta: float) -> void:
 		_ring(l, delta)
 	if l.cable.holds():          # the shaking may just have broken an end
 		_trip(l, gap)
+
+
+## How hard the winch pulls now: with all it has while they come nearer, or something holds one back.
+## Once they lie against each other it only holds them, until something parts them again.
+func _winch(l: Link, gap: float, delta: float) -> float:
+	if gap < l.near - 0.04:
+		l.near = gap
+		l.still = 0.0
+	elif gap > l.near + 0.7:
+		l.near = gap
+		l.still = 0.0
+	else:
+		l.still += delta
+	if l.still < 0.4 or l.a.is_fixed() and l.b.is_fixed():
+		return PULL
+	var room := 0.8
+	var light := INF
+	for g: Grip in [l.a, l.b]:
+		if not g.is_fixed():
+			room += GadgetKit.radius(g.body)
+			light = minf(light, g.mass())
+	return clampf(light * GadgetKit.gravity() * 1.7, 5000.0, PULL) if gap < room else PULL
 
 
 ## A Resonator shakes one end: the cable carries it to the other, and on along the next cable.

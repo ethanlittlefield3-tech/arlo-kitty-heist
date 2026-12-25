@@ -32,6 +32,8 @@ var core: HudCore
 var bar: HudBoss
 var words: HudWords
 var sight: HudSight
+var rim: HudRim
+var loud: HudShout
 
 var _root: Control
 var _glass: Control
@@ -59,12 +61,14 @@ func begin(who: Node, cam: Camera3D = null) -> void:
 	bar = HudBoss.new()
 	words = HudWords.new()
 	sight = HudSight.new()
-	for p: HudPart in [marks, harm]:
+	rim = HudRim.new()
+	loud = HudShout.new()
+	for p: HudPart in [marks, harm, rim]:
 		_place(p, _root)
-	for p: HudPart in [core, bar, words]:
+	for p: HudPart in [core, bar, words, loud]:
 		_place(p, _glass)
 	_place(sight, _root)
-	_root.move_child(_glass, 2)
+	_root.move_child(_glass, 3)
 	_look = Vector2.INF
 	_dim = 1.0
 
@@ -113,7 +117,7 @@ func _process(dt: float) -> void:
 		camera = get_viewport().get_camera_3d()
 	var s: Dictionary = player.call(&"hud_state") if player.has_method(&"hud_state") else {}
 	_swing(real)
-	for p: HudPart in [marks, harm, core, bar, words, sight]:
+	for p: HudPart in [marks, harm, rim, core, bar, words, loud, sight]:
 		p.tick(real, s)
 
 ## The display hangs in the helmet: it comes a little late when the head turns.
@@ -147,6 +151,16 @@ func task(text: String, where: Variant = null) -> void:
 func say(text: String, seconds := 4.0) -> void:
 	if on():
 		words.say(text, seconds)
+
+## One big line for what is worth stopping for: a new way to beat a robot, a street that is clear.
+func shout(text: String, small := "", seconds := 2.2) -> void:
+	if on():
+		loud.shout(text, small, seconds)
+
+## Somebody new: its name, and in a line how to beat it.
+func meet(who: String, line: String, seconds := 5.0) -> void:
+	if on():
+		loud.shout(HudBoss.nice(who), line, seconds, true)
 
 func prompt(action: StringName, text := "") -> void:
 	if on():

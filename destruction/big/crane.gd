@@ -84,6 +84,8 @@ func _hang_up(marks: Dictionary) -> void:
 	rope = BigRope.between(_trolley, _trolley.xf.affine_inverse() * cable_top, _hook, Vector3(0, 1.65, 0))
 	rope.length = cable_top.distance_to(hook_top)
 	rope.strongest = hung.mass * 12.0 * 4.2
+	rope.brake = hung.mass * 12.0 * 2.0
+	rope.longest = rope.length + 16.0
 
 
 func _ready() -> void:

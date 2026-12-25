@@ -9,6 +9,85 @@ func run() -> void:
 	await _trip()
 	await _limits()
 	await _quick()
+	await _pulled_tight()
+	await _drawn_out()
+
+
+## Pulled into each other they stay together, but the winch no longer squeezes them with all it has.
+func _pulled_tight() -> void:
+	await set_up()
+	var a := car(Vector3(-8, 0.5, -20), 1.2)
+	var b := box(Vector3(6, 1.5, -20), Vector3(3, 3, 3), 5000.0)
+	await ticks(20)
+	await _link(a.global_position, b.global_position + Vector3.UP)
+	await ticks(120)
+	var l: Tether.Link = belt.tether.links[0]
+	var force := 0.0
+	var gap := l.cable.gap()
+	for i in 60:
+		await ticks(1)
+		force = maxf(force, l.cable.tension)
+	check(gap < 4.0 and force < 32000.0, "A car pulled against a block is only held there from then on (%.0f kN)" % (force / 1000.0))
+	Phys.push(a, Vector3(-1400.0 * 16.0, 1400.0 * 3.0, 0), GadgetKit.middle(a))
+	var most := 0.0
+	var pull := 0.0
+	for i in 40:
+		await ticks(1)
+		most = maxf(most, l.cable.gap())
+		pull = maxf(pull, l.cable.tension)
+	await ticks(100)
+	check(most > gap + 0.8 and pull > 60000.0 and l.cable.gap() < gap + 1.2, "and pulled back with all it has when a knock parts them (%.1f, %.1f, %.1f m)" % [gap, most, l.cable.gap()])
+	await done()
+	# Something heavy that hangs in its place is carried, not dropped.
+	await set_up()
+	post(Vector3(0, 15, -16), Vector3(8, 1, 8))
+	var slab := box(Vector3(0, 0.5, -16), Vector3(3, 0.6, 3), 4500.0)
+	await ticks(20)
+	await _link(slab.global_position + Vector3(0, 0, 1.0), Vector3(0, 14.6, -12.5))
+	await ticks(220)
+	var low := INF
+	for i in 150:
+		await ticks(1)
+		low = minf(low, slab.global_position.y)
+	check(low > 11.0, "4.5 t pulled up under a beam stay up there (%.1f m)" % low)
+	await done()
+
+
+## What cannot follow (stuck behind something) holds the train back only so long: the cable snaps.
+func _drawn_out() -> void:
+	await set_up()
+	post(Vector3(-3, 3, -16), Vector3(1, 6, 8))
+	var stuck := box(Vector3(-5, 1.5, -16), Vector3(2, 2, 4), 2000.0)
+	stuck.freeze = false
+	var train := AnimatableBody3D.new()
+	train.collision_layer = Layers.WORLD
+	train.sync_to_physics = false
+	var c := CollisionShape3D.new()
+	var s := BoxShape3D.new()
+	s.size = Vector3(4, 3, 3)
+	c.shape = s
+	train.add_child(c)
+	train.position = Vector3(3, 1.6, -16)
+	y.add_child(train)
+	await ticks(20)
+	exo.global_position = Vector3(0, 0, 6)
+	await ticks(2)
+	look(Vector3(-5, 1.5, -14.0))
+	await tap(&"tether")
+	await ticks(20)
+	look(Vector3(3, 1.6, -14.5))
+	await tap(&"tether")
+	await ticks(20)
+	check(belt.tether.links.size() == 1, "A crate behind a post is tied to something that drives off")
+	var far := 0.0
+	for i in 400:
+		train.global_position.x += 25.0 / 60.0
+		await ticks(1)
+		if belt.tether.links.is_empty():
+			break
+		far = maxf(far, belt.tether.links[0].cable.gap())
+	check(belt.tether.links.is_empty() and far > 20.0 and far < 70.0, "The cable is drawn out, and snaps before it lies across the whole city (%.0f m)" % far)
+	await done()
 
 
 func _link(a: Vector3, b: Vector3) -> void:
