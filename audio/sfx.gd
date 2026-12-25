@@ -188,6 +188,9 @@ const BORROWED := {
 	&"visor_boot": [&"respawn", 0.0, 1.0], &"suit_open": [&"plate_up", 2.0, 0.6], &"suit_shut": [&"plate_down", 3.0, 0.7],
 	&"arm_wake": [&"driver_reload", 2.0, 0.7], &"clamp_off": [&"spike_set", -7.0, 1.2], &"suit_drop": [&"land", 2.0, 0.8],
 	&"live_wire": [&"wires", 6.0, 1.2],
+	# the title's wall (ui/menu/wall.gd)
+	&"wall_saw": [&"train_brake", -7.0, 1.5], &"wall_letter": [&"thud_stone", 5.0, 0.7], &"wall_down": [&"landlord_slam", -5.0, 1.15],
+	&"wall_crack": [&"spike_set", 0.0, 0.85], &"wall_open": [&"building_down", -5.0, 1.3],
 }
 
 class Loop extends RefCounted:
