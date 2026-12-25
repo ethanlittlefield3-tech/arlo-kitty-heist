@@ -9,7 +9,8 @@ extends Flyer
 ##
 ## A fight: it circles, aims with a red laser (0.9 s), fires a burst or two rockets, and then the
 ## gun has to cool: the hatch on its back opens for 2.5 s and shows the battery. The turret hangs
-## under it, so it can never shoot at what is above it.
+## under it, so it can never shoot at what is above it. On a hook its gun goes off at nothing,
+## and hurts whatever is in the way, other robots too.
 
 enum Do { CIRCLE, AIM, BURST, ROCKETS, COOL, HIDE, DODGE, SHAKE }
 
@@ -27,10 +28,11 @@ const BATTERY_AT := Vector3(0, 0.50, 0.30)
 const TUBE_AT := Vector3(0.72, -0.24, -0.35)
 
 const POD_HP := 60.0
-## One crash (0.6 s of it, however many walls and lumps of rubble) costs at most this much hull
-## and one rotor: two good slams end it, not one.
+## One crash costs at most this much hull and one rotor, however many walls and lumps of rubble it
+## goes through: two good slams end it, not one. It is over when nothing hit it for `CRASH_REST`.
 const CRASH_MOST := 115.0
-const CRASH_TIME := 0.6
+const CRASH_REST := 0.5
+const CRASH_LONG := 1.8
 ## Each rotor can push this share of the whole weight.
 const ROTOR_PUSH := 0.55
 const AIM_TIME := 0.9
@@ -106,7 +108,8 @@ var _tied := 0             # cables on it
 var _puck := false         # a gravity puck has hold of it
 var _clock := 0.0
 var _low := false          # it limps, and the street is near
-var _crashed := 9.0        # seconds since the last crash began
+var _crash_age := 9.0      # seconds since the last crash began, and since its last knock
+var _crash_rest := 9.0
 var _crash_left := 0.0     # what this crash may still cost the hull
 var _crash_pod := false    # it already cost a rotor
 
@@ -274,6 +277,9 @@ func _brain(dt: float) -> void:
 	_shake_wait -= dt
 	_blind = 0.0 if sight else _blind + dt
 	if falling() or not is_instance_valid(target):
+		return
+	if is_hauled:
+		_panic(dt)
 		return
 	_watch(dt)
 	if calm and doing == Do.CIRCLE:
@@ -506,8 +512,11 @@ func _tethered(_part: RobotPart, count: int) -> void:
 
 func hauled(on: bool) -> void:
 	super(on)
-	if on and doing in [Do.AIM, Do.BURST, Do.ROCKETS]:
-		_begin(Do.CIRCLE, 2.0)
+	if on:
+		if doing != Do.CIRCLE:
+			_begin(Do.CIRCLE, 2.0)
+		_left = 0
+		_gap = 0.2
 
 
 func caught_by_puck(on: bool) -> void:
@@ -586,20 +595,41 @@ func _burst(dt: float) -> void:
 		# It cannot shoot upwards, however the body leans.
 		if dir.y > 0.14:
 			continue
-		var wild := 0.011 if not limping() else 0.10
-		dir = (dir + Vector3(randfn(0.0, wild), randfn(0.0, wild * 0.8), randfn(0.0, wild))).normalized()
-		var side := 1.0 if _left % 2 == 0 else -1.0
-		var from := muzzle(side)
-		AirShots.fire(from, dir * ROUND_SPEED, ROUND_AMOUNT, self)
-		shots_fired += 1
-		_recoil = 1.0
-		Fx.play(&"hornet_shot", from, 1.0, dir)
-		core.apply_impulse(-dir * 14.0, from - core.global_position)
+		_shoot(dir, 0.011 if not limping() else 0.10, ROUND_AMOUNT)
 	if _left <= 0 and _gap <= 0.02:
 		if limping():
 			_begin(Do.CIRCLE, 1.6)
 		else:
 			_begin(Do.COOL)
+
+
+func _shoot(dir: Vector3, wild: float, amount: float) -> void:
+	dir = (dir + Vector3(randfn(0.0, wild), randfn(0.0, wild * 0.8), randfn(0.0, wild))).normalized()
+	var from := muzzle(1.0 if _left % 2 == 0 else -1.0)
+	AirShots.fire(from, dir * ROUND_SPEED, amount, self)
+	shots_fired += 1
+	_recoil = 1.0
+	Fx.play(&"hornet_shot", from, 1.0, dir)
+	core.apply_impulse(-dir * 14.0, from - core.global_position)
+
+
+## On the hook it fires in short bursts at nothing: whoever swings it has a gun that points
+## wherever the thing happens to point, at other robots too.
+func _panic(dt: float) -> void:
+	if not has(&"Turret") or stun_left > 0.0:
+		return
+	_gap -= dt
+	_yaw = wrapf(_yaw + sin(_clock * 2.3) * 3.0 * dt, -PI, PI)
+	_pitch = move_toward(_pitch, -0.1, dt)
+	if _gap > 0.0:
+		return
+	if _left <= 0:
+		_left = 5
+		_gap = 0.55
+		return
+	_left -= 1
+	_gap = 0.09
+	_shoot(gun_dir(), 0.05, 3.0)
 
 
 func _fire_rockets(dt: float) -> void:
@@ -765,7 +795,8 @@ func face(dir: Vector3) -> void:
 
 func _move(dt: float) -> void:
 	super(dt)
-	_crashed += dt
+	_crash_age += dt
+	_crash_rest += dt
 	# Nothing in this city can throw it faster than this (two bodies that overlap might).
 	core.linear_velocity = core.linear_velocity.limit_length(75.0)
 	if is_hauled or flung:
@@ -842,10 +873,11 @@ func _part_hurt(part: RobotPart, hit: Hit) -> float:
 
 ## What a part takes of a crash that is going on, or starts now.
 func _of_crash(part: RobotPart, amount: float) -> float:
-	if _crashed > CRASH_TIME:
-		_crashed = 0.0
+	if _crash_rest > CRASH_REST or _crash_age > CRASH_LONG:
+		_crash_age = 0.0
 		_crash_left = CRASH_MOST
 		_crash_pod = false
+	_crash_rest = 0.0
 	var share := part.weak_scale if part.weak else part.armor
 	if POD_IDS.has(part.id):
 		amount = minf(amount, maxf(part.hp, 1.0))

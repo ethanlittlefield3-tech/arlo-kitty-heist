@@ -389,6 +389,7 @@ func against_the_exo() -> void:
 		grapple = i > 3
 		await ticks(1)
 	check(h.is_hauled and h.core.global_position.distance_to(exo.global_position) < 15.0, "The grapple pulls it out of the sky")
+	check(h.shots_fired > 0, "On the hook its gun goes off at nothing (%d rounds)" % h.shots_fired)
 	exo.eye.yaw = -PI / 2.0
 	exo.eye.pitch = 0.25
 	await ticks(60)
