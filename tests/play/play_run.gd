@@ -18,6 +18,7 @@ var time := 0.0               ## Seconds of play since the game stood.
 var notes := {}
 var results: Array[Dictionary] = []
 var numbers := {}
+var drawing := true
 var _done := false
 
 # --- to fill in -------------------------------------------------------------
@@ -81,7 +82,7 @@ func standing() -> bool:
 			await ticks(30)
 			return true
 		if is_instance_valid(Game.exo) and Game.exo.is_inside_tree():
-			RenderingServer.render_loop_enabled = Game.headless      # only pictures are drawn: see shot()
+			draw(Game.headless)                  # only pictures are drawn: see shot()
 			await ticks(20)
 			return true
 	return false
@@ -90,7 +91,7 @@ func finish() -> void:
 	if _done:
 		return
 	_done = true
-	RenderingServer.render_loop_enabled = true
+	draw(true)
 	bot.rest()
 	var report := {
 		"run": title, "seed": int(rng.seed), "part": "%d/%d" % [part + 1, parts], "args": Game.args, "played": snappedf(time, 0.1),
@@ -106,6 +107,13 @@ func finish() -> void:
 	get_tree().quit()
 
 # --- for the runs -----------------------------------------------------------
+
+## Draws from now on, or not: a machine without a card needs half a second a picture. The render
+## loop alone is not enough, the HUD gets its picture drawn all the same.
+func draw(on: bool) -> void:
+	drawing = on
+	RenderingServer.render_loop_enabled = on
+	RenderingServer.viewport_set_update_mode(get_tree().root.get_viewport_rid(), RenderingServer.VIEWPORT_UPDATE_ALWAYS if on else RenderingServer.VIEWPORT_UPDATE_DISABLED)
 
 func ticks(n: int) -> void:
 	for i in n:
@@ -198,8 +206,8 @@ func spot_for(kind: StringName) -> Vector3:
 func shot(name_of: String) -> void:
 	if Game.headless:
 		return
-	RenderingServer.render_loop_enabled = true
+	draw(true)
 	for i in 2:
 		await RenderingServer.frame_post_draw
 	get_viewport().get_texture().get_image().save_jpg(out_dir.path_join(name_of + ".jpg"), 0.88)
-	RenderingServer.render_loop_enabled = false      # software drawing takes half a second a picture
+	draw(false)      # software drawing takes half a second a picture
