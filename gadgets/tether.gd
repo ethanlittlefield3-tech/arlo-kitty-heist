@@ -73,7 +73,9 @@ func left() -> int:
 
 ## A press: the first end, or the second one. It never has to wait for the end before it.
 func press() -> bool:
-	var g := Grip.from_hit(GadgetKit.aim(exo, REACH))
+	var g := Grip.on_a_spike(exo, REACH)
+	if g == null:
+		g = Grip.from_hit(GadgetKit.aim(exo, REACH))
 	var first: Grip = (open.a if open.a else open.dart_a.to) if open else null
 	if g == null or (first and g.body == first.body and not g.is_fixed()):
 		_drop_open()

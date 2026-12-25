@@ -11,6 +11,7 @@ func run() -> void:
 	await _flick()
 	await _through_the_lump()
 	await _out_of_the_air()
+	await _cable_on_a_spike()
 	await all_done()
 
 
@@ -217,3 +218,32 @@ func _out_of_the_air() -> void:
 	check(belt.palm.held.size() >= 4, "Slam, then guard: what flew up hangs on the hand (%d of 10)" % belt.palm.held.size())
 	press(&"guard", false)
 	await ticks(20)
+
+
+## A rail spike that stands in a wall is the place for a cable: looked at, the clamp goes to its head.
+func _cable_on_a_spike() -> void:
+	await start()
+	var w := StaticBody3D.new()
+	w.collision_layer = Layers.WORLD
+	var c := CollisionShape3D.new()
+	var b := BoxShape3D.new()
+	b.size = Vector3(6, 6, 1)
+	c.shape = b
+	w.add_child(c)
+	w.position = Vector3(0, 3, -14)
+	place.add_child(w)
+	var s := RailSpike.new()
+	s.exo = exo
+	s.plant(w, Vector3(1.0, 3.0, -13.5), Vector3(0.3, 0, -1).normalized(), 0)
+	exo.pile.spikes.append(s)
+	await ticks(5)
+	look(s.head() + Vector3(0.12, 0.1, 0))
+	await click(&"tether")
+	await ticks(12)
+	var g: Grip = belt.tether.open.a if belt.tether.open else null
+	check(g != null and g.pos().distance_to(s.head()) < 0.1 and g.firm > 1.0, "A tether goes to the head of a rail spike and holds better there (%.2f m from it)" % (g.pos().distance_to(s.head()) if g else 99.0))
+	look(Vector3(-2.0, 3.0, -13.5))
+	await click(&"tether")
+	await ticks(12)
+	check(belt.tether.links.size() == 1 and belt.tether.links[0].b.firm == 1.0, "Beside it the wall itself is taken")
+	belt.tether.cut_all()
