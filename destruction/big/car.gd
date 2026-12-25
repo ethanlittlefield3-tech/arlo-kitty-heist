@@ -200,12 +200,7 @@ func rip_off(id: StringName, by: Node = null) -> RigidBody3D:
 	body.reset_physics_interpolation()
 	for u: StringName in [&"paint", &"seed", &"scorch", &"gloss"]:
 		body._whole.set_instance_shader_parameter(u, _whole.get_instance_shader_parameter(u))
-	body.add_collision_exception_with(self)
-	add_collision_exception_with(body)
-	get_tree().create_timer(1.2, true, true).timeout.connect(func() -> void:
-		if is_instance_valid(body) and is_instance_valid(self):
-			body.remove_collision_exception_with(self)
-			remove_collision_exception_with(body))
+	_apart(body, 1.2)
 	body.let_go(linear_velocity, angular_velocity)
 	body._goes_later(45.0)
 	return body
