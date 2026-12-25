@@ -24,6 +24,23 @@ var _splash := 0.0
 static var _mesh: ArrayMesh
 
 
+static var _ready_mat: ShaderMaterial
+
+## While loading: the wheel it is drawn on, and its shader, shown once out of sight so that the card
+## has it. Made in the moment of the burst they cost half of a slow tick.
+static func warm(home: Node) -> void:
+	if _ready_mat == null:
+		_ready_mat = ShaderMaterial.new()
+		_ready_mat.shader = preload("res://destruction/big/flood.gdshader")
+	var m := MeshInstance3D.new()
+	m.mesh = _disc()
+	m.material_override = _ready_mat
+	m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	m.position = Vector3.DOWN * 60.0
+	home.add_child(m)
+	home.get_tree().create_timer(2.0, true).timeout.connect(m.queue_free)
+
+
 static func start(at: Vector3, dir := Vector3.ZERO, a_power := 1.0, a_by: Node = null) -> Flood:
 	var f := Flood.new()
 	f.power = a_power

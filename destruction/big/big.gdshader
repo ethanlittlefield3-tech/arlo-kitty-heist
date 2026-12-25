@@ -10,11 +10,17 @@ instance uniform float scorch : instance_index(1) = 0.0;                       /
 instance uniform float lights : instance_index(3) = 0.0;                       // LIGHT parts: 0 off, 1 on, more flashes
 instance uniform float seed : instance_index(4) = 0.0;
 instance uniform float gloss : instance_index(5) = 0.0;                        // 1 = a car: polished, not worked steel
+// A car under a roller: pressed flat from one end to the other (car.gd, `flatten`). `press`: which way
+// is up in its own space, and how low its lowest point is; `roll`: the way the roller goes, and how
+// far it is. Zero: nothing.
+instance uniform vec4 press : instance_index(6) = vec4(0.0);
+instance uniform vec4 roll : instance_index(7) = vec4(0.0);
 
 varying vec3 own;
 varying vec3 own_n;
 varying flat float kind;
 varying float glow;
+varying float pressed;
 
 float hash(vec3 p) {
 	p = fract(p * 0.3183099 + vec3(0.1, 0.2, 0.3));
@@ -36,9 +42,25 @@ void vertex() {
 	own_n = NORMAL;
 	kind = UV2.x;
 	glow = UV2.y;
+	pressed = 0.0;
 	// Panels are pressed a little round: a flat one would mirror one single spot of the sky.
 	if (gloss > 0.5 && (kind < 0.5 || abs(kind - 3.0) < 0.5)) {
 		NORMAL = normalize(NORMAL + vec3(clamp(VERTEX.x * 0.22, -0.3, 0.3), 0.0, clamp(VERTEX.z * 0.10, -0.3, 0.3)));
+	}
+	if (dot(press.xyz, press.xyz) > 0.5) {
+		float k = smoothstep(0.5, -0.4, dot(VERTEX, roll.xyz) - roll.w);
+		float h = max(dot(VERTEX, press.xyz) - press.w, 0.0);
+		// Folds: the same point is moved the same way on every face that shares it.
+		float fold = sin(VERTEX.x * 6.1 + VERTEX.z * 3.3) * sin(VERTEX.z * 5.3 - VERTEX.x * 2.1);
+		float low = 0.32 * (1.0 - exp(-h * 1.7)) + 0.045 * fold * smoothstep(0.1, 0.6, h);
+		// What is dark inside goes under the skin, not through it.
+		low *= abs(UV2.x - 7.0) < 0.5 ? 0.5 : 1.0;
+		vec3 side = VERTEX - press.xyz * dot(VERTEX, press.xyz);
+		VERTEX += press.xyz * (low - h) * k + side * 0.07 * k * smoothstep(0.0, 0.8, h);
+		vec3 flat_n = normalize(press.xyz * (dot(NORMAL, press.xyz) * 3.0 + 0.6) + NORMAL + vec3(fold, 0.0, -fold) * 0.35);
+		NORMAL = normalize(mix(NORMAL, flat_n, k));
+		COLOR.a = max(COLOR.a, k * (abs(UV2.x - 3.0) < 0.5 ? 0.6 : 0.08));
+		pressed = k;
 	}
 }
 
@@ -140,6 +162,17 @@ void fragment() {
 	if (k != 4) {
 		col = mix(col, vec3(0.36, 0.30, 0.24), clamp(dust, 0.0, 0.6));
 		rough = mix(rough, 0.95, clamp(dust * 1.2, 0.0, 0.8));
+	}
+	if (pressed > 0.01) {
+		// The roller drew grit over it: thin scrapes all one way, and the dust of the street.
+		float along = dot(own, roll.xyz);
+		float across = dot(own, cross(press.xyz, roll.xyz));
+		float scrape = noise(vec3(across * 34.0, along * 1.1, 3.0)) * 0.6 + noise(vec3(across * 95.0, along * 2.6, 9.0)) * 0.4;
+		scrape = smoothstep(0.58, 0.78, scrape) * pressed * (k == 0 || k == 8 ? 0.65 : 0.25);
+		col = mix(col * (1.0 - 0.3 * pressed), vec3(0.40, 0.38, 0.36), scrape);
+		col = mix(col, vec3(0.20, 0.18, 0.16), pressed * (0.12 + 0.35 * broad));
+		rough = mix(rough, 0.7, pressed * 0.7);
+		CLEARCOAT *= 1.0 - pressed * 0.75;
 	}
 	float burn = smoothstep(0.0, 0.7, scorch * (1.2 + 0.5 * broad) - (1.0 - scorch) * fine * 0.6);
 	if (burn > 0.0) {

@@ -293,7 +293,7 @@ func _pull(dt: float) -> void:
 	var want := smoothstep(0.25, 0.78, exo.eye.forward().dot(n))
 	if _t < 0.16:
 		want = 1.0                                   # the first tug always comes
-	if Input.is_action_pressed(&"reel_in") and not exo.brain.is_valid():
+	if Controls.down(&"reel_in") and not exo.brain.is_valid():
 		want = 1.0
 	reeling = move_toward(reeling, want, dt * 6.0)
 	var rel := exo.velocity - av

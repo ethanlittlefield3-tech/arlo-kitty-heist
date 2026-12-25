@@ -11,7 +11,7 @@ const NAMES := {
 }
 const HIGH := {&"kites": 13.0, &"balloonist": 24.0, &"hornet": 15.0, &"magpie": 17.0}
 const TOYS := {&"cars": "Cars", &"barrels": "Barrels", &"ball": "Iron ball", &"container": "Container", &"wall": "Brick wall", &"train": "Train"}
-const RULES := {&"no_harm": "Nothing hurts", &"thrust": "Endless thrust", &"asleep": "Robots asleep", &"slow": "Slow time", &"light": "Light gravity"}
+const RULES := {&"no_harm": "Nothing hurts", &"thrust": "Endless dashes", &"asleep": "Robots asleep", &"slow": "Slow time", &"light": "Light gravity"}
 
 const NEAR := 11.0             ## Nothing comes down closer than this.
 const FAR := 55.0

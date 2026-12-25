@@ -14,6 +14,7 @@ signal crashed(points: float, at: Vector3, other: Node3D)
 
 const SLOWEST := 2.5          ## m/s below which a touch is only a touch
 const AGAIN := 0.3            ## Seconds before the same two things count again
+const SHARP := 4.0            ## m/s in one tick: more than any steady pull gives, so it was thrown
 
 var parts: Array[BigPart] = []
 var standing := false
@@ -28,6 +29,7 @@ var _looks := {}              # BigPart -> MeshInstance3D
 var _whole: MeshInstance3D
 var _was_v := Vector3.ZERO    # speeds before the last step
 var _was_w := Vector3.ZERO
+var _given := Vector3.ZERO    # what pushes added to its speed since the last step
 var _touched := {}            # instance id -> tick
 var _todo: Array[Dictionary] = []
 var _groaned := 0
@@ -231,6 +233,7 @@ func push(impulse: Vector3, at: Vector3) -> void:
 		return
 	sleeping = false
 	apply_impulse(impulse, at - global_position)
+	_given += impulse / mass
 
 
 func push_mass() -> float:
@@ -400,13 +403,21 @@ func _new_piece(g: Array[BigPart], v: Vector3, w: Vector3, clear := 0.5) -> BigB
 	b.reset_physics_interpolation()
 	var at := b.global_transform * b.center_of_mass
 	b.let_go(v + w.cross(at - global_transform * center_of_mass), w)
-	b.add_collision_exception_with(self)
+	_apart(b, clear)
 	if kg < 4000.0:
 		b._goes_later(pieces_stay)
-	get_tree().create_timer(clear, true, true).timeout.connect(func() -> void:
-		if is_instance_valid(b) and is_instance_valid(self):
-			b.remove_collision_exception_with(self))
 	return b
+
+
+## The two do not touch for so long. Weak: a timer that holds a body itself reports an error when
+## that body is gone before the time is up.
+func _apart(b: BigBody, seconds: float) -> void:
+	b.add_collision_exception_with(self)
+	var one: WeakRef = weakref(b)
+	var other: WeakRef = weakref(self)
+	get_tree().create_timer(seconds, true, true).timeout.connect(func() -> void:
+		if one.get_ref() and other.get_ref():
+			(one.get_ref() as BigBody).remove_collision_exception_with(other.get_ref() as Node))
 
 
 ## Small steel goes after a while, when it lies still, nobody holds it and nobody looks. Big
@@ -464,12 +475,18 @@ func _groups(some: Array[BigPart]) -> Array:
 func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 	if standing:
 		return
+	# Thrown at what it leans on, it is stopped before anybody sees it move: what it was given
+	# counts as the speed it came with.
+	var thrown := _given.length_squared() > SHARP * SHARP
 	if not is_physics_processing():
 		# Woken by code (a tether, a puck, a hook): `sleeping_state_changed` never says that, and
 		# without this a parked car that is pulled into something would do no harm at all.
 		set_physics_process(true)
-		_was_v = state.linear_velocity
+		_was_v = _given if thrown else state.linear_velocity
 		_was_w = state.angular_velocity
+	elif thrown:
+		_was_v += _given
+	_given = Vector3.ZERO
 	var c := state.get_contact_count()
 	var now := Engine.get_physics_frames()
 	for i in c:
@@ -483,11 +500,16 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 		var theirs := state.get_contact_collider_velocity_at_position(i)
 		var own := absf(mine.dot(normal))
 		var v := absf((mine - theirs).dot(normal))
-		if v < SLOWEST:
-			continue
+		if now >= _next_spark and mass > 300.0:
+			var along := (mine - theirs).slide(normal)
+			if along.length_squared() > SKID * SKID and _skids(normal, state.transform.basis):
+				_next_spark = now + 5
+				_skid = [at, along, normal]
+		if v < SLOWEST or (thrown and mine.dot(normal) > 0.0):
+			continue                       # Only a touch, or it was thrown away from it.
 		# A long thing lands bit by bit: each of its parts has a landing of its own.
 		var key := hash([other.get_instance_id(), _part_of_shape(state.get_contact_local_shape(i)).n if parts.size() > 1 else 0])
-		if now - int(_touched.get(key, -1000)) < AGAIN * 60.0:
+		if now - int(_touched.get(key, -1000)) < (1.0 if thrown else AGAIN * 60.0):
 			continue
 		_touched[key] = now
 		_todo.append({"other": other, "at": at, "own": own, "v": v, "dir": (mine - theirs).normalized(), "n": normal, "shape": state.get_contact_collider_shape(i), "mine": _part_of_shape(state.get_contact_local_shape(i))})
@@ -495,7 +517,21 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 		_touched.clear()
 
 
+const SKID := 5.0             ## m/s along the ground from which steel throws sparks
+static var _next_spark := 0    # one place every few ticks, however much is sliding
+var _skid: Array = []
+
+
+## Does what touches there throw sparks? A car's tyres don't.
+func _skids(_normal: Vector3, _b: Basis) -> bool:
+	return true
+
+
 func _physics_process(_dt: float) -> void:
+	if _skid:
+		var along: Vector3 = _skid[1]
+		Fx.hit(_skid[0], (along.normalized() * 0.8 + (_skid[2] as Vector3) * 0.5).normalized(), clampf(along.length() / 9.0, 0.5, 1.6) * clampf(mass / 2500.0, 0.6, 1.4), &"metal")
+		_skid = []
 	if _todo:
 		var now := _todo
 		_todo = []

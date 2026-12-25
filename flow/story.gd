@@ -1,10 +1,15 @@
 class_name Story
 extends Mode
 ## The ten minutes: warm-up, two fights, the Landlord. Free play is the same block without them.
+## The warm-up comes only once: whoever has been through it, or skipped it, starts in the first
+## fight the next time (Training on the title has all of it again).
 ## One long function that reads like the story; `alive` ends it when the player leaves.
 
 const REST := 7.0              ## Seconds between two waves.
 const STALE := 75.0            ## After this long the next wave may come while one robot is left.
+
+static var file := "user://story.cfg"      ## A test uses others.
+static var hands := "user://hands.cfg"
 
 var began := 0
 var skip := false
@@ -12,12 +17,14 @@ var _met := {}
 
 func start(from: StringName) -> void:
 	if from == &"":
-		from = &"warmup"
+		from = &"fight1" if warm() else &"warmup"
 	began = Time.get_ticks_msec()
 	if from == &"warmup":
 		Game.stage = &"warmup"
 		Sfx.music(&"calm")
 		await _warm_up()
+		if alive:
+			stay_warm()
 	for f: StringName in [&"fight1", &"fight2"]:
 		if not alive:
 			return
@@ -39,6 +46,25 @@ func panel() -> void:
 
 # ---------------------------------------------------------------- the warm-up
 
+## Has this player been through the warm-up on this machine? Or used most of the buttons already in
+## an earlier version (controls/aim_mark.gd counts them). Never in a test, unless it brings its files.
+static func warm() -> bool:
+	if Game.headless and file.ends_with("/story.cfg"):
+		return false
+	var c := ConfigFile.new()
+	if c.load(file) == OK and c.get_value("story", "warm", false) == true:
+		return true
+	var h := ConfigFile.new()
+	return h.load(hands) == OK and h.has_section("used") and h.get_section_keys("used").size() >= 5
+
+static func stay_warm() -> void:
+	if Game.headless and file.ends_with("/story.cfg"):
+		return
+	var c := ConfigFile.new()
+	c.load(file)
+	c.set_value("story", "warm", true)
+	c.save(file)
+
 const TRAINING := "res://flow/training/training.gd"
 
 func _warm_up() -> void:
@@ -53,7 +79,7 @@ func _warm_up() -> void:
 	Hud.say("Warm-up. %s skips it." % Controls.key(&"sandbox"), 5.0)
 	var exo := Game.exo
 	await _learn(&"jump", "Jump, twice", exo, &"jumped", func(kind: Variant = null) -> bool: return str(kind) == "double" or kind == null, 14.0)
-	await _learn(&"thrust", "Burst", exo, &"thrusted", Callable(), 12.0)
+	await _learn(&"thrust", "Dash", exo, &"thrusted", Callable(), 12.0)
 	await _learn(&"grapple", "Hook a wall", exo, &"grapple_bit", Callable(), 16.0)
 	await _learn(&"pile", "Hit something", exo, &"pile_hit", Callable(), 14.0)
 	await _learn(&"guard", "Block", exo, &"plate_up", Callable(), 10.0)

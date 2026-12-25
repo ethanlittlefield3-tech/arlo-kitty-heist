@@ -265,7 +265,7 @@ func hands_full() -> bool:
 	return hands.full()
 
 ## Was this gadget's button pressed, now or a moment ago while the hand was busy? Says yes once a
-## press: ask it instead of Input.is_action_just_pressed, whenever the gadget could go.
+## press: ask it instead of Controls.tapped, whenever the gadget could go.
 func early(action: StringName) -> bool:
 	if float(_early.get(action, 0.0)) <= 0.0:
 		return false
@@ -438,7 +438,7 @@ func _remember(dt: float) -> void:
 	_thrust_want = tune.early if _pressed(&"thrust") else maxf(0.0, _thrust_want - dt)
 	_burn_in = _burn_in - dt if inp.thrust else INF
 	for a in GADGETS:
-		if Input.is_action_just_pressed(a) and input_on and alive:
+		if Controls.tapped(a) and input_on and alive:
 			_early[a] = tune.early
 		else:
 			_early[a] = maxf(0.0, float(_early.get(a, 0.0)) - dt)
@@ -914,7 +914,7 @@ func _plow() -> void:
 			b.apply_central_impulse((want - b.linear_velocity) * b.mass * 0.45)
 	if Engine.get_physics_frames() % 20 == 0:
 		for id in _plowed.keys():
-			var b: Object = _plowed[id]
+			var b: Variant = _plowed[id]          # it may be gone by now
 			if not is_instance_valid(b):
 				_plowed.erase(id)
 			elif not b.is_inside_tree() or b.global_position.distance_to(global_position) > 2.9:
