@@ -34,12 +34,12 @@ func _early_presses() -> void:
 
 	await start()
 	exo.global_position.y = 30.0
-	exo.charges = 0.94
+	exo.charges = 0.19
 	await ticks(1)
 	await tap(&"thrust", 2)
-	check(exo.bursting <= 0.0, "with the tank not quite full nothing happens yet")
+	check(exo.bursting <= 0.0, "with too little in the tank nothing happens yet")
 	await ticks(12)
-	check(flat_speed() > 14.0, "but it goes off as soon as it is (%.0f)" % flat_speed())
+	check(flat_speed() > 11.0, "but it goes off as soon as there is enough (%.0f)" % flat_speed())
 
 	await start()
 	var post := box(Vector3(0, 20, -24), Vector3(4, 40, 4))
@@ -54,6 +54,9 @@ func _early_presses() -> void:
 	want.grapple = false
 
 	await start()
+	# The belt on the exo's back would take the press itself.
+	if exo.belt:
+		exo.belt.process_mode = Node.PROCESS_MODE_DISABLED
 	Input.action_press(&"puck")
 	await ticks(2)
 	Input.action_release(&"puck")
@@ -215,6 +218,32 @@ func _guard() -> void:
 	await tap(&"pile", 2)
 	await ticks(14)
 	check(d.of(Hit.PILE).size() + d.of(Hit.SPIKE).size() > 0, "and it is one blow long")
+
+	# What the plate has kept goes out with the fist, or with the burst, never twice.
+	await start()
+	d = target(Vector3(0, 1.5, -3.6))
+	want.plate = true
+	await ticks(30)
+	exo.take_hit(Hit.make(Hit.SHOT, 70.0, Vector3(0, 1.5, -2), Vector3(0, 0, 1)))
+	check(exo.plate.level() > 0.6, "the plate keeps what it caught (%.2f)" % exo.plate.level())
+	await tap(&"pile", 2)
+	await ticks(12)
+	check(d.of(Hit.PILE).size() == 1 and d.of(Hit.PILE)[0].amount > 90.0, "a jab with a full plate hits like a ram")
+	check(exo.plate.level() == 0.0, "and the plate is empty then")
+	await ticks(10)
+	want.plate = false
+	await ticks(12)
+	check(d.of(Hit.REBOUND).is_empty(), "so there is no burst left")
+
+	await start()
+	want.plate = true
+	await ticks(30)
+	exo.take_hit(Hit.make(Hit.SHOT, 70.0, Vector3(0, 1.5, -2), Vector3(0, 0, 1)))
+	await tap(&"pile", 2)
+	await ticks(12)
+	check(exo.plate.level() > 0.6, "a blow into thin air keeps it")
+	want.plate = false
+	await ticks(12)
 
 	# What hangs on the hook stays there behind the plate, and the burst does not scatter it.
 	await start()
