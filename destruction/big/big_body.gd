@@ -154,6 +154,7 @@ func stand(moves := false) -> void:
 	collision_mask = Layers.LOOSE_MASK
 	add_to_group(&"breakable")
 	remove_from_group(&"loose")
+	_stop_scraping()
 	if is_inside_tree():
 		set_physics_process(false)
 
@@ -501,11 +502,10 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 		var own := absf(mine.dot(normal))
 		var v := absf((mine - theirs).dot(normal))
 		# Any place where it touches, not always its first corner.
-		if mass > 300.0 and (now >= _next_spark or _skid and now + 5 == _next_spark and randf() < 0.5):
+		if mass > 300.0 and (_skid.is_empty() or randf() < 0.4):
 			var along := (mine - theirs).slide(normal)
 			if along.length_squared() > SKID * SKID and _skids(normal, state.transform.basis):
-				_next_spark = now + 5
-				_skid = [at, along, normal]
+				_skid = [at, along]
 		if v < SLOWEST or (thrown and mine.dot(normal) > 0.0):
 			continue                       # Only a touch, or it was thrown away from it.
 		# A long thing lands bit by bit: each of its parts has a landing of its own.
@@ -519,8 +519,11 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 
 
 const SKID := 5.0             ## m/s along the ground from which steel throws sparks
-static var _next_spark := 0    # one place every few ticks, however much is sliding
-var _skid: Array = []
+const SCRAPES := 3            ## Most things that scrape at once, however much is sliding.
+static var _scrapes := 0
+var _skid: Array = []          # [where, how fast] this tick
+var _scrape: Object            # its sparks and its sound, as long as it goes on
+var _scraped := 0.0
 
 
 ## Does what touches there throw sparks? A car's tyres don't.
@@ -528,11 +531,9 @@ func _skids(_normal: Vector3, _b: Basis) -> bool:
 	return true
 
 
-func _physics_process(_dt: float) -> void:
-	if _skid:
-		var along: Vector3 = _skid[1]
-		Fx.hit(_skid[0], (along.normalized() * 0.8 + (_skid[2] as Vector3) * 0.5).normalized(), clampf(along.length() / 9.0, 0.5, 1.6) * clampf(mass / 2500.0, 0.6, 1.4), &"metal")
-		_skid = []
+func _physics_process(dt: float) -> void:
+	if _skid or _scrape:
+		_go_scraping(dt)
 	if _todo:
 		var now := _todo
 		_todo = []
@@ -602,7 +603,40 @@ func _ground_changed(area: AABB) -> void:
 		sleeping = false
 
 
+## Sparks and scraping where it slides. It goes on for a moment without touching: a body that
+## slides hops, and a sound for each hop is a rattle.
+func _go_scraping(dt: float) -> void:
+	var hard := 0.0
+	if _skid:
+		if _scrape == null and _scrapes < SCRAPES:
+			_scrapes += 1
+			_scrape = Fx.loop(&"skid", self)
+			_scraped = 0.0
+		if _scrape:
+			_scrape.set(&"offset", global_transform.affine_inverse() * (_skid[0] as Vector3))
+		hard = clampf((_skid[1] as Vector3).length() / 14.0, 0.3, 1.0) * clampf(mass / 1400.0, 0.5, 1.0)
+		_skid = []
+	_scraped = maxf(hard, _scraped - dt * 4.0)
+	if _scrape:
+		_scrape.set(&"level", _scraped)
+		if _scraped <= 0.0:
+			_stop_scraping()
+
+
+func _stop_scraping() -> void:
+	if _scrape:
+		_scrape.call(&"stop")
+		_scrape = null
+		_scrapes -= 1
+
+
+func _exit_tree() -> void:
+	_stop_scraping()
+
+
 func _on_sleep() -> void:
+	if sleeping:
+		_stop_scraping()
 	set_physics_process(not sleeping and not standing)
 	if sleeping and has_meta(&"by"):
 		remove_meta(&"by")

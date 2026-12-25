@@ -617,5 +617,6 @@ func _throw_wheels(off: Array[int]) -> void:
 
 
 func _exit_tree() -> void:
+	super()
 	_stop_loops()
 	settle()

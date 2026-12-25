@@ -79,6 +79,7 @@ func run() -> void:
 	await ticks(100)
 	check(under.parts[0].hp < 40.0, "A van dropped on a car crushes it (%.0f left)" % under.parts[0].hp)
 	await _rolled(y)
+	await _scrapes(y)
 
 
 ## Under a roller a car becomes a plate that can be picked up and thrown.
@@ -105,3 +106,32 @@ func _rolled(y: Node3D) -> void:
 		check(c.global_position.y > -0.5 and c.global_position.y < 3.0, "%s: and it lands again (%.1f)" % [kind, c.global_position.y])
 		c.queue_free()
 		await ticks(2)
+
+
+## Steel on the street scrapes and throws sparks as long as it slides; tyres don't.
+func _scrapes(y: Node3D) -> void:
+	var roof := BigCar.park(&"sedan", Transform3D(Basis(Vector3.BACK, PI), Vector3(0, 1.6, 60)))
+	var tyres := BigCar.park(&"sedan", Transform3D(Basis.IDENTITY, Vector3(6, 0.05, 60)))
+	y.add_child(roof)
+	y.add_child(tyres)
+	await ticks(2)
+	roof.let_go(Vector3(0, 0, 14))
+	tyres.let_go(Vector3(0, 0, 14))
+	var heard := 0
+	var wrong := 0
+	var most := 0
+	for i in 60:
+		await ticks(1)
+		heard += int(roof._scrape != null)
+		wrong += int(tyres._scrape != null)
+		most = maxi(most, BigBody._scrapes)
+	check(heard > 15 and wrong == 0, "A car on its roof scrapes over the street, one on its wheels does not (%d and %d ticks of 60)" % [heard, wrong])
+	for i in 360:
+		if roof._scrape:
+			await ticks(1)
+	check(roof._scrape == null, "It is quiet when it lies still")
+	roof.let_go(Vector3(0, 0, 14))
+	await ticks(20)
+	roof.free()
+	tyres.free()
+	check(BigBody._scrapes == 0, "And when it is gone")
