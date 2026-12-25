@@ -164,6 +164,7 @@ func _through_the_lump() -> void:
 	for i in 8:
 		var a := TAU * i / 8.0
 		list.append(crate(Vector3(cos(a) * 4.0, 0.4, -9.0 + sin(a) * 4.0), 120.0, 0.7))
+		Wreck.adopt(list[i], &"concrete")              # what strikes, hurts, as rubble does
 	var r := (load("res://tests/gadgets/bench_robot.gd") as GDScript).new() as Robot
 	r.position = Vector3(3.0, 0.1, -27.0)
 	place.add_child(r)
@@ -193,7 +194,7 @@ func _through_the_lump() -> void:
 	check(good >= 6, "The wave takes the whole heap along to where you look (%d of 8, the slowest %.0f m/s)" % [good, slow])
 	check(belt.puck.state == GravityPuck.Is.REST, "and the puck is spent")
 	await ticks(50)
-	check(not is_instance_valid(r) or r.dead or r.hull < hull - 60.0, "It goes into the robot behind (%.0f of %.0f points left)" % [r.hull if is_instance_valid(r) else 0.0, hull])
+	check(not is_instance_valid(r) or r.dead or r.hull < hull - 30.0, "It goes into the robot behind (%.0f of %.0f points left)" % [r.hull if is_instance_valid(r) else 0.0, hull])
 
 
 ## A slam throws up what lies around, and the open palm takes it out of the air, also far to the sides

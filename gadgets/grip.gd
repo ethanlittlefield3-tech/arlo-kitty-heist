@@ -5,6 +5,8 @@ extends RefCounted
 ## questions, so every gadget works on all of them. What was freed answers too: it is gone (null).
 
 const SPIKED := 2.6          ## how much better a rail spike holds than a claw
+const LEAN := 0.4            ## a robot feels who hangs on it with so much of its own weight at most,
+const TUG := 3500.0          ## and with so many newtons: a light one dips, a heavy one hardly notices
 
 var body: Node3D:
 	get: return body if is_instance_valid(body) else null
@@ -152,7 +154,13 @@ func is_fixed() -> bool:
 
 ## Light and loose enough to be pulled to the exo and swung on the cable.
 func is_haulable() -> bool:
-	return alive() and not is_fixed() and mass() <= GadgetKit.SWING_MAX
+	return alive() and not is_fixed() and mass() <= GadgetKit.SWING_MAX and swings_for() > 0.0
+
+
+## For how many seconds it can be swung: a robot in step not at all, one that is out of step for a
+## while, and everything else as long as you like.
+func swings_for() -> float:
+	return robot.call(&"swings_for") if is_robot() and robot.has_method(&"swings_for") else INF
 
 
 func is_robot() -> bool:
@@ -172,8 +180,16 @@ func push(impulse: Vector3) -> void:
 
 
 ## A taut cable pulls here with this force (newtons) for this long. Something that stands still
-## feels it as a tearing blow: a cracked wall comes loose, and much pull takes a sound one too.
+## feels it as a tearing blow: a cracked wall comes loose, and much pull takes a sound one too. A
+## robot in step only leans: it carries whoever hangs on it.
 func strain(force: Vector3, delta: float, by: Node = null) -> void:
+	if is_robot() and not is_fixed():
+		var most := minf(LEAN * mass() * GadgetKit.gravity(), TUG)
+		# A push at the core moves the core alone, a push at any other part the whole robot.
+		if body == robot.get(&"core"):
+			most *= rb.mass / mass()
+		push(force.limit_length(most) * delta)
+		return
 	if not is_fixed() or _rider or not here():
 		return
 	_torn += maxf(force.length() - 20000.0 * firm, 0.0) / firm * delta
