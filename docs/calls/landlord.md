@@ -18,3 +18,13 @@ Walks at the player through the streets (`LandlordPath`: a cost map of the block
 - `act_name()`, signals `acted(what)`, `support_out(which, left)`; `supports_left()`, `legs_left()`, `heart_open` (0 to 1), `has_aboard(node)`.
 - It breaks what it steps on with `Wreck.crush(box, xform, amount, velocity)`; loose things do not push it (its parts collide only with robots, everything else collides with them), cables and hits do.
 - `tests/landlord/film.tscn` takes several pictures in one run: `-- --out=/tmp/x --do=slam|stomp|volley|shake|kneel|strain|die --times=1,2 --at=x,y,z --look=x,y,z`.
+
+## Newer calls
+- `hold_still(seconds)`: it stops what it does and stays quiet, no cooldown (finishing moves, scenes). `can_finish(who) -> bool`: its heart may be torn out by hand.
+- `supports[i].yank(who)`: that support comes out on the next tick, and counts as `who`'s.
+- `down` (signal): it lies in the street, the end of the fall.
+- `house: LandlordHouse`: `live` is the `Breakable` on its back (plan in `landlord_tenement.gd`), which stands on the part `tray`; it follows the tray by itself, also while the robot's own processing is off. `placed()` builds it and is called by the robot once its parts stand; `jolt(power)`, `corner_out(i)`, `let_go(velocity, lean)`.
+- Loose bits that only hang there: meshes named `swing_lamp`, `swing_chain`, `swing_hose` under the deck, each with its origin where it hangs.
+- Somebody on a roof beside it: the mortars at once, and after 5 s it walks through the house they stand on.
+
+`Wreck.crush(box, xform, amount, vel, but)` leaves the house `but` alone: a robot with a house on its back passes its own.

@@ -15,7 +15,9 @@ const ACTIONS := {
 	"thrust":       {"name": "Thrust", "keys": [KEY_SHIFT, KEY_V], "mouse": [MOUSE_BUTTON_XBUTTON2], "pad": [JOY_BUTTON_LEFT_SHOULDER, JOY_BUTTON_LEFT_STICK]},
 	"grapple":      {"name": "Grapple", "mouse": [MOUSE_BUTTON_RIGHT], "axis": [JOY_AXIS_TRIGGER_LEFT, 1.0]},
 	"pile":         {"name": "Piledriver", "mouse": [MOUSE_BUTTON_LEFT], "axis": [JOY_AXIS_TRIGGER_RIGHT, 1.0]},
-	# One button for the left hand: the plate and the palm listen to the same keys.
+	# One button for the left hand: plate, palm and tearing things off. core/hands.gd decides which.
+	"guard":        {"name": "Guard", "keys": [KEY_F, KEY_CTRL, KEY_C], "mouse": [MOUSE_BUTTON_XBUTTON1], "pad": [JOY_BUTTON_RIGHT_SHOULDER]},
+	# Its two old names, for prompts that still use them. Nothing reads them as buttons any more.
 	"plate":        {"name": "Guard", "keys": [KEY_F, KEY_CTRL, KEY_C], "mouse": [MOUSE_BUTTON_XBUTTON1], "pad": [JOY_BUTTON_RIGHT_SHOULDER]},
 	"palm":         {"name": "Guard", "keys": [KEY_F, KEY_CTRL, KEY_C], "mouse": [MOUSE_BUTTON_XBUTTON1], "pad": [JOY_BUTTON_RIGHT_SHOULDER]},
 	"tether":       {"name": "Tether", "keys": [KEY_Q], "pad": [JOY_BUTTON_X]},

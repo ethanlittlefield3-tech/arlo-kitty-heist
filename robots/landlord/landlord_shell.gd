@@ -21,19 +21,36 @@ static var _mesh: Mesh
 static var _ring_mesh: Mesh
 
 
-## Flies from `from` to `to`, `time` seconds.
-static func shoot(who: Node3D, from: Vector3, to: Vector3, time: float) -> LandlordShell:
+const RISE := 0.5              ## seconds straight up, clear of the house, before it turns
+
+var _to := Vector3.ZERO
+var _fly := 0.0
+
+
+## Goes straight up out of the chimney, then kicks over and flies to `to`, `time` seconds in all.
+static func shoot(who: Node3D, from: Vector3, to: Vector3, time: float, over: Array[BreakBody] = []) -> LandlordShell:
 	var s := LandlordShell.new()
 	s.mine = who
 	s.by = who
 	s.position = from
 	Game.home().add_child(s)
+	for b in over:
+		s.add_collision_exception_with(b)
 	s.reset_physics_interpolation()
-	var g := s.get_gravity().y if s.get_gravity().y < 0.0 else -12.0
-	s.linear_velocity = Vector3((to.x - from.x) / time, (to.y - from.y) / time - 0.5 * g * time, (to.z - from.z) / time)
+	s._to = to
+	s._fly = maxf(time - RISE, 0.8)
+	s.linear_velocity = Vector3.UP * (12.5 / RISE)
 	s.angular_velocity = Vector3(randf_range(-4, 4), randf_range(-4, 4), randf_range(-4, 4))
 	s._mark(to)
 	return s
+
+
+func _kick_over() -> void:
+	var g := get_gravity().y if get_gravity().y < 0.0 else -12.0
+	var way := _to - global_position
+	linear_velocity = Vector3(way.x / _fly, way.y / _fly - 0.5 * g * _fly, way.z / _fly)
+	_fly = 0.0
+	Fx.play(&"spark", global_position, 2.0, way.normalized())
 
 
 func _init() -> void:
@@ -111,6 +128,8 @@ func _physics_process(dt: float) -> void:
 	if held:
 		return
 	_t += dt
+	if _fly > 0.0 and _t >= RISE:
+		_kick_over()
 	if is_instance_valid(_ring):
 		var s := RADIUS * (1.0 - 0.55 * clampf(_t / 2.6, 0.0, 1.0))
 		_ring.scale = Vector3(s, 0.35, s)
@@ -121,6 +140,7 @@ func _physics_process(dt: float) -> void:
 ## The Magnet Palm has it.
 func caught(who: Node) -> void:
 	held = true
+	_fly = 0.0
 	by = who
 	_drop_ring()
 

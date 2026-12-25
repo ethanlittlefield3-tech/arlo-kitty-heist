@@ -12,7 +12,7 @@ var stored := 0.0                    ## points kept
 var up_for := 0.0
 var last_eat := 99.0
 var let_go_t := 99.0
-var full_told := false
+var gave := 0.0                      ## how full it was when it was let go, for a quarter of a second
 
 var _loop: Object
 var _wait := 0.0
@@ -21,7 +21,19 @@ func reset() -> void:
 	up = false
 	open = 0.0
 	stored = 0.0
+	gave = 0.0
 	_quiet()
+
+## Up, and in the way of what comes. It swings aside while the pile strikes past it.
+func covers() -> bool:
+	if not up:
+		return false
+	match exo.pile.state:
+		PileDriver.State.LUNGE, PileDriver.State.STRIKE, PileDriver.State.SLAM:
+			return false
+		PileDriver.State.BACK:
+			return exo.pile.t > exo.pile.back_time * 0.6
+	return true
 
 func level() -> float:
 	return clampf(stored / exo.tune.plate_full, 0.0, 1.0)
@@ -30,13 +42,17 @@ func tick(dt: float) -> void:
 	last_eat += dt
 	let_go_t += dt
 	_wait -= dt
+	if let_go_t > 0.25:
+		gave = 0.0
 	var want := exo.inp.plate and exo.alive and _wait <= 0.0
-	if want and not up and exo.pile.state != PileDriver.State.SLAM and exo.pile.state != PileDriver.State.LUNGE:
-		if exo._pressed(&"plate") or up_for == 0.0:
-			_raise()
+	if want and not up:
+		_raise()
 	elif not want and up:
 		_lower()
-	open = move_toward(open, 1.0 if up else 0.0, dt / (0.11 if up else 0.16))
+	var goal := 0.0
+	if up:
+		goal = 1.0 if covers() else 0.3
+	open = move_toward(open, goal, dt / (0.11 if up else 0.16))
 	if up:
 		up_for += dt
 		exo.slow = minf(exo.slow, 0.66)
@@ -47,9 +63,6 @@ func tick(dt: float) -> void:
 		up_for = 0.0
 
 func _raise() -> void:
-	if exo.grapple.state == ExoGrapple.State.FLYING or exo.grapple.state == ExoGrapple.State.HAULING:
-		exo.grapple.let_go(&"plate")
-	exo.busy_l = &"plate"
 	up = true
 	up_for = 0.0
 	exo.plate_up.emit()
@@ -59,7 +72,6 @@ func _raise() -> void:
 
 func _lower() -> void:
 	up = false
-	exo.free_l(&"plate")
 	_quiet()
 	exo.plate_down.emit()
 	if stored >= 10.0:
@@ -74,7 +86,7 @@ func _quiet() -> void:
 
 ## Asked by the exo for every blow. `dir` is the way the blow travels.
 func eat(h: Hit, dir: Vector3) -> bool:
-	if not up:
+	if not covers():
 		return false
 	var f := exo.eye.forward()
 	if (-dir).angle_to(f) > deg_to_rad(exo.tune.plate_arc):
@@ -91,6 +103,8 @@ func eat(h: Hit, dir: Vector3) -> bool:
 	exo.plate_stored.emit(level())
 	Fx.play(&"plate_catch", at, clampf(hard * (1.6 if perfect else 1.0), 0.3, 2.5), -dir)
 	if perfect:
+		exo.pile.gift = exo.tune.gift
+		exo.pile_stage.emit(3)
 		Game.slowmo(0.35, 0.16)
 	elif h.amount >= 25.0:
 		Game.hitstop(0.04)
@@ -134,6 +148,7 @@ func on_land(speed: float) -> void:
 func _let_out() -> void:
 	var p := level()
 	stored = 0.0
+	gave = p
 	let_go_t = 0.0
 	_wait = 0.12
 	var f := exo.eye.forward()
@@ -159,6 +174,16 @@ func _send_back(at: Vector3, f: Vector3, reach: float) -> void:
 	for b in Phys.around(exo, at + f * reach * 0.5, reach * 0.6, Layers.SHOTS, 24):
 		if b.is_in_group(&"catchable") and b.has_method(&"thrown") and (b.global_position - at).normalized().dot(f) > 0.4:
 			b.call(&"thrown", exo, f * 45.0)
+
+## Down without giving anything back: the left hand is needed for something else (core/hands.gd).
+## What it has stored waits for the next time.
+func fold() -> void:
+	if not up:
+		return
+	up = false
+	_quiet()
+	exo.plate_down.emit()
+	Fx.play(&"plate_down", exo.palm_l.global_position, 0.6)
 
 func hud_state() -> Dictionary:
 	return {up = up, charge = level()}
