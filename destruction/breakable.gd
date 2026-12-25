@@ -591,16 +591,15 @@ func _unsolid(p: int) -> void:
 ## first big hole used to stop the game for half a second.
 func _show(p: int, s: int, mode: int, crack := 0.0, shaking := 0.0) -> void:
 	var m := _mm_of[p]
-	if m < 0:
-		return
-	var o := _at[p] * 20 + 16
-	var buf := _mm_buf[m]
-	buf[o] = s
-	buf[o + 1] = mode
-	buf[o + 2] = crack
-	buf[o + 3] = shaking
-	_mm_buf[m] = buf
-	_mm_new[m] = 1
+	if m >= 0:
+		var o := _at[p] * 20 + 16
+		var buf := _mm_buf[m]
+		buf[o] = s
+		buf[o + 1] = mode
+		buf[o + 2] = crack
+		buf[o + 3] = shaking
+		_mm_buf[m] = buf
+		_mm_new[m] = 1
 	_shade.show_part(p, s, mode, crack, shaking)
 	if not _redraw:
 		_redraw = true

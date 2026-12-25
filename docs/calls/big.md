@@ -35,3 +35,11 @@ robot counts for the player.
 `-- --crashes` prints every crash with its points.
 
 Everything here is drawn by code; nothing is from elsewhere.
+
+## Speed
+
+`tests/big/measure.tscn` lets cars, crane, tower and train go in the real city and prints the slowest
+ticks (`--do=cars|pile|hits|crane|tower|wreck`; the line on top of `measure.gd` says how to start it).
+"meshes read back" must be 0: a mesh that comes back from the graphics card in play stops the picture.
+Ask for a mesh's points through `MeshCut.arrays(mesh)`, and once while the game loads.
+A dent is seen a picture or more after the blow: one car a picture gets a new mesh.

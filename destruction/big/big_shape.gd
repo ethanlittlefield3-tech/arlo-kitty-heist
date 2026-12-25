@@ -259,13 +259,32 @@ static func merged(parts: Array[BigPart]) -> ArrayMesh:
 
 ## Pushes the skin of a mesh in, the way a blow would. Answers a new mesh (or null: nothing near).
 static func dented(from: Mesh, hit_at: Vector3, dir: Vector3, deep: float, wide: float) -> ArrayMesh:
-	var out := ArrayMesh.new()
+	var all: Array[Array] = []
 	var any := false
 	for s in from.get_surface_count():
-		var a := MeshCut.arrays(from) if s == 0 else from.surface_get_arrays(s)
-		var v: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
-		var c: PackedColorArray = a[Mesh.ARRAY_COLOR]
-		var n: PackedVector3Array = a[Mesh.ARRAY_NORMAL]
+		all.append(MeshCut.arrays(from, s))
+		any = press(all[s], [[hit_at, dir, deep, wide]]) or any
+	if not any:
+		return null
+	var out := ArrayMesh.new()
+	for s in all.size():
+		out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, all[s])
+		out.surface_set_material(s, from.surface_get_material(s))
+		out.set_meta(MeshCut.KEEP[s], all[s])
+	return out
+
+
+## The dents ([at, dir, deep, wide] each) in the arrays of a mesh. Answers whether any point moved.
+static func press(a: Array, dents: Array) -> bool:
+	var v: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
+	var n: PackedVector3Array = a[Mesh.ARRAY_NORMAL]
+	var c: PackedColorArray = a[Mesh.ARRAY_COLOR]
+	var any := false
+	for d: Array in dents:
+		var hit_at: Vector3 = d[0]
+		var dir: Vector3 = d[1]
+		var deep: float = d[2]
+		var wide: float = d[3]
 		var w2 := wide * wide
 		for i in v.size():
 			var d2 := v[i].distance_squared_to(hit_at)
@@ -279,12 +298,8 @@ static func dented(from: Mesh, hit_at: Vector3, dir: Vector3, deep: float, wide:
 				n[i] = (n[i] - (p - hit_at) * k * deep / w2 * 3.0 + Vector3(h, h * 0.6, -h) * k * 0.25).normalized()
 				if c.size() > i:
 					c[i].a = maxf(c[i].a, k * 0.8)
-		a[Mesh.ARRAY_VERTEX] = v
-		a[Mesh.ARRAY_NORMAL] = n
+	a[Mesh.ARRAY_VERTEX] = v
+	a[Mesh.ARRAY_NORMAL] = n
+	if c.size() > 0:
 		a[Mesh.ARRAY_COLOR] = c
-		if any or from.get_surface_count() > 1:
-			out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a)
-			out.surface_set_material(s, from.surface_get_material(s))
-			if s == 0:
-				out.set_meta(&"arrays", a)
-	return out if any else null
+	return any
