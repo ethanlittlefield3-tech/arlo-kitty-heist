@@ -1,0 +1,391 @@
+class_name Vehicle
+extends Robot
+## A robot on wheels or tracks: the Paver and the Hive Truck. It stands on springs that push only
+## where something is under them, and its tyres hold only so much: it squats when it pulls away,
+## leans in a bend, slides when it is too fast, rides up on rubble, and goes over when something
+## hits it hard enough from the side. `_brain` says how fast (`gas`) and which way (`turn`), or just
+## `drive_to(place, speed, dt)`; everything else follows from that.
+
+## What it has just begun to do, by name. For looks, sounds and the reactions.
+signal acted(what: StringName)
+
+const G := 12.0
+const CLIMB := 0.6             ## A wheel rides up on things this high.
+
+## A place where a wheel or a stretch of track carries the body.
+class Foot extends RefCounted:
+	var part: RobotPart         ## Once it is gone, nothing carries the body here.
+	var hub := Vector3.ZERO     ## Its middle at rest, in the core's space.
+	var radius := 0.8           ## From there down to the street.
+	var side := 0.0             ## -1 left, 1 right.
+	var steers := false
+	var locks := false          ## The handbrake works on it.
+	var touches := false
+	var at := Vector3.ZERO      ## What it stands on, in the world.
+	var up := Vector3.UP
+	var on: Object
+	var gap := 0.0              ## Metres it hangs lower than at rest; below 0 it is pressed up.
+	var lift := 0.0             ## Metres it sits above its place just now, eased for the eye.
+	var load := 0.0             ## What it carries: 1 is its share of a body at rest.
+	var slip := 0.0             ## m/s it slides over the street.
+	var spin := 0.0             ## Radians it has turned.
+
+# ------------------------------------------------------------ numbers of its kind
+
+## m/s² it can speed up with, brake with, and hold in a bend.
+var power := 6.0
+var brakes := 12.0
+var grip := 11.0
+## Its springs: swings a second, and how soon they come to rest (1: at once).
+var bounce := 1.6
+var damp := 0.35
+## Metres a wheel drops when nothing is under it.
+var droop := 0.3
+## Share of a slide that its tyres stop in one tick, sideways and along.
+var holds_side := 0.3
+var holds_along := 0.45
+## It turns by driving its two sides at different speeds.
+var skids := false
+## Most it turns: radians a second on tracks, radians its front wheels go round on wheels.
+var turns := 0.9
+## From the front wheels to the back wheels, or from track to track.
+var base := 4.0
+## How hard it is to turn over: the square of its girth (m²) about its cross, upright and long axis.
+var girth := Vector3(6.0, 7.0, 2.4)
+
+# ------------------------------------------------------------ what it wants
+
+## m/s; below 0 it backs up.
+var gas := 0.0
+## -1 to 1: 1 is all the way to its left.
+var turn := 0.0
+var handbrake := false
+## It has stopped for something it does standing still, and is not to be called away.
+var parked := false
+
+# ------------------------------------------------------------ how it is doing
+
+var feet: Array[Foot] = []
+## How many of them touch something.
+var stands_on := 0
+## m/s forwards.
+var pace_now := 0.0
+## m/s its left and right side go over the street, for tracks and wheels.
+var belt := Vector2.ZERO
+## Where the wheels or the two sides are turned to just now, -1 to 1.
+var wheel := 0.0
+
+var _ask := PhysicsRayQueryParameters3D.new()
+var _tipped := 0.0
+var _way := PackedVector3Array()
+var _leg := 0
+var _way_to := Vector3.INF
+var _way_left := 0.0
+var _stuck := 0.0
+var _backs := 0.0
+var _back_turn := 0.0
+var _slick := 0.0
+
+
+func _ready() -> void:
+	super()
+	_ask.collision_mask = Layers.WORLD | Layers.LOOSE
+	core.inertia = girth * core.mass
+	# The plain reactions know nothing of a machine that weighs this much.
+	if react.get_script() == RobotReact:
+		_tune_react()
+
+
+## Numbers for the plain reactions, until its kind has its own.
+func _tune_react() -> void:
+	pass
+
+
+func foot(part: RobotPart, hub: Vector3, radius: float, steers := false, locks := false) -> Foot:
+	var f := Foot.new()
+	f.part = part
+	f.hub = hub
+	f.radius = radius
+	f.side = signf(hub.x)
+	f.steers = steers
+	f.locks = locks
+	feet.append(f)
+	return f
+
+
+# ------------------------------------------------------------ where things are
+
+
+## Radians to a place from straight ahead; its left is above 0.
+func bearing(at: Vector3) -> float:
+	var l := core.global_transform.affine_inverse() * at
+	return atan2(-l.x, -l.z)
+
+
+## Metres to a place over the street.
+func far(at: Vector3) -> float:
+	return Vector2(at.x - core.global_position.x, at.z - core.global_position.z).length()
+
+
+func ahead() -> Vector3:
+	var f := -core.global_basis.z
+	return Vector3(f.x, 0, f.z).normalized()
+
+
+func target_at() -> Vector3:
+	return target.global_position if is_instance_valid(target) else core.global_position + ahead() * 20.0
+
+
+# ------------------------------------------------------------ driving
+
+
+func stop() -> void:
+	gas = 0.0
+	turn = 0.0
+
+
+## Drives to a place, round what stands in the way. Answers how far it still is.
+func drive_to(to: Vector3, speed: float, dt: float) -> float:
+	var at := core.global_position
+	if _backs > 0.0:
+		_backs -= dt
+		gas = -minf(speed, 5.0)
+		turn = _back_turn
+		return far(to)
+	var map := DriveMap.of(self)
+	_way_left -= dt
+	if _way_left <= 0.0 or _way_to.distance_squared_to(to) > 50.0:
+		_way_left = randf_range(1.0, 1.5)
+		_way_to = to
+		_way = map.way(at, to)
+		_leg = 0
+	var aim := to
+	var after := to
+	if not _way.is_empty() and not map.clear(at, to):
+		while _leg < _way.size() - 1 and (far(_way[_leg]) < 5.0 + absf(pace_now) * 0.35 or (_leg + 1 < _way.size() and map.clear(at, _way[_leg + 1]))):
+			_leg += 1
+		aim = _way[_leg]
+		after = _way[mini(_leg + 2, _way.size() - 1)]
+	# It slows down for the bend after this one.
+	var bend := absf(wrapf(bearing(after) - bearing(aim), -PI, PI)) if after != aim else 0.0
+	if bend > 0.5:
+		speed = minf(speed, sqrt(30.0 + 2.0 * brakes * 0.5 * maxf(far(aim) - 4.0, 0.0)))
+	steer_at(aim, speed)
+	_mind_being_stuck(dt)
+	return far(to)
+
+
+## Turns towards a place and goes there straight, as fast as the bend allows.
+func steer_at(aim: Vector3, speed: float) -> void:
+	var b := bearing(aim)
+	handbrake = false
+	if skids:
+		turn = clampf(b * 2.0, -1.0, 1.0)
+		gas = speed * clampf(1.35 - absf(b), 0.0, 1.0)
+		return
+	var d := maxf(far(aim), 3.0)
+	var bend := 2.0 * sin(b) / d
+	if absf(b) > 1.9 and d < 16.0:
+		# It lies behind: back up with the wheels the other way.
+		gas = -5.0
+		turn = -signf(b)
+		return
+	turn = clampf((atan(bend * base) if absf(b) < 1.57 else signf(b) * turns) / turns, -1.0, 1.0)
+	var tight := absf(tan(turn * turns)) / base
+	gas = minf(speed, sqrt(grip * 0.7 / maxf(tight, 0.004)))
+
+
+func _mind_being_stuck(dt: float) -> void:
+	var wants := absf(gas) > 1.0
+	var goes := absf(pace_now) > 0.5 or absf(core.angular_velocity.y) > 0.25
+	_stuck = _stuck + dt if wants and not goes else maxf(_stuck - dt * 2.0, 0.0)
+	if _stuck > 1.0 or react.pressed() > 1.5:
+		back_off(1.3)
+
+
+## Its tyres lose their hold for so long: wet concrete, oil, a slab that tips under them.
+func skid(seconds: float) -> void:
+	_slick = maxf(_slick, seconds)
+
+
+## Where the reactions send it: to water when it burns, to what it wants to throw. INF: nowhere.
+func called_to() -> Vector3:
+	var to: Variant = react.get(&"go_to")
+	return to if to is Vector3 else Vector3.INF
+
+
+## Goes back for a moment, in a bend, and looks for another way.
+func back_off(seconds: float) -> void:
+	_stuck = 0.0
+	_backs = seconds
+	_way_left = 0.0
+	_back_turn = -signf(bearing(target_at())) if randf() < 0.7 else signf(randf() - 0.5)
+
+
+# ------------------------------------------------------------ springs and tyres
+
+
+func _move(dt: float) -> void:
+	var xf := core.global_transform
+	var b := xf.basis.orthonormalized()
+	var com := xf * core.center_of_mass
+	var v := core.linear_velocity + Vector3.DOWN * G * dt
+	var w := core.angular_velocity
+	var inv := _light()
+	var awake := can_act() and not flung and not is_hauled
+	if not awake:
+		handbrake = false
+	elif not parked and called_to().is_finite():
+		drive_to(called_to(), react.top_speed, dt)
+	_slick -= dt
+	var hold := grip * (0.33 if _slick > 0.0 else 1.0)
+	wheel = move_toward(wheel, turn if awake else 0.0, dt * (4.0 if skids else 3.2))
+	var go := gas * maxf(react.pace, 0.12) if awake else 0.0
+	var stiff := TAU * bounce * TAU * bounce
+	var rub := 2.0 * damp * TAU * bounce
+	var n := maxf(feet.size(), 1.0)
+	var dv := Vector3.ZERO
+	var dw := Vector3.ZERO
+	stands_on = 0
+	for f in feet:
+		_look_under(f, xf, b)
+		f.slip = 0.0
+		f.load = 0.0
+		if not f.touches:
+			continue
+		stands_on += 1
+		var r := f.at - com
+		var under := Phys.velocity_at(f.on, f.at) if f.on is RigidBody3D else Vector3.ZERO
+		var vf := v + w.cross(r) - under
+		var push := G - stiff * f.gap - rub * vf.dot(f.up)
+		if f.gap < -0.3:
+			push += stiff * 4.0 * (-0.3 - f.gap)
+		push = clampf(push, 0.0, G * 7.0)
+		f.load = push / G
+		var j := f.up * push * dt
+		if f.on is RigidBody3D:
+			_lean_on(f, push * dt / n)
+		var fwd := -b.z
+		if f.steers:
+			fwd = fwd.rotated(b.y, wheel * turns)
+		fwd = (fwd - f.up * fwd.dot(f.up)).normalized()
+		var side := fwd.cross(f.up)
+		var along := vf.dot(fwd)
+		var across := vf.dot(side)
+		if skids:
+			# Turning on the spot drags both ends of a track over the street: that brakes the turn far
+			# less than it holds the whole machine from sliding away sideways.
+			across = lerpf((v - under).dot(side), across, 0.3)
+		var want := _goes(f, go)
+		var held := hold * f.load * dt * (0.45 if flung or is_hauled else 1.0)
+		var slack := brakes if want * along < 0.0 or absf(want) < absf(along) else power
+		if skids:
+			slack += absf(wheel) * 9.0
+		elif not awake:
+			slack *= 0.5
+		var t := Vector3.ZERO
+		if handbrake and f.locks:
+			# Its back wheels stand still: they slide, and hold less than a wheel that rolls.
+			t = (-fwd * along - side * across) * holds_side
+			held *= 0.5
+		else:
+			t = fwd * clampf((want - along) * holds_along, -slack * dt, slack * dt) - side * across * holds_side
+		if t.length() > held:
+			f.slip = Vector2(across, along - want if skids or (handbrake and f.locks) else 0.0).length()
+			t = t.normalized() * held
+		j = (j + t) / n
+		dv += j
+		dw += inv * r.cross(j)
+	core.linear_velocity = v + dv
+	core.angular_velocity = (w + dw).limit_length(9.0)
+	pace_now = v.dot(-b.z)
+	var spin := core.angular_velocity.dot(b.y)
+	belt = Vector2(pace_now - spin * base * 0.5, pace_now + spin * base * 0.5)
+	_mind_tipping(b, dt)
+
+
+## What a turning push of one N m a kilogram does to its spin, in the world.
+func _light() -> Basis:
+	var b := core.global_basis.orthonormalized()
+	return b * Basis.from_scale(Vector3.ONE / girth) * b.transposed()
+
+
+## How fast a foot wants to go over the street.
+func _goes(f: Foot, go: float) -> float:
+	# Tracks have to drag their ends sideways through a bend: they pull nearly twice as hard for it.
+	return go + f.side * wheel * turns * base * 0.5 * 1.9 if skids else go
+
+
+func _look_under(f: Foot, xf: Transform3D, b: Basis) -> void:
+	f.touches = false
+	f.gap = droop
+	if not is_instance_valid(f.part) or f.part.loose:
+		return
+	var hub := xf * f.hub
+	_ask.from = hub + b.y * CLIMB
+	_ask.to = hub - b.y * (f.radius + droop)
+	var r := get_world_3d().direct_space_state.intersect_ray(_ask)
+	if r.is_empty() or r.normal.dot(b.y) < 0.3:
+		return
+	f.touches = true
+	f.at = r.position
+	f.up = r.normal
+	f.on = r.collider
+	f.gap = hub.distance_to(r.position) * signf((hub - r.position).dot(b.y)) - f.radius
+
+
+## Its weight on what it stands on, when that is loose.
+func _lean_on(f: Foot, dv: float) -> void:
+	var on := f.on as RigidBody3D
+	if on.freeze or on.mass < 60.0:
+		return
+	Phys.push(on, -f.up * minf(dv * mass_total, on.mass * 0.5), f.at)
+
+
+## Off its wheels: it lies until it has gathered itself (the feet of the reactions do that).
+func _mind_tipping(b: Basis, dt: float) -> void:
+	if b.y.y > 0.55 or react.feet.off():
+		_tipped = 0.0
+		return
+	_tipped += dt
+	if _tipped > 0.35:
+		_tipped = 0.0
+		react.feet.throw_off()
+		acted.emit(&"tip")
+
+
+## What its parts feel is passed on to the body. A part that is pressed against the street or a
+## wall only stops the body there: a tight servo that pushes back would throw 20 tonnes in the air.
+func _feel(_dt: float) -> void:
+	var com := core.global_transform * core.center_of_mass
+	var inv := _light()
+	for p in parts:
+		if p == core or p.hold != RobotPart.Hold.SERVO or p.knock.length_squared() < 0.0025:
+			continue
+		var j := p.knock * (p.mass / mass_total)
+		var r := p.global_transform * p.center_of_mass - com
+		if _is_pressed(p):
+			var n := j.normalized()
+			var goes := (core.linear_velocity + core.angular_velocity.cross(r)).dot(n)
+			# What one metre a second of that costs, turning included.
+			var give := 1.0 + n.dot((inv * r.cross(n)).cross(r))
+			j = n * minf(j.length(), maxf(0.25 - goes, 0.0) / give)
+		core.linear_velocity += j
+		core.angular_velocity += inv * r.cross(j)
+
+
+## Something that will not move out of the way touches it.
+func _is_pressed(p: RobotPart) -> bool:
+	if not p.contact_monitor:
+		return false
+	for b in p.get_colliding_bodies():
+		if b is StaticBody3D or (b is RigidBody3D and ((b as RigidBody3D).freeze or (b as RigidBody3D).mass > mass_total * 0.5)):
+			return true
+	return false
+
+
+## Metres each foot sits above its place, eased: at once up, slowly down.
+func ease_feet(dt: float) -> void:
+	for f in feet:
+		var to := clampf(-f.gap, -droop, 0.4)
+		f.lift = to if to > f.lift else move_toward(f.lift, to, 5.0 * dt)

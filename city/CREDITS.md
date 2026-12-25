@@ -11,7 +11,8 @@ the repository.
 | `sky/evening.exr` | `make/sky.py`, from Poly Haven `evening_road_01_puresky` |
 | `textures/grime.png` | `make/grime.py <folder>` |
 | `textures/ground_marks.webp`, `ground_kind.png` (street paint, patches, puddles) | `make/ground.py <folder>`; the words on the road are drawn with the DejaVu Sans Bold font (free license) and are only a picture |
-| every mesh | `kit/`, `plan/`, `street/` in code |
+| `street/leaves.png` (twigs and fallen leaves) | drawn by `street/make_leaves.py` |
+| every mesh | `kit/`, `plan/`, `street/`, `roof/`, `life/`, `field/`, `far/` in code |
 
 | Surface | Poly Haven picture (CC0) |
 | --- | --- |

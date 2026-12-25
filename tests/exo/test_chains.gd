@@ -33,13 +33,12 @@ func _early_presses() -> void:
 	check(exo.charges < had - 0.5, "a second thrust pressed during the first one follows it")
 
 	await start()
-	exo.global_position.y = 30.0
-	exo.charges = 0.19
+	exo.charges = 0.87
 	await ticks(1)
 	await tap(&"thrust", 2)
-	check(exo.bursting <= 0.0, "with too little in the tank nothing happens yet")
+	check(exo.bursting <= 0.0, "a dash asked for a moment before it is there does not go off yet")
 	await ticks(12)
-	check(flat_speed() > 11.0, "but it goes off as soon as there is enough (%.0f)" % flat_speed())
+	check(flat_speed() > 14.0, "but it does as soon as its timer is done (%.0f)" % flat_speed())
 
 	await start()
 	var post := box(Vector3(0, 20, -24), Vector3(4, 40, 4))

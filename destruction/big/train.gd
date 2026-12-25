@@ -106,8 +106,9 @@ func _query(s: float, long: float, mask: int) -> Array[Dictionary]:
 	q.transform = Transform3D(Basis.looking_at(heading(s), Vector3.UP), place(s) + Vector3.UP * 2.0)
 	q.collision_mask = mask
 	var no: Array[RID] = []
-	for w in wagons:
-		no.append(w.get_rid())
+	for i in wagons.size():
+		if is_instance_valid(wagons[i]):
+			no.append(wagons[i].get_rid())
 	q.exclude = no
 	return get_world_3d().direct_space_state.intersect_shape(q, 24)
 
@@ -138,9 +139,25 @@ func _prepare() -> bool:
 		at = 0.0
 		speed = 0.0
 		broken = false
+	if not _all_there():
+		_gone()                      # somebody broke one before it set off: a new train later
+		return false
 	if wagons.size() < MAKE_UP.size():
 		wagons.append(_wagon(MAKE_UP[wagons.size()]))
 	return wagons.size() == MAKE_UP.size()
+
+
+## A wagon that was broken to pieces is freed, and stays in the list as something that is no longer
+## there: the places of the others count from the front. Never read one without asking first.
+func _there(i: int) -> bool:
+	return i < wagons.size() and is_instance_valid(wagons[i]) and not wagons[i].is_queued_for_deletion()
+
+
+func _all_there() -> bool:
+	for i in wagons.size():
+		if not _there(i):
+			return false
+	return true
 
 
 func _start() -> void:
@@ -193,7 +210,7 @@ func _place_of(i: int) -> Transform3D:
 
 func _set_places() -> void:
 	for i in wagons.size():
-		if wagons[i].standing:
+		if _there(i) and wagons[i].standing:
 			wagons[i].global_transform = _place_of(i)
 
 
@@ -214,7 +231,7 @@ func _run(dt: float) -> void:
 		_roll.set(&"level", clampf(speed / SPEED, 0.0, 1.0))
 	if _horns < 2 and at > _long * (0.18 + 0.2 * _horns):
 		_horns += 1
-		Fx.play(&"train_horn", wagons[0].global_position + Vector3.UP * 3.0, 1.5, heading(at))
+		Fx.play(&"train_horn", place(at) + Vector3.UP * 4.0, 1.5, heading(at))
 	if at - wagons.size() * TrainLook.GAP > _long:
 		_gone()
 
@@ -223,8 +240,9 @@ func _gone() -> void:
 	running = false
 	wait = EVERY
 	_stop_roll()
-	for w in wagons:
-		w.queue_free()
+	for i in wagons.size():
+		if _there(i):
+			wagons[i].queue_free()
 	wagons.clear()
 
 
@@ -269,7 +287,7 @@ func _ram(n: Node3D, shape: int) -> void:
 	var dir := heading(at)
 	var p := place(at) + Vector3.UP * 1.8
 	var kg := Phys.mass(n)
-	var h := Hit.make(Hit.CRUSH, POINTS, p, (dir + Vector3.UP * 0.18).normalized(), null, wagons[0])
+	var h := Hit.make(Hit.CRUSH, POINTS, p, (dir + Vector3.UP * 0.18).normalized(), null, wagons[0] if _there(0) else null)
 	h.speed = speed
 	h.shape = shape
 	if n.has_meta(&"by") and is_instance_valid(n.get_meta(&"by")):
@@ -301,7 +319,8 @@ func _derail() -> void:
 	Fx.play(&"train_brake", p, 2.0, heading(at))
 	Fx.play(&"crash", p + Vector3.UP * 2.0, 3.0, Vector3.UP)
 	derailed.emit(p)
-	_let_go(wagons[0], 1.0)
+	if _there(0):
+		_let_go(wagons[0], 1.0)
 
 
 func _let_go(w: BigBody, side: float) -> void:
@@ -321,9 +340,9 @@ func _let_go(w: BigBody, side: float) -> void:
 func _come_off() -> void:
 	var all := true
 	for i in wagons.size():
-		var w := wagons[i]
-		if not w.standing:
+		if not _there(i) or not wagons[i].standing:
 			continue
+		var w := wagons[i]
 		var nose := at - i * TrainLook.GAP
 		if nose >= _off or speed < 0.5:
 			_let_go(w, 1.0 if i % 2 == 0 else -1.0)
@@ -333,7 +352,9 @@ func _come_off() -> void:
 		running = false
 		wait = AFTER_WRECK
 		_stop_roll()
-		wrecks.append_array(wagons)
+		for i in wagons.size():
+			if _there(i):
+				wrecks.append(wagons[i])
 		wagons.clear()
 
 
