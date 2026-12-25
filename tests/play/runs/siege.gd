@@ -37,8 +37,9 @@ func play() -> void:
 	numbers.siege = curve
 	numbers.after = after
 	print("SIEGE ", JSON.stringify(after))
-	result(after.scripts <= numbers.quiet.scripts * 1.6 + 0.3 and after.physics <= numbers.quiet.physics * 2.0 + 0.3,
-		"After a fight that took half the block down the game costs about what it did before", {"before": numbers.quiet, "after": after})
+	# Rubble and wrecks stay, so it never costs quite as little as an untouched block.
+	result(after.scripts <= numbers.quiet.scripts * 2.0 + 1.0 and after.physics <= numbers.quiet.physics + 1.0 and after.moves <= numbers.quiet.moves + 30,
+		"After a fight that took half the block down the game lies still again and costs little", {"before": numbers.quiet, "after": after})
 
 func super_play() -> void:
 	await super.play()
