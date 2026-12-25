@@ -11,6 +11,7 @@ extends RefCounted
 ## In the mesh: COLOR.rgb = colour, COLOR.a = wear (1 on edges), UV2.x = what it is made of,
 ## UV2.y = how much it glows, below 0 for what is inside a car (seen through its windows).
 
+enum { NEAR = 1, FAR = 2, FARTHER = 4 }
 enum { PAINT, STEEL, RUBBER, GLASS, LIGHT, CONCRETE, WOOD, TRIM, CHROME }
 
 static var _material: ShaderMaterial
@@ -21,6 +22,9 @@ var _n := PackedVector3Array()
 var _c := PackedColorArray()
 var _u := PackedVector2Array()
 var _i := PackedInt32Array()
+var _far := PackedInt32Array()      # the same from 40 m: no cut edges, half as round
+var _farther := PackedInt32Array()  # and from 90 m: nothing thinner than a roof post
+var _to := NEAR | FAR | FARTHER     # which of the three what comes next goes into
 var _kind := PAINT
 var _color := Color.WHITE
 var _glow := 0.0
@@ -45,12 +49,21 @@ static func pane() -> ShaderMaterial:
 ## A car's mesh: its windows are a small surface of their own, glass one can look through. The
 ## arrays it keeps (`MeshCut.arrays`) have everything, so it can be cut and dented like any other.
 ## `parts`: what `split` made of the arrays, when another thread did that already.
-static func car_mesh(a: Array, parts: Array = []) -> ArrayMesh:
+static func car_mesh(a: Array, parts: Array = [], from_afar: Array = []) -> ArrayMesh:
 	if parts.is_empty():
 		parts = split(a)
 	var solid := a.duplicate()
 	solid[Mesh.ARRAY_INDEX] = parts[0]
-	var m := MeshCut.mesh(solid, material())
+	# The panes are a surface of their own, from afar too.
+	var u: PackedVector2Array = a[Mesh.ARRAY_TEX_UV2]
+	var bare: Array = []
+	for l: PackedInt32Array in from_afar:
+		var some := PackedInt32Array()
+		for i in range(0, l.size(), 3):
+			if int(u[l[i]].x + 0.5) != GLASS:
+				some.append_array(l.slice(i, i + 3))
+		bare.append(some)
+	var m := MeshCut.mesh(solid, material(), bare)
 	m.set_meta(MeshCut.KEEP[0], a)
 	var glass: Array = parts[1]
 	if not (glass[Mesh.ARRAY_INDEX] as PackedInt32Array).is_empty():
@@ -94,12 +107,42 @@ func paint(kind: int, color := Color.WHITE, glow := 0.0) -> BigShape:
 
 
 func mesh() -> ArrayMesh:
-	return MeshCut.mesh(arrays(), material())
+	return MeshCut.mesh(arrays(), material(), simpler())
 
 
 ## The same as plain arrays, to be added to another mesh.
 func arrays() -> Array:
 	return MeshCut.pack(_v, _n, _c, _u, _i)
+
+
+## The lists of triangles for looking at it from 40 and from 90 m.
+func simpler() -> Array:
+	return [_far, _farther]
+
+
+## Leaves out of what comes next what is too thin to be seen from afar. `middle`: the middle one of
+## its three sizes. Answers what `_to` was.
+func _thin(middle: float) -> int:
+	var was := _to
+	if _kind != LIGHT and _kind != GLASS:
+		if middle < 0.05:
+			_to &= NEAR
+		elif middle < 0.065:        # (the posts of a roof have 0.07)
+			_to &= NEAR | FAR
+	return was
+
+
+func _put(ids: PackedInt32Array) -> void:
+	if _to & NEAR:
+		_i.append_array(ids)
+	if _to & FAR:
+		_far.append_array(ids)
+	if _to & FARTHER:
+		_farther.append_array(ids)
+
+
+static func _middle(a: float, b: float, c: float) -> float:
+	return a + b + c - minf(a, minf(b, c)) - maxf(a, maxf(b, c))
 
 
 # ---------------------------------------------------------------- triangles
@@ -136,7 +179,7 @@ func face(points: PackedVector3Array, out: Vector3, wear := 0.0) -> void:
 
 ## Godot draws clockwise faces.
 func _tri(a: int, b: int, c: int, turn: bool) -> void:
-	_i.append_array(PackedInt32Array([a, b, c]) if turn else PackedInt32Array([a, c, b]))
+	_put(PackedInt32Array([a, b, c]) if turn else PackedInt32Array([a, c, b]))
 
 
 func quad(a: Vector3, b: Vector3, c: Vector3, d: Vector3, out: Vector3, wear := 0.0) -> void:
@@ -154,12 +197,23 @@ func box(size: Vector3, mid := Vector3.ZERO, turn := Basis.IDENTITY, bevel := 0.
 	var p := func(x: float, y: float, z: float) -> Vector3:
 		var k := (y / size.y + 0.5) if size.y > 0.0 else 0.0
 		return Vector3(x * lerpf(1.0, taper.x, k), y, z * lerpf(1.0, taper.y, k))
+	var was := _thin(_middle(size.x, size.y, size.z))
+	var cut := b > 0.001
+	if cut and _to & ~NEAR:
+		# From afar its edges are not cut.
+		var all := _to
+		_to &= ~NEAR
+		for s: float in [-1.0, 1.0]:
+			quad(p.call(s * h.x, -h.y, -h.z), p.call(s * h.x, h.y, -h.z), p.call(s * h.x, h.y, h.z), p.call(s * h.x, -h.y, h.z), Vector3(s, 0, 0))
+			quad(p.call(-h.x, s * h.y, -h.z), p.call(h.x, s * h.y, -h.z), p.call(h.x, s * h.y, h.z), p.call(-h.x, s * h.y, h.z), Vector3(0, s, 0))
+			quad(p.call(-h.x, -h.y, s * h.z), p.call(h.x, -h.y, s * h.z), p.call(h.x, h.y, s * h.z), p.call(-h.x, h.y, s * h.z), Vector3(0, 0, s))
+		_to = all & NEAR
 	var i := h - Vector3(b, b, b)
 	for s: float in [-1.0, 1.0]:
 		quad(p.call(s * h.x, -i.y, -i.z), p.call(s * h.x, i.y, -i.z), p.call(s * h.x, i.y, i.z), p.call(s * h.x, -i.y, i.z), Vector3(s, 0, 0))
 		quad(p.call(-i.x, s * h.y, -i.z), p.call(i.x, s * h.y, -i.z), p.call(i.x, s * h.y, i.z), p.call(-i.x, s * h.y, i.z), Vector3(0, s, 0))
 		quad(p.call(-i.x, -i.y, s * h.z), p.call(i.x, -i.y, s * h.z), p.call(i.x, i.y, s * h.z), p.call(-i.x, i.y, s * h.z), Vector3(0, 0, s))
-	if b > 0.001:
+	if cut:
 		for s: float in [-1.0, 1.0]:
 			for t: float in [-1.0, 1.0]:
 				quad(p.call(s * h.x, t * i.y, -i.z), p.call(s * i.x, t * h.y, -i.z), p.call(s * i.x, t * h.y, i.z), p.call(s * h.x, t * i.y, i.z), Vector3(s, t, 0), 1.0)
@@ -167,6 +221,7 @@ func box(size: Vector3, mid := Vector3.ZERO, turn := Basis.IDENTITY, bevel := 0.
 				quad(p.call(-i.x, s * h.y, t * i.z), p.call(-i.x, s * i.y, t * h.z), p.call(i.x, s * i.y, t * h.z), p.call(i.x, s * h.y, t * i.z), Vector3(0, s, t), 1.0)
 				for r: float in [-1.0, 1.0]:
 					face(PackedVector3Array([p.call(s * h.x, t * i.y, r * i.z), p.call(s * i.x, t * h.y, r * i.z), p.call(s * i.x, t * i.y, r * h.z)]), Vector3(s, t, r), 1.0)
+	_to = was
 	at = keep
 	return self
 
@@ -181,6 +236,12 @@ func bar(a: Vector3, b: Vector3, thick: float, bevel := 0.0) -> BigShape:
 ## A round thing along `axis` through `mid`: wheels, tanks, pipes. `r2` = radius at the far end.
 func round_bar(r: float, length: float, mid: Vector3, axis: Vector3, sides := 14, bevel := 0.03, r2 := -1.0) -> BigShape:
 	var far := r if r2 < 0.0 else r2
+	var was := _thin(_middle(2.0 * maxf(r, far), 2.0 * maxf(r, far), length))
+	if _to & ~NEAR and (sides >= 10 or bevel > 0.0):
+		var all := _to
+		_to &= ~NEAR
+		round_bar(r, length, mid, axis, maxi(6, sides / 2) if sides >= 10 else sides, 0.0, r2)
+		_to = all & NEAR
 	var ax := axis.normalized()
 	var x := ax.cross(Vector3.UP if absf(ax.y) < 0.9 else Vector3.RIGHT).normalized()
 	var y := ax.cross(x)
@@ -196,7 +257,7 @@ func round_bar(r: float, length: float, mid: Vector3, axis: Vector3, sides := 14
 				var a := TAU * q.y / sides
 				var out := x * cos(a) + y * sin(a)
 				ids.append(_vert(mid + ax * rings[q.x][0] + out * rings[q.x][1], out + ax * slope, 1.0 if edge else 0.0))
-			_i.append_array(PackedInt32Array([ids[0], ids[1], ids[2], ids[0], ids[2], ids[3]]))
+			_put(PackedInt32Array([ids[0], ids[1], ids[2], ids[0], ids[2], ids[3]]))
 	for e: int in [0, rings.size() - 1]:
 		var ring := PackedVector3Array()
 		for s in sides:
@@ -204,12 +265,25 @@ func round_bar(r: float, length: float, mid: Vector3, axis: Vector3, sides := 14
 			ring.append(mid + ax * rings[e][0] + (x * cos(a) + y * sin(a)) * rings[e][1])
 		if rings[e][1] > 0.01:
 			face(ring, ax * (-1.0 if e == 0 else 1.0))
+	_to = was
 	return self
 
 
 ## Turned on a lathe around the X axis through `mid`: `side` is the outline as (x, radius), walked
 ## from the left end over the outside to the right one.
 func lathe(side: PackedVector2Array, mid: Vector3, sides := 16, wear := 0.0) -> BigShape:
+	var was := _to
+	if _to & ~NEAR and sides >= 12:
+		# The rounding of a tyre's shoulder does not matter there: every second point of the outline.
+		var few := PackedVector2Array()
+		for k in side.size():
+			if k % 2 == 0 or k == side.size() - 1:
+				few.append(side[k])
+		_to &= FAR
+		lathe(few, mid, 10, wear)
+		_to = was & FARTHER
+		lathe(few, mid, 8, wear)
+		_to = was & NEAR
 	for k in side.size() - 1:
 		var p := side[k]
 		var q := side[k + 1]
@@ -222,15 +296,24 @@ func lathe(side: PackedVector2Array, mid: Vector3, sides := 16, wear := 0.0) -> 
 				var out := Vector3(0, sin(a), cos(a))
 				ids.append(_vert(mid + Vector3(r.x, 0, 0) + out * r.y, out * n.y + Vector3(n.x, 0, 0), wear))
 			if p.y > 0.001:
-				_i.append_array(PackedInt32Array([ids[0], ids[3], ids[1]]))
+				_put(PackedInt32Array([ids[0], ids[3], ids[1]]))
 			if q.y > 0.001:
-				_i.append_array(PackedInt32Array([ids[1], ids[3], ids[2]]) if p.y > 0.001 else PackedInt32Array([ids[0], ids[2], ids[1]]))
+				_put(PackedInt32Array([ids[1], ids[3], ids[2]]) if p.y > 0.001 else PackedInt32Array([ids[0], ids[2], ids[1]]))
+	_to = was
 	return self
 
 
 ## A side view (z along x of the points, y up) made `half(y)` wide to both sides: a car body.
 ## The sides are cut into strips, so that a dent has something to bend.
 func profile(side: PackedVector2Array, half: Callable, bevel := 0.06, strip := 0.4) -> BigShape:
+	var was := _thin(1.0)
+	if _to & ~NEAR and strip < 50.0:
+		# From afar nobody sees a dent: no strips.
+		var all := _to
+		_to &= ~NEAR
+		profile(side, half, bevel, 100.0)
+		_to = all & NEAR
+	var across := 4 if strip < 50.0 else 1
 	var pts := side
 	if Geometry2D.is_polygon_clockwise(pts):
 		pts = side.duplicate()
@@ -252,15 +335,15 @@ func profile(side: PackedVector2Array, half: Callable, bevel := 0.06, strip := 0
 		var out := Vector3(0, -e.x, e.y).normalized()
 		if e.length() < 0.001:
 			continue
-		var parts := maxi(1, int(ceilf(e.length() / 0.55)))
+		var parts := maxi(1, int(ceilf(e.length() / 0.55))) if across > 1 else 1
 		for j in parts:
 			var p1 := p.lerp(q, float(j) / parts)
 			var q1 := p.lerp(q, float(j + 1) / parts)
 			var wp: float = half.call(p1.y) - bevel
 			var wq: float = half.call(q1.y) - bevel
-			for s in 4:
-				var f0 := s / 4.0 * 2.0 - 1.0
-				var f1 := (s + 1) / 4.0 * 2.0 - 1.0
+			for s in across:
+				var f0 := float(s) / across * 2.0 - 1.0
+				var f1 := float(s + 1) / across * 2.0 - 1.0
 				quad(Vector3(f0 * wp, p1.y, p1.x), Vector3(f1 * wp, p1.y, p1.x), Vector3(f1 * wq, q1.y, q1.x), Vector3(f0 * wq, q1.y, q1.x), out)
 		var ip := inner[k]
 		var iq := inner[(k + 1) % n]
@@ -291,6 +374,7 @@ func profile(side: PackedVector2Array, half: Callable, bevel := 0.06, strip := 0
 						var y := f[j].y
 						var slope: float = (half.call(y + 0.03) - half.call(y - 0.03)) / 0.06
 						_n[_n.size() - 3 + j] = (at.basis * Vector3(s, -slope, 0)).normalized()
+	_to = was
 	return self
 
 

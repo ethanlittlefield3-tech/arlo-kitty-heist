@@ -31,9 +31,20 @@ static func points(m: Mesh) -> int:
 	return (m as ArrayMesh).surface_get_array_len(0)
 
 
-static func mesh(a: Array, mat: Material) -> ArrayMesh:
+## How rough a simpler shape may be, in metres: the first comes in at about 40 m, the second at
+## about 90 m (at 1080p; the engine works it out for each thing by itself).
+const ROUGH: Array[float] = [0.06, 0.14]
+
+## `simpler`: other lists of triangles on the same points, for looking at it from afar.
+static func mesh(a: Array, mat: Material, simpler: Array = []) -> ArrayMesh:
 	var m := ArrayMesh.new()
-	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a)
+	var from_afar := {}
+	for k in simpler.size():
+		if not (simpler[k] as PackedInt32Array).is_empty():
+			from_afar[ROUGH[k]] = simpler[k]
+	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a, [], from_afar)
+	if simpler:
+		m.set_meta(&"simpler", simpler)
 	m.surface_set_material(0, mat)
 	m.set_meta(&"arrays", a)
 	return m
