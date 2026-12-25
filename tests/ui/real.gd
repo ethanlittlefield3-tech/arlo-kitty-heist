@@ -23,9 +23,14 @@ func _ready() -> void:
 		n += 1
 	get_tree().quit()
 
+## Waits without drawing: in software a picture of the whole block takes half a second.
 func _frames(n: int) -> void:
+	RenderingServer.render_loop_enabled = n < 3
 	for i in n:
+		if i == n - 2:
+			RenderingServer.render_loop_enabled = true
 		await get_tree().process_frame
+	RenderingServer.render_loop_enabled = true
 
 func _press(action: StringName) -> void:
 	for down: bool in [true, false]:
@@ -40,9 +45,10 @@ func _title() -> void:
 	Menu.wall.open(true)
 	await _frames(12)
 
-## A strip of pictures of the moment the wall breaks and the game begins: --mode=story
+## A strip of pictures of the moment the wall breaks and the game begins: --mode=story --from=110 --every=20 (frames)
 func _through() -> void:
 	Menu.play(StringName(str(Game.args.get("mode", "free"))))
+	await _frames(int(str(Game.args.get("from", "0"))))
 	for i in 8:
 		await _frames(int(str(Game.args.get("every", "5"))))
 		await RenderingServer.frame_post_draw
