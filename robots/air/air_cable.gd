@@ -286,9 +286,13 @@ func _look_for_corners(space: PhysicsDirectSpaceState3D, turn: int) -> void:
 		at = _side_of(space, from, to, one, two, k)
 	else:
 		at = _corner(from, to, one, two)
-	if at.is_finite():
-		bends.insert(k, at)
-		_clear.clear()
+	if not at.is_finite():
+		return
+	# Far off its line: that is a wall which came down across it, not one it was pulled against.
+	if span() + from.distance_to(at) + at.distance_to(to) - from.distance_to(to) > length * 1.25:
+		return
+	bends.insert(k, at)
+	_clear.clear()
 
 
 ## Where the two walls it went through meet, at the place nearest to the cable.

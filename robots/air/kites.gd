@@ -505,7 +505,7 @@ func _unhooked(p: RobotPart, _by: Node, kind: StringName) -> void:
 	if k and (kind == &"grapple" or kind == &"palm"):
 		k.on_hook = false
 		_flung = k
-		_flung_time = 1.2
+		_flung_time = 1.9
 		if is_instance_valid(_first):
 			core = _first
 		var v: Vector3 = PhysicsServer3D.body_get_state(k.get_rid(), PhysicsServer3D.BODY_STATE_LINEAR_VELOCITY)
@@ -515,7 +515,7 @@ func _unhooked(p: RobotPart, _by: Node, kind: StringName) -> void:
 				if not is_instance_valid(o) or o.freeze:
 					continue
 				var far := absi(o.place - k.place)
-				o.daze = maxf(o.daze, 1.2 if far < 2 else 0.4)
+				o.daze = maxf(o.daze, 1.8 if far == 0 else (1.4 if far == 1 else 0.4))
 				if far > 0:
 					o.push((v - o.linear_velocity) * o.mass * pow(0.93, far))
 				if far > 1:
@@ -1399,7 +1399,8 @@ func _part_hit(part_: RobotPart, other: Node3D, impulse: float, at: Vector3, spe
 	if other.is_in_group(&"loose"):
 		return
 	# One that is in control has its own wings under it; swung, thrown or limp it takes it all.
-	var helpless := k.daze > 0.0 or k.held() or _tied > 0.0 or _flung_time > 0.0 or is_hauled
+	var thrown := _flung_time > 0.0 and is_instance_valid(_flung) and absi(k.place - _flung.place) < 2
+	var helpless := k.daze > 0.0 or k.held() or _tied > 0.0 or thrown or is_hauled
 	var slam := pow(maxf(speed - 7.0, 0.0), 2.0) * 0.4 if helpless else pow(maxf(speed - 12.0, 0.0), 2.0) * 0.25
 	if slam < 1.0:
 		return
