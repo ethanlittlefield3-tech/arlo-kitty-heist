@@ -37,7 +37,7 @@ signal plate_stored(level: float)
 signal plate_let_go(at: Vector3, dir: Vector3, power: float)
 
 const BELT := "res://gadgets/belt.tscn"
-const HANDS := "res://robots/finish/hands.tscn"
+const MOVES := "res://robots/finish/hands.tscn"
 const GADGETS: Array[StringName] = [&"tether", &"puck", &"resonator"]
 
 ## What the feet, hands and hook can touch.
@@ -45,7 +45,8 @@ const SOLID := Layers.WORLD | Layers.LOOSE | Layers.ROBOTS
 
 @export var tune: ExoTune
 
-var inp := ExoInput.new()
+var raw := ExoInput.new()        ## what the pilot presses
+var inp := ExoInput.new()        ## what the suit does with it: `hands` gives each press to one job
 var brain := Callable()          ## a test or a demo drives the exo: brain.call(inp, dt) every tick
 var input_on := true
 var no_harm := false             ## free play: nothing hurts the hull
@@ -56,8 +57,9 @@ var arms: ExoArms
 var grapple: ExoGrapple
 var pile: PileDriver
 var plate: ReboundPlate
+var hands: Hands                 ## which job each hand has: guard, tear, throw, finish, hit
 var belt: Node3D                 ## the gadgets: tether, puck, resonator, palm, and the wrecking ball
-var hands: Node3D                ## tearing parts off with the left hand, and finishing moves
+var moves: Node3D                ## tearing parts off, throwing them, and finishing moves
 var hand_l: Marker3D
 var hand_r: Marker3D
 var palm_l: Marker3D
@@ -157,9 +159,14 @@ func _ready() -> void:
 		belt = (load(BELT) as PackedScene).instantiate() as Node3D
 		add_child(belt)
 		grapple.haul = belt.get(&"haul")
-	if ResourceLoader.exists(HANDS):
-		hands = (load(HANDS) as PackedScene).instantiate() as Node3D
-		add_child(hands)
+	hands = Hands.new()
+	hands.name = "Hands"
+	hands.exo = self
+	add_child(hands)
+	if ResourceLoader.exists(MOVES):
+		moves = (load(MOVES) as PackedScene).instantiate() as Node3D
+		add_child(moves)
+		hands.moves = moves
 	arms = ExoArms.new()
 	arms.name = "Arms"
 	arms.exo = self
@@ -221,10 +228,7 @@ func pose_l(name: StringName) -> void:
 
 ## Something hangs on the hook or in the palm: a click throws it, the pile stays quiet.
 func hands_full() -> bool:
-	if grapple.hauling():
-		return true
-	var palm: Object = belt.get(&"palm") if belt != null else null
-	return palm != null and not (palm.get(&"held") as Array).is_empty()
+	return hands.full()
 
 ## Was this gadget's button pressed, now or a moment ago while the hand was busy? Says yes once a
 ## press: ask it instead of Input.is_action_just_pressed, whenever the gadget could go.
@@ -246,7 +250,7 @@ func take_hit(h: Hit) -> float:
 		dir = (chest() - h.at).normalized() if h.at.distance_to(chest()) > 0.1 else Vector3.DOWN
 	if plate.eat(h, dir):
 		return 0.0
-	if hands != null and hands.call(&"eat", h, dir):
+	if moves != null and moves.call(&"eat", h, dir):
 		return 0.0
 	if not no_harm:
 		hull -= h.amount
@@ -261,8 +265,9 @@ func take_hit(h: Hit) -> float:
 		hull = 0.0
 		alive = false
 		grapple.let_go(&"dead")
-		if hands != null:
-			hands.call(&"reset")
+		hands.reset()
+		if moves != null:
+			moves.call(&"reset")
 		h.broke = true
 		died.emit()
 		Fx.play(&"death", chest())
@@ -286,8 +291,9 @@ func respawn(to: Transform3D) -> void:
 	grapple.let_go(&"respawn")
 	pile.reset()
 	plate.reset()
-	if hands != null:
-		hands.call(&"reset")
+	hands.reset()
+	if moves != null:
+		moves.call(&"reset")
 	eye.reset()
 	respawned.emit()
 
@@ -324,7 +330,7 @@ func _physics_process(dt: float) -> void:
 	var flat := Basis(Vector3.UP, eye.yaw) * Vector3(inp.move.x, 0.0, -inp.move.y)
 	wish = flat
 	# A finishing move takes the whole body for half a second. What is pressed meanwhile waits.
-	var led: bool = hands != null and alive and hands.call(&"tick", dt)
+	var led: bool = moves != null and alive and moves.call(&"tick", dt)
 	_remember(0.0 if led else dt)
 	_burst_wait -= dt
 	_kick_lock -= dt
@@ -366,14 +372,15 @@ func _physics_process(dt: float) -> void:
 
 func _read(dt: float) -> void:
 	if brain.is_valid():
-		inp.turn = Vector2.ZERO
-		brain.call(inp, dt)
-		eye.yaw -= inp.turn.x
-		eye.pitch = clampf(eye.pitch + inp.turn.y, -1.5, 1.5)
+		raw.turn = Vector2.ZERO
+		brain.call(raw, dt)
+		eye.yaw -= raw.turn.x
+		eye.pitch = clampf(eye.pitch + raw.turn.y, -1.5, 1.5)
 	elif input_on and alive:
-		inp.read()
+		raw.read()
 	else:
-		inp.clear()
+		raw.clear()
+	hands.tick(raw, inp, dt)
 
 ## Presses that came a little early.
 func _remember(dt: float) -> void:
