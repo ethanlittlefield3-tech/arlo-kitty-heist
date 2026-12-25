@@ -25,6 +25,7 @@ var _alarmed := false
 var _glass := true
 var _gone := {}                # ids of what was torn off
 var _dents: Array[Array] = []  # [at, dir, deep, wide]: a door that comes off late has them too
+var _fresh: Array[Array] = []  # dents that wait for their picture
 
 
 ## Puts a car on the street. `at`: middle of it on the ground, front towards -Z.
@@ -72,6 +73,22 @@ func _draw_whole() -> void:
 	_whole = MeshInstance3D.new()
 	_whole.mesh = parts[0].mesh
 	add_child(_whole)
+	_draw_shade()
+
+
+const SHADE := "res://city/kit/shade.gd"
+
+## The sun draws every car up to four times: it gets a few plain boxes to draw instead, one mesh
+## for all cars of a kind. What is torn off throws its own shadow.
+func _draw_shade() -> void:
+	if not ResourceLoader.exists(SHADE):
+		return
+	var boxes: Array = _look.boxes.duplicate()
+	var r: float = _look.wheel_r
+	for i in range(0, _look.wheels.size(), 2):
+		boxes.append([Vector3(_look.wide * 0.9, r * 1.7, r * 1.8), Vector3(0, r * 0.9, (_look.wheels[i] as Vector3).z)])
+	add_child((load(SHADE) as GDScript).call(&"body", kind, boxes, 160.0) as Node)
+	_whole.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 
 func _hurt(p: BigPart, amount: float, hit: Hit) -> void:
@@ -106,11 +123,46 @@ func _dent(hit: Hit, amount: float) -> void:
 
 
 func _crumple(at: Vector3, dir: Vector3, deep: float, wide: float) -> void:
-	var m := BigShape.dented(_whole.mesh, at, dir, deep, wide)
-	if m:
-		_whole.mesh = m
+	_fresh.append([at, dir, deep, wide])
+	if _bent.has(self):
+		return
+	_bent.append(self)
+	if _bent.size() == 1:
+		get_tree().process_frame.connect(BigCar._press_next)
+
+
+## Cars with dents nobody has seen yet. A blast hits a whole row of them at once, and a mesh takes
+## about 2 ms to make again: one car a picture, with everything that hit it since.
+static var _bent: Array[BigCar] = []
+
+
+static func _press_next() -> void:
+	while not _bent.is_empty():
+		var c: Variant = _bent.pop_front()
+		if is_instance_valid(c) and (c as BigCar)._press_in():
+			break
+	if _bent.is_empty():
+		(Engine.get_main_loop() as SceneTree).process_frame.disconnect(BigCar._press_next)
+
+
+## Shows the dents that wait. False when there was nothing to do.
+func _press_in() -> bool:
+	if _fresh.is_empty() or _whole == null:
+		return false
+	var a := _bent_arrays()
+	_whole.mesh = MeshCut.mesh(a, BigShape.material())
+	return true
+
+
+## The skin as it is now, with the dents that still waited.
+func _bent_arrays() -> Array:
+	var a := MeshCut.arrays(_whole.mesh)
+	BigShape.press(a, _fresh)
+	for d in _fresh:
 		if _dents.size() < 24:
-			_dents.append([at, dir, deep, wide])
+			_dents.append(d)
+	_fresh.clear()
+	return a
 
 
 # ---------------------------------------------------------------- torn off by hand
@@ -159,7 +211,7 @@ func rip_off(id: StringName, by: Node = null) -> RigidBody3D:
 
 
 func _panel_off(id: StringName, kg: float) -> BigBody:
-	var car := MeshCut.arrays(_whole.mesh)
+	var car := _bent_arrays()
 	var piece: Array
 	var back: Array
 	var room: Array
@@ -207,15 +259,15 @@ func _panel_off(id: StringName, kg: float) -> BigBody:
 	return _loose(MeshCut.mesh(piece, mat), boxes, kg, id)
 
 
-func _with_dents(a: Array) -> Array:
+## The dents in something that was hidden. `from` is kept for every car, so it is copied first.
+func _with_dents(from: Array) -> Array:
 	if _dents.is_empty():
-		return a
-	var m: Mesh = MeshCut.mesh(a, BigShape.material())
-	for d in _dents:
-		var n := BigShape.dented(m, d[0], d[1], d[2], d[3])
-		if n:
-			m = n
-	return MeshCut.arrays(m)
+		return from
+	var a := []
+	for x: Variant in from:
+		a.append(null if x == null else x.duplicate())
+	BigShape.press(a, _dents)
+	return a
 
 
 ## A body of its own for a piece whose mesh is still in the car's space. `boxes`: [size, middle, turn].
@@ -238,7 +290,7 @@ func _loose(m: ArrayMesh, boxes: Array, kg: float, id: StringName) -> BigBody:
 func _wheel_off(i: int, kg: float) -> BigBody:
 	var from: int = MeshCut.points(_look.body)
 	var each: int = MeshCut.points(_look.wheel)
-	var car := MeshCut.arrays(_whole.mesh)
+	var car := _bent_arrays()
 	MeshCut.without(car, from + i * each, from + (i + 1) * each)
 	_whole.mesh = MeshCut.mesh(car, BigShape.material())
 	mass = maxf(mass - kg, 200.0)
@@ -334,8 +386,8 @@ func _bang() -> void:
 	parts[0].hp = INF
 	Fx.play(&"car_blast", at, big)
 	Wreck.blast(at, BANG * big, BANG_POINTS, 8000.0, by)
+	_fresh.append([_look.fuel, Vector3.UP, 0.3, 1.6])
 	_whole.mesh = _with_wheels_off()
-	_crumple(_look.fuel, Vector3.UP, 0.3, 1.6)
 	_whole.set_instance_shader_parameter(&"scorch", 1.0)
 	_whole.set_instance_shader_parameter(&"lights", 0.0)
 	mass *= 0.75
@@ -349,7 +401,7 @@ func _bang() -> void:
 func _with_wheels_off() -> Mesh:
 	var from: int = MeshCut.points(_look.body)
 	var each: int = MeshCut.points(_look.wheel)
-	var a := MeshCut.arrays(_whole.mesh)
+	var a := _bent_arrays()
 	MeshCut.without(a, from, from + each * _look.wheels.size())
 	return MeshCut.mesh(a, BigShape.material())
 
