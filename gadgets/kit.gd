@@ -358,6 +358,37 @@ static func moves(n: Object) -> bool:
 	return n is RigidBody3D or robot_of(n) != null
 
 
+## Radians a thing may be thrown higher than the straight way there: down a street, at a wall that
+## is meant, at a robot or something loose.
+const RISE := 0.17
+const RISE_WALL := 0.42
+const RISE_AT := 0.5
+
+## The speed that takes something from where it is now to what is under the crosshair. Too far off
+## for that, or nothing there at all, it still goes through the crosshair, as far out as it gets
+## without a high arc: what is thrown down a street flies down the street.
+static func throw_at(exo: Node3D, from: Vector3, fast: float, skip: Array[RID] = [], g := gravity()) -> Vector3:
+	var hit := pick(exo, 160.0, Layers.WORLD | Layers.LOOSE | Layers.ROBOTS, 1.3, skip)
+	var xf := eye(exo)
+	var goal := xf.origin - xf.basis.z * 160.0
+	var most := RISE
+	if not hit.is_empty():
+		goal = hit.position
+		if moves(hit.collider):
+			# It is led by most of the time it takes to get there.
+			goal += speed(hit.collider) * minf(from.distance_to(goal) / fast, 1.2) * 0.85
+			most = RISE_AT
+		elif hit.normal.y < 0.6 and from.distance_to(goal) < 80.0:
+			most = RISE_WALL
+	var v := lob(from, goal, fast, g)
+	for i in 12:
+		if asin(clampf(v.normalized().y, -1.0, 1.0)) - asin(clampf((goal - from).normalized().y, -1.0, 1.0)) <= most:
+			break
+		goal = xf.origin + (goal - xf.origin) * 0.86
+		v = lob(from, goal, fast, g)
+	return v
+
+
 ## The speed to throw with so that it lands at a point: the low arc, or as far as it goes.
 ## `g` is how fast it falls, when that is not the world's gravity.
 static func lob(from: Vector3, to: Vector3, fast: float, g := gravity()) -> Vector3:

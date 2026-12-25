@@ -42,6 +42,12 @@ func _catch_and_throw() -> void:
 	check(free_.is_empty(), "And leave the crosshair free")
 	var target := post(Vector3(0, 3, -40), Vector3(6, 6, 1))
 	await ticks(2)
+	# Which way each one leaves the hand: none may aim at the one that was thrown before it.
+	var worst := [0.0]
+	belt.palm.threw.connect(func(b: Node3D) -> void:
+		var to := Vector3(0, 4, -39.5) - GadgetKit.middle(b)
+		var v := GadgetKit.speed(b)
+		worst[0] = maxf(worst[0], absf(rad_to_deg(Vector2(v.x, v.z).angle_to(Vector2(to.x, to.z))))))
 	Input.action_release(&"palm")
 	var touched := {}
 	var quick := 0.0
@@ -52,6 +58,7 @@ func _catch_and_throw() -> void:
 			if b.global_position.distance_to(target.global_position) < 4.5:
 				touched[b] = true
 	check(quick > 40.0, "Let go, they fly (%.0f m/s)" % quick)
+	check(worst[0] < 2.0, "each of them straight at what you look at (worst %.1f degrees off)" % worst[0])
 	check(touched.size() >= 4, "To where you look (%d of 5 hit, one may be knocked off its way)" % touched.size())
 	check(list[0].get_meta(&"by", null) == exo, "What they hit is the player's doing")
 	await done()
