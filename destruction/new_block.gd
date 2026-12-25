@@ -52,6 +52,7 @@ static func of(a_h: Breakable, a_whole: PackedInt32Array, a_loose: PackedInt32Ar
 	b.middle = a_h._middle(a_whole, a_loose)
 	b.box = AABB(b.middle, Vector3.ZERO)
 	b._to = Transform3D(Basis.IDENTITY, -b.middle)
+	Wreck.tear(a_h, a_whole, a_loose)
 	Wreck.set_slot(body.slot, b.seen_at())
 	Wreck.making.append(b)
 	return b

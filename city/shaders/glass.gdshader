@@ -11,7 +11,7 @@ varying float v_sun;
 
 void vertex() {
 	MOVING_PIECE;
-	v_glow = UV2.y;
+	v_glow = UV2.y * piece_lit;
 }
 
 void fragment() {

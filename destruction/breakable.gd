@@ -76,6 +76,7 @@ var middle := PackedVector3Array()
 var shape0 := PackedInt32Array()
 var tint: Array[Color] = []
 var bits := {}                              # part -> Bits
+var torn := {}                              ## Whole parts that are drawn as torn: [missing chunks (a bit each), its row there].
 var storeys: Array[BreakBody] = []
 var storey_of := {}                         # level -> BreakBody
 
@@ -515,6 +516,8 @@ func _hurt_chunks(p: int, at: Vector3, amount: float, r: float, s: int) -> Packe
 				return out
 			a += wear[p]
 			wear[p] = 0.0
+			if bt.where[c] != s:
+				continue                      # It was torn off without this one.
 		bt.hurt[c] += a
 		var x := bt.hurt[c] / hp
 		worst = maxf(worst, x)
@@ -642,19 +645,143 @@ func _unsolid(p: int) -> void:
 ## first big hole used to stop the game for half a second.
 func _show(p: int, s: int, mode: int, crack := 0.0, shaking := 0.0) -> void:
 	var m := _mm_of[p]
+	var drawn := mode
+	var sun := float(mode)
+	if torn.has(p):
+		var t: Array = torn[p]
+		if mode == 0:
+			Wreck.show_torn(kind[p], t[1], Wreck.pattern(kind[p], t[0])[0], s, shaking)
+			drawn = 2
+			sun = 0.25
+		else:
+			Wreck.drop_torn(kind[p], t[1])
+			torn.erase(p)
 	if m >= 0:
 		var o := _at[p] * 20 + 16
 		var buf := _mm_buf[m]
 		buf[o] = s
-		buf[o + 1] = mode
+		buf[o + 1] = drawn
 		buf[o + 2] = crack
 		buf[o + 3] = shaking
 		_mm_buf[m] = buf
 		_mm_new[m] = 1
-	_shade.show_part(p, s, mode, crack, shaking)
+	_shade.show_part(p, s, sun, crack, shaking)
 	if not _redraw:
 		_redraw = true
 		Wreck.redraw.append(self)
+
+# ---------------------------------------------------------------- torn off
+
+static var _bites := {}                     # [both kinds, where the other one lies] -> chunks (a bit each)
+static var _luck := PackedInt64Array()
+
+## The chunks of `p` that lie where it hangs together with `q`.
+func _bite(p: int, q: int) -> int:
+	var k := kind[p]
+	var inv := rest[p].affine_inverse()
+	var at := (inv * middle[q] * 8.0).round()
+	var key := Vector4i(k.no * 65536 + kind[q].no, int(at.x), int(at.y), int(at.z))
+	if _bites.has(key):
+		return _bites[key]
+	var other := (inv * box[q]).grow(0.25)
+	var got := 0
+	var b := k.bounds
+	for c in k.n:
+		var lo := k.mid[c] - k.half[c]
+		var hi := k.mid[c] + k.half[c]
+		if not other.intersects(AABB(lo, hi - lo)):
+			continue
+		if role[p] == SLAB and role[q] != COLUMN:
+			# Its corners lie on the columns, which are still there.
+			var sides := 0
+			for a in 3:
+				if b.size[a] > 1.6 and (lo[a] < b.position[a] + 0.15 or hi[a] > b.end[a] - 0.15):
+					sides += 1
+			if sides > 1:
+				continue
+		got |= 1 << c
+	_bites[key] = got
+	return got
+
+## `p` hung together with `q`, and only one of the two goes: it is torn off there.
+func _tear(p: int, q: int) -> void:
+	var k := kind[p]
+	if k.n < 4 or _mm_of[p] < 0:
+		return
+	var gone := _bite(p, q)
+	if role[p] != COLUMN:
+		if _luck.is_empty():
+			var rng := RandomNumberGenerator.new()
+			rng.seed = 7
+			for i in 16:
+				var l := 0
+				for c in WreckPiece.MAX_CHUNKS:
+					if rng.randf() < 0.55:
+						l |= 1 << c
+				_luck.append(l)
+		gone &= _luck[(p * 5 + q) & 15]
+	var had := 0
+	var t: Array = torn.get(p, [])
+	if not t.is_empty():
+		had = t[0]
+	if gone & ~had == 0:
+		return
+	var pat := Wreck.pattern(k, gone | had)
+	if pat.is_empty() or pat[1] == had:
+		return
+	var s := int(_mm_buf[_mm_of[p]][_at[p] * 20 + 16])        # What it is drawn with now.
+	if t.is_empty():
+		var row := Wreck.add_torn(self, p, pat[0], s)
+		if row < 0:
+			return
+		torn[p] = [pat[1], row]
+	else:
+		t[0] = pat[1]
+	_show(p, s, 0)
+	_strip(p, int(pat[1]) & ~had)
+
+## Glass and trim on chunks that are not there any more.
+func _strip(p: int, gone: int) -> void:
+	var k := kind[p]
+	for t in hung[p]:
+		if state[t] == GONE or (role[t] != GLASS and role[t] != TRIM):
+			continue
+		var tb := box[t].grow(0.05)
+		for c in k.n:
+			if (gone >> c) & 1 and tb.intersects(_chunk_box(p, c)):
+				if role[t] == GLASS:
+					shatter(t)
+				else:
+					_vanish(t, false)
+				break
+
+## `p` goes with everything that `goes` says 1 for. Where it hung together with anything else, both
+## are torn off.
+func tear_off(p: int, goes: PackedByteArray) -> void:
+	if state[p] != WHOLE and state[p] != LOOSE:
+		return
+	for q in touch[p]:
+		if goes[q] == 1:
+			continue
+		_tear(p, q)
+		if away[q] == 0 and (state[q] == LOOSE or (state[q] == WHOLE and _bare(q))):
+			_tear(q, p)
+
+## A standing part may lose something at its side: it does not carry anything with that.
+func _bare(q: int) -> bool:
+	if role[q] == SLAB or role[q] == STAIR or role[q] == BEAM:
+		return true
+	for u in ups[q]:
+		if stands[u] and state[u] <= CUT and away[u] == 0:
+			return false
+	return true
+
+## Drawn whole again: there are too many torn ones, and nobody sees this one.
+func mend(p: int) -> void:
+	var t: Array = torn[p]
+	Wreck.drop_torn(kind[p], t[1])
+	torn.erase(p)
+	_show(p, int(_mm_buf[_mm_of[p]][_at[p] * 20 + 16]), 0)
 
 ## Once a picture, from Wreck: what changed goes to the card.
 func hand_over() -> void:
@@ -698,6 +825,12 @@ func meet(d: Debris, area: AABB, at_once := false) -> void:
 			last = m
 			_meet(m, area, at_once)
 	_meet(_mi.size() - 1, area, at_once)
+	if not torn.is_empty():
+		for p in d.parts:
+			if torn.has(p):
+				var s: Wreck.CutSet = Wreck._cut_sets[kind[p]]
+				if at_once: s.take_in(area)
+				else: s.meet(area)
 
 func _meet(m: int, area: AABB, at_once: bool) -> void:
 	_met[m] = _met[m].merge(area) if _met_any[m] else area
@@ -727,6 +860,7 @@ func _cut(p: int) -> Bits:
 	var base := Wreck.take_chunks(k.n)
 	if base < 0:
 		return null
+	var gone: int = torn[p][0] if torn.has(p) else 0       # Chunks it was torn off without.
 	var b := Bits.new()
 	b.p = p
 	b.base = base
@@ -738,7 +872,14 @@ func _cut(p: int) -> Bits:
 	b.last_slot.resize(k.n); b.last_slot.fill(s)
 	b.alive = k.n
 	for c in k.n:
-		Wreck.set_chunk(base + c, s, 0.0, 0.0, 0.0)
+		if (gone >> c) & 1:
+			Wreck.set_chunk(base + c, s, -1.0, 0.0, 0.0)
+			b.where[c] = -1
+			b.alive -= 1
+			if state[p] == WHOLE:
+				stands_kg -= kg[p] * k.share[c]
+		else:
+			Wreck.set_chunk(base + c, s, 0.0, 0.0, 0.0)
 	bits[p] = b
 	_show(p, 0, 2)
 	if state[p] == LOOSE:
@@ -747,17 +888,17 @@ func _cut(p: int) -> Bits:
 			var i := d.parts.find(p)
 			if i >= 0:
 				d.parts.remove_at(i)
-			for c in k.n:
-				d.bits.append(p * 64 + c)
 			d.open()
 			d.drop(p * 64)
 			for c in k.n:
-				d.add(k.hull_rid[c], d.rest_inv * rest[p], p * 64 + c + 1)
+				if (gone >> c) & 1 == 0:
+					d.bits.append(p * 64 + c)
+					d.add(k.hull_rid[c], d.rest_inv * rest[p], p * 64 + c + 1)
 			d.close()
 			(Wreck._cut_sets[k] as Wreck.CutSet).take_in(Wreck.reach_of(d))
 		b.solid = false
 	else:
-		b.held = k.n
+		b.held = b.alive
 	state[p] = CUT
 	return b
 
@@ -2127,6 +2268,8 @@ func crush_box(at: Vector3, r: float, to_box: Transform3D, bx: AABB, amount: flo
 				bt = _cut(p)
 				if bt == null:
 					break
+				if bt.where[c] != s:
+					continue
 			bt.hurt[c] += amount
 			if bt.hurt[c] >= hp:
 				list.append(p * 64 + c)
@@ -2238,7 +2381,8 @@ func eat(d: Debris, list: PackedInt32Array, at_world: Vector3, nrm: Vector3, spe
 			if bt:
 				var all := PackedInt32Array()
 				for c in kind[p].n:
-					all.append(p * 64 + c)
+					if bt.where[c] == d.slot:
+						all.append(p * 64 + c)
 				_spill(d, all, at, down_n, speed, 0.45)
 				continue
 		if role[p] == GLASS:

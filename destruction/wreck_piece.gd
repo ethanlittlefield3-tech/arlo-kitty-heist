@@ -26,11 +26,13 @@ const TEETH := {
 const WHOLE_BIT := 1.0         ## Things on a piece smaller than this come off whole.
 const OUTSIDE := 0.6           ## Ledges and frames may stick out of a piece's boxes this far.
 const EPS := 1e-5
+const MISSING := 0.45         ## More of a part than this is never torn off without it falling apart.
 
 ## What a kilogram of the kit's stuff counts as, and how it sounds (the effects thread's names).
 const SURFACE := {&"steel": &"metal", &"dirt": &"dirt"}
 
 var id: StringName
+var no := 0                                  ## Its number among all pieces.
 var stuff: StringName = &"concrete"
 var surface: StringName = &"concrete"
 var mass := 100.0
@@ -54,6 +56,7 @@ var near: Array[PackedInt32Array] = []       ## Chunks it hangs together with.
 var hulls: Array[PackedVector3Array] = []
 var hull_rid: Array[RID] = []
 var chunk_mesh: ArrayMesh
+var tris := 0                                ## Triangles in it.
 var ready := false
 var kept := false                            ## It came from the disk, cut at an earlier start.
 var task := -1                               ## The worker that is cutting it, -1 = none.
@@ -171,9 +174,42 @@ func finish() -> void:
 			chunk_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a, [], {},
 				Mesh.ARRAY_CUSTOM_RGBA_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT)
 			chunk_mesh.surface_set_material(chunk_mesh.get_surface_count() - 1, _mats[s] if s < _mats.size() else null)
+			var at: Variant = a[Mesh.ARRAY_INDEX]
+			tris += ((at as PackedInt32Array).size() if at else (a[Mesh.ARRAY_VERTEX] as PackedVector3Array).size()) / 3
 	_surf.clear()
 	_out.clear()
 	ready = true
+
+## Without the chunks in `gone` (a bit for each): what else has to go because it would hang in the air?
+## Answers all that goes, or -1 when too little would be left.
+func in_one_piece(gone: int) -> int:
+	var best := PackedInt32Array()
+	var most := 0.0
+	var seen := gone
+	for c0 in n:
+		if (seen >> c0) & 1:
+			continue
+		seen |= 1 << c0
+		var group := PackedInt32Array([c0])
+		var much := 0.0
+		var i := 0
+		while i < group.size():
+			var c := group[i]
+			i += 1
+			much += share[c]
+			for o in near[c]:
+				if (seen >> o) & 1 == 0:
+					seen |= 1 << o
+					group.append(o)
+		if much > most:
+			most = much
+			best = group
+	if most < 1.0 - MISSING:
+		return -1
+	var left := 0
+	for c in best:
+		left |= 1 << c
+	return ((1 << n) - 1) & ~left
 
 func free_shapes() -> void:
 	for r in box_rid:
