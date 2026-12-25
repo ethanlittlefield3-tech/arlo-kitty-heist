@@ -105,6 +105,8 @@ var _free_bag: RobotPart
 var _free_for := 0.0
 var _home := Vector3.ZERO
 var _shake := 0.0
+var _singe := 0.0                    # seconds of fire since the last hole it burnt
+var _black := 0.0
 var _loop: Object
 
 
@@ -119,6 +121,19 @@ func _init() -> void:
 	lowest = 9.0
 	turn_rate = 0.8
 	bank = 0.0
+
+
+func _ready() -> void:
+	super()
+	# How it deals with what is done to it (robots/react): it flies, it goes round walls, and with
+	# both hands full of bombs it can not get at a fork or a spike. It tugs at a cable, weakly.
+	react.walks = false
+	react.smash = 0.0
+	react.top_speed = 6.0
+	react.arms = 0.0
+	react.heaves = 6
+	react.heave_every = 1.2
+	react.heave_speed = 2.0
 
 
 func _build() -> void:
@@ -343,6 +358,8 @@ func _aim(at: Vector3) -> void:
 	var ahead: float = [0.62, 0.62, 1.3][_shots % 3]
 	var v := target_velocity()
 	var spot := at + Vector3(v.x, 0, v.z).limit_length(12.0) * (WINDUP - _t_mode + _fall) * ahead
+	# Dragged at, burning, dazzled: it misses, and the ring says so.
+	spot += Vector3(sin(_t * 2.1), 0, cos(_t * 1.7)) * react.aim_off * 16.0
 	spot.y = _floor if not _lob else ground_at(at)
 	_aim_solve(spot)
 
@@ -504,6 +521,7 @@ func _move(dt: float) -> void:
 	if dead:
 		return
 	_hang(dt)
+	_scorch(dt)
 	_leak(dt)
 	_ride()
 	_steady(dt)
@@ -561,7 +579,7 @@ func _turn(dt: float) -> void:
 	# The bag turns to where it looks; the cab is twisted along by the ropes.
 	var turn := 0.0
 	var ahead := -bag.global_basis.z
-	if holes.size() < 3 and want_dir.length_squared() > 0.01 and stun_left <= 0.0:
+	if holes.size() < 3 and want_dir.length_squared() > 0.01 and can_act():
 		turn = wrapf(atan2(-want_dir.x, -want_dir.z) - atan2(-ahead.x, -ahead.z), -PI, PI)
 	var spin := clampf(turn * 1.2, -turn_rate, turn_rate) if holes.size() < 3 else bag.angular_velocity.y
 	bag.apply_torque(Vector3.UP * (spin - bag.angular_velocity.y) * 1400.0)
@@ -589,6 +607,20 @@ func _leak(dt: float) -> void:
 		if h.jet:
 			h.jet.level = press
 	gas_cap = maxf(gas_cap, 0.0)
+
+
+## Fire and a gas bag: every second and a half it eats a hole in the cloth, from the bottom up.
+func _scorch(dt: float) -> void:
+	if react.fire <= 0.0:
+		_singe = 0.0
+		return
+	_black = minf(_black + dt * 0.16, 0.9)
+	bag.set_scorch(_black)
+	_singe += dt
+	if _singe > 1.5:
+		_singe = 0.0
+		var a := _t * 2.4
+		_puncture(Vector3(sin(a) * HALF.x * 0.8, -HALF.y * 0.5 + _black * HALF.y, cos(a) * HALF.z * 0.7), 0.8)
 
 
 ## Somebody stands on the bag: it carries them, and feels it.
@@ -881,7 +913,7 @@ func _pose(dt: float) -> void:
 		f.goal = f.goal * Transform3D(Basis(Vector3.UP, -_swivel * 0.9), Vector3.ZERO)
 		_props[i].rotate_object_local(Vector3.FORWARD, dt * (14.0 if i == 0 else -14.0))
 	# Hands: busy with a bomb, waving in panic, or drumming at the chin.
-	var panic := runaway or holes.size() > 0 or is_hauled or is_hooked() or _hang_kg > 0.0 or stun_left > 0.0
+	var panic := runaway or holes.size() > 0 or is_hauled or is_hooked() or _hang_kg > 0.0 or stun_left > 0.0 or react.fire > 0.0
 	for i in 2:
 		var s := -1.0 if i == 0 else 1.0
 		var want := Vector3(s * (1.12 + 0.10 * sin(_t * 1.7 + i)), -0.72 + 0.12 * sin(_t * 2.3 + i * 1.4), -1.62)
@@ -900,8 +932,9 @@ func _pose(dt: float) -> void:
 		_reach(i, _hands[i])
 	# The eye looks at the player, and goes red when a bomb is in the hand.
 	var look := Vector3.ZERO
-	if is_instance_valid(target):
-		var to := (core.global_basis.inverse() * (aim_point() - core.global_transform * EYE)).normalized()
+	if is_instance_valid(target) or react.looks_at.is_finite():
+		var at := react.looks_at if react.looks_at.is_finite() else aim_point()
+		var to := (core.global_basis.inverse() * (at - core.global_transform * EYE)).normalized()
 		look = Vector3(to.x, to.y, 0).limit_length(1.0) * 0.19
 	if panic:
 		look = Vector3(cos(_t * 9.0), sin(_t * 9.0), 0) * 0.17

@@ -368,6 +368,27 @@ func rule_stays_clear_of_buildings() -> void:
 	check(off < 45.0 and not r.dead, "and is still near (%.0f m)" % off)
 
 
+func rule_fire_eats_the_bag() -> void:
+	var r := _one(Vector3(0, 20, 0), false)
+	var q := _one(Vector3(30, 20, 0), false)
+	await ticks(60)
+	r.react.burn(6.0, _who)
+	q.react.burn(6.0, _who)
+	await ticks(60)
+	q.douse()
+	await ticks(60 * 4)
+	check(r.dead or r.holes.size() >= 3, "on fire, the cloth burns through again and again (%d holes in 5 s)" % r.holes.size())
+	check(not q.dead and q.holes.is_empty(), "water puts it out before that")
+	await until(func() -> bool: return r.dead, 8.0)
+	check(r.dead, "and it goes down in flames")
+
+
+func rule_it_leaves_walls_alone() -> void:
+	var r := _one(Vector3(0, 20, 0), false)
+	await ticks(5)
+	check(not r.react.walks and r.react.smash == 0.0, "it flies: it does not put its shoulder to buildings like a walker")
+
+
 func rule_it_is_cheap() -> void:
 	var r := _one(Vector3(0, 20, 0))
 	_who.set(&"hull", 1e6)
