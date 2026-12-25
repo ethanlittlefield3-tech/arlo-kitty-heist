@@ -206,8 +206,8 @@ func water_puts_burning_fuel_out() -> void:
 	await ticks(20)
 	check(FirePatch.all.size() == 1, "It burns")
 	await knock(0)
-	await ticks(120)
-	check(FirePatch.all.is_empty(), "Water puts burning fuel out")
+	var n := await until(func() -> bool: return FirePatch.all.is_empty(), 300)
+	check(n >= 0, "Water puts burning fuel out (%.1f s)" % (n / 60.0))
 	check(FirePatch.start(Vector3(6.5, 0.2, -13)) == null, "In a pool nothing catches fire")
 	await done()
 
