@@ -13,8 +13,6 @@ extends Node3D
 signal stuck
 
 const REACH := 58.0            ## metres
-const MOST := 3                ## forks on the belt
-const COOL := 4.0              ## seconds until the next one is back
 const DART := 130.0            ## m/s
 const LIFE := 5.0              ## seconds it shakes at most
 const LOOSE_LIFE := 2.6        ## something loose bursts sooner
@@ -51,26 +49,22 @@ var exo: Node3D
 var tether: Tether
 var puck: GravityPuck
 var forks: Array[Fork] = []
-var left := MOST
-
-var _cool := 0.0
 
 
-func ready01() -> float:
-	return 1.0 if left > 0 else _cool / COOL
-
-
-## Seconds until a press does something.
 func ready_in() -> float:
-	return 0.0 if left > 0 else COOL - _cool
+	return 0.0
+
+
+## Does the next press take a charge? Every fork does.
+func pays() -> bool:
+	return true
 
 
 func press() -> bool:
-	var g := Grip.from_hit(GadgetKit.aim(exo, REACH)) if left > 0 else null
+	var g := Grip.from_hit(GadgetKit.aim(exo, REACH))
 	if g == null:
 		Fx.play(&"gadget_empty", _hand())
 		return false
-	left -= 1
 	var f := Fork.new()
 	f.grip = g
 	f.from = _hand()
@@ -94,12 +88,6 @@ func _hand() -> Vector3:
 
 
 func _physics_process(delta: float) -> void:
-	if left < MOST:
-		_cool += delta
-		if _cool >= COOL:
-			_cool = 0.0
-			left += 1
-			Fx.play(&"gadget_ready", _hand())
 	for f in forks.duplicate():
 		if f.sits:
 			_shake(f, delta)

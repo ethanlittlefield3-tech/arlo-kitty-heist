@@ -12,6 +12,7 @@ extends Node3D
 
 signal changed
 signal tied(a: Node3D, b: Node3D)
+signal let_go                  ## the end in the hand was dropped: nothing was tied
 
 const REACH := 60.0
 const MOST := 8
@@ -59,16 +60,13 @@ var open: Link
 var _flying: Array[Link] = []  ## both ends are on their way, or one still is
 
 
-func ready01() -> float:
-	return 1.0
-
-
 func ready_in() -> float:
 	return 0.0
 
 
-func left() -> int:
-	return MOST - links.size()
+## Does the next press take a charge? The second end belongs to the first.
+func pays() -> bool:
+	return open == null
 
 
 ## A press: the first end, or the second one. It never has to wait for the end before it.
@@ -444,6 +442,7 @@ func _drop_open() -> void:
 		_free(open)
 		open = null
 		changed.emit()
+		let_go.emit()
 
 
 func _free(l: Link) -> void:

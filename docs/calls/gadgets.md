@@ -7,12 +7,16 @@ Folder `res://gadgets/`. One scene, `res://gadgets/belt.tscn` (`class GadgetBelt
 | --- | --- |
 | `tether` | Press on one thing, press on another (as fast as you like, both ends fly at once): a cable pulls them together. Between two fixed things it is a tight line to trip over. Pressed at nothing: the end in the hand is let go |
 | `puck` | Throws it: it sticks to anything and pulls all that is loose for 14 m round into one lump. Again: while it flies, it stays hanging there; while it pulls, it flips and everything flies apart (the exo too, when close). By itself it stops after 5.5 s |
-| `resonator` | Shoots a fork that shakes what it hits until it breaks. Three on the belt, one comes back every 4 s |
+| `resonator` | Shoots a fork that shakes what it hits until it breaks. On a robot it takes off the part it sits on, or, when that cannot come off, the nearest one that can |
 | `palm` (the guard button) | Held: catches rockets and bombs, takes what is loose where you look, small robots too (up to 330 kg), or pulls a piece out of the wall in front. Six pieces or 1,900 kg. `pile` throws one, letting go throws all, the plate's charge makes them faster |
 | `grapple` on something loose | Hangs on the cable. `pile` held: winds it up. Let go of the grapple: it flies where you look |
 | `reel_in`, `reel_out`, `cut` | extras, never needed: cables shorter or longer, all cables off |
 
-They work on each other without another button: a puck on the car you swing gathers rubble; a slab that hums (resonator) bursts on the first thing it meets when thrown or swung; shaking runs along tethers to the other end; a resonator's burst flips a puck near it.
+**Charges.** Tether, puck and fork share three (`GadgetBelt.CHARGES`), for what is fired: a tether is one, both ends; hanging the puck in the air and flipping it are free. Each comes back by itself in 3 s (`REFILL`), one after the other, as the dashes do. A robot brought down gives one back at once, and so does an end that is let go again. The hook, the hand and the plate cost nothing here.
+
+They work on each other without another button: a puck on the car you swing gathers rubble; a slab that hums (resonator) bursts on the first thing it meets when thrown or swung; shaking runs along tethers to the other end; a resonator's burst flips a puck near it; the plate's wave throws the whole heap a puck has gathered.
+
+A puck on something that can move is pulled as hard as it pulls, and what it gathers hangs there with its weight: a robot in the air comes down, one on the ground is held but not carried off. What the player swings or has just thrown takes its lump along.
 
 ## For the exo
 | Call | What it does |
@@ -29,9 +33,11 @@ They work on each other without another button: a puck on the car you swing gath
 | `belt.palm.held`, `.weight()`, `.has(body)` | what is in the hand |
 | `Grip.from_hit(hit).strain(force, dt, exo)` | call it while a taut cable pulls on a wall: enough pull tears the part out |
 | `grip.rip(toward) -> Grip` | a cracked part comes out at once; hand the new grip to `haul.begin()` |
-| `belt.hud_state()`, `belt.aim_state()` | for `hud_state().gadgets` and `.aim` |
+| `GadgetKit.throw_at(exo, from, speed, skip) -> Vector3` | the speed to give a thing at `from` so that it comes down on what is under the crosshair, on a low arc |
+| `belt.charges`, `belt.next_charge()`, `belt.give_charge()` | the charges (2.4: two there, the third nearly half way), seconds until there is one at all, one back at once |
+| `belt.hud_state()`, `belt.aim_state()` | for `hud_state().gadgets` and `.aim`. The last of the gadgets is `charges`: `left`, `most`, and `ready` 0..1 for the next one on its way |
 
-Signals of the belt: `hauling(body)`, `threw(body, speed)`, `tethered(a, b)`, `puck_thrown`, `resonator_stuck`, `palm_caught(body)`, `palm_threw(body)`.
+Signals of the belt: `hauling(body)`, `threw(body, speed)`, `tethered(a, b)`, `puck_thrown`, `resonator_stuck`, `palm_caught(body)`, `palm_threw(body)`, `charge_changed(charges)`, `refused(what)` (pressed, and it cannot go yet).
 
 ## For whoever fights back
 | Call | What it does |
@@ -70,6 +76,14 @@ All cables in the world are worked out together after everything else has moved 
 A robot made of parts (`RobotPart`) is one thing: swinging, pulling and throwing it moves its core. A part with `own_grip` or `loose` is a thing of its own.
 
 `meta "by"` is set on everything the player pulls, swings or throws, so `Wreck` and `robots/common` give the player the credit. `meta "way"` (swing, puck, hum, catch) says how, for flow/ways.gd, as long as it is true.
+
+## Parts that were torn off
+A part that came off a robot flies free of it for a moment (it starts inside its body), then `GadgetKit.harden_parts()` makes it solid for its old robot too: its own arm, thrown back, hits it. This happens for what the player's gadgets took (`GadgetKit.mine(body, exo)`).
+
+## How a force looks
+`GadgetField.make(parent, [&"lens", &"streaks", &"rings", &"light"], metres, tint)`, then `show_force(power, speed, delta)` every picture: bent air, dust that falls in, rings that run over the walls. `GadgetArcs` draws up to 40 lines of force in one call. Blue (`GadgetModels.PULL`) pulls, orange (`PUSH`) pushes. A new model or shader goes into `gadgets/warm.gd` too, or the first press stops the game while it is made.
+
+To look at it: `OUT=/tmp/x bash tests/gadgets/film.sh ball tether puck` films a fight in the city, `MORE=--studio ... hook pull hum` close up (`tests/gadgets/film.gd` has the names).
 
 ## Pushing loose things
 `GadgetKit.shove(body, dv)` changes the speed of a whole thing, a robot of many parts too, whatever it weighs. (`Phys.push` tells `Wreck` that a push is no crash. Who sets `linear_velocity` by hand calls `Wreck.pushed(body, dv)`.)

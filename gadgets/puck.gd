@@ -19,7 +19,7 @@ const FALL := 7.0              ## it is light: it falls slower than the rest of 
 const REACH_OUT := 70.0        ## how far off it still aims at a thing
 const REACH := 14.0            ## metres it pulls from
 const LIFE := 5.5              ## seconds it pulls
-const COOL := 1.4              ## seconds until the next one
+const COOL := 0.6              ## seconds until the next one, so that a double press does not throw it
 const LUMP := 3.0              ## inside this the things calm down and pack together
 const BLOW := 15.0             ## metres the flip reaches
 const LOOK := 4                ## ticks between two looks round for what is new
@@ -109,6 +109,11 @@ func ready01() -> float:
 ## Seconds until a press does something.
 func ready_in() -> float:
 	return _rest if state == Is.REST else 0.0
+
+
+## Does the next press take a charge? Out there it only does what it was thrown for.
+func pays() -> bool:
+	return state == Is.READY or state == Is.REST
 
 
 func press() -> bool:
@@ -332,7 +337,6 @@ func _physics_process(delta: float) -> void:
 			_rest -= delta
 			if _rest <= 0.0:
 				state = Is.READY
-				Fx.play(&"gadget_ready", _hand())
 		Is.FLY:
 			_fly(delta)
 		Is.PULL:
