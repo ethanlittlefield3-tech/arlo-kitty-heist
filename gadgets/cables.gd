@@ -158,10 +158,9 @@ func _weight(weights: Dictionary, g: Grip) -> Weight:
 		if not g.is_fixed():
 			w.m = g.mass()
 			w.im = 1.0 / maxf(w.m, 1.0)
-			if g.holds_out():
+			if g.holds_out() and g.body == g.robot.get(&"core"):
 				w.im /= ENGINES
-				if g.body == g.robot.get(&"core"):
-					w.m = g.rb.mass          # a push at the core moves the core alone
+				w.m = g.rb.mass          # a push at the core moves the core alone
 		# A part of a robot is held in its place by a servo and stands for the whole robot. With more
 		# than the servo makes good again in a step it would be jerked to and fro, harder every time.
 		var p := g.body as RobotPart

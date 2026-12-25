@@ -111,7 +111,7 @@ var _water := Vector3.INF      # where it runs to when it burns
 var _smoke: RefCounted
 var _clings := 0.0             # kg that a puck on it has gathered
 var _checked := -9.0           # when the player last ran into it
-var _bared := -9.0             # when it last stood open because of what is here
+var _bared := -9.0             # when it last stood open, whatever threw it out of step
 var _phase := float(get_instance_id() % 628) * 0.01   # not all of them limp in step
 
 
@@ -132,6 +132,7 @@ func _ready() -> void:
 	throws = RobotThrow.new(robot, self)
 	feet = RobotFeet.new(robot, self)
 	_throw_wait = throw_every * randf_range(0.3, 0.8)
+	robot.opened.connect(func(_why: StringName, _s: float) -> void: _bared = _t)
 
 
 ## Its highest place, in its core's space.
@@ -356,8 +357,8 @@ func _gather(dt: float, every: float, lean: Vector3) -> bool:
 
 
 ## Busy with its own body it cannot guard itself: one heavy blow goes through now. That is what every
-## gadget is good for, also where it does no harm by itself. Not all the time: each such opening is
-## followed by a few seconds in which it only heaves.
+## gadget is good for, also where it does no harm by itself. Not all the time: each opening, also one
+## that the gadget itself made, is followed by a few seconds in which it only heaves.
 func _bare(what: StringName) -> void:
 	if not BARE.has(what) or _t - _bared < SHUT_FOR:
 		return
