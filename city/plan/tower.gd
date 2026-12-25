@@ -98,7 +98,7 @@ static func make() -> CityPlan:
 	var f := CityFrame.new(&"tower", "Meridian Tower", NX, NZ, B, B, st)
 	var c := CityKit.column(H, 0.95, 0.95, &"concrete", CityKit.PALE)
 	var offices := CityKit.slab(B, B, &"carpet", Color(0.42, 0.50, 0.55), &"lights")
-	var halls := CityKit.slab(B, B, &"tiles", CityKit.PALE, &"lights")
+	var halls := CityKit.slab(B, B, &"tiles", CityKit.PALE, &"lights"); var plain := CityKit.slab(B, B, &"linoleum", CityKit.WARM, &"lights")
 	var deck := CityKit.slab(B, B, &"paving", CityKit.WARM, &"lights")
 	var top := CityKit.slab(B, B, &"roof", CityKit.PALE, &"lights")
 	var fr := frame_piece(H); var gl := glass_piece(H - 1.04); var cn := corner_piece(H)
@@ -114,6 +114,7 @@ static func make() -> CityPlan:
 				elif l == STEP and not bay(i, k, l): kind = deck
 				elif l == 5 and garden(i, k, 5): kind = deck
 				elif l == 1 or (i + k * 3 + l) % 4 == 0: kind = halls
+				elif l % 3 == 2: kind = plain
 				f.floor_bay(i, l, k, kind)
 		if l == LV: break
 		for i in NX + 1: for k in NZ + 1:
