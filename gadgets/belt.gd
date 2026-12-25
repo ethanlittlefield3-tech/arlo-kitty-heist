@@ -72,7 +72,8 @@ func _physics_process(_delta: float) -> void:
 		_pose(&"throw")
 	if Input.is_action_just_pressed(&"resonator") and resonator.press():
 		_pose(&"throw")
-	palm.hold(Input.is_action_pressed(&"palm"))
+	# The same hand tears doors and arms off (robots/finish): then the palm stays shut.
+	palm.hold(Input.is_action_pressed(&"palm") and exo.get(&"busy_l") != &"rip")
 	# The pile button belongs to what hangs on the hook or in the hand (`hand_full`).
 	haul.wind = haul.is_active() and Input.is_action_pressed(&"pile")
 	if Input.is_action_just_pressed(&"pile") and not haul.is_active():

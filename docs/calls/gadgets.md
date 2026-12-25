@@ -69,5 +69,5 @@ A robot made of parts (`RobotPart`) is one thing: swinging, pulling and throwing
 
 `meta "by"` is set on everything the player pulls, swings or throws, so `Wreck` and `robots/common` give the player the credit. `meta "way"` (swing, puck, hum, catch) says how, for flow/ways.gd, as long as it is true.
 
-## Pushing loose things without breaking them
-`Wreck` takes any sudden change of speed of a loose thing that touches something for a crash. A push that is meant (a throw, a pull) goes through `GadgetKit.shove(body, dv)`, or call `GadgetKit.no_crash(body, dv)` after your own.
+## Pushing loose things
+`GadgetKit.shove(body, dv)` changes the speed of a whole thing, a robot of many parts too, whatever it weighs. (`Phys.push` tells `Wreck` that a push is no crash. Who sets `linear_velocity` by hand calls `Wreck.pushed(body, dv)`.)

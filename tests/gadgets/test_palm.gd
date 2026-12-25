@@ -7,6 +7,7 @@ func run() -> void:
 	await _rockets()
 	await _wall_and_drone()
 	await _limits()
+	await _busy_hand()
 
 
 func _pieces(mid: Vector3, n: int) -> Array[RigidBody3D]:
@@ -172,4 +173,24 @@ func _limits() -> void:
 	look(Vector3(0, 3, -40))
 	await tap(&"pile")
 	check(not belt.palm.has(arm) and arm.linear_velocity.length() > 30.0, "Until the pile button throws it (%.0f m/s)" % arm.linear_velocity.length())
+	await done()
+
+
+## The same hand tears doors and arms off (robots/finish): one press never does both.
+func _busy_hand() -> void:
+	await set_up()
+	_pieces(Vector3(0, 0, -12), 3)
+	await ticks(20)
+	look(Vector3(0, 0.6, -12))
+	exo.set(&"busy_l", &"rip")
+	Input.action_press(&"palm")
+	await ticks(30)
+	check(belt.palm.held.is_empty() and not belt.palm.on, "While the hand tears something off, the palm stays shut")
+	Input.action_release(&"palm")
+	exo.set(&"busy_l", &"")
+	await ticks(2)
+	Input.action_press(&"palm")
+	await ticks(30)
+	check(belt.palm.held.size() == 3, "And opens again after that (%d)" % belt.palm.held.size())
+	Input.action_release(&"palm")
 	await done()

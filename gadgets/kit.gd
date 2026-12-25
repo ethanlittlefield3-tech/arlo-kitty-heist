@@ -21,15 +21,8 @@ static func gravity() -> float:
 
 ## The living robot that a body is a part of, or null. A part that was torn off is a loose thing,
 ## and so is one that says `for_itself`: the Landlord's supports come out without the Landlord.
-static func robot_of(n: Object) -> Node3D:
-	if not is_instance_valid(n) or n.get(&"loose") == true or n.get(&"for_itself") == true:
-		return null
-	var at := n as Node
-	while at:
-		if at.is_in_group(&"robots"):
-			return at as Node3D
-		at = at.get_parent()
-	return null
+static func robot_of(n: Variant) -> Node3D:
+	return Phys.robot_of(n)
 
 
 ## The one body to move when the whole thing has to move: a robot's core, else the body itself.
@@ -60,17 +53,6 @@ static func shove(body: Node3D, dv: Vector3) -> void:
 		Phys.push(h, dv * (h as RigidBody3D).mass, middle(h))
 	else:
 		Phys.push(h, dv * minf(Phys.mass(h), 1e6), h.global_position)
-
-
-## Wreck takes any sudden change of speed of a loose thing that touches something for a crash. This
-## one was ours: it is no crash.
-static func no_crash(rb: RigidBody3D, dv: Vector3) -> void:
-	if rb is Debris:
-		(rb as Debris).last_v += dv
-	else:
-		var seen: Dictionary = Wreck._seen_v
-		if seen.has(rb):
-			seen[rb][0] += dv
 
 
 ## A robot is told that something has taken hold of it, so that it can struggle.
