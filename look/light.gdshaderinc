@@ -39,18 +39,36 @@ float light_here(vec3 at) {
 	return light_on * clamp(-max(max(side.x, side.y), at.y - LIGHT_CELLS.y) / 3.0, 0.0, 1.0);
 }
 
+// Where to ask for the light of a surface at p: a little off it, and towards the eye. What the eye
+// sees has no wall between, so that way never leads into the room next door. Close to a wall there may
+// be no air to ask yet: then from further along the same way.
+void light_place(vec3 p, vec3 flat_n, vec3 eye, float off, out vec3 at, out vec4 air) {
+	at = p - LIGHT_CORNER + flat_n * 0.6 - eye * min(0.7, off * 0.6);
+	air = light_face(at, 6.0);
+	if (air.a < 0.45) {
+		vec3 on = at + flat_n * 0.15 - eye * min(1.1, off * 0.4);
+		vec4 more = light_face(on, 6.0);
+		if (more.a < 0.3) {
+			on = at + flat_n * 0.6 - eye * min(2.6, off * 0.7);
+			more = light_face(on, 6.0);
+		}
+		if (more.a > air.a) {
+			float k = smoothstep(0.45, 0.15, air.a);        // no edge where one place takes over from the other
+			at = mix(at, on, k);
+			air = light_face(at, 6.0);
+		}
+	}
+}
+
 // p, n, flat_n in the world. irr: what to write to IRRADIANCE, rad: to RADIANCE.
-void look_light(vec3 p, vec3 n, vec3 flat_n, vec3 eye, float rough, out vec4 irr, out vec4 rad) {
+void look_light(vec3 p, vec3 n, vec3 flat_n, vec3 eye, float off, float rough, out vec4 irr, out vec4 rad) {
 	irr = vec4(0.0);
 	rad = vec4(0.0);
-	vec3 at = p - LIGHT_CORNER + flat_n * 0.75;
-	float here = light_here(at);
+	float here = light_here(p - LIGHT_CORNER);
 	if (here <= 0.0) return;
-	vec4 air = light_face(at, 6.0);
-	if (air.a < 0.08) {                         // inside something thick: look further out
-		at += flat_n * 0.8;
-		air = light_face(at, 6.0);
-	}
+	vec3 at;
+	vec4 air;
+	light_place(p, flat_n, eye, off, at, air);
 	irr = vec4(light_from(at, n), here);
 	// what a surface mirrors: the sky only as far as some of it can be seen from here
 	vec3 r = reflect(eye, n);
@@ -75,12 +93,14 @@ float light_open(vec3 at, vec3 r) {
 }
 
 // As look_light, for a clear mirror.
-void look_mirror(vec3 p, vec3 n, vec3 flat_n, vec3 eye, out vec4 irr, out vec4 rad) {
+void look_mirror(vec3 p, vec3 n, vec3 flat_n, vec3 eye, float off, out vec4 irr, out vec4 rad) {
 	irr = vec4(0.0);
 	rad = vec4(0.0);
-	vec3 at = p - LIGHT_CORNER + flat_n * 0.75;
-	float here = light_here(at);
+	float here = light_here(p - LIGHT_CORNER);
 	if (here <= 0.0) return;
+	vec3 at;
+	vec4 air;
+	light_place(p, flat_n, eye, off, at, air);
 	irr = vec4(light_from(at, n), here);
 	vec3 r = reflect(eye, n);
 	rad = vec4(light_from(at + r * 1.5, r), (1.0 - light_open(at, r)) * here);
@@ -99,8 +119,8 @@ vec3 look_air(vec3 p) {
 
 #define LOOK_LIGHT_N(FLAT) { \
 	mat3 light_view = mat3(INV_VIEW_MATRIX); \
-	look_light((INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz, light_view * NORMAL, light_view * (FLAT), light_view * normalize(VERTEX), ROUGHNESS, IRRADIANCE, RADIANCE); }
+	look_light((INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz, light_view * NORMAL, light_view * (FLAT), light_view * normalize(VERTEX), length(VERTEX), ROUGHNESS, IRRADIANCE, RADIANCE); }
 #define LOOK_LIGHT LOOK_LIGHT_N(NORMAL)
 #define LOOK_MIRROR_N(FLAT) { \
 	mat3 light_view = mat3(INV_VIEW_MATRIX); \
-	look_mirror((INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz, light_view * NORMAL, light_view * (FLAT), light_view * normalize(VERTEX), IRRADIANCE, RADIANCE); }
+	look_mirror((INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz, light_view * NORMAL, light_view * (FLAT), light_view * normalize(VERTEX), length(VERTEX), IRRADIANCE, RADIANCE); }
