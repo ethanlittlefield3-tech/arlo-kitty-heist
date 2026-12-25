@@ -4,7 +4,11 @@ City writes the plans (data only), destruction makes them live.
 
 ## Calls
 - `city/city.tscn` (`class_name City`): sets `Game.city`; `spawn_point(name) -> Transform3D`, `street_points() -> PackedVector3Array`, `buildings` (plan id -> node). `still = true` stands everything up without destruction, for looking.
-- `CityPlans.all() -> Array[CityPlan]`, `CityPlans.get_plan(id)`: `tower exchange halden garage lot9 viaduct crane water_tower`. `CityPlans.rail() -> Curve3D` (top of the rail, west to east, out past the field at both ends).
+- `city.field` / `Game.city.field` (`CityField`, group `field`, body on layer `FIELD`, surface `field`): `touch(at: Vector3, power := 1.0)` a ring of light runs out from there (last 8 are kept), `open(k)` 0 whole, 1 gone, it goes from the top down; `CityField.nearest(p)`, `CityField.inward(p)`. It touches itself and plays `field_touch` when the exo runs into it. The train goes through.
+- `city.train` (`BigTrain`), `city.buildings[&"crane"]`, `[&"water_tower"]`: the big things (docs of destruction).
+- `CityPlans.cars() -> Array[Dictionary]` `{kind, xf, tint}`: where cars stand. `CityThings.put(kind, xf, parent) -> CityThing`: one heavy loose thing (`CityThings.kinds()`: barrel fuel_barrel brick_block bricks pipe generator barrier skip beams iron_ball drum crate plank gas); `CityThings.place(parent)` puts out the block's own.
+- `CityWords.write(mesher, text, at, height, thick, deep, wide)`: raised letters on anything built with `CityMesher`.
+- `CityPlans.all() -> Array[CityPlan]`, `CityPlans.get_plan(id)`: `tower exchange halden garage lot9 viaduct crane water_tower street`. `CityPlans.rail() -> Curve3D` (top of the rail, west to east, out past the field at both ends).
 - `CityKit.piece(id) -> CityPiece`, `CityMesher` (boxes, tubes, plates, lathes with the city's materials), `CityMats.solid()`, `CityMats.glass()`.
 - `city/plan/layout.gd` (`CityLayout`): where everything stands. x east, z south.
 - Things that move by themselves and wear `CityMats.solid()`: `set_instance_shader_parameter(&"own_space", 1.0)` so textures stick to the mesh, `&"scorch"` 0..1 for burnt.
@@ -54,6 +58,8 @@ Bays 6 to 7 m, storeys 4.6 m (exo is 2.4 m), doorways at least 3 m wide and 3.4 
 ## Who does what
 City: meshes, materials, plans, placing. Destruction: `Breakable.build(plan)` turns a plan into drawing, collision, breaking, falling, debris. Until that exists city uses its own still preview (`CityPreview.build(plan)`), and the lead's scene calls whichever is there.
 Crane, water tower, cars, train: city makes the look, the boxes and the masses and puts them in place; destruction makes them move and fall.
+
+Materials and light (`city/shaders/`, `city/textures/`, `city/sky/`, `city/kit/mats.gd`, `city/make/`) belong to the materials thread. Plans, pieces, streets, field (`city/field/`), the city outside (`city/far/`) and tests to city.
 
 ## Drawing notes
 - Nearly every piece has ONE surface with ONE shared material (`CityMats.solid()`, a texture array picks concrete, brick, steel by vertex data), so a whole building is few draw calls. Glass is a second material (`CityMats.glass()`).
