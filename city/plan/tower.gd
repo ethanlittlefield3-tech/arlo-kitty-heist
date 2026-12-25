@@ -17,8 +17,8 @@ static func shaft(i: int, k: int) -> bool: return i == 3 and k == 1
 static func steps(i: int, k: int) -> bool: return i == 2 and k == 1
 static func has_floor(i: int, k: int, l: int) -> bool:
 	if l < 1 or not bay(i, k, l - 1): return false
-	if l == LV: return true
 	if shaft(i, k) or steps(i, k): return false
+	if l == LV: return true
 	if l == 1 and k >= 2: return false
 	if l == 6 and garden(i, k, 6): return false
 	if l >= 3 and l <= 4 and i == 1 and (k == 1 or k == 2): return false      # the well in the offices
@@ -123,7 +123,7 @@ static func make() -> CityPlan:
 			for s in 4:
 				var ni: int = i + [0, 1, 0, -1][s]; var nk: int = k + [1, 0, -1, 0][s]
 				if bay(ni, nk, l):
-					if garden(ni, nk, l) and not garden(i, k, l): f.pane(i, l, k, s, store)
+					if garden(ni, nk, l) and not garden(i, k, l) and not shaft(i, k): f.pane(i, l, k, s, store)
 					continue
 				if garden(i, k, l):
 					if l == 5: f.side(i, l, k, s, CityKit.railing(6.0, CityKit.BRONZE, true), CityPart.WALL, 0.1)
@@ -149,11 +149,18 @@ static func make() -> CityPlan:
 				var key := Vector4i(i, l, 1, s); var low := Vector4i(i, l - 1, 1, s)
 				if l > 0 and f.wall.has(key) and f.wall.has(low): f.p.parts[f.wall[key]].on = PackedInt32Array([f.wall[low]]); f.p.parts[f.wall[key]].need = 1
 		stairwell(f, 2, l, 1)
+	# the house on the roof: the stairs come out here, and the shaft is open from here to the lobby
+	var on_top: Array[int] = []
+	for q in [[2, CityFrame.N, core], [3, CityFrame.N, core], [2, CityFrame.W, core], [3, CityFrame.E, core_door], [2, CityFrame.S, core_door], [3, CityFrame.S, core]]:
+		var under := PackedInt32Array([f.wall[Vector4i(q[0], LV - 1, 1, q[1])]])
+		on_top.append(f.p.add(q[2], f.side_xf(q[0], LV, 1, q[1]), CityPart.CORE, LV, under))
+	var lid := CityKit.slab(7.2, 7.4, &"roof", CityKit.PALE, &"lights")
+	for i in 2: f.slab[Vector3i(2 + i, LV + 1, 1)] = f.p.add(lid, Transform3D(Basis.IDENTITY, f.mid(2 + i, 1, f.ys[LV] + H + 0.45) + Vector3(-0.1 + 0.2 * i, 0, 0)), CityPart.SLAB, LV + 1, PackedInt32Array([on_top[i], on_top[4 + i], on_top[2 + i]]), 2)
 	# edges of the roof and the terrace
 	for i in NX: for k in NZ:
 		for s in 4:
 			var ni: int = i + [0, 1, 0, -1][s]; var nk: int = k + [1, 0, -1, 0][s]
-			if bay(i, k, LV - 1) and not bay(ni, nk, LV - 1): f.side(i, LV, k, s, roof_piece())
+			if bay(i, k, LV - 1) and not bay(ni, nk, LV - 1) and not shaft(i, k): f.side(i, LV, k, s, roof_piece())
 			if bay(i, k, STEP - 1) and not bay(i, k, STEP) and not bay(ni, nk, STEP - 1): f.side(i, STEP, k, s, roof_piece())
 	f.p.insides.append(AABB(Vector3(-17, 0.2, -13.6), Vector3(34, H * STEP - 0.4, 27.2)))
 	return f.done()

@@ -42,6 +42,7 @@ const GADGETS: Array[StringName] = [&"tether", &"puck", &"resonator"]
 
 ## What the feet, hands and hook can touch.
 const SOLID := Layers.WORLD | Layers.LOOSE | Layers.ROBOTS
+const THROUGH_KG := 2500.0       ## the heaviest piece that swings aside when it goes through a wall
 
 @export var tune: ExoTune
 
@@ -57,6 +58,7 @@ var arms: ExoArms
 var grapple: ExoGrapple
 var pile: PileDriver
 var plate: ReboundPlate
+var body: BodyBlow               ## going through windows and walls
 var hands: Hands                 ## which job each hand has: guard, tear, throw, finish, hit
 var belt: Node3D                 ## the gadgets: tether, puck, resonator, palm, and the wrecking ball
 var moves: Node3D                ## tearing parts off, throwing them, and finishing moves
@@ -86,6 +88,7 @@ var left_pose: StringName = &""
 var feet_was := Vector3.ZERO
 var feet_now := Vector3.ZERO
 
+var _moved := false              ## put somewhere else since the last step
 var _was := ExoInput.new()
 var _jump_wait := 0.0
 var _thrust_want := 0.0
@@ -110,6 +113,8 @@ var _safe_t := 0.0
 var _capsule: CapsuleShape3D
 var _shape: CollisionShape3D
 var _plowed := {}                ## small rubble the feet push aside instead of stopping at it
+var _feet := SphereShape3D.new()
+var _wide := CapsuleShape3D.new()
 
 func _init() -> void:
 	physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
@@ -137,6 +142,9 @@ func _ready() -> void:
 	_shape.shape = _capsule
 	_shape.position.y = tune.height * 0.5
 	add_child(_shape)
+	_feet.radius = tune.radius + 0.35
+	_wide.radius = tune.radius + 0.3
+	_wide.height = tune.height + 0.4
 	hull = tune.hull
 	charges = tune.charges
 	air_jumps = tune.air_jumps
@@ -161,6 +169,10 @@ func _ready() -> void:
 	plate.name = "Plate"
 	plate.exo = self
 	add_child(plate)
+	body = BodyBlow.new()
+	body.name = "Body"
+	body.exo = self
+	add_child(body)
 	if ResourceLoader.exists(BELT):
 		belt = (load(BELT) as PackedScene).instantiate() as Node3D
 		add_child(belt)
@@ -282,9 +294,8 @@ func take_hit(h: Hit) -> float:
 
 func respawn(to: Transform3D) -> void:
 	var at := to.origin
-	global_transform = to
-	eye.yaw = 0.0                                # look the way the spot does, not on top of the old way
-	_take_turn()
+	put(to)
+	eye.yaw = to.basis.get_euler().y             # the way the spot looks, not on top of the old way
 	eye.pitch = 0.0
 	velocity = Vector3.ZERO
 	hull = tune.hull
@@ -293,8 +304,6 @@ func respawn(to: Transform3D) -> void:
 	air_jumps = tune.air_jumps
 	mantling = false
 	cut_thrust()
-	feet_was = at
-	feet_now = at
 	_safe = at
 	grapple.let_go(&"respawn")
 	pile.reset()
@@ -305,12 +314,25 @@ func respawn(to: Transform3D) -> void:
 	eye.reset()
 	respawned.emit()
 
+## Somewhere else at once. The physics would take it for a move of fifty metres in one tick and
+## shoot away whatever the suit touches, so for that moment it is no moving body; and the block
+## it stood on, still turning far away, must not carry it any more.
+func put(to: Transform3D) -> void:
+	PhysicsServer3D.body_set_mode(get_rid(), PhysicsServer3D.BODY_MODE_STATIC)
+	global_transform = to
+	_take_turn()
+	force_update_transform()
+	PhysicsServer3D.body_set_mode(get_rid(), PhysicsServer3D.BODY_MODE_KINEMATIC)
+	feet_was = global_position
+	feet_now = global_position
+	_moved = true
+
 ## Whoever puts the suit somewhere may turn its root: the eye takes that turn over, and the root
 ## itself always stays straight.
 func _take_turn() -> void:
 	if global_basis.is_equal_approx(Basis.IDENTITY):
 		return
-	eye.yaw = wrapf(eye.yaw + global_basis.get_euler().y, -PI, PI)
+	eye.yaw = global_basis.get_euler().y
 	global_basis = Basis.IDENTITY
 
 ## What the display draws. Keys are the effects thread's.
@@ -327,7 +349,7 @@ func hud_state() -> Dictionary:
 func _physics_process(dt: float) -> void:
 	_take_turn()
 	if global_position.distance_to(feet_now) > 6.0:
-		feet_now = global_position               # put somewhere else: the eye must not glide there
+		put(global_transform)                    # put somewhere else: the eye must not glide there
 	_read(dt)
 	_since_hurt += dt
 	if alive and hull < tune.hull and _since_hurt > tune.repair_wait:
@@ -344,6 +366,7 @@ func _physics_process(dt: float) -> void:
 	_kick_lock -= dt
 	_no_snap -= dt
 	through -= dt
+	body.tick(dt)
 	if led:
 		_set_burning(false)
 		pile.tick(dt)
@@ -699,8 +722,12 @@ func _move(dt: float) -> void:
 	if on_foot and velocity.y <= 0.0:
 		velocity.y = 0.0
 	var was_on := on_foot
+	platform_floor_layers = 0 if _moved else SOLID
+	_moved = false
 	move_and_slide()
+	velocity = velocity.limit_length(tune.top)
 	_shove(before)
+	body.after_step(before)
 	on_foot = is_on_floor() and _no_snap <= 0.0
 	if on_foot:
 		_coyote = tune.coyote
@@ -754,10 +781,15 @@ func skidding() -> bool:
 
 ## What it runs into gets pushed by 450 kg.
 func _shove(before: Vector3) -> void:
+	var parted := false
 	for i in get_slide_collision_count():
 		var c := get_slide_collision(i)
 		var thing := c.get_collider()
 		if not thing is RigidBody3D:
+			continue
+		if through > 0.0 and thing.mass <= THROUGH_KG and not thing.freeze and c.get_normal().y < 0.7:
+			_part(thing, before)
+			parted = true
 			continue
 		var n := -c.get_normal()
 		var speed := before.dot(n)
@@ -768,6 +800,29 @@ func _shove(before: Vector3) -> void:
 		var share: float = tune.mass / (tune.mass + thing.mass)
 		var j: float = minf(speed * thing.mass * share * 1.1, tune.mass * 14.0)
 		thing.apply_impulse(n * j, c.get_position() - thing.global_position)
+	if parted:
+		velocity = before
+
+## A piece of the wall it goes through swings aside, like a curtain: it neither stops the suit nor
+## stands in front of the eye.
+func _part(b: RigidBody3D, v: Vector3) -> void:
+	if _plowed.has(b.get_instance_id()):
+		return
+	add_collision_exception_with(b)
+	_plowed[b.get_instance_id()] = b
+	var ahead := v.normalized()
+	var off := mid_of(b) - eye.eye_now()
+	off -= ahead * off.dot(ahead)
+	if off.length() < 0.3:
+		off = _right() * (0.6 if randf() < 0.5 else -0.6) + Vector3.UP * randf_range(-0.3, 0.3)
+	off = off.normalized()
+	var out := lerpf(9.0, 4.0, clampf(b.mass / THROUGH_KG, 0.0, 1.0))
+	b.apply_central_impulse((v * 0.45 + off * out + Vector3.UP * 0.8 - b.linear_velocity) * b.mass)
+	b.angular_velocity = ahead.cross(off) * randf_range(2.0, 5.0)
+
+## Where its weight is: a piece of a building keeps its origin where the building has it.
+static func mid_of(b: RigidBody3D) -> Vector3:
+	return b.global_transform * b.center_of_mass if b.center_of_mass_mode == RigidBody3D.CENTER_OF_MASS_MODE_CUSTOM else b.global_position
 
 ## Small rubble never stops the exo: the feet plow through it.
 func _plow() -> void:
@@ -775,15 +830,22 @@ func _plow() -> void:
 		return
 	var hv := Vector3(velocity.x, 0.0, velocity.z)
 	var q := PhysicsShapeQueryParameters3D.new()
-	var s := SphereShape3D.new()
-	s.radius = tune.radius + 0.35
-	q.shape = s
-	q.transform = Transform3D(Basis.IDENTITY, global_position + Vector3.UP * 0.6 + hv * 0.03)
+	if through > 0.0:
+		# In a hole it has just made: the whole suit goes through the pieces, head to foot.
+		q.shape = _wide
+		q.transform = Transform3D(Basis.IDENTITY, global_position + Vector3.UP * tune.height * 0.5 + velocity * 0.03)
+	else:
+		q.shape = _feet
+		q.transform = Transform3D(Basis.IDENTITY, global_position + Vector3.UP * 0.6 + hv * 0.03)
 	q.collision_mask = Layers.LOOSE
 	q.exclude = [get_rid()]
-	for r in get_world_3d().direct_space_state.intersect_shape(q, 24):
+	for r in get_world_3d().direct_space_state.intersect_shape(q, 32):
 		var b: Object = r.collider
-		if not b is RigidBody3D or b.mass > (2500.0 if through > 0.0 else 110.0) or b.freeze:
+		if not b is RigidBody3D or b.mass > (THROUGH_KG if through > 0.0 else 110.0) or b.freeze:
+			continue
+		if through > 0.0:
+			if mid_of(b).y > global_position.y + 0.3:
+				_part(b, velocity)
 			continue
 		if not _plowed.has(b.get_instance_id()):
 			add_collision_exception_with(b)
@@ -797,7 +859,7 @@ func _plow() -> void:
 			var b: Object = _plowed[id]
 			if not is_instance_valid(b):
 				_plowed.erase(id)
-			elif b.global_position.distance_to(global_position) > 2.6:
+			elif not b.is_inside_tree() or b.global_position.distance_to(global_position) > 2.9:
 				remove_collision_exception_with(b)
 				_plowed.erase(id)
 
@@ -822,9 +884,7 @@ func blast(at: Vector3, radius: float, push: float, damage: float, kind: StringN
 		told[b] = true
 		if b is PhysicsBody3D and b.get_collision_exceptions().has(self):
 			continue
-		var mid: Vector3 = b.global_position
-		if b is RigidBody3D:
-			mid = b.global_transform * b.center_of_mass if b.center_of_mass_mode == RigidBody3D.CENTER_OF_MASS_MODE_CUSTOM else b.global_position
+		var mid: Vector3 = mid_of(b) if b is RigidBody3D else b.global_position
 		var to := mid - at
 		var d := to.length()
 		var way := to / d if d > 0.05 else Vector3.UP
@@ -889,9 +949,7 @@ func _remember_safe(dt: float) -> void:
 			_safe = global_position
 	if global_position.y < -40.0:
 		velocity = Vector3.ZERO
-		global_position = _safe + Vector3.UP * 0.5
-		feet_was = global_position
-		feet_now = global_position
+		put(Transform3D(Basis.IDENTITY, _safe + Vector3.UP * 0.5))
 
 # --- over things ------------------------------------------------------------
 

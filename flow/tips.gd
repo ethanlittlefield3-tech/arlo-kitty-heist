@@ -1,16 +1,17 @@
 class_name Tips
 ## The words of the story: short, plain, one thing at a time.
 
-## What to know the first time a robot shows up: its name and more than one way to beat it.
+## What to know the first time a robot shows up: its name, and in 8 words at most why the piledriver
+## alone won't do and what does.
 const ROBOTS := {
-	&"bulwark": ["BULWARK", "Its front can't be hurt. Get behind it, trip its legs or drop something on it."],
-	&"kites": ["KITES", "They are tied together. Hook one and drag the rest."],
-	&"hive_truck": ["HIVE TRUCK", "It keeps letting crawlers out. Block its door and it bursts."],
-	&"balloonist": ["BALLOONIST", "Knock a bomb loose, or pull the whole thing down."],
-	&"paver": ["PAVER", "It walls you in. Break its walls, or use them."],
-	&"hornet": ["HORNET", "Catch its shots on the Rebound Plate and let them go."],
-	&"magpie": ["MAGPIE", "It steals rubble to drop on you. Tie its load to something heavy."],
-	&"landlord": ["THE LANDLORD", "Climb it and pull out its supports."],
+	&"bulwark": ["BULWARK", "Front is armor. Trip it or crush it."],
+	&"kites": ["KITES", "They fly tied together. Hook one, drag all."],
+	&"hive_truck": ["HIVE TRUCK", "It lets crawlers out. Block its door."],
+	&"balloonist": ["BALLOONIST", "Shake a bomb loose, or pull it down."],
+	&"paver": ["PAVER", "It walls you in. Use its walls."],
+	&"hornet": ["HORNET", "Guard its shots, then give them back."],
+	&"magpie": ["MAGPIE", "It steals rubble. Tie its load down."],
+	&"landlord": ["THE LANDLORD", "Climb it. Pull out its supports."],
 }
 
 const FIGHTS := {

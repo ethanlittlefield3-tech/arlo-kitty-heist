@@ -41,17 +41,12 @@ func paint(kind: int, color := Color.WHITE, glow := 0.0) -> BigShape:
 
 
 func mesh() -> ArrayMesh:
-	var a := []
-	a.resize(Mesh.ARRAY_MAX)
-	a[Mesh.ARRAY_VERTEX] = _v
-	a[Mesh.ARRAY_NORMAL] = _n
-	a[Mesh.ARRAY_COLOR] = _c
-	a[Mesh.ARRAY_TEX_UV2] = _u
-	a[Mesh.ARRAY_INDEX] = _i
-	var m := ArrayMesh.new()
-	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a)
-	m.surface_set_material(0, material())
-	return m
+	return MeshCut.mesh(arrays(), material())
+
+
+## The same as plain arrays, to be added to another mesh.
+func arrays() -> Array:
+	return MeshCut.pack(_v, _n, _c, _u, _i)
 
 
 # ---------------------------------------------------------------- triangles
@@ -217,6 +212,11 @@ func profile(side: PackedVector2Array, half: Callable, bevel := 0.06, strip := 0
 						var p := poly[tri[t + j]]
 						f.append(Vector3(s * half.call(p.y), p.y, p.x))
 					face(f, Vector3(s, 0, 0))
+					# Round as the body is there, and not flat face by face.
+					for j in 3:
+						var y := f[j].y
+						var slope: float = (half.call(y + 0.03) - half.call(y - 0.03)) / 0.06
+						_n[_n.size() - 3 + j] = (at.basis * Vector3(s, -slope, 0)).normalized()
 	return self
 
 
@@ -262,7 +262,7 @@ static func dented(from: Mesh, hit_at: Vector3, dir: Vector3, deep: float, wide:
 	var out := ArrayMesh.new()
 	var any := false
 	for s in from.get_surface_count():
-		var a := from.surface_get_arrays(s)
+		var a := MeshCut.arrays(from) if s == 0 else from.surface_get_arrays(s)
 		var v: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
 		var c: PackedColorArray = a[Mesh.ARRAY_COLOR]
 		var n: PackedVector3Array = a[Mesh.ARRAY_NORMAL]
@@ -282,6 +282,9 @@ static func dented(from: Mesh, hit_at: Vector3, dir: Vector3, deep: float, wide:
 		a[Mesh.ARRAY_VERTEX] = v
 		a[Mesh.ARRAY_NORMAL] = n
 		a[Mesh.ARRAY_COLOR] = c
-		out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a)
-		out.surface_set_material(s, from.surface_get_material(s))
+		if any or from.get_surface_count() > 1:
+			out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a)
+			out.surface_set_material(s, from.surface_get_material(s))
+			if s == 0:
+				out.set_meta(&"arrays", a)
 	return out if any else null
