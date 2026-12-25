@@ -505,9 +505,11 @@ func _cruise() -> float:
 	return lerpf(12.5, 5.5, _load())
 
 
-## Seconds the cargo takes to fall `h` metres when it is thrown down.
-func _falls(h: float) -> float:
-	return (sqrt(THROW * THROW + 2.0 * FALL * maxf(h, 0.5)) - THROW) / FALL
+## Seconds the cargo takes to fall `h` metres when it is thrown down. `rise`: how fast it goes up
+## just then.
+func _falls(h: float, rise := 0.0) -> float:
+	var down := maxf(THROW - rise, 1.0)
+	return (sqrt(down * down + 2.0 * FALL * maxf(h, 0.5)) - down) / FALL
 
 
 ## Carries the cargo to where the player will be when it has fallen.
@@ -556,12 +558,14 @@ func _bomb() -> void:
 		go(Mind.SEEK)
 		return
 	var c := cargo.global_position
-	var fall := _falls(c.y - _spot.y - _cargo_size * 0.4)
+	var fall := _falls(c.y - _spot.y - _cargo_size * 0.4, cargo.linear_velocity.y)
 	var left := WARN - since
 	var gap := (_spot - c) * Vector3(1, 0, 1)
-	var v := gap / maxf(maxf(left, 0.0) + fall, 0.35)
+	# The speed the cargo needs to land there. The bird flies a little ahead of it: it hangs behind.
+	var v := (gap / maxf(maxf(left, 0.0) + fall, 0.35)).limit_length(_cruise() * 1.25)
+	var lag := v - cargo.linear_velocity * Vector3(1, 0, 1)
 	var over := _spot.y + _height() + 1.6 - core.global_position.y
-	fly_at(v.limit_length(_cruise() * 1.25) + Vector3.UP * clampf(over, -2.0, 2.0))
+	_exact(v + lag * 0.7 + Vector3.UP * clampf(over, -2.0, 2.0), -v / maxf(fall, 0.35) if left <= 0.0 else Vector3.ZERO)
 	face(v if v.length() > 1.0 else _run)
 	_look_at_point(_spot)
 	if left <= 0.0:
@@ -946,6 +950,7 @@ func _move(dt: float) -> void:
 			if stun_left > 0.0 and not is_hauled:
 				_tumble(dt)
 			elif _is_exact:
+				_careful = mind == Mind.BOMB
 				_thrust(_exact_a + ((_exact_v - core.linear_velocity) * 7.0).limit_length(26.0), dt)
 				_turn(dt)
 			else:
