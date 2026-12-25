@@ -24,6 +24,14 @@ const CUES := {
 	&"train_brake": {"gap": 1.0, "most": 1, "stir": 2.0, "duck": -5.0, "layers": [
 		{"s": "city/train_brake", "db": -4.5, "grow": 0.0, "deep": 0.0, "reach": 34.0, "vary": 0.02}]},
 
+	# ------------------------------------------------ in the rooms, on the street
+	&"strings": {"gap": 0.12, "most": 3, "stir": 0.5, "layers": [
+		{"s": "city/strings", "db": -3.0, "grow": 3.0, "reach": 12.0, "vary": 0.05}]},
+	&"extinguisher": {"rise": 0.02, "fall": 0.25, "layers": [
+		{"s": "city/extinguisher", "db": -4.0, "q": -10.0, "p0": 0.8, "p1": 1.0, "reach": 11.0}]},
+	&"skid": {"rise": 0.03, "fall": 0.18, "layers": [
+		{"s": "city/skid", "db": -3.0, "q": -20.0, "p0": 0.62, "p1": 1.12, "reach": 15.0}]},
+
 	&"car_alarm": {"rise": 0.02, "fall": 0.03, "layers": [
 		{"s": "city/car_alarm", "db": -5.0, "vary": 0.0, "reach": 13.0}]},
 }

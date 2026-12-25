@@ -9,6 +9,7 @@ from maker import sound
 import dsp
 from robots import n1, around, closed, restless, air, ringing, slips, groan, engine, weight, arc, far_of, small, blend, clang, still
 import robots
+from real import rec, big, scatter, dense, felt, pick, WOOD, SHEET, JUNK, IRON, RING, TWANG, CREAK
 
 
 def lay(y, x, at, gain=1.0):
@@ -241,3 +242,62 @@ def car_alarm(i):
     h = room("street").mean(1)
     wet = np.fft.irfft(np.fft.rfft(np.tile(y, 2)) * np.fft.rfft(np.pad(h, (0, max(0, 2 * len(y) - len(h))))[: 2 * len(y)]), 2 * len(y))[: len(y)]
     return still(n1(y) + 0.10 * n1(wet))
+
+
+# ---------------------------------------------------------------- things in the rooms and on the street
+
+def note(t, f0, hard, long):
+    """One string of a piano: a little sharp towards the top, and slowly beating against its twin."""
+    y = struck(t, "string", f0, "steel", hard, 22, long, 0.0, 0.5)
+    return y + 0.8 * struck(t, "string", f0 * (1 + uni(0.0008, 0.0025)), "steel", hard, 16, long, 0.0, 0.5)
+
+
+@sound("city/strings", n=3, lufs=-15, push=5)
+def strings(i):
+    """A piano, a clock, a drum kit: something with music in it is smashed, and all of it speaks at once."""
+    t = 3.4
+    y = np.zeros(secs(t))
+    base = (49.0, 55.0, 43.65)[i]                                      # G, A, F: no chord anybody would play
+    for k in range(34):
+        f = base * 2 ** (uni(0, 4.6))
+        y = add(y, note(t, f, uni(1500, 4200), uni(3.0, 6.5)) * uni(0.25, 1.0) * (base / f) ** 0.12, uni(0, 0.05) if k < 22 else uni(0.05, 0.6))[: secs(t)]
+    buzz = bp(np.sign(y) * np.abs(y) ** 0.5, 900, 5200, 1) * (0.5 + 0.5 * np.abs(wobble(t, 24))) * decay(t, 2.2)     # loose strings rattle on the frame
+    case = add(big(WOOD[i % 4], ((0.45, 0), (0.8, -2))), rec(WOOD[(i + 2) % 6], 0.7), 0.12, 0.6)
+    keys = scatter(1.4, ["wood_cracking_01", "wood_cracking_02"], np.linspace(26, 3, secs(1.4)), (0.9, 2.2), piece=0.12)
+    hold = env(t, (0, 1), (1.4, 0.75), (2.6, 0.3), (t, 0))
+    return drive(blend((n1(y) * hold, 0), (n1(buzz) * hold, -10), (case, -3), (weight(0.7, 175, 62, 0.04, 0.4), -6), (n1(keys), -11, 0.08)), 5)
+
+
+@sound("city/extinguisher", loop=True, lufs=-18, cut=120)
+def extinguisher():
+    """A bottle that was hit flies about on its own jet: it spins, and the hiss comes round with it."""
+    t = 2.4
+    n = secs(t)
+    x = np.arange(n) / n
+    round_ = 0.5 + 0.5 * np.sin(2 * np.pi * (x * 13 + 0.35 * np.sin(2 * np.pi * x * 2)))
+    f = 2600 + 1500 * round_
+    jet = around(lambda v: svf(v, np.concatenate([f, f]), 1.0, "bp"), air(t, white)) * (0.45 + 0.55 * round_)
+    high = around(lambda v: bp(v, 5200, 14000, 1), air(t, white)) * (0.55 + 0.45 * round_)
+    body = around(lambda v: formant(v, [(520, 4, 4), (1090, 4, 2), (1750, 4, 1)]), air(t)) * (0.6 + 0.4 * np.roll(round_, n // 26))
+    return still(blend((jet, 0), (high, -9), (body, -4)))
+
+
+@sound("city/skid", loop=True, lufs=-17, cut=60)
+def skid():
+    """Steel over the street: a roof, a wheel that does not turn. It grinds, jumps, and now and then it screams."""
+    t = 4.0
+    n = secs(t)
+    v = 0.72 + 0.28 * np.interp(np.arange(n) / n, np.linspace(0, 1, 24), np.append(dsp.R().random(23), 0.0))
+    v = around(lambda w: lp(w, 9, 1), v)
+    grind = loop_of(scrape(t + 0.4, np.append(v, v[: secs(0.4)]), 150, "robot", 1.5), 0.4)[:n]
+    jumps = pulses(restless(t, 17.0, 0.22, (1, 2, 3, 5, 8, 13)))[1]
+    train = np.zeros(n)
+    train[jumps] = dsp.R().random(len(jumps)) ** 1.5
+    bump = rec(IRON[1], 0.9, stop=0.16)
+    knocks = ringing(train, bump * decay(len(bump) / SR, 0.12), True)
+    sheet = ringing(np.roll(train, secs(0.021)), rec(SHEET[2], 0.75, stop=0.22), True)
+    street = around(lambda w: bp(w, 180, 2600, 1), air(t)) * v
+    f = restless(t, 1720, 0.05, (1, 2, 3, 7))
+    open_ = np.clip(np.interp(np.arange(n) / n, np.linspace(0, 1, 13), np.append(dsp.R().random(12) ** 3, 0.0)), 0, 1)
+    scream = (np.sin(2 * np.pi * turn(f) + 0.8 * np.sin(2 * np.pi * turn(closed(f * 0.5)))) + 0.5 * np.sin(2 * np.pi * turn(closed(f * 1.51)))) * around(lambda w: lp(w, 12, 1), open_)
+    return still(blend((n1(grind), 0), (n1(street), -5), (n1(knocks), -4), (n1(sheet), -8), (n1(scream), -14)))
