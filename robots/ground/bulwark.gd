@@ -9,6 +9,8 @@ extends Robot
 
 ## What it has just begun to do, by name. For looks, sounds and the reactions.
 signal acted(what: StringName)
+## Somebody has been at its back too long: in HISS seconds it blows off its steam.
+signal hisses
 
 enum {WALK, WIND, CHARGE, BRAKE, SLAM, BASH, SHELL}
 
@@ -40,7 +42,15 @@ const HARM_WAVE := 32.0
 const HARM_BASH := 18.0
 const HARM_STEP := 9.0
 ## How often what falls on it counts: the city is what it can not hold its shield against.
-const CRUSHED := 2.2
+const CRUSHED := 2.0
+const LIGHT := 500.0             ## kg; anything lighter counts once
+const AT_ITS_BACK := 1.3         ## seconds somebody may hammer away at its back;
+const HISS := 0.75               ## then it hisses for so long, and blows him off with its steam
+const HARM_STEAM := 12.0
+const STEAM_WAIT := 4.5          ## seconds from one burst to the next, at least
+const OWN_MESS := 12.0           ## seconds after it broke through a wall: what comes down then is its own doing
+const AT_ONCE := 0.333           ## the most one blow takes of its hull: it is three openings at least
+const OWN_MOST := 0.25           ## and leaves it this much of its hull, for the player
 
 var doing := WALK
 ## Seconds in what it does now.
@@ -81,6 +91,10 @@ var _elbow := {-1.0: Vector3(-0.8, -0.6, 0.0), 1.0: Vector3(0.8, -0.6, 0.0)}    
 var _barrel := 0.3
 var _tug := 0.0
 var _tight := 0.0
+var _back := 0.0                 # seconds somebody has been at its back
+var _hiss := 0.0
+var _steam_wait := 0.0
+var _shut := 0.0                 # seconds the lids stay shut, whatever happens to it
 var _own_mess := 0.0             # seconds what falls on it is its own doing
 var _knees := 0.0                # points its legs took lately
 var _feels := true
@@ -98,7 +112,7 @@ var _n := randi() % 30
 func _init() -> void:
 	super()
 	hud_name = "BULWARK"
-	max_hull = 700.0
+	max_hull = 900.0
 	size = 1.0
 
 
@@ -504,7 +518,7 @@ func _burst(fast: float) -> void:
 	if not house:
 		return
 	if Wreck.crush(box, xf, 460.0, _way * fast) > 0:
-		_own_mess = 4.0
+		_own_mess = OWN_MESS
 		core.linear_velocity *= 0.97
 		_was_fast = minf(_was_fast, fast)
 		if _n % 6 == 1:
@@ -557,7 +571,7 @@ func _plough() -> void:
 ## It breaks what stands in its way, or that breaks its run.
 func _on_ran_into(_at: Vector3, _dir: Vector3, through: bool) -> void:
 	if through:
-		_own_mess = 4.0
+		_own_mess = OWN_MESS
 	if doing != CHARGE:
 		return
 	if through:
@@ -742,6 +756,7 @@ func _on_opened(why: StringName, seconds: float) -> void:
 		guard_off(target_at(), seconds)
 	elif doing != WALK:
 		_stroll(seconds)
+	_pause = maxf(_pause, seconds)       # standing open it begins nothing
 
 
 func _on_stunned(seconds: float) -> void:
@@ -798,6 +813,17 @@ func _mind_shield(dt: float) -> void:
 		guard_off(from)
 
 
+## It ran down the house that falls on it now, or the drum of fuel that goes off under it.
+func _its_own_fault(hit: Hit) -> bool:
+	return hit.by == self or (_own_mess > 0.0 and not is_instance_valid(hit.by))
+
+
+func _least_hull(hit: Hit) -> float:
+	if _its_own_fault(hit):
+		return max_hull * OWN_MOST
+	return hull - max_hull * AT_ONCE if hit.amount < 1000.0 else -INF
+
+
 func _part_hurt(p: RobotPart, hit: Hit) -> float:
 	if p.id == &"shield" and not is_open():
 		# It stands behind that: nothing rattles it.
@@ -810,7 +836,7 @@ func _part_hurt(p: RobotPart, hit: Hit) -> float:
 	# on itself, and not on its shield.
 	var plate := p.armor
 	if hit.kind == Hit.CRUSH and p.id != &"shield":
-		p.armor = 0.4 if hit.by == self or (_own_mess > 0.0 and not hit.by_player()) else CRUSHED
+		p.armor = _crushed_by(hit)
 	var lost := super(p, hit)
 	p.armor = plate
 	if not dead and p.id in LEGS and hit.amount >= HEAVY_BLOW and hit.kind != Hit.CRUSH and not is_down():
@@ -819,6 +845,15 @@ func _part_hurt(p: RobotPart, hit: Hit) -> float:
 			_knees = 0.0
 			trip(hit.at, hit.dir, 0.8)
 	return lost
+
+
+## How often a thing that falls on it counts. Its own doing hardly does. Light things, its own arm for
+## one, and what a heavy blow in an opening throws it against count once; everything else is the city.
+func _crushed_by(hit: Hit) -> float:
+	if _its_own_fault(hit):
+		return 0.4
+	var light := hit.via is RigidBody3D and Phys.mass(hit.via) < LIGHT
+	return 1.0 if light or _spent > 0.0 else CRUSHED
 
 
 func trip(at: Vector3, dir: Vector3, power: float) -> void:
@@ -895,6 +930,7 @@ func _move(dt: float) -> void:
 	_own_mess = maxf(_own_mess - dt, 0.0)
 	venting = maxf(venting - dt, 0.0)
 	_mind_shield(dt)
+	_mind_its_back(dt)
 	_mind_street()
 	if is_hauled or is_down():
 		if doing != WALK:
@@ -921,6 +957,56 @@ func _move(dt: float) -> void:
 	w = w * exp(-8.0 * dt) + core.global_basis.y.cross(Vector3.UP) * 40.0 * dt
 	w.y = move_toward(round_, _spin_to, (14.0 if doing == CHARGE else 3.4) * dt)
 	core.angular_velocity = w
+
+
+## Nobody stays at its back and hammers at the reactor as long as he likes: it hisses, claps the lids
+## shut and lets off all its steam at him. Not while it stands open or is out of its wits, that is what
+## those moments are for, and not with a cold reactor.
+func _mind_its_back(dt: float) -> void:
+	_steam_wait -= dt
+	_shut -= dt
+	if not can_act() or is_open() or is_down() or is_hauled or not has(&"reactor") or float(react.get(&"_cold")) > 0.0:
+		_back = 0.0
+		_hiss = 0.0
+		return
+	if _hiss > 0.0:
+		_hiss -= dt
+		if _hiss <= 0.0:
+			_blows_off()
+		return
+	_back = _back + dt if _is_at_its_back() else maxf(_back - 2.0 * dt, 0.0)
+	if _back > AT_ITS_BACK and _steam_wait <= 0.0:
+		_back = 0.0
+		_hiss = HISS
+		Fx.play(&"steam", part(&"reactor").global_position, 0.7, core.global_basis.z)
+		hisses.emit()
+
+
+func _is_at_its_back() -> bool:
+	if not is_instance_valid(target) or calm:
+		return false
+	var l := core.global_transform.affine_inverse() * (target.global_position + Vector3.UP)
+	return l.z > 0.3 and l.length() < 5.0 or l.y > 0.8 and Vector2(l.x, l.z).length() < 2.6
+
+
+func _blows_off() -> void:
+	_steam_wait = STEAM_WAIT
+	_shut = 2.2
+	venting = 0.0
+	var at := part(&"reactor").global_position
+	var back := core.global_basis.z
+	Fx.play(&"steam", at, 3.0, back)
+	Fx.play(&"bulwark_guard", at, 1.2, back)
+	motion.flinch(at, -back, 0.7)
+	for b in Phys.around(self, at + back * 1.5, 4.2, Layers.PLAYER | Layers.LOOSE, 24):
+		if b is RobotPart and (b as RobotPart).robot == self:
+			continue
+		var way: Vector3 = (b.global_position - at) * Vector3(1, 0, 1)
+		way = ((way.normalized() if way.length() > 0.3 else back) + back * 0.6 + Vector3.UP * 0.7).normalized()
+		if b.is_in_group(&"player"):
+			Hit.deal(b, Hit.make(Hit.SLAM, HARM_STEAM, b.global_position + Vector3.UP, way, self, self, 450.0 * 14.0))
+		elif Phys.mass(b) < 400.0:
+			Phys.push(b, way * Phys.mass(b) * 9.0, b.global_position)
 
 
 ## Its legs stand where they are put and never feel the street. Down there only its body does: with
@@ -1070,7 +1156,7 @@ func _limb(way: Vector3, which: float) -> Basis:
 
 ## The lids over the reactor, the mortar, the light.
 func _pose_back(dt: float) -> void:
-	var open := 1.0 if venting > 0.0 or is_down() or stun_left > 0.3 else 0.0
+	var open := 1.0 if (venting > 0.0 or stun_left > 0.3) and _shut <= 0.0 or is_down() else 0.0
 	_lids = lerpf(_lids, open, 1.0 - exp(-(11.0 if open > _lids else 4.0) * dt))
 	for s: float in [-1.0, 1.0]:
 		var lid := part(&"lid_l" if s < 0.0 else &"lid_r")
@@ -1084,8 +1170,8 @@ func _pose_back(dt: float) -> void:
 		_barrel = lerpf(_barrel, 1.15 if doing == SHELL else 0.35, 1.0 - exp(-7.0 * dt))
 		var m := part(&"mortar")
 		m.goal = core.goal * Transform3D(Basis(Vector3.RIGHT, _barrel), m.rest.origin)
-	var warn := doing in [WIND, SLAM] and not _done
-	glow = (1.6 + 0.9 * sin(t * 26.0) if warn else 0.75 + 0.15 * sin(_n * 0.08)) + _lids * 0.8
+	var warn := doing in [WIND, SLAM] and not _done or _hiss > 0.0
+	glow = (1.6 + 0.9 * sin(_n * 0.43) if warn else 0.75 + 0.15 * sin(_n * 0.08)) + _lids * 0.8
 	if _lamp:
 		_lamp.visible = _lids > 0.05 or warn
 		_lamp.light_energy = (_lids * 2.2 + (1.0 if warn else 0.0)) * glow * 0.6

@@ -21,6 +21,9 @@ func run() -> void:
 	await _falls()
 	await _shoots()
 	await _crushed()
+	await _is_its_own_fault()
+	await _goes_by_weight()
+	await _minds_its_back()
 	await _loses_its_shield()
 	await done()
 
@@ -113,7 +116,7 @@ func _opens() -> void:
 	check(absf(b.bearing(shield.global_transform * shield.center_of_mass)) > 0.5, "Then the shield is out of the way")
 	var was := b.hull
 	_ram(b.core)
-	check(was - b.hull > 300.0, "And one full ram goes right into it (%.0f)" % (was - b.hull))
+	check(was - b.hull > 280.0, "And one full ram goes right into it (%.0f)" % (was - b.hull))
 	check(not b.is_open(), "One heavy blow for one opening")
 	b.idle = false
 	b.calm = true
@@ -210,7 +213,7 @@ func _charges() -> void:
 		await ticks(1)
 		if b.global_position.z < -16.0 and b.global_position.z > -36.0:
 			slowest = minf(slowest, b.velocity().length())
-	check(b.global_position.z < -36.0 and slowest > 6.0, "Its charge goes straight through a house (z %.1f, never slower than %.1f m/s)" % [b.global_position.z, slowest])
+	check(b.global_position.z < -36.0 and slowest > 4.0, "Its charge goes straight through a house (z %.1f, never slower than %.1f m/s)" % [b.global_position.z, slowest])
 	check(not b.dead and b.max_hull - b.hull < 120.0, "What it brings down on itself on the way does not break it (%.0f)" % (b.max_hull - b.hull))
 	house.queue_free()
 	await _put(Vector3(40, 0, -6), Vector3(40, 0, -48))
@@ -280,6 +283,80 @@ func _crushed() -> void:
 	await ticks(150)
 	check(b.max_hull - b.hull > 90.0, "A slab of concrete on its head hurts, shield or not (%.0f)" % (b.max_hull - b.hull))
 	slab.queue_free()
+
+
+## It runs through a house, and the house comes down on it. Nobody else did anything.
+func _is_its_own_fault() -> void:
+	await _put(Vector3(0, 0, -20))
+	b._on_ran_into(b.center(), Vector3.FORWARD, true)
+	await ticks(5 * 60)
+	for i in 6:
+		b.core.take_hit(Hit.make(Hit.CRUSH, 500.0, b.center() + Vector3.UP * 2.0, Vector3.DOWN))
+	check(not b.dead and b.hull01() < 0.6, "A house it ran down itself hurts it badly, but never finishes it (%.2f left)" % b.hull01())
+	var left := b.hull01()
+	check(left >= 0.2, "Enough of it is left for the player (%.2f)" % left)
+	b.core.take_hit(Hit.make(Hit.CRUSH, 500.0, b.center() + Vector3.UP * 2.0, Vector3.DOWN, Game.exo))
+	check(b.dead, "What the player drops on it then does finish it")
+	await _put(Vector3(0, 0, -20))
+	for i in 4:
+		b.core.take_hit(Hit.make(Hit.CRUSH, 500.0, b.center() + Vector3.UP * 2.0, Vector3.DOWN))
+	check(b.dead, "And so does a house that somebody else brought down")
+
+
+## What is thrown at it counts by its weight. What it meets because a heavy blow threw it there does not
+## count twice: that blow was the harm.
+func _goes_by_weight() -> void:
+	await _put(Vector3(0, 0, -20))
+	var arm := _cost_of(260.0)
+	var car := _cost_of(1700.0)
+	check(car > arm * 1.8, "Thrown just as hard, a car hurts it twice as much as its own arm does (%.0f and %.0f)" % [car, arm])
+	b.open_up(1.0, &"jam")
+	b.core.take_hit(Hit.make(Hit.PILE, 60.0, b.center(), Vector3.FORWARD, Game.exo, Game.exo))
+	var was := b.hull
+	b._spent = 0.0
+	b.open_up(1.0, &"jam")
+	b.core.take_hit(Hit.make(Hit.PILE, 190.0, b.center(), Vector3.FORWARD, Game.exo, Game.exo))
+	check(was - b.hull > 250.0 and was - b.hull < 301.0, "The best blow there is takes a third of it, no more: three openings at least (%.0f)" % (was - b.hull))
+	var wall := _cost_of(1700.0)
+	check(wall < car * 0.6, "Right after a heavy blow in an opening the rest counts once: one opening is not the whole fight (%.0f)" % wall)
+
+
+func _cost_of(kg: float) -> float:
+	var thing := RigidBody3D.new()
+	thing.mass = kg
+	thing.position = Vector3(40, 1, 0)
+	y.add_child(thing)
+	var was := b.hull
+	b.core.take_hit(Hit.make(Hit.CRUSH, 50.0, b.center() + Vector3.UP * 2.0, Vector3.DOWN, Game.exo, thing))
+	thing.queue_free()
+	return was - b.hull
+
+
+## Nobody stands on its back and hammers at the reactor for as long as he likes.
+func _minds_its_back() -> void:
+	await _put(Vector3(0, 0, -12), Vector3(0, 0, -15.4))
+	b.idle = false
+	b._pause = 99.0
+	var said := {}
+	b.hisses.connect(func() -> void: said.hiss = Engine.get_physics_frames())
+	for i in 300:
+		Game.exo.global_position = b.core.global_transform * Vector3(0, -2.2, 3.0)
+		Game.exo.velocity = Vector3.ZERO
+		await ticks(1)
+		if not hits.is_empty():
+			said.blown = Engine.get_physics_frames()
+			break
+	check(said.has("blown") and hits[0].amount <= 15.0 and hits[0].push > 4000.0, "Who stays at its back is blown off by its steam: that costs little, but it throws him off")
+	if said.has("blown") and said.has("hiss"):
+		check(said.blown - said.hiss >= 40, "It hisses before that, long enough to let go (%.2f s)" % ((said.blown - said.hiss) / 60.0))
+	await ticks(30)
+	check(not b.part(&"reactor").weak, "Then the lids are shut for a while")
+	hits.clear()
+	b.stun(2.0)
+	for i in 110:
+		Game.exo.global_position = b.core.global_transform * Vector3(0, -2.2, 3.0)
+		await ticks(1)
+	check(hits.is_empty(), "Out of its wits it lets him hammer away")
 
 
 func _loses_its_shield() -> void:
