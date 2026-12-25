@@ -19,7 +19,16 @@ Sfx.inside = 1.0                         # in a closed place (the opening); 0 ag
 - What a name sounds like is a row in `audio/cues/*.gd`; the fields are explained at `Layer` and `Cue` in `audio/sfx.gd`.
 - Rooms: an `Area3D` in group `inside` with box shapes makes the inside of a building sound like one.
 - Sounds stop with the tree when it is paused; menus and music go on.
+- Many at once: each name has a limit (`most` in its row). At the limit the oldest one gives way to the new one, and
+  everything together is never more than 38 single sounds, so call it as often as things happen.
 - Costs: a call is 0.05 to 0.15 ms, a whole house coming down about 0.25 ms a picture (headless, in the cloud).
+
+## Hearing it without a sound card
+
+`bash tests/audio/hear.sh pile /tmp/pile.wav` plays one moment of the real game and records what the player hears, exactly in
+time (needs `xvfb-run` and `ffmpeg`; 40 to 60 s). The moments are functions in `tests/audio/moments.gd`: moves, hook, pile,
+spike, plate, break, collapse, paver, hornet, landlord, kites, fight. `--music` leaves the music on.
+`cd audio/studio && python3 look.py /tmp/out.png /tmp/pile.wav` draws it with its loudness.
 
 ## Making a sound
 

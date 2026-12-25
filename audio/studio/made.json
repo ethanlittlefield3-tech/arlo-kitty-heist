@@ -335,6 +335,14 @@
 "lufs": -18.0,
 "ch": 1
 },
+"city/extinguisher": {
+"stamp": "fa41ba77e628",
+"n": 1,
+"loop": true,
+"seconds": 2.4,
+"lufs": -18.0,
+"ch": 1
+},
 "city/field_hum": {
 "stamp": "5b415b505bcf",
 "n": 1,
@@ -349,6 +357,22 @@
 "loop": false,
 "seconds": 1.23,
 "lufs": -15.4,
+"ch": 1
+},
+"city/skid": {
+"stamp": "7e693502dfdf",
+"n": 1,
+"loop": true,
+"seconds": 4.0,
+"lufs": -17.4,
+"ch": 1
+},
+"city/strings": {
+"stamp": "c337040bac47",
+"n": 3,
+"loop": false,
+"seconds": 3.373,
+"lufs": -15.0,
 "ch": 1
 },
 "city/train_brake": {
@@ -560,11 +584,11 @@
 "ch": 1
 },
 "exo/pile_hit": {
-"stamp": "31da59811ff9",
+"stamp": "e3a224219173",
 "n": 6,
 "loop": false,
-"seconds": 1.5,
-"lufs": -11.2,
+"seconds": 1.399,
+"lufs": -11.6,
 "ch": 1
 },
 "exo/pile_latch": {
@@ -576,18 +600,18 @@
 "ch": 1
 },
 "exo/pile_ram": {
-"stamp": "59973743a07e",
+"stamp": "cc4549be5b46",
 "n": 4,
 "loop": false,
-"seconds": 2.382,
-"lufs": -9.8,
+"seconds": 2.304,
+"lufs": -10.0,
 "ch": 1
 },
 "exo/pile_tail": {
 "stamp": "450a1f504e04",
 "n": 3,
 "loop": false,
-"seconds": 2.584,
+"seconds": 2.17,
 "lufs": -22.0,
 "ch": 2
 },
@@ -595,7 +619,7 @@
 "stamp": "34753a621c97",
 "n": 3,
 "loop": false,
-"seconds": 2.222,
+"seconds": 1.967,
 "lufs": -20.0,
 "ch": 2
 },
@@ -712,11 +736,11 @@
 "ch": 1
 },
 "exo/spike_set": {
-"stamp": "22f967b44057",
+"stamp": "fab32357e6ca",
 "n": 4,
 "loop": false,
 "seconds": 0.87,
-"lufs": -15.3,
+"lufs": -15.6,
 "ch": 1
 },
 "exo/strain": {
