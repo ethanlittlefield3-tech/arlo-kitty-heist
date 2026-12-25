@@ -6,6 +6,16 @@ class_name ChallengeList
 const ROWS: Array[Dictionary] = [
 	{id = &"swing", title = "Swing line", line = "Through every ring. Be fast.",
 		script = "res://flow/challenges/swing_line.gd", unit = &"time", less = true, marks = [100.0, 70.0, 52.0]},
+	{id = &"strike", title = "Strike", line = "Throw cars. Drop every barrel.",
+		script = "res://flow/challenges/strike.gd", unit = &"time", less = true, marks = [90.0, 55.0, 35.0]},
+	{id = &"give_back", title = "Give it back", line = "Catch barrels. Hit the signs.",
+		script = "res://flow/challenges/give_back.gd", unit = &"count", less = false, marks = [5.0, 10.0, 16.0]},
+	{id = &"never_land", title = "Never land", line = "Fly as far as you can.",
+		script = "res://flow/challenges/never_land.gd", unit = &"metres", less = false, marks = [200.0, 500.0, 1000.0]},
+	{id = &"bring_down", title = "Bring it down", line = "One minute. Break the most.",
+		script = "res://flow/challenges/bring_down.gd", unit = &"tonnes", less = false, marks = [150.0, 600.0, 1500.0]},
+	{id = &"off_rails", title = "Off the rails", line = "Derail the train. Be fast.",
+		script = "res://flow/challenges/off_rails.gd", unit = &"time", less = true, marks = [90.0, 55.0, 32.0]},
 ]
 
 const MEDALS: Array[String] = ["", "Bronze", "Silver", "Gold"]

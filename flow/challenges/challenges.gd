@@ -3,7 +3,6 @@ extends Mode
 ## hands the end card its numbers. Tab (View) starts it over at once.
 
 const MOVED := 0.7              ## Metres from the start spot that count as the first move.
-const CARD_WAIT := 1.6          ## Seconds between the end and the card, to see it happen.
 
 var ch: Challenge
 var row: Dictionary
@@ -73,7 +72,7 @@ func _on_done(won: bool) -> void:
 	Sfx.ui(&"win" if medal > 0 else &"lose")
 	Sfx.music(&"calm")
 	Game.slowmo(0.3, 0.9)
-	await get_tree().create_timer(CARD_WAIT, false, false, true).timeout
+	await get_tree().create_timer(ch.card_wait, false, false, true).timeout
 	if alive:
 		_tally.hide()
 		over.emit(won)
