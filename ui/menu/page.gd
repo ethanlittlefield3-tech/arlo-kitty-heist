@@ -20,7 +20,9 @@ var _t := 0.0
 var _gone := false
 var _repeat := 0.0
 var _dir := Vector2i.ZERO
-var _mouse_used := false
+var _words_from := 0.0           ## the lines come in this many seconds after the page
+var _jolt := 0.0
+var _held: MenuItem              ## the line the mouse was pressed on
 
 func _init() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -32,6 +34,10 @@ func build() -> void:
 ## How far the dark edge reaches over the picture, 0 to 1.
 func shade() -> float:
 	return 0.52
+
+## And how dark it is at the edge.
+func deep() -> float:
+	return 0.86
 
 func add(i: MenuItem) -> MenuItem:
 	items.append(i)
@@ -53,13 +59,20 @@ func _ready() -> void:
 	_spike_y = _line_y(at)
 	modulate.a = 0.0
 
-func leave() -> void:
+## `done`: something was picked that ends the menu, not only this page.
+func leave(_done := false) -> void:
 	_gone = true
+
+## The whole page jumps, as if something heavy had struck it.
+func jolt(power: float) -> void:
+	_jolt = maxf(_jolt, power)
 
 func _process(dt: float) -> void:
 	_t += dt
 	_hit += dt
 	modulate.a = move_toward(modulate.a, 0.0 if _gone else 1.0, dt / 0.16)
+	_jolt = maxf(_jolt - dt / 0.28, 0.0)
+	position = Vector2(sin(_t * 95.0), cos(_t * 71.0) * 0.6) * 9.0 * _jolt * _jolt * float(Settings.get_value(&"shake"))
 	if _gone:
 		if modulate.a <= 0.0:
 			queue_free()
@@ -136,17 +149,22 @@ func _input(e: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 		press()
 	elif e is InputEventMouseMotion:
-		var m := _under((make_input_local(e) as InputEventMouseMotion).position)
+		var p := (make_input_local(e) as InputEventMouseMotion).position
+		if not e.button_mask & MOUSE_BUTTON_MASK_LEFT:
+			_held = null
+		if _held:
+			_held.drag(p.x, self)            # a slider keeps the mouse until it is let go
+			return
+		var m := _under(p)
 		if m >= 0 and m != at and e.relative.length() > 0.0:
 			at = m
 			Sfx.ui(&"move")
-		if e.button_mask & MOUSE_BUTTON_MASK_LEFT and m >= 0:
-			items[m].drag((make_input_local(e) as InputEventMouseMotion).position.x, self)
 	elif e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT:
 		var p := (make_input_local(e) as InputEventMouseButton).position
 		var m := _under(p)
 		if m >= 0:
 			at = m
+			_held = items[m]
 			get_viewport().set_input_as_handled()
 			items[m].click(p.x, self)
 
@@ -165,11 +183,14 @@ func _draw() -> void:
 	_draw_spike()
 	ink.put(self)
 	if heading != "":
-		Look.write(self, heading, Vector2(X, top - 74.0), 64, Look.INK, 0.0, true)
+		Look.write(self, heading, Vector2(X, _heading_y()), 64, Look.INK, 0.0, true)
 	for i in items.size():
-		var into := 1.0 - pow(1.0 - clampf((_t - i * 0.025) / 0.22, 0.0, 1.0), 3.0)
+		var into := 1.0 - pow(1.0 - clampf((_t - _words_from - i * 0.025) / 0.22, 0.0, 1.0), 3.0)
 		items[i].draw(self, Vector2(_line_x(i) - (1.0 - into) * 40.0, _line_y(i)), into)
 	_over_words()
+
+func _heading_y() -> float:
+	return top - 74.0
 
 ## More shapes under and over the list.
 func _under_words() -> void:
@@ -178,12 +199,17 @@ func _under_words() -> void:
 func _over_words() -> void:
 	pass
 
-## The spike of the pile driver, driven into the picture's edge toward the picked line.
+## The spike of the pile driver stands beside the picked line, driven in from the picture's edge.
 func _draw_spike() -> void:
 	if items.is_empty():
 		return
 	var shake := maxf(0.0, 1.0 - _hit / 0.16) * 3.0
-	var tip := Vector2(lerpf(_spike_x - 128.0, _spike_x - 26.0, _spike_in * _spike_in) + sin(_hit * 150.0) * shake, _spike_y)
-	var long := 116.0
-	ink.poly([tip, tip + Vector2(-20, -8), tip + Vector2(-long, -8), tip + Vector2(-long, 8), tip + Vector2(-20, 8)], Look.HOT, 2.5)
-	ink.box(Rect2(tip.x - long - 12.0, tip.y - 14.0, 14.0, 28.0), 3.0, Look.HOT, 2.5)
+	spike(Vector2(lerpf(_spike_x - 148.0, _spike_x - 24.0, _spike_in * _spike_in) + sin(_hit * 150.0) * shake, _spike_y))
+
+## A rail spike with its point at `tip`: a flat point, a square shaft, a head that sticks out on one side.
+func spike(tip: Vector2, long := 74.0) -> void:
+	var back := tip.x - long
+	ink.poly([tip, tip + Vector2(-22, -7), Vector2(back, tip.y - 7), Vector2(back, tip.y + 7), tip + Vector2(-22, 7)], Look.HOT, 2.5)
+	ink.poly([Vector2(back + 3, tip.y - 16), Vector2(back + 3, tip.y + 11), Vector2(back - 8, tip.y + 9), Vector2(back - 11, tip.y + 2), Vector2(back - 11, tip.y - 9), Vector2(back - 7, tip.y - 16)], Look.HOT, 2.5)
+	# the light catches its upper side
+	ink.poly([tip + Vector2(-20, -6), Vector2(back + 4, tip.y - 6), Vector2(back + 4, tip.y - 2), tip + Vector2(-10, -2)], Color(1.0, 0.72, 0.42, 0.85))
