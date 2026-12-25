@@ -31,8 +31,8 @@ void fragment() {
 	vec3 g2 = texture(t_grime, p * 0.33).rgb;
 
 	// two sheets of asphalt that take turns, so that no pattern repeats
-	vec3 ua = vec3(p / 4.0, 9.0);
-	vec3 ub = vec3(vec2(-p.y, p.x) / 5.3 + 0.37, 9.0);
+	vec3 ua = vec3(p / 3.0, 9.0);
+	vec3 ub = vec3(vec2(-p.y, p.x) / 3.9 + 0.37, 23.0);
 	float t = smoothstep(0.40, 0.60, g1.r + (g2.r - 0.5) * 0.3);
 	vec3 alb = mix(texture(t_alb, ua).rgb, texture(t_alb, ub).rgb, t);
 	vec3 orm = mix(texture(t_orm, ua).rgb, texture(t_orm, ub).rgb, t);
