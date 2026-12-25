@@ -18,6 +18,18 @@ func _build() -> void:
 	var head := _piece(&"head", kg * 0.03, c, Vector3(0, 1.45, -0.45), Vector3(0.8, 0.55, 0.9), Vector3(0, 0.15, -0.25), Color(0.85, 0.45, 0.15))
 	head.weak = true
 	_piece(&"mast", kg * 0.005, c, Vector3(0.7, 1.3, 0.5), Vector3(0.10, 1.7, 0.10), Vector3(0, 0.85, 0), Color(0.5, 0.45, 0.3))
+	# A lamp on a cord: a mesh named `swing_...`, its origin where it hangs. The kit swings it.
+	var lamp := MeshInstance3D.new()
+	lamp.name = "swing_lamp"
+	var cord := ArrayMesh.new()
+	var rod := BoxMesh.new()
+	rod.size = Vector3(0.12, 0.9, 0.12)
+	var st := SurfaceTool.new()
+	st.append_from(rod, 0, Transform3D(Basis.IDENTITY, Vector3(0, -0.45, 0)))
+	st.commit(cord)
+	lamp.mesh = cord
+	lamp.position = Vector3(0.0, -0.4, -0.7)
+	c.add_child(lamp)
 	for s: float in [-1.0, 1.0]:
 		var side := "l" if s < 0.0 else "r"
 		var up := _piece(StringName("arm_" + side), kg * 0.05, c, Vector3(1.45 * s, 0.95, 0), Vector3(0.6, 1.4, 0.7), Vector3(0, -0.55, 0), Color(0.45, 0.47, 0.52))

@@ -27,6 +27,8 @@ var winds := 2.5              ## m/s, up again
 
 var _home := 0.0
 var _calm := 0.0
+var _sound: Object             # of the winch: loud while its brake slips, low while it winds up
+var _groaned := -1000
 
 var _over := 0
 var _line: MeshInstance3D
@@ -118,6 +120,7 @@ func _physics_process(dt: float) -> void:
 	var up := _calm > 3.0 and length > _home
 	if up:
 		length = maxf(length - winds * dt, _home)
+	_run_winch(0.35 if up else 0.0)
 	if l < length or l < 0.01:
 		return
 	var n := d / l
@@ -138,6 +141,7 @@ func _physics_process(dt: float) -> void:
 		j = brake * dt
 		if not up:
 			_calm = 0.0
+			_run_winch(1.0)
 	if tension > strongest:
 		_over += 1
 		if _over > 5:
@@ -149,6 +153,30 @@ func _physics_process(dt: float) -> void:
 	b.sleeping = false
 	PhysicsServer3D.body_apply_impulse(b.get_rid(), -n * j, pb - b.global_position)
 	a.push(n * j, pa)
+
+
+func _run_winch(level: float) -> void:
+	if level <= 0.0:
+		if _calm > 0.2:
+			_quiet()
+		return
+	if _sound == null:
+		_sound = Fx.loop(&"haul", _feel)
+	_sound.set(&"level", level)
+	var now := Engine.get_physics_frames()
+	if level >= 1.0 and now - _groaned > 150:
+		_groaned = now
+		Fx.play(&"metal_groan", a_point(), 2.0, Vector3.DOWN)
+
+
+func _quiet() -> void:
+	if _sound:
+		_sound.call(&"stop")
+		_sound = null
+
+
+func _exit_tree() -> void:
+	_quiet()
 
 
 func _speed_at(b: BigBody, at: Vector3) -> Vector3:
@@ -194,6 +222,7 @@ func snap(at := Vector3.INF) -> void:
 		return
 	cut = true
 	tension = 0.0
+	_quiet()
 	var where := at if at.is_finite() else a_point()
 	Fx.play(&"metal_snap", where, 2.0, Vector3.UP)
 	_feel.queue_free()

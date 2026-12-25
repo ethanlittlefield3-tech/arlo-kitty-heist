@@ -2,6 +2,7 @@ shader_type spatial;
 // The streets: one flat sheet of asphalt. Paint, tar, patches and tyre marks come from a drawing of
 // the whole block seen from above (city/make/ground.py), the grain from the asphalt surface.
 render_mode world_vertex_coords, diffuse_burley, specular_schlick_ggx;
+#include "res://look/light.gdshaderinc"
 
 uniform sampler2DArray t_alb : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2DArray t_nrm : filter_linear_mipmap_anisotropic, repeat_enable;
@@ -39,7 +40,7 @@ void fragment() {
 	vec2 nb = texture(t_nrm, ub).rg * 2.0 - 1.0;
 	vec2 n = mix(texture(t_nrm, ua).rg * 2.0 - 1.0, vec2(nb.y, -nb.x), t);
 
-	alb *= 0.80 + 0.42 * g1.r;
+	alb *= (0.80 + 0.42 * g1.r) * 1.7;          // the photograph is of fresh asphalt; these streets are old
 	alb = mix(alb, vec3(0.045, 0.043, 0.045), clamp(marks.b * 1.1, 0.0, 0.85));
 	float rough = mix(orm.g, 0.58, clamp(marks.b, 0.0, 1.0));
 
@@ -62,4 +63,5 @@ void fragment() {
 	SPECULAR = mix(0.42, 0.5, pool);
 	NORMAL_MAP = vec3(n * mix(1.0, 0.03, pool) * mix(1.0, 0.35, max(max(white, yellow), marks.b)) * 0.5 + 0.5, 1.0);
 	NORMAL_MAP_DEPTH = 1.0;
+	LOOK_LIGHT;
 }
