@@ -21,6 +21,7 @@ Sfx="*res://audio/sfx.gd"
 Wreck="*res://destruction/wreck.gd"
 Hud="*res://ui/hud.gd"
 Menu="*res://ui/menu.gd"
+Quality="*res://core/quality.gd"
 
 [debug]
 
