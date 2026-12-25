@@ -48,6 +48,11 @@ func ready01() -> float:
 	return 0.5
 
 
+## Seconds until a press does something.
+func ready_in() -> float:
+	return _rest if state == Is.REST else 0.0
+
+
 func press() -> bool:
 	match state:
 		Is.READY:
@@ -73,10 +78,7 @@ func _throw() -> void:
 	# Out of a hand that is beside the eye, to what is under the crosshair: also to what the exo is
 	# swinging itself. Help with the aim only for robots: a puck meant for the middle of a heap
 	# must not end on the first stone.
-	var hit := GadgetKit.pick(exo, REACH_OUT, Layers.WORLD | Layers.LOOSE | Layers.ROBOTS, 0.0)
-	var near := GadgetKit.pick(exo, REACH_OUT, Layers.WORLD | Layers.ROBOTS, 0.7)
-	if hit.is_empty() or (not near.is_empty() and GadgetKit.moves(near.collider) and not GadgetKit.moves(hit.collider)):
-		hit = near
+	var hit := GadgetKit.aim(exo, REACH_OUT, false)
 	at = from
 	if hit.is_empty():
 		var eye := GadgetKit.eye(exo)
