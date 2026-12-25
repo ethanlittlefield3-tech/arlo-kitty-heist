@@ -406,8 +406,8 @@ var plate := false
 var grapple := false
 
 
-func look_at_it() -> void:
-	var to := h.core.global_position - exo.eye.eye_now()
+func look_at_it(p: Node3D = null) -> void:
+	var to := (p if p else h.core).global_position - exo.eye.eye_now()
 	exo.eye.yaw = atan2(-to.x, -to.z)
 	exo.eye.pitch = atan2(to.y, Vector2(to.x, to.z).length())
 
@@ -436,6 +436,29 @@ func against_the_exo() -> void:
 	plate = false
 	h.queue_free()
 	await ticks(30)
+
+	# With his hands.
+	exo.global_position = Vector3.ZERO
+	h = put(&"hornet", Vector3(1.9, 2.6, -4.6))
+	h.calm = true
+	await ticks(12)
+	var pod := h.part(&"PodFL")
+	look_at_it(pod)
+	await ticks(3)
+	look_at_it(pod)
+	plate = true
+	var took := 0
+	while took < 90 and exo.moves.holding() == null:
+		await ticks(1)
+		took += 1
+	plate = false
+	check(exo.moves.holding() == pod and not h.has(&"PodFL"), "Close enough, he tears a rotor off it with his hand (after %.1f s)" % (took / 60.0))
+	check(alive() and h.is_open(), "And it staggers off on three")
+	exo.moves.reset()
+	h.queue_free()
+	await ticks(10)
+	exo.global_position = Vector3.ZERO
+	exo.velocity = Vector3.ZERO
 
 	var wall := StaticBody3D.new()
 	wall.collision_layer = Layers.WORLD

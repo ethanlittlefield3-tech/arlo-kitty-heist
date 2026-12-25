@@ -115,6 +115,7 @@ var _yank_t := 0.0         # seconds into throwing itself against them; below 0 
 var _puck := false         # a gravity puck has hold of it
 var _clock := 0.0
 var _spark := 0.0          # seconds until the next one, while it stands open
+var _ends := false
 var _low := false          # it limps, and the street is near
 var _bothered := 0.0       # seconds: somebody hit, holds or rides it, so what it runs into now counts
 var _crash_age := 9.0      # seconds since the last crash began, and since its last knock
@@ -165,6 +166,7 @@ func _build() -> void:
 		[[_box(Vector3(0.80, 0.34, 1.02)), Transform3D(Basis.IDENTITY, Vector3(0, 0.08, 0))]])
 	_battery.armor = 0.35
 	_battery.breaks = false
+	_battery.set_meta(&"title", "battery")
 	_battery.hp = 260.0
 	_battery.max_hp = 260.0
 	_hatch = look[&"Hatch"]
@@ -182,6 +184,10 @@ func _build() -> void:
 		p.center_of_mass = Vector3.ZERO
 		p.weak = true
 		p.weak_scale = 1.0
+		p.armor = 1.0
+		# Whoever gets that near can tear a rotor off it by hand.
+		p.set_meta(&"rip", &"always")
+		p.set_meta(&"title", "rotor")
 		p.hp = POD_HP
 		p.max_hp = POD_HP
 		p.tear_force = 14000.0
@@ -214,6 +220,11 @@ func _build() -> void:
 	_turret.tear_force = 16000.0
 	_turret.hold_accel = 1500.0
 	_turret.set_meta(&"loose_mass", 90.0)
+	_turret.set_meta(&"title", "gun")
+	var grip := Marker3D.new()
+	grip.name = "grip"
+	grip.transform = Transform3D(Basis.looking_at(Vector3.DOWN, Vector3.FORWARD), Vector3(0, -0.62, 0.35))
+	_turret.add_child(grip)
 	_pitcher = _at(look, &"TurretPitch", PITCH_AT)
 	_turret.add_child(_pitcher)
 	_barrels = _at(look, &"Barrels")
@@ -226,6 +237,7 @@ func _ready_robot() -> void:
 	super()
 	_side = 1.0 if randf() < 0.5 else -1.0
 	opened.connect(_out_of_step)
+	closed_up.connect(_in_step)
 	_hum = Fx.loop(&"hornet_loop", self)
 	_aim_at = core.global_position - core.global_basis.z * 20.0
 
@@ -538,6 +550,13 @@ func _out_of_step(_why: StringName, seconds: float) -> void:
 	if doing in [Do.AIM, Do.BURST, Do.ROCKETS]:
 		_begin(Do.CIRCLE, 1.0)
 	_rest = maxf(_rest, seconds + 0.5)
+	if has(&"Turret"):
+		_turret.set_meta(&"rip", &"always")
+
+
+func _in_step(_used: bool) -> void:
+	if has(&"Turret"):
+		_turret.remove_meta(&"rip")
 
 
 func _hooked(_part: RobotPart, _by: Node, _kind: StringName) -> void:
@@ -875,7 +894,14 @@ func _go_down(dt: float) -> void:
 
 
 func _pose(dt: float) -> void:
-	var cools := doing == Do.COOL and since < COOL_TIME - 0.25
+	# At its end it reels low over the street, and only what is under the hatch is left to take.
+	var ends := hull01() < 0.2 and stun_left > 0.0
+	if ends != _ends:
+		_ends = ends
+		for p in _pods:
+			if is_instance_valid(p) and not p.loose:
+				p.weak = not ends
+	var cools := ends or doing == Do.COOL and since < COOL_TIME - 0.25
 	var out_of_step := is_open()
 	_open = move_toward(_open, 1.0 if cools else 0.0, dt * 4.0)
 	if out_of_step and not cools:
