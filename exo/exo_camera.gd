@@ -143,6 +143,12 @@ func burst(local: Vector3) -> void:
 	place.v += -local * 2.1
 	tilt.v += Vector3(-local.z * -1.1 + local.y * -1.4, 0.0, -local.x * 2.2)
 
+## The blow that goes right through: the view jumps in at it and the head goes after the arm.
+func smash(power := 1.0) -> void:
+	zoom.v.x -= 360.0 * power
+	place.v += Vector3(-0.30, -0.50, -0.9) * power
+	tilt.v += Vector3(-0.70, -0.15, 0.60) * power
+
 func step_over(gone: Vector3) -> void:
 	over.x -= gone
 
@@ -269,14 +275,19 @@ func _physics_process(dt: float) -> void:
 static func _soft(x: float, most: float) -> float:
 	return most * tanh(x / most)
 
-## The springs may lean the head into a wall: pull it back to the suit.
+## The springs may lean the head into a wall: it goes from where the eye would be without them as far
+## as there is room. Only what stands still counts: a loose piece that flies past between the chest
+## and the eye must not pull the view down.
 func _keep_out_of_walls(feet: Vector3) -> void:
-	var mid := feet + Vector3.UP * (exo.tune.height * 0.62)
-	var at := cam.global_position
-	var way := at - mid
-	var r := exo.ray(mid, at + way.normalized() * 0.12)
+	var from := feet + Vector3.UP * exo.tune.eye
+	var way := cam.global_position - from
+	var far := way.length()
+	if far < 0.02:
+		return
+	way /= far
+	var r := exo.ray(from, from + way * (far + 0.12), Layers.WORLD)
 	if not r.is_empty():
-		cam.global_position = r.position - way.normalized() * 0.12
+		cam.global_position = from + way * maxf(0.0, float(r.distance) - 0.12)
 
 ## The setting is the width of the view at 16:9; Godot's number is its height.
 func _tall(wide: float) -> float:
