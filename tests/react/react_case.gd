@@ -33,3 +33,21 @@ func until(yes: Callable, most: int) -> int:
 			return i
 		await ticks(1)
 	return -1
+
+
+## One of the robots of the air, high over the yard.
+func flyer(kind: StringName, at: Vector3) -> Flyer:
+	var f := Game.spawn(kind, at) as Flyer
+	await ticks(20)
+	return f
+
+
+## The lowest and the highest it gets in that many ticks.
+func heights(r: Robot, n: int) -> Vector2:
+	var out := Vector2(INF, -INF)
+	for i in n:
+		if not is_instance_valid(r) or r.dead:
+			break
+		out = Vector2(minf(out.x, r.center().y), maxf(out.y, r.center().y))
+		await ticks(1)
+	return out

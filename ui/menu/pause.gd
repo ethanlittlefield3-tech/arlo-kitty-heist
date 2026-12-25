@@ -9,6 +9,7 @@ func build() -> void:
 	say("Settings", func() -> void:
 		Sfx.ui(&"pick")
 		Menu.go(func() -> MenuPage: return MenuSettings.new()))
+	MenuWays.line(self)
 	say("Leave to title", Menu.leave_to_title)
 
 func shade() -> float:

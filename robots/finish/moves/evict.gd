@@ -136,7 +136,7 @@ func _lay_bare() -> void:
 
 
 func _take_hold() -> void:
-	Fx.play(&"grapple_hit", _heart_at(), 1.4, _to)
+	Fx.hit(_heart_at(), _to, 1.3, &"metal")
 	Fx.play(&"kite_zap", _heart_at(), 0.9, _to)
 	Game.hitstop(0.04)
 	exo.eye.push(Vector3(0, -0.05, -0.7), Vector3(-0.15, 0.25, 0.15))

@@ -50,3 +50,27 @@ fallen one falls over it. `startled(at, power)`: a building came down near by, a
 - **Puck**: a heavy one braces, slowly, and aims badly.
 - **Rubble**: more than `carries` times its own weight pins it. It heaves until it is out.
 - **Walls**: `smash` is what it hits a building with at top speed (`Wreck.crush`, its own outline). 0: it goes round.
+
+## What came later
+
+- **Openings.** Whatever a robot is busy with leaves it open for one heavy blow (`BARE` in `react.gd`: for how long,
+  and the word), at most once in `SHUT_FOR` seconds. A kind that has something to open does it in `_bare`.
+- **A blow with the body.** `bumped` is the player running or dropping into a part: a body check, or a stomp. Only his
+  own speed counts. `_gives_way(part)`, `_carries_him(part)` and `_run_down(part, speed, stomp)` are for the kind.
+- **Fire.** `burn` puts flames on the body and the heaviest parts; they wander over its outside (`_flicker`). A robot
+  on legs runs for water (`_flee_fire`, `go_to`), a flyer has its own way (`kinds/flyer.gd`).
+- **Throwing.** `lifts` above 0: it picks up what lies about and throws it (`throws.gd`).
+- **Feet.** `feet.gd` knows when nothing holds it up: `throw_off()`, `off()`, and `fell`, `landed`, `got_up`.
+- **The street** (`street/`): `Mains` (power boxes, lamps, hydrants), `WaterJet`, `LiveEnd`, `FirePatch`.
+- **Whoever asks for the player** asks `Elements.player()`: between two rounds there is none, and `Game.exo` is freed.
+- **No `randf()` in a kind's `_ready`**: it shifts the dice of every test that seeds them. Use `get_instance_id()`.
+- `tests/react/matrix.tscn` plays every move on every thing (`--things=hornet --moves=fork,puck`), `look.tscn` takes
+  pictures (`--act=hornet_fire --at=60 --warm=60`: flames only show in frames that are drawn).
+
+| | Fire | Water | Current | Resonator | His weight |
+| --- | --- | --- | --- | --- | --- |
+| Hornet | dives to blow it out, rockets go off in it | rotors choke, it drops and catches itself | its gun goes off | hatch opens, it rolls the fork off | carries him, hatch open |
+| Kites | climbs along their cable | cable stays cold | runs to all of them | sheds what it sits on | a push |
+| Balloonist | holes in the cloth | burner out, it sinks | bombs fall | shakes bombs loose | the bag catches him |
+| Magpie | drops its loot | sits down to dry | drops its loot | pecks it off | drops its loot |
+| Paver | leaves a trail of fire | stands in its own concrete | hopper opens | flaps rattle open | a flap opens |

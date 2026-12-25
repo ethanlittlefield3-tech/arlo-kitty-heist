@@ -131,11 +131,11 @@ func _open(p: Point) -> void:
 	for r in p.tied:
 		if is_instance_valid(r) and not r.dead:
 			done.append(r)
-			Elements.shock(r, give * 1.3, Game.exo, from)
+			Elements.shock(r, give * 1.3, Elements.player(), from)
 	for n in get_tree().get_nodes_in_group(&"robots"):
 		var r := n as Robot
 		if r and r.react and not done.has(r) and Elements.beside(r.center(), p.foot + Vector3.UP * 1.5, r.react.reach() + 1.3):
-			Elements.shock(r, give, Game.exo, from)
+			Elements.shock(r, give, Elements.player(), from)
 
 
 ## A car, a gas bottle, the tank wagon: what was in it lies about and burns.
@@ -157,7 +157,7 @@ func _look_for_cables(p: Point) -> void:
 		for g: Array in [[l.a, l.b], [l.b, l.a]]:
 			var here: Grip = g[0]
 			var there: Grip = g[1]
-			if here and there and there.robot is Robot and here.is_fixed() and Elements.beside(here.last, Vector3(p.foot.x, here.last.y, p.foot.z), 1.0):
+			if here and there and is_instance_valid(there.robot) and there.robot is Robot and here.is_fixed() and Elements.beside(here.last, Vector3(p.foot.x, here.last.y, p.foot.z), 1.0):
 				p.tied.append(there.robot)
 
 
@@ -177,8 +177,8 @@ func _run_down(l: Live, dt: float) -> bool:
 	if belt and belt.tether:
 		for c in belt.tether.links:
 			var other: Grip = c.b if c.a and c.a.body == l.body else (c.a if c.b and c.b.body == l.body else null)
-			if other and other.alive() and other.robot is Robot:
-				Elements.shock(other.robot, l.points * 0.5, Game.exo, at)
+			if other and other.alive() and is_instance_valid(other.robot) and other.robot is Robot:
+				Elements.shock(other.robot, l.points * 0.5, Elements.player(), at)
 	return true
 
 

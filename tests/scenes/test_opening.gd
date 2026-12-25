@@ -40,6 +40,7 @@ func run() -> void:
 	check(_now() - t0 < 12.0, "The opening takes 12 seconds at most")
 	check(seen_inside, "It ends in the pilot's own view, without a cut")
 	check(off < 0.3, "From inside the pilot looks the way the suit stands (%.2f off at most)" % off)
+	check(not is_instance_valid(scenes.life), "What flew past in it is gone: nobody meets a robot that is only a picture")
 	await _is_ready("After the whole opening")
 	check(Scenes.opened, "Who has seen it once gets the short one from then on")
 
@@ -49,7 +50,29 @@ func run() -> void:
 	check(_now() - t0 < 6.0, "The short one takes 6 seconds at most")
 	await _is_ready("After the short opening")
 
-	for at: float in [0.5, 1.7, 2.9, 4.0, 5.0, 6.2, 7.6, 8.35, 8.7]:
+	# The menu's concrete wall still stands before the picture when the scene is asked for.
+	for seen: bool in [false, true]:
+		var which := "short" if seen else "whole"
+		Scenes.opened = seen
+		await _fresh()
+		var wall: MenuWall = Menu.wall
+		wall.stand()
+		t0 = _now()
+		scenes.opening()
+		await ticks(20)
+		check(scenes._t == 0.0, "The %s opening waits while the wall stands" % which)
+		wall.give()
+		while scenes._t == 0.0 and _now() - t0 < 5.0:
+			await get_tree().process_frame
+		check(not Scenes.walled() and _now() - t0 < 3.0, "and begins when it breaks")
+		while scenes.now:
+			await get_tree().process_frame
+		await _is_ready("After the %s opening behind the wall" % which)
+		wall.up = false
+		wall.visible = false
+		wall.set_process(false)
+
+	for at: float in [0.5, 1.7, 2.9, 4.0, 4.6, 5.6, 6.8, 8.0, 8.9, 9.6]:
 		Scenes.opened = false
 		await _fresh()
 		scenes.opening()
@@ -88,7 +111,7 @@ func _is_ready(when: String) -> void:
 	check(Vector2(p.x - START.x, p.z - START.z).length() < 0.3 and p.y < 0.4 and p.y > -0.05, "%s the suit stands at the start, on the ground (%.2f, %.2f, %.2f)" % [when, p.x, p.y, p.z])
 	check(absf(angle_difference(exo.eye.yaw, TURN)) < 0.02 and absf(exo.eye.pitch) < 0.05, "%s it looks straight ahead" % when)
 	check(exo.arms.visible and not scenes.cradle.body.visible and scenes.cradle.step == null, "%s nothing of the scene is left in the way" % when)
-	check(not scenes.glass.visible, "%s the picture is clear" % when)
+	check(not scenes.glass.visible and scenes.cam.attributes == null, "%s the picture is clear, and as bright as always" % when)
 
 func _key(k: Key, down: bool, again := false) -> void:
 	var e := InputEventKey.new()

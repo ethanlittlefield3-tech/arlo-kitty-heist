@@ -57,6 +57,12 @@ func many(id: StringName, places: Array[Transform3D], numbered := false, skin: M
 	return out
 
 
+## How high over the street a piece is decides how much it is splashed. `even`: it turns, so all round.
+static func dirt(g: GeometryInstance3D, high: float, even := false) -> void:
+	g.set_instance_shader_parameter(&"stands", high)
+	g.set_instance_shader_parameter(&"even", 1.0 if even else 0.0)
+
+
 ## What to hang on a part: its mesh, or plain shapes in that colour.
 func of(id: StringName, shapes: Array, color := DARK, lit := false) -> Array:
 	if has(id):
@@ -100,7 +106,7 @@ static func paint(color: Color, lit := false) -> Material:
 			m.emission_enabled = true
 			m.emission = Color(0.435, 0.953, 1.0)
 			m.emission_energy_multiplier = 2.5
-		_paint[key] = m
+		_paint[key] = LookPaint.like(m)
 	return _paint[key]
 
 

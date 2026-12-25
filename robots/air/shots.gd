@@ -5,7 +5,8 @@ extends Node3D
 ## `AirShots.fire(from, velocity, amount, by)`.
 ##
 ## A round hurts whatever it touches: the exo, another robot, a bomb on a rack, a wall. The
-## Rebound Plate eats it when `take_hit` answers 0.
+## Rebound Plate eats it. Raised in the last moment it throws it back at the robot that fired it,
+## and the rest of that burst after it: at the part the player looks at.
 
 const MOST := 192
 const LIFE := 2.2
@@ -18,6 +19,14 @@ const AT_ROBOT := 3.0
 const AT_CITY := 6.0
 ## A miss this close to the exo's head is heard.
 const NEAR_MISS := 2.2
+## The plate has been up for so many seconds at most when the first round lands: then this one and
+## all that land in the next `BACK_FOR` ticks go back, faster and harder.
+const BACK_IN := 0.32
+const BACK_FOR := 30
+const BACK_SPEED := 1.25
+const BACK_AMOUNT := 1.6
+## A part this far off the crosshair is still the one he means.
+const BACK_WIDE := deg_to_rad(14.0)
 
 static var _here: AirShots
 
@@ -29,12 +38,15 @@ var _left := PackedFloat32Array()
 var _by := PackedInt64Array()   # who fired it, as an instance id: a robot may be gone before its rounds
 var _skip: Array[Array] = []
 var _passed := PackedByteArray()
+var _his := PackedByteArray()   # 1: the player sent it back
+var _back_until := -1
 var _mm := MultiMesh.new()
 var _query := PhysicsRayQueryParameters3D.new()
 
 ## Rounds in the air, and how many of all fired touched the player (for tests and the score).
 var fired := 0
 var hit_player := 0
+var sent_back := 0
 
 
 ## Fires one round. `by` (a robot) is never hit by it.
@@ -58,6 +70,7 @@ func _ready() -> void:
 	quad.size = Vector2(1, 1)
 	quad.material = preload("res://robots/air/shot_streak.tres")
 	_mm.transform_format = MultiMesh.TRANSFORM_3D
+	_mm.use_custom_data = true
 	_mm.mesh = quad
 	_mm.instance_count = MOST
 	_mm.visible_instance_count = 0
@@ -81,6 +94,7 @@ func add(from: Vector3, velocity: Vector3, amount: float, by: Node) -> void:
 	_left.append(LIFE)
 	_by.append(by.get_instance_id() if by else 0)
 	_passed.append(0)
+	_his.append(0)
 	var skip: Array[RID] = []
 	if by is Robot:
 		for p in (by as Robot).parts:
@@ -112,8 +126,8 @@ func _physics_process(dt: float) -> void:
 		_query.exclude = _skip[i]
 		var r := space.intersect_ray(_query)
 		if r:
-			_land(i, r, v)
-			_drop(i)
+			if not _land(i, r, v):
+				_drop(i)
 		elif _left[i] <= 0.0:
 			_drop(i)
 		else:
@@ -127,7 +141,8 @@ func _physics_process(dt: float) -> void:
 		i -= 1
 
 
-func _land(i: int, r: Dictionary, v: Vector3) -> void:
+## True when it flies on.
+func _land(i: int, r: Dictionary, v: Vector3) -> bool:
 	var by := instance_from_id(_by[i]) as Node if _by[i] != 0 and is_instance_id_valid(_by[i]) else null
 	var dir := v.normalized()
 	var h := Hit.make(Hit.SHOT, _amount[i], r.position, dir, by, null, _amount[i] * 9.0)
@@ -140,10 +155,54 @@ func _land(i: int, r: Dictionary, v: Vector3) -> void:
 		if who == Game.exo:
 			if got > 0.0:
 				hit_player += 1
-			return
+				return false
+			return _goes_back(i, r.position, by as Robot)
 	elif Phys.movable(r.collider):
 		Phys.push(r.collider, dir * h.push, r.position)
 	Fx.play(&"bullet_hit", r.position, 0.6, r.normal)
+	return false
+
+
+func _goes_back(i: int, at: Vector3, who: Robot) -> bool:
+	var exo := Game.exo as Exo
+	if who == null or who.dead or exo == null or not exo.plate.covers():
+		return false
+	if exo.plate.up_for <= maxf(BACK_IN, exo.tune.perfect):
+		_back_until = Engine.get_physics_frames() + BACK_FOR
+	elif Engine.get_physics_frames() > _back_until:
+		return false
+	var speed := _vel[i].length() * BACK_SPEED
+	var to := _meant(who, exo)
+	to += who.velocity() * (to.distance_to(at) / speed)
+	var way := (to - at).normalized()
+	_at[i] = at
+	_was[i] = at
+	_vel[i] = way * speed
+	_amount[i] *= BACK_AMOUNT
+	_left[i] = LIFE
+	_by[i] = exo.get_instance_id()
+	_skip[i] = [exo.get_rid()] as Array[RID]
+	_passed[i] = 1
+	_his[i] = 1
+	sent_back += 1
+	return true
+
+
+## The part of it nearest to the crosshair, a weak one sooner than another.
+func _meant(who: Robot, exo: Exo) -> Vector3:
+	var eye := exo.eye.eye_now()
+	var look := exo.eye.forward()
+	var best := who.center()
+	var least := BACK_WIDE
+	for p in who.parts:
+		if not is_instance_valid(p) or p.loose:
+			continue
+		var at := p.global_transform * p.center_of_mass
+		var off := look.angle_to(at - eye) * (0.6 if p.weak else 1.0)
+		if off < least:
+			least = off
+			best = at
+	return best
 
 
 func _drop(i: int) -> void:
@@ -157,6 +216,7 @@ func _drop(i: int) -> void:
 		_by[i] = _by[last]
 		_skip[i] = _skip[last]
 		_passed[i] = _passed[last]
+		_his[i] = _his[last]
 	_at.resize(last)
 	_was.resize(last)
 	_vel.resize(last)
@@ -165,6 +225,7 @@ func _drop(i: int) -> void:
 	_by.resize(last)
 	_skip.resize(last)
 	_passed.resize(last)
+	_his.resize(last)
 
 
 func _process(_dt: float) -> void:
@@ -180,3 +241,4 @@ func _process(_dt: float) -> void:
 		if x.length_squared() < 0.5:
 			x = Vector3.RIGHT
 		_mm.set_instance_transform(i, Transform3D(Basis(x, x.cross(z).normalized(), z), at + z * 0.5))
+		_mm.set_instance_custom_data(i, Color(_his[i], 0.0, 0.0, 0.0))

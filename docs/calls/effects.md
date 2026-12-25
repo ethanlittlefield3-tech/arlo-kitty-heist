@@ -1,8 +1,13 @@
 # BREACH: what to call for effects, sound, display and settings
 
-From the "effects, sound and HUD" thread. Four autoloads: `Fx`, `Sfx`, `Hud`, `Settings`.
-Do-nothing stand-ins with the same calls are in this folder (`stand-ins/`), so your code runs before mine is merged.
-An unknown name never breaks anything: it prints one warning. **Need a cue that is not listed? Call it by the name you want and tell me; I make it.**
+Four autoloads: `Fx` (pictures and shaking, `fx/`), `Sfx` (`audio/`), `Hud` and `Settings` (`ui/`). Every call to `Fx` makes the sound too, so never call both.
+An unknown name never breaks anything. **Need a cue that is not listed? Call it by the name you want and tell the effects thread.**
+
+**See it before you push:** `bash tests/fx/look.sh /tmp/x blast,hit_brick --power=1.5` draws an effect alone in 15 seconds, `bash tests/fx/film.sh ram,land,car` draws
+the real game through the player's eye (`--stay` keeps it open: each change to `fx/` is then seen in ten seconds). `-- --fx-tell` prints every call with its place and power.
+
+**Call as often as things happen.** A falling tower makes 5,000 calls in 11 seconds. Two of a kind in one place at one moment are drawn once, small things leave room for big
+ones, and far away or behind the back there is less of everything. So power should say how big a thing really is; do not turn it up to be seen.
 
 ## 1. One call for a thing that happens: picture + sound + camera shake
 
@@ -13,6 +18,8 @@ Fx.thud(at, kg, speed, surface)             # a loose thing landed or hit someth
 ```
 `surface` is a StringName: concrete, brick, metal, glass, asphalt, dirt, wood, water, robot, field. You may pass the collider instead:
 it is read from `collider.get_meta("surface")`, else it guesses from the groups. So please `set_meta("surface", &"glass")` on what you build.
+`Fx.hit` also leaves a mark: a chip, from power 0.75 a crater, from 1.8 long cracks round it. Marks ride along on what moves. `collapse` tells the dust that shade is gone.
+`Fx.clear()` takes everything out of the air and off the walls (a new start).
 
 ## 2. One call for a thing that goes on: picture + looping sound that follows a node
 
@@ -68,7 +75,8 @@ Loops: thrust, grapple_reel, grapple_strain, driver_charge, plate_hold, wind (le
 magnet_on, magnet_catch, magnet_throw, magnet_drop, gadget_switch, gadget_empty, gadget_ready. Loops: tether_strain, puck_field, resonator_hum, magnet_hold, haul (wrecking ball swing, level = speed).
 
 **Breaking** crack, column_break, wall_break, floor_break, glass_break, collapse (power = size; big rolling dust), building_groan, building_down, metal_groan, metal_snap, crane_fall,
-car_crush, car_blast, tank_burst, splash, blast (any explosion; power = size), dust_fall (from a ceiling). Loops: water_pour, fire, smoke, dust_haze, car_alarm, train_roll, train_brake, debris_slide.
+car_crush, car_blast, tank_burst, splash, blast (any explosion; power = size), dust_fall (from a ceiling). Loops: water_pour, fire, smoke, dust_haze, car_alarm, train_roll, train_brake, debris_slide,
+skid (steel dragged over the street: sparks and scraping, level = how hard). In rooms: steam, strings (a piano gives up), loop extinguisher (the jet points against its flight, or along `aim`).
 
 **City** train_horn, field_touch (dir = normal). Loops: city_air, field_hum, wires, birds.
 

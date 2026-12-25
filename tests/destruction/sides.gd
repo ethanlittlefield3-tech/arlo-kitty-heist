@@ -40,7 +40,8 @@ func run() -> void:
 		var note := func(h: Node, _at: Vector3, kg: float) -> void:
 			var id: StringName = (h as Breakable).plan.id
 			went_kg[id] = float(went_kg.get(id, 0.0)) + kg
-			if kg > 150000.0 and not went.has(id):
+			# One slice that peels off a tall building is not the building yet: then the next row goes.
+			if went_kg[id] > maxf(150000.0, (h as Breakable).full_kg * 0.05) and not went.has(id):
 				went[id] = Wreck.now
 		Wreck.let_go.connect(note)
 		for row in 4:

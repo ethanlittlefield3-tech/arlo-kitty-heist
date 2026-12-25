@@ -6,6 +6,7 @@ extends Node
 signal cracked(at: Vector3, body: Node, hp01: float)
 signal broke(at: Vector3, role: int, stuff: StringName, size: float, body: Node)
 signal strained(building: Node, at: Vector3, ratio: float)
+signal giving_way(building: Node, at: Vector3, kg: float)   ## A storey can hold no more: what is above it goes in a moment, 4 to 16 ticks from now.
 signal let_go(building: Node, at: Vector3, kg: float)
 signal landed(at: Vector3, kg: float, speed: float)
 signal building_down(building: Node)
@@ -27,6 +28,7 @@ var live: Array[Debris] = []
 var moving: Array[Debris] = []           ## Those of them that are awake.
 var bedded: Array[Debris] = []           ## Heavy blocks that lie still: not simulated.
 var others: Array[RigidBody3D] = []      ## Taken in with `adopt`.
+var making: Array[NewBlock] = []         ## Blocks in the making: their parts are still in their place.
 var quality := 1:              ## 0 low, 1 medium, 2 high: how many pieces fly.
 	set(q):
 		quality = clampi(q, 0, 2)
@@ -271,6 +273,7 @@ func rouse(d: Debris) -> void:
 		d.in_moving = true
 		d.last_v = d.linear_velocity
 		d.last_w = d.angular_velocity
+		d.looked = Engine.get_physics_frames()
 		d.quiet = 0.0
 		moving.append(d)
 
@@ -305,25 +308,53 @@ func piece(id: Variant, plan: Object = null) -> WreckPiece:
 	var w := WreckPiece.from_kit(src)
 	_pieces[id] = w
 	WreckLook.layer(&"rubble")          # Read the list of layers here, not on the worker.
+	WreckShelf.open()
 	w.read()
-	_work.append(WorkerThreadPool.add_task(w.cut_up, false, "cut %s" % id))
+	_work.append(WorkerThreadPool.add_task(w.make, true, "cut %s" % id))
 	w.task = _work[-1]
 	return w
 
-var fresh := false             ## Something was built since the last `prepare`.
+## Something was built, and not all of it is ready yet for being hit. That goes by itself, a little
+## in each picture; `await settle()` behind the loading cover waits for the end of it. A hit that
+## comes earlier waits for its own pieces only.
+var fresh := false
+const A_PICTURE := 6000        ## Microseconds of each picture that go into it.
 
-## Waits for the cutting and warms the graphics card up, so nothing stutters at the first hit.
-## Runs by itself in the frame after a building went up: build behind the loading picture.
+## Waits for all of it at once, for a test or a scene without a loading picture.
 func prepare() -> void:
-	fresh = false
+	while not _get_ready(1 << 60, true):
+		pass
+
+## Goes on drawing until nothing is left to do at the first hit: the pieces are cut and handed to
+## the graphics card, and it has drawn each kind once.
+func settle() -> void:
+	while fresh or _cut_sets.values().any(func(s: CutSet) -> bool: return s.new > 0):
+		await get_tree().process_frame
+
+## True when everything is done. What the workers still cut is waited for, or left for a later picture.
+func _get_ready(us: int, wait := false) -> bool:
+	var until := Time.get_ticks_usec() + us
+	var left := false
 	for k: WreckPiece in _pieces.values():
+		if k.ready and (k.n == 1 or _cut_sets.has(k)):
+			continue
+		if not wait and k.task >= 0 and not WorkerThreadPool.is_task_completed(k.task):
+			left = true
+			continue
 		_finish(k)
 		if k.n > 1:
 			_set_of(k)
-	# Everything a collapse needs is made here, behind the loading cover: nothing in play.
-	_grow_pool(ROOM + 60)
+		if Time.get_ticks_usec() > until:
+			return false
+	# Everything a collapse needs is made here: nothing in play.
+	while _pool.size() < ROOM + 60:
+		_grow_pool(mini(_pool.size() + 24, ROOM + 60))
+		if Time.get_ticks_usec() > until:
+			return false
 	if _flood == null and ResourceLoader.exists(FLOOD):
 		_flood = load(FLOOD)
+	fresh = left
+	return not left
 
 func _finish(k: WreckPiece) -> void:
 	if k.ready:
@@ -494,124 +525,172 @@ func _grow_pool(n: int) -> void:
 		d.add_to_group(&"loose")
 		_pool.append(d)
 
-## Makes a loose body of whole parts and single chunks. `m` is where the thing they came from is
-## now (rest space to world). Null when there is no room: then they are dust.
-func loosen(h: Breakable, whole: PackedInt32Array, bits: PackedInt32Array, m: Transform3D, v: Vector3, w: Vector3, must := false) -> Debris:
-	var small := whole.is_empty() and bits.size() < 4
-	if not small and whole.size() < 3:
-		small = h.weight_of(whole, bits) < 1800.0
-	if small and not must:
-		_made += 1
-		if _made > new_per_tick or _awake + _made > most_awake or live.size() > room:
-			_to_dust(h, bits, m)
-			for p in whole:
-				h._vanish(p, _made < 40)
-			return null
+## A loose body from the pool with a row in the table, and nothing in it yet. Null when there is no
+## row left. It belongs to nobody until `launch`.
+func new_body() -> Debris:
 	var s := take_slot()
 	if s < 0:
-		_to_dust(h, bits, m)
-		for p in whole:
-			h._vanish(p, true)
 		return null
 	if _pool.is_empty():
 		_grow_pool(8)
 	var d: Debris = _pool.pop_back()
-	d.house = h
 	d.slot = s
-	d.parts = whole
-	d.bits = bits
 	d.el.clear()
 	d.shape_no.clear()
 	d.fading = false
-	d.born = now
 	d.quiet = 0.0
+	d.place = Vector3.INF
+	d.placed = 0.0
 	d.struck = 0.0
+	d.waits = false
 	d.torn = 0.0
 	d.sure = false
 	d.lost = PackedInt32Array()
 	d.hang = null
 	d.topple = null
 	d.settled = false
+	PhysicsServer3D.body_clear_shapes(d.get_rid())
+	return d
+
+## It was not needed after all. `gone`: because its scene goes, which nothing can be taken out of any
+## more. Then it goes too.
+func put_back(d: Debris, gone := false) -> void:
+	_free_slots.append(d.slot)
+	d.house = null
+	if d.get_parent():
+		if gone:
+			d.queue_free()
+			return
+		d.get_parent().remove_child(d)
+	d.freeze = true
+	_pool.append(d)
+
+## The solid side of one whole part. `to`: from the building as built to the body.
+func add_part(d: Debris, h: Breakable, p: int, to: Transform3D) -> void:
+	var k := h.kind[p]
+	var t := to * h.rest[p]
+	var fit := h.fit_loose(p)
+	for i in k.box_rid.size():
+		d.add(k.box_rid[i], t * k.box_xf[i] * fit, p * 64)
+
+## And of one chunk (part * 64 + chunk), with its place in the picture.
+func add_chunk(d: Debris, h: Breakable, e: int, to: Transform3D) -> void:
+	var p := e >> 6
+	var c := e & 63
+	var k := h.kind[p]
+	var bt: Breakable.Bits = h.bits[p]
+	set_chunk(bt.base + c, d.slot, 0.0, minf(bt.hurt[c] / (k.hp * Breakable.CHUNK_HP), 1.0) * 0.5, 0.0)
+	d.add(k.hull_rid[c], to * h.rest[p], e + 1)
+
+## Nothing in the city lies below street level (0): a loose thing with its middle down here is in the
+## ground, where nobody sees it and the physics throws it about.
+const UNDER := -0.9
+
+## In a block of more parts than this only what carries is solid.
+const BLOCK := 220
+
+## Makes a loose body of whole parts and single chunks. `m` is where the thing they came from is
+## now (rest space to world). Null when there is no room: then they are dust.
+func loosen(h: Breakable, whole: PackedInt32Array, bits: PackedInt32Array, m: Transform3D, v: Vector3, w: Vector3, must := false) -> Debris:
 	var mid: Vector3 = h._middle(whole, bits)
+	var small := whole.is_empty() and bits.size() < 4
+	if not small and whole.size() < 3:
+		small = h.weight_of(whole, bits) < 1800.0
+	var under := (m * mid).y < UNDER        # A falling block left it behind in the ground.
+	if (small or under) and not must:
+		_made += 1
+		if under or _made > new_per_tick or _awake + _made > most_awake or live.size() > room:
+			_to_dust(h, bits, m)
+			for p in whole:
+				h._vanish(p, _made < 40)
+			return null
+	var d := new_body()
+	if d == null:
+		_to_dust(h, bits, m)
+		for p in whole:
+			h._vanish(p, true)
+		return null
+	var s := d.slot
+	d.parts = whole
+	d.bits = bits
 	var kg := 0.0
 	var box := AABB(mid, Vector3.ZERO)
-	var rid := d.get_rid()
-	PhysicsServer3D.body_clear_shapes(rid)
 	var to := Transform3D(Basis.IDENTITY, -mid)
-	d.rest_inv = to
-	var big := whole.size() > 220
-	var mine := {}
+	var big := whole.size() > BLOCK
 	for p in whole:
-		mine[p] = true
-	for p in whole:
-		var k := h.kind[p]
-		kg += h.kg[p]
-		box = box.merge(h.box[p])
 		h.state[p] = Breakable.LOOSE
 		h.slot[p] = s
+	for p in whole:
+		kg += h.kg[p]
+		box = box.merge(h.box[p])
 		h._show(p, s, 0)
-		if h.role[p] == Breakable.TRIM or (big and not h._structural(p)):
-			continue
-		var fit := h.fit_loose(p, mine)
-		for i in k.box_rid.size():
-			d.add(k.box_rid[i], to * h.rest[p] * k.box_xf[i] * fit, p * 64)
+		if h.role[p] != Breakable.TRIM and (not big or h._structural(p)):
+			add_part(d, h, p, to)
 	for e in bits:
 		var p := e >> 6
-		var c := e & 63
-		var k := h.kind[p]
-		kg += h.kg[p] * k.share[c]
-		box = box.merge(h._chunk_box(p, c))
+		kg += h.kg[p] * h.kind[p].share[e & 63]
+		box = box.merge(h._chunk_box(p, e & 63))
 		var bt: Breakable.Bits = h.bits[p]
-		bt.where[c] = s
-		bt.last_slot[c] = s
-		set_chunk(bt.base + c, s, 0.0, minf(bt.hurt[c] / (k.hp * Breakable.CHUNK_HP), 1.0) * 0.5, 0.0)
-		d.add(k.hull_rid[c], to * h.rest[p], e + 1)
+		bt.where[e & 63] = s
+		bt.last_slot[e & 63] = s
+		add_chunk(d, h, e, to)
 	if d.el.is_empty():
 		# Nothing solid in it (trim only).
 		for p in whole:
 			h._vanish(p, true)
-		_free_slots.append(s)
-		d.house = null
-		_pool.append(d)
+		put_back(d)
 		return null
+	launch(d, h, m, mid, kg, box, v, w)
+	return d
+
+## A body that has all its shapes becomes a loose thing: from now on it moves, hits and is hit.
+## `mid` and `box` in rest space, `m` from there to the world. `held`: somebody else moves it.
+func launch(d: Debris, h: Breakable, m: Transform3D, mid: Vector3, kg: float, box: AABB, v: Vector3, w: Vector3, held := false) -> void:
+	d.house = h
+	d.born = now
+	d.rest_inv = Transform3D(Basis.IDENTITY, -mid)
 	d.reach = box.size.length() * 0.5
 	d.far = (box.end - mid).max(mid - box.position).length()
 	d.kg = kg
 	d.mass = clampf(kg, 5.0, 4.0e5)
 	d.max_contacts_reported = 96 if kg > HEAVY else (16 if d.count() > 6 else 4)
 	d.physics_material_override = null
-	d.set_meta(&"surface", h.kind[whole[0] if not whole.is_empty() else bits[0] >> 6].surface)
+	d.set_meta(&"surface", h.kind[d.parts[0] if not d.parts.is_empty() else d.bits[0] >> 6].surface)
 	if d.has_meta(&"by"):
 		d.remove_meta(&"by")
 	d.collision_layer = Layers.LOOSE
 	# A big block is not held up by whoever is under it.
 	d.collision_mask = Layers.LOOSE_MASK if kg < HEAVY else Layers.WORLD | Layers.LOOSE
-	d.freeze = false
+	if not held:
+		d.freeze = false
 	d.can_sleep = true
 	d.gravity_scale = 1.0
 	var t := m * Transform3D(Basis.IDENTITY, mid)
-	d.transform = t
-	Game.home().add_child(d)
+	if not d.is_inside_tree():
+		d.transform = t
+		Game.home().add_child(d)
 	d.global_transform = t
 	d.reset_physics_interpolation()
-	d.linear_velocity = v
-	d.angular_velocity = w
+	if not held:
+		d.linear_velocity = v
+		d.angular_velocity = w
 	d.last_v = v
 	d.last_w = w
+	d.looked = Engine.get_physics_frames()
 	d.sleeping = false
-	_by_slot[s] = d
+	_by_slot[d.slot] = d
 	live.append(d)
 	moving.append(d)
 	_to_meet.append(d)
 	d.in_moving = true
-	_put(s, t * d.rest_inv)
+	_put(d.slot, t * d.rest_inv)
 	if v.length_squared() > FLYING * FLYING:
 		h.meet(d, reach_of(d), true)
-	return d
 
 ## A building goes with its scene: so does all that came off it.
 func forget(h: Breakable) -> void:
 	houses.erase(h)
+	h.stop_falls(true)
 	for d: Debris in live.duplicate():
 		if d.house == h:
 			lost(d)
@@ -629,6 +708,7 @@ func forget(h: Breakable) -> void:
 
 ## A loose body left the scene by itself (the arena was thrown away).
 func lost(d: Debris) -> void:
+	_nothing_from(d, true)
 	d.fading = true
 	live.erase(d)
 	moving.erase(d)
@@ -639,6 +719,12 @@ func lost(d: Debris) -> void:
 	_free_slots.append(d.slot)
 	d.house = null
 	d.gone.emit()
+
+## What was about to break off it does not any more.
+func _nothing_from(d: Debris, gone: bool) -> void:
+	for i in range(making.size() - 1, -1, -1):
+		if making[i].from == d:
+			making[i].cancel(gone)
 
 func _to_dust(h: Breakable, bits: PackedInt32Array, _m: Transform3D) -> void:
 	for e in bits:
@@ -677,6 +763,7 @@ var _shy: Array[Array] = []
 func retire(d: Debris) -> void:
 	if d.fading or d.house == null:
 		return
+	_nothing_from(d, false)
 	d.fading = true
 	d.topple = null
 	d.gone.emit()
@@ -713,29 +800,90 @@ func retire(d: Debris) -> void:
 
 func _physics_process(dt: float) -> void:
 	now += dt
+	_t0 = Time.get_ticks_usec()
 	_made = 0
+	_presses = 0
 	_busy += 1
+	var from := Time.get_ticks_usec()
 	for b: Breakable in houses.duplicate():
 		b.tick(dt)
+	took("houses", from)
+	if not making.is_empty():
+		from = Time.get_ticks_usec()
+		for b: NewBlock in making.duplicate():
+			if b.then.is_valid() and b.d:
+				b.work()
+		took("blocks in the making", from)
+	from = Time.get_ticks_usec()
 	_blows(dt)
+	_tell()
+	took("blows", from)
+	from = Time.get_ticks_usec()
 	_tidy()
+	took("tidy", from)
+	from = Time.get_ticks_usec()
 	_done()
+	took("back into the physics", from)
+
+const SPARE := 2500             ## Microseconds of a tick that what can wait may use up.
+const PRESSES := 3              ## Parts in a tick that give way a little under heavy blocks.
+const THUDS := 8                ## Landings in a tick that are seen and heard: the hardest ones.
+
+var _t0 := 0
+var _presses := 0
+var _heard: Array[Array] = []
+
+## Is there still time in this tick for something that nobody misses if it comes later, or never?
+func may() -> bool:
+	return Time.get_ticks_usec() - _t0 < SPARE
+
+## The moment when this share of that time is used up (Time.get_ticks_usec).
+func until(share: float) -> int:
+	return _t0 + int(SPARE * share)
+
+## The hardest landings of this tick: thirty of them at once are one noise and one cloud.
+func _tell() -> void:
+	if _heard.size() > THUDS:
+		_heard.sort_custom(func(x: Array, y: Array) -> bool: return x[0] > y[0])
+	for i in mini(_heard.size(), THUDS):
+		var h := _heard[i]
+		Fx.thud(h[1], h[2], h[3], h[4])
+	_heard.clear()
+
+var counting := false           ## For the measuring scenes: `costs` keeps what took how long.
+var costs: Array[Array] = []    ## [tick, what, milliseconds]
+
+## Something that may take long, for the list of freezes. `from`: Time.get_ticks_usec() before it.
+func took(what: String, from: int) -> void:
+	Freezes.took(what, from)
+	if counting:
+		costs.append([Engine.get_physics_frames(), what, (Time.get_ticks_usec() - from) / 1000.0])
 
 const HARD := 2.6              ## A change of speed (m/s) in one tick that counts as a blow.
+const RUBBLE := 2500.0         ## Up to this many kg a loose piece is one of many.
 const HEAVY := 25000.0         ## From this many kg on a loose block goes through what is too weak for it.
 const TOUGH := 6500.0          ## Joules it costs to crush one point of a part's strength.
 
+const SLOW := 4.0              ## Up to this speed (m/s) a piece is looked at in every second tick.
+
 func _blows(dt: float) -> void:
-	var g := Vector3(0, -12.0 * dt, 0)
+	var fall := Vector3(0, -12.0 * dt, 0)          # what gravity adds in a tick
 	_awake = 0
 	# Somebody else's script may have woken one without a word: an eighth of all is looked at each tick.
 	for i in range(Engine.get_physics_frames() % 8, live.size(), 8):
 		if not live[i].in_moving and not live[i].sleeping:
 			rouse(live[i])
 	var tick := Engine.get_physics_frames()
+	var odd := tick & 1 == 1
 	var crowd := moving.size() > most_awake * 0.7
+	var still := 0.2 if crowd else 0.03            # (m/s)^2 below which a small piece counts as at rest
+	var wait := 0.35 if crowd else 0.6
 	for d: Debris in moving.duplicate():
 		if d.house == null:
+			continue
+		var big := d.kg > HEAVY
+		if odd and not big and d.last_v.length_squared() < SLOW * SLOW:
+			_awake += 1
 			continue
 		if d.topple:
 			_awake += 1
@@ -748,30 +896,46 @@ func _blows(dt: float) -> void:
 			continue
 		_awake += 1
 		var v := d.linear_velocity
-		var dv := v - d.last_v - g
-		if d.kg > HEAVY:
-			var hard := dv.length_squared() > 1.0
-			if hard or (tick + d.slot) % 4 == 0:
-				_plough(d, d.last_v, d.last_w, v, dt)
-			if d.house:
-				d.quiet = 0.0 if hard else d.quiet + dt
-				if d.quiet > 0.6:
-					_calm(d, v, crowd)
-				d.last_v = d.linear_velocity
-				d.last_w = d.angular_velocity
+		var n := clampi(tick - d.looked, 1, 2)
+		var dv := v - d.last_v - fall * n
+		d.looked = tick
+		if big:
+			var much := dv.length_squared()
+			var hard := much > 1.0
+			if d.waits:
+				pass                                   # Its last blow has not had its turn yet.
+			elif hard or (tick + d.slot) % 4 == 0:
+				_hits.append([d.kg * (much if hard else 0.01), d, d.last_v, d.last_w, tick - n, d.slot])
+				d.waits = true
+			d.last_v = v
+			d.last_w = d.angular_velocity
+			d.quiet = 0.0 if hard else d.quiet + dt
+			if d.quiet > 0.6 and v.length_squared() < 0.2:
+				_calm(d)
 			continue
-		if dv.length_squared() > HARD * HARD or (d.mass > 3000.0 and (d.angular_velocity - d.last_w).length() * d.reach > 5.0):
+		var w := d.angular_velocity
+		if dv.length_squared() > HARD * HARD or (d.mass > 3000.0 and (w - d.last_w).length() * d.reach > 5.0):
 			if v.length_squared() > maxf(d.last_v.length_squared(), FLYING * FLYING):
 				d.house.meet(d, reach_of(d), true)       # Thrown, or blown away.
-			_blow(d, d.last_v, d.last_w, v)
+			if not d.waits:
+				_hits.append([INF if _who(d) else d.kg * dv.length_squared(), d, d.last_v, d.last_w, tick - n, d.slot])
+				d.waits = true
 			d.quiet = 0.0
-		else:
-			d.quiet += dt
-			if d.quiet > (0.35 if crowd else 0.6):
-				_calm(d, v, crowd)
-		if d.house:
-			d.last_v = d.linear_velocity
-			d.last_w = d.angular_velocity
+			d.last_v = v
+			d.last_w = w
+			continue
+		d.quiet += dt * n
+		d.last_v = v
+		d.last_w = w
+		if d.quiet > wait and v.length_squared() < still:
+			_calm(d)
+		elif d.quiet > 2.0 and now > d.placed:
+			# Jammed between two others a piece trembles on for good, and all that touches it with it.
+			if d.global_position.distance_squared_to(d.place) < 0.1:
+				d.sleeping = true
+			d.place = d.global_position
+			d.placed = now + 1.5
+	_deal_with(tick, dt)
 	for b: RigidBody3D in others.duplicate():
 		if not is_instance_valid(b):
 			others.erase(b)
@@ -780,20 +944,61 @@ func _blows(dt: float) -> void:
 			_seen_v.erase(b)
 			continue
 		_awake += 1
-		var was: Array = _seen_v.get(b, [b.linear_velocity, b.angular_velocity])
+		var was: Array = _seen_v.get(b, [b.linear_velocity, b.angular_velocity, 0.0])
 		var v := b.linear_velocity
-		if (v - (was[0] as Vector3) - g).length_squared() > HARD * HARD:
+		var quiet: float = was[2] + dt
+		if (v - (was[0] as Vector3) - fall).length_squared() > HARD * HARD:
+			quiet = 0.0
 			_blow(b, was[0], was[1], v)
 		if is_instance_valid(b):
-			_seen_v[b] = [b.linear_velocity, b.angular_velocity]
+			_seen_v[b] = [b.linear_velocity, b.angular_velocity, quiet]
+			# What lies in rubble goes to sleep in the same tick as the rubble (see _calm).
+			if quiet > 1.0 and not odd and _lies(b):
+				b.sleeping = true
+
+const BLOWS := 1800            ## Microseconds of a tick for blows. What is left then waits for the next.
+
+## Blows that wait for their turn: [how hard, piece, its speed and spin before, the tick of these,
+## its row].
+var _hits: Array[Array] = []
+
+## The hardest first. When time is up the rest waits a tick: ten blocks that land at once would stop
+## the picture, and nobody sees which of them bursts a sixtieth of a second later. Small rubble
+## does not wait, it is only heard then (see _blow).
+func _deal_with(tick: int, dt: float) -> void:
+	if _hits.is_empty():
+		return
+	var l := _hits
+	_hits = []
+	if l.size() > 1:
+		l.sort_custom(func(x: Array, y: Array) -> bool: return x[0] > y[0])
+	var to := Time.get_ticks_usec() + BLOWS
+	var first := true
+	for x in l:
+		var d: Debris = x[1]
+		if not d.waits or d.house == null or d.slot != x[5]:
+			continue                               # It is gone; the body may be another piece by now.
+		if not first and Time.get_ticks_usec() > to and d.kg > RUBBLE:
+			x[0] *= 2.0
+			_hits.append(x)
+			continue
+		first = false
+		d.waits = false
+		if d.freeze or d.topple or not d.is_inside_tree():
+			continue
+		if d.kg > HEAVY:
+			_plough(d, x[2], x[3], d.linear_velocity, dt * (tick - int(x[4])))
+		else:
+			_blow(d, x[2], x[3], d.linear_velocity)
+		if d.house:
+			d.last_v = d.linear_velocity
+			d.last_w = d.angular_velocity
 
 ## Rubble that only trembles comes to rest: one piece that never quite stops keeps its whole heap
 ## awake. Heavy blocks are bedded: they stand like the ground until what carries them goes.
-func _calm(d: Debris, v: Vector3, crowd: bool) -> void:
-	var slow := v.length_squared()
-	if slow > (0.2 if crowd or d.kg > HEAVY else 0.03) or d.angular_velocity.length_squared() > (0.02 if d.kg > HEAVY else 0.6):
-		return
-	if not d.can_sleep:
+## (Whoever calls it has seen that it hardly moves.)
+func _calm(d: Debris) -> void:
+	if d.angular_velocity.length_squared() > (0.02 if d.kg > HEAVY else 0.6) or not d.can_sleep:
 		return
 	# No taking turns here: only when all that is quiet sleeps in the same tick does none of it wake
 	# its neighbours again.
@@ -801,16 +1006,20 @@ func _calm(d: Debris, v: Vector3, crowd: bool) -> void:
 	if st == null or st.get_contact_count() == 0:
 		return
 	if d.kg > HEAVY:
-		if d.quiet > 1.0:
+		if d.quiet > 1.0 - 0.5 * d.house.fallen_for():
 			_bed(d, st)
 		return
 	# A car that lies in the heap has to sleep in the same tick too: awake, it wakes what it touches,
 	# and so the whole heap, for good.
 	for i in st.get_contact_count():
 		var c := st.get_contact_collider_object(i) as RigidBody3D
-		if c and not c is Debris and not c.sleeping and not c.freeze and c.can_sleep and c.linear_velocity.length_squared() < 0.001 and c.angular_velocity.length_squared() < 0.001:
+		if c and not c is Debris and not c.sleeping and not c.freeze and _lies(c):
 			c.sleeping = true
 	d.sleeping = true
+
+## Somebody else's thing that hardly moves and touches something.
+func _lies(b: RigidBody3D) -> bool:
+	return b.can_sleep and b.linear_velocity.length_squared() < 0.01 and b.angular_velocity.length_squared() < 0.06 and b.get_contact_count() > 0
 
 func _bed(d: Debris, st: PhysicsDirectBodyState3D) -> void:
 	d.on_what.clear()
@@ -877,6 +1086,7 @@ func loosen_bed(d: Debris) -> void:
 	d.quiet = 0.0
 	d.last_v = Vector3.ZERO
 	d.last_w = Vector3.ZERO
+	d.looked = Engine.get_physics_frames()
 	if not d.in_moving:
 		moving.append(d)
 		d.in_moving = true
@@ -911,11 +1121,20 @@ func _blow(b: RigidBody3D, v0: Vector3, w0: Vector3, v1: Vector3) -> void:
 	var d := b as Debris
 	var heavy := minf(b.mass, 9000.0)
 	var points := Hit.crush_points(heavy, speed)
-	Fx.thud(at, b.mass, speed, b.get_meta(&"surface", &"concrete"))
+	_heard.append([b.mass * speed * speed, at, b.mass, speed, b.get_meta(&"surface", &"concrete")])
 	var broke_it := false
 	var took := 0.0
 	var t: float = d.struck if d else float(b.get_meta(&"struck", 0.0))
-	if points > 4.0 and now >= t and is_instance_valid(other):
+	# Rubble that nobody threw does not crack the big block it lands on: that would cut the block up
+	# into thousands of pieces, and nobody could tell in the dust. Walls it only hurts when there is
+	# time, and hard enough.
+	var idle := false
+	if d and d.kg < RUBBLE and _who(b) == null:
+		if other is Debris:
+			idle = (other as Debris).kg > HEAVY or not may()
+		elif other is BreakBody:
+			idle = points < 12.0 or not may()
+	if points > 4.0 and not idle and now >= t and is_instance_valid(other):
 		var h := Hit.make(Hit.CRUSH, points, at, vc, _who(b), b)
 		h.speed = speed
 		h.shape = st.get_contact_collider_shape(best)
@@ -930,7 +1149,7 @@ func _blow(b: RigidBody3D, v0: Vector3, w0: Vector3, v1: Vector3) -> void:
 		b.call(&"crashed", points, at, vc.normalized(), other)
 	if b.mass > 1500.0 and speed > 4.0:
 		landed.emit(at, b.mass, speed)
-	if d and d.house:
+	if d and d.house and (d.kg > RUBBLE or may()):
 		d.house.crash(d, at, speed)
 		if not is_instance_valid(d) or d.house == null:
 			return
@@ -989,9 +1208,12 @@ func _plough(d: Debris, v0: Vector3, w0: Vector3, v1: Vector3, dt: float) -> voi
 	# What stops it gives way over a hand's breadth or two, so a slow bump is hardly more than its
 	# weight and a fall from ten metres is twenty times that.
 	var force := d.kg * (1.0 + stop.length_squared() / 7.2)
-	# Lying still it does not grind itself and the heap under it to dust.
-	var patient := 1.0 if stop.length_squared() > 1.6 or v0.length_squared() > 1.6 else 4.0
-	patient *= 1.0 + clampf((now - d.born - 5.0) * 0.4, 0.0, 3.0)
+	# Lying still it does not grind itself and the heap under it to dust. And a fall has an end: some
+	# seconds after the last storey came down only a real drop still breaks something, or blocks sink
+	# through their own rubble for a quarter of a minute and keep all of it moving.
+	var old := h.fallen_for()
+	var slow := lerpf(1.6, 20.0, old)
+	var patient := 1.0 if stop.length_squared() > slow or v0.length_squared() > slow else 4.0 + 60.0 * old
 	var at := PackedVector3Array()
 	var mine := PackedInt32Array()
 	var who: Array[Node] = []
@@ -1035,6 +1257,8 @@ func _plough(d: Debris, v0: Vector3, w0: Vector3, v1: Vector3, dt: float) -> voi
 	var cost := 0.0
 	var eaten := PackedInt32Array()
 	var broken := {}                     # house -> parts of standing buildings that burst
+	var wish: Array[Array] = []          # [times too much, house, part, where, body]: what bends under it
+	var flat := 0
 	for i in n:
 		var N := load[i]
 		var c := who[i]
@@ -1059,7 +1283,8 @@ func _plough(d: Debris, v0: Vector3, w0: Vector3, v1: Vector3, dt: float) -> voi
 			var q := theirs[i] >> 6
 			if c is Debris and (c as Debris).kg < d.kg * 0.04:
 				them = 7000.0 + (c as Debris).kg * 5.0
-				if N > them * patient and not is_kept(c as Debris):
+				if N > them * patient and flat < 8 and not is_kept(c as Debris):
+					flat += 1
 					retire(c as Debris)
 					cost += 40000.0
 					gave = true
@@ -1078,9 +1303,10 @@ func _plough(d: Debris, v0: Vector3, w0: Vector3, v1: Vector3, dt: float) -> voi
 						cost += o.kind[q].hp * TOUGH
 					gave = true
 				elif N > them:
-					o.press(q, at[i], N / them, c)
-				if d.house == null:
-					return
+					if c is BreakBody and o._cap.has(q):
+						o.press(q, at[i], N / them, c)
+					else:
+						wish.append([N / them, o, q, at[i], c])
 		if mine[i] >= 0:
 			var own := h.holds(mine[i], d)
 			if N > own * 1.4 * patient and own < them * 2.0 and not eaten.has(mine[i]) and eaten.size() < 18:
@@ -1091,8 +1317,18 @@ func _plough(d: Debris, v0: Vector3, w0: Vector3, v1: Vector3, dt: float) -> voi
 			freed += N
 		else:
 			held += N
+	if wish.size() > 1:
+		wish.sort_custom(func(x: Array, y: Array) -> bool: return x[0] > y[0])
+	for w in wish:
+		if _presses >= PRESSES or (_presses > 0 and not may()):
+			break
+		_presses += 1
+		if is_instance_valid(w[4]) and (w[4] as Node).is_inside_tree() and is_instance_valid(w[1]):
+			(w[1] as Breakable).press(w[2], w[3], w[0], w[4])
+		if d.house == null:
+			return
 	if speed > 2.0:
-		Fx.thud(worst, d.mass, speed, d.get_meta(&"surface", &"concrete"))
+		_heard.append([d.mass * speed * speed, worst, d.mass, speed, d.get_meta(&"surface", &"concrete")])
 	if d.kg > 60000.0 and speed > 4.0:
 		landed.emit(worst, d.kg, speed)
 	for o: Breakable in broken:
@@ -1125,13 +1361,11 @@ func _tidy() -> void:
 		_drop_cut(e[1], e[2], e[3])
 	if Engine.get_physics_frames() % 6 == 0:
 		_look_under()
-	# Fell out of the world.
-	var i := 0
-	while i < moving.size():
-		if moving[i].is_inside_tree() and moving[i].global_position.y < -30.0:
-			retire(moving[i])
-		else:
-			i += 1
+	# Fell out of the world, or got stuck in the ground: a sixteenth of them is asked each tick.
+	for i in range(moving.size() - 1 - Engine.get_physics_frames() % 16, -1, -16):
+		var d := moving[i]
+		if d.is_inside_tree() and d.global_position.y < UNDER and d.topple == null and _is_under(d):
+			retire(d)
 	# Blocks that lost something: do they still hang together? A few pieces a tick, for all of them.
 	var looks := LOOKS
 	for d in moving:
@@ -1142,6 +1376,23 @@ func _tidy() -> void:
 		if looks <= 0 or live.size() != had:            # what came off is enough for one tick
 			break
 	_sweep()
+
+## Is all of it in the ground?
+func _is_under(d: Debris) -> bool:
+	if d.global_position.y + d.far < 0.0:
+		return true
+	var h := d.house
+	var m := d.at_rest()
+	var row := Vector3(m.basis.x.y, m.basis.y.y, m.basis.z.y)
+	var up := row.abs() * 0.5
+	for p in d.parts:
+		if m.origin.y + row.dot(h.middle[p]) + up.dot(h.box[p].size) > 0.1:
+			return false
+	for e in d.bits:
+		var bx := h._chunk_box(e >> 6, e & 63)
+		if m.origin.y + row.dot(bx.get_center()) + up.dot(bx.size) > 0.1:
+			return false
+	return true
 
 var _broom := 0
 
@@ -1175,12 +1426,17 @@ func _carries(d: Debris) -> bool:
 
 func _process(_dt: float) -> void:
 	if fresh:
-		prepare()
+		_get_ready(A_PICTURE)
+	# What hardly moves (less than 3 mm in a picture) is told to the card in every fourth picture.
+	var beat := Engine.get_process_frames()
 	for d in moving:
-		_put(d.slot, d.get_global_transform_interpolated() * d.rest_inv)
+		if d.freeze or d.last_v.length_squared() + d.last_w.length_squared() > 0.03 or (beat + d.slot) & 3 == 0:
+			_put(d.slot, d.get_global_transform_interpolated() * d.rest_inv)
 	for h in houses:
 		if h.frame and is_instance_valid(h.frame):
 			_put(h.home_slot, h.frame.get_global_transform_interpolated() * h.frame_inv)
+	for b in making:
+		_put(b.d.slot, b.seen_at())
 	_table[12] = now + dt_since_tick()
 	_table_img.set_data(768, SLOTS >> 8, false, Image.FORMAT_RGBAF, _table.to_byte_array())
 	_table_tex.update(_table_img)

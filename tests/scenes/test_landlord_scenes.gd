@@ -63,6 +63,11 @@ func _end(skip_at: float) -> void:
 	var was := scenes.cam.global_position
 	await ticks(30)
 	check(scenes.cam.global_position.distance_to(was) > 0.02, "%s it moves on" % when)
+	await ticks(60)
+	# where it is in a picture of 1920 by 1080: the card's wall is broken open from 1080 to 1900
+	var seen := scenes.cam.global_transform.affine_inverse() * (scenes.wreck + Vector3.UP * 3.0)
+	var x := 960.0 + 540.0 * seen.x / -seen.z / tan(deg_to_rad(scenes.cam.fov * 0.5))
+	check(seen.z < 0.0 and x > 1080.0 and x < 1900.0, "%s the wreck lies in the hole beside the card, not behind its words (%.0f)" % [when, x])
 
 ## Plays it, with a key at `skip_at` seconds, and answers how long it took.
 func _play(what: Callable, skip_at: float) -> float:

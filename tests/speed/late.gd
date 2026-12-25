@@ -29,8 +29,8 @@ func _go() -> void:
 		if Game.args.has("tell"):
 			print("  picture %d behind the cover took %d ms; %s" % [n, Time.get_ticks_msec() - t1, _all()])
 		main = get_tree().current_scene
-		if main and n > 6 and not main.get_children().any(func(c: Node) -> bool: return c is CanvasLayer and c.layer == 90):
-			break                       # the cover is gone
+		if main and n > 6 and not Loading.on():
+			break                       # the block stands, and the menu is there
 		if Time.get_ticks_msec() - t0 > 200000:
 			print("FAIL  the game never came out from behind its cover")
 			get_tree().quit(1)

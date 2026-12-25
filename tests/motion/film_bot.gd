@@ -2,27 +2,31 @@ extends "res://tests/motion/film.gd"
 ## Films a robot from outside: how it walks, takes a blow, sags, hangs on the hook, falls.
 ##   bash tests/motion/film.sh --bot walk walk.png --from=0 --every=6 --count=10 --kind=strider
 ## `kind` is strider, flyer, or any robot of the game. `cam=x,y,z` is where the camera stands,
-## seen from the robot. `kit=0` films it without the kit, to compare.
+## seen from the robot. `kit=0` films it without the kit, to compare. `at=x,y,z` is where the robot
+## starts, and `exo=x,y,z` puts the stand-in player there for it to fight. `fov=30` looks closer.
 
 var bot: Robot
 var cam: Camera3D
 var from_bot := Vector3(-8.0, 0.2, -3.0)
 var follow := true
 var pull_to := Vector3.INF
+var start := Vector3.ZERO          # where its middle was at first
 var _mid := Vector3.ZERO
 
 func _ready() -> void:
 	var a: Dictionary = Game.args
 	take = str(a.get("take", "stand"))
 	yard = (load("res://core/standins/yard.gd") as GDScript).new()
-	yard.set(&"with_exo", false)
+	yard.set(&"with_exo", a.has("exo"))
 	add_child(yard)
 	_grid(yard)
+	if a.has("exo"):
+		Game.exo.global_position = _place(a.exo)
 	var kind := str(a.get("kind", "strider"))
 	match kind:
 		"strider": bot = MotionStrider.new()
 		"flyer": bot = MotionFlyer.new()
-		_: bot = Game.spawn(StringName(kind), Vector3.ZERO) as Robot
+		_: bot = Game.spawn(StringName(kind), _place(a.get("at", "0,0,0"))) as Robot
 	if bot.get_parent() == null:
 		bot.position = Vector3(0, 9, 0) if kind == "flyer" else Vector3.ZERO
 		yard.add_child(bot)
@@ -31,17 +35,21 @@ func _ready() -> void:
 	if str(a.get("kit", "1")) == "0":
 		bot.motion.on = false
 	if a.has("cam"):
-		var c: PackedStringArray = str(a.cam).split(",")
-		from_bot = Vector3(float(c[0]), float(c[1]), float(c[2]))
+		from_bot = _place(a.cam)
 	BotTakes.new().call("take_" + take, self)
 	cam = Camera3D.new()
-	cam.fov = 52.0
+	cam.fov = float(a.get("fov", "52"))
 	cam.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	add_child(cam)
 	cam.make_current()
 	_mid = bot.center()
+	start = _mid
 	clock = -lead
 	await _film(a)
+
+static func _place(from: Variant) -> Vector3:
+	var c := str(from).split(",")
+	return Vector3(float(c[0]), float(c[1]), float(c[2]))
 
 func _physics_process(dt: float) -> void:
 	clock += dt

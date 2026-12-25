@@ -29,6 +29,9 @@ func run() -> void:
 	await _weight()
 	await _dies_with_cargo()
 	await _what_it_leaves()
+	await _worth()
+	await _open_for()
+	await _one_crash()
 	await _perches()
 	await _rakes()
 	await _keeps_clear()
@@ -197,7 +200,7 @@ func _bomb() -> void:
 	var hull := m.hull
 	Wreck.blast(b.global_position, 5.0, 130.0)
 	await ticks(2)
-	check(hull - m.hull > 120.0 and not m.dead, "A blast in its claws nearly kills it (%.0f of 200 points)" % (hull - m.hull))
+	check(hull - m.hull > 120.0 and not m.dead, "A blast in its claws nearly kills it (%.0f of %.0f points)" % [hull - m.hull, m.max_hull])
 	check(m.cargo == null and m.stun_left > 1.0, "And it lets go and falls stunned")
 
 
@@ -319,9 +322,9 @@ func _wing() -> void:
 	var down := await until(func() -> bool: return m.mind == Magpie.Mind.HOP, 12.0)
 	check(down and not m.dead and m.hull <= m.max_hull / 3.0 + 0.1, "It comes down on the wing it has left, alive with a third of its hull (%.0f)" % m.hull)
 	await until(func() -> bool: return _flat(m.global_position, exo.global_position) < 3.4, 25.0)
-	var pecks := func() -> Array: return exo.hits.filter(func(h: Hit) -> bool: return h.via == m and is_equal_approx(h.amount, 6.0))
+	var pecks := func() -> Array: return exo.hits.filter(func(h: Hit) -> bool: return h.via == m and is_equal_approx(h.amount, 8.0))
 	await until(func() -> bool: return pecks.call().size() > 0, 12.0)
-	check(pecks.call().size() > 0, "On the ground it hops after the player and pecks for 6")
+	check(pecks.call().size() > 0, "On the ground it hops after the player and pecks for 8")
 	var other := m.part(&"wing_r")
 	var bird := m
 	Hit.deal(other, Hit.make(Hit.PILE, 100.0, other.global_position, Vector3.DOWN, exo))
@@ -339,7 +342,7 @@ func _pulled_down() -> void:
 
 func _weight() -> void:
 	var speeds: Array[float] = []
-	for kg: float in [100.0, 400.0]:
+	for kg: float in [130.0, 1200.0]:
 		await _start(Vector3(-24, 15, -20))
 		exo.global_position = Vector3(22, 0, 20)
 		var b := _block(kg, Vector3(-20, 0, -14))
@@ -351,7 +354,7 @@ func _weight() -> void:
 			t += DT
 			await ticks(1)
 		speeds.append(_flat(a, m.global_position) / maxf(t, 0.1) if got else 0.0)
-	check(speeds[1] > 2.0 and speeds[1] < speeds[0] * 0.75, "400 kg make it slower than 100 kg (%.1f and %.1f m/s)" % [speeds[1], speeds[0]])
+	check(speeds[1] > 2.0 and speeds[1] < speeds[0] * 0.75, "A car makes it slower than a barrel (%.1f and %.1f m/s)" % [speeds[1], speeds[0]])
 
 
 func _dies_with_cargo() -> void:
@@ -368,7 +371,9 @@ func _dies_with_cargo() -> void:
 
 func _what_it_leaves() -> void:
 	await _start()
-	var heavy := _block(700.0, Vector3(8, 0, 10))
+	var heavy := _block(2000.0, Vector3(8, 0, 10))
+	var tank := _block(420.0, Vector3(4, 0, -12))
+	tank.set_script(_tank())
 	_block(15.0, Vector3(-8, 0, 10))
 	var stuck := _block(200.0, Vector3(10, 0, -8))
 	stuck.freeze = true
@@ -379,8 +384,63 @@ func _what_it_leaves() -> void:
 	var took: Array = []
 	m.grabbed.connect(func(b: RigidBody3D) -> void: took.append(b))
 	await ticks(60 * 25)
-	check(took.is_empty(), "It takes no robot, nothing over 500 kg, nothing small and nothing that is fixed")
-	check(is_instance_valid(robot) and is_instance_valid(heavy), "And they are still there")
+	check(took.is_empty(), "It takes no robot, nothing over 1,500 kg, nothing small, nothing that is fixed and nothing that would blow up")
+	check(is_instance_valid(robot) and is_instance_valid(heavy) and is_instance_valid(tank), "And they are still there")
+
+
+func _tank() -> GDScript:
+	var s := GDScript.new()
+	s.source_code = "extends RigidBody3D\nvar bang := 1.0\n"
+	s.reload()
+	return s
+
+
+## Whatever it finds is worth stealing, and nothing it drops ends the player at one blow.
+func _worth() -> void:
+	var said := ""
+	var fair := true
+	for kg: float in [130.0, 480.0, 900.0, 1150.0]:
+		await _start()
+		var b := _block(kg, Vector3(6, 0, 12))
+		if not await _carrying():
+			fair = false
+			continue
+		await until(func() -> bool: return m.cargo == null, 25.0)
+		var fast := 0.0
+		for i in 240:
+			await ticks(1)
+			fast = maxf(fast, b.linear_velocity.length())
+			if b.global_position.y < Magpie.HEAD + 0.8:
+				break
+		var points := Hit.crush_points(kg, fast)
+		said += "%d kg %.0f, " % [kg, points]
+		fair = fair and points > 12.0 and points < 46.0
+	check(fair, "What it drops on a head is worth 12 to 46 points, a barrel as well as a car (%s)" % said.trim_suffix(", "))
+
+
+## Its two openings: hit with its claws full, and hit where it sits.
+func _open_for() -> void:
+	await _start()
+	_block(200.0, Vector3(8, 0, 16))
+	await _carrying()
+	Hit.deal(m.core, Hit.make(Hit.PILE, 24.0, m.global_position, Vector3.UP, exo, exo))
+	check(m.is_open() and m.cargo == null, "Hit while it carries, it lets go and stands open")
+	var hull := m.hull
+	Hit.deal(m.core, Hit.make(Hit.PILE, 120.0, m.global_position, Vector3.UP, exo, exo))
+	check(not m.dead and hull - m.hull > 100.0 and hull - m.hull < m.max_hull * 0.65,
+		"One heavy blow then costs it more than half, not all (%.0f of %.0f)" % [hull - m.hull, m.max_hull])
+	check(not m.is_open(), "And the opening is used")
+
+
+## Swung on the hook and thrown at a wall: that hurts, but it takes more than one throw.
+func _one_crash() -> void:
+	await _start()
+	m.flung = true
+	m.hauled(true)
+	var hull := m.hull
+	for id: StringName in [&"body", &"wing_l", &"wing_r"]:
+		Hit.deal(m.part(id), Hit.make(Hit.CRUSH, 300.0, m.part(id).global_position, Vector3.UP))
+	check(not m.dead and m.wings == 1, "One crash takes one wing, not both (%d left, hull %.0f of %.0f)" % [m.wings, m.hull, hull])
 
 
 func _perches() -> void:
@@ -428,7 +488,7 @@ func _rakes() -> void:
 			hit_at = i * DT
 			break
 		await ticks(1)
-	check(hit_at > 0.0 and is_equal_approx(exo.hits[0].amount, 16.0), "With nothing to steal it dives at the player with its claws, for 16")
+	check(hit_at > 0.0 and is_equal_approx(exo.hits[0].amount, 18.0), "With nothing to steal it dives at the player with its claws, for 18")
 	check(call_at >= 0.0 and hit_at - call_at > 0.8, "It screams at least 0.8 s before it hits (%.2f s)" % (hit_at - call_at))
 	var wall := Plated.new()
 	ground.add_child(wall)
