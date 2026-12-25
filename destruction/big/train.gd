@@ -1,3 +1,354 @@
 class_name BigTrain
 extends Node3D
+## The goods train. It comes through every minute or so and stops for nothing under eight tonnes:
+## a robot on the rails is hit by the whole train. What is tied to it goes along. Something
+## heavier on the rails, or a piece of rail that is gone, throws it off: the wagons pile up as
+## loose things, and the cistern wagon burns.
+
+const SPEED := 25.0
+const FIRST := 25.0           ## Seconds until the first one
+const EVERY := 60.0           ## Seconds between two
+const AFTER_WRECK := 75.0
+const STOPS := 8000.0         ## kg that throws it off
+const POINTS := 450.0
+const STEP := 4.0             ## m between two places where the rail is looked at
+const MOST_WRECKS := 7
+
+signal coming
+signal derailed(at: Vector3)
+signal hit_something(what: Node3D)
+
+const MAKE_UP: Array[StringName] = [&"engine", &"boxes", &"steel", &"cistern", &"covered", &"boxes"]
+const BOX_COLORS: Array[Color] = [Color(0.70, 0.22, 0.08), Color(0.10, 0.27, 0.36), Color(0.62, 0.55, 0.40), Color(0.16, 0.32, 0.22), Color(0.75, 0.48, 0.10)]
+
 var line: Curve3D
+var speed := SPEED
+var running := false
+var broken := false           ## It is coming off the rails.
+var wait := FIRST
+var auto := true              ## false: only `call_now()` brings one
+var at := 0.0                 ## How far along the line its nose is, m
+
+var wagons: Array[BigBody] = []
+var wrecks: Array[BigBody] = []
+
+var _long := 0.0
+var _off := 0.0               # where on the line it comes off
+var _pull := 0.0
+var _rail_ok := {}            # places where there was rail when the city was whole
+var _clutter := {}            # places where something of the city reaches into its way
+var _hit := {}
+var _horns := 0
+var _roll: Object
+var _front: BoxShape3D
+
+
+func _ready() -> void:
+	add_to_group(&"train")
+	_long = line.get_baked_length()
+	_front = BoxShape3D.new()
+
+
+## Brings the next one at once.
+func call_now() -> void:
+	if not running:
+		wait = 0.0
+
+
+func _physics_process(dt: float) -> void:
+	if not running:
+		if auto or wait <= 0.0:
+			wait -= dt
+		if wait <= 0.0:
+			_start()
+		return
+	_run(dt)
+
+
+# ---------------------------------------------------------------- the way
+
+## The place on the line `s` metres along; straight on past both ends.
+func place(s: float) -> Vector3:
+	if s < 0.0:
+		return line.sample_baked(0.0) + (line.sample_baked(0.0) - line.sample_baked(1.0)) * -s
+	if s > _long:
+		return line.sample_baked(_long) + (line.sample_baked(_long) - line.sample_baked(_long - 1.0)) * (s - _long)
+	return line.sample_baked(s)
+
+
+func heading(s: float) -> Vector3:
+	return (place(s + 0.5) - place(s - 0.5)).normalized()
+
+
+func _look_over() -> void:
+	var s := 0.0
+	while s < _long:
+		var k := int(s / STEP)
+		_rail_ok[k] = _rail_at(s)
+		_clutter[k] = _blocked(s).size() > 0
+		s += STEP
+
+
+func _rail_at(s: float) -> bool:
+	var p := place(s)
+	return not Phys.ray(self, p + Vector3.UP * 0.6, p + Vector3.DOWN * 1.6, Layers.WORLD).is_empty()
+
+
+func _query(s: float, long: float, mask: int) -> Array[Dictionary]:
+	_front.size = Vector3(2.0, 2.4, long)
+	var q := PhysicsShapeQueryParameters3D.new()
+	q.shape = _front
+	q.transform = Transform3D(Basis.looking_at(heading(s), Vector3.UP), place(s) + Vector3.UP * 2.0)
+	q.collision_mask = mask
+	var no: Array[RID] = []
+	for w in wagons:
+		no.append(w.get_rid())
+	q.exclude = no
+	return get_world_3d().direct_space_state.intersect_shape(q, 24)
+
+
+func _blocked(s: float) -> Array[Dictionary]:
+	return _query(s, 3.0, Layers.WORLD)
+
+
+## False once a piece of the line is missing.
+func whole() -> bool:
+	for k: int in _rail_ok:
+		if _rail_ok[k] and not _rail_at(k * STEP):
+			return false
+	return true
+
+
+# ---------------------------------------------------------------- running
+
+func _start() -> void:
+	if _rail_ok.is_empty():
+		_look_over()
+	elif not whole() and wrecks:
+		wait = 20.0              # the line is closed: one wreck on broken rails is enough
+		return
+	_tidy()
+	at = 0.0
+	speed = SPEED
+	broken = false
+	running = true
+	_horns = 0
+	_hit.clear()
+	for i in MAKE_UP.size():
+		var b := _wagon(MAKE_UP[i])
+		wagons.append(b)
+	_set_places()
+	for w in wagons:
+		w.reset_physics_interpolation()
+	_roll = Fx.loop(&"train_roll", wagons[0])
+	coming.emit()
+
+
+func _wagon(kind: StringName) -> BigBody:
+	var b := BigBody.make(TrainLook.parts(kind), true, &"train")
+	b.stand(true)
+	b.name = String(kind).to_pascal_case()
+	b.push_as = 60000.0
+	b.on_push = func(j: Vector3, _p: Vector3) -> void: _pull += j.dot(heading(at))
+	b.on_velocity = func(p: Vector3) -> Vector3: return -b.global_basis.z * speed if running else Vector3.ZERO * p
+	b.crash_radius = 2.5
+	b.max_contacts_reported = 16
+	b.tough = 0.4
+	b.pieces_stay = 120.0
+	b.top_level = true
+	add_child(b)
+	if kind == &"engine":
+		b._whole.set_instance_shader_parameter(&"lights", 1.0)
+	b._whole.set_instance_shader_parameter(&"seed", randf())
+	if kind == &"cistern":
+		b.cutter = _cistern_broken.bind(b)
+	if kind == &"boxes":
+		# Each box its own colour: these are drawn part by part from the start.
+		b._draw_parts()
+		for p in b.parts:
+			if p.tag == &"container":
+				b._looks[p].set_instance_shader_parameter(&"paint", BOX_COLORS.pick_random())
+	return b
+
+
+func _set_places() -> void:
+	for i in wagons.size():
+		var w := wagons[i]
+		if not w.standing:
+			continue
+		var mid := at - TrainLook.LONG * 0.5 - i * TrainLook.GAP
+		var a := place(mid + 5.0)
+		var b := place(mid - 5.0)
+		w.global_transform = Transform3D(Basis.looking_at(a - b, Vector3.UP), (a + b) * 0.5)
+
+
+func _run(dt: float) -> void:
+	if broken:
+		speed = maxf(speed - 5.5 * dt, 0.0)
+	else:
+		speed = clampf(speed + _pull / 160000.0, 6.0, SPEED + 4.0)
+		speed = move_toward(speed, SPEED, 2.0 * dt)
+	_pull = 0.0
+	at += speed * dt
+	_set_places()
+	if broken:
+		_come_off()
+		return
+	_ahead()
+	if _roll:
+		_roll.set(&"level", clampf(speed / SPEED, 0.0, 1.0))
+	if _horns < 2 and at > _long * (0.18 + 0.2 * _horns):
+		_horns += 1
+		Fx.play(&"train_horn", wagons[0].global_position + Vector3.UP * 3.0, 1.5, heading(at))
+	if at - wagons.size() * TrainLook.GAP > _long:
+		_gone()
+
+
+func _gone() -> void:
+	running = false
+	wait = EVERY
+	_stop_roll()
+	for w in wagons:
+		w.queue_free()
+	wagons.clear()
+
+
+func _stop_roll() -> void:
+	if _roll:
+		_roll.call(&"stop")
+		_roll = null
+
+
+## Looks at the rail and at what stands on it, just before the nose.
+func _ahead() -> void:
+	var k := int((at + 1.0) / STEP)
+	if _rail_ok.get(k, false) and not _rail_at(at + 1.0) and not _rail_at(at + 1.8):
+		_derail()
+		return
+	var mask := Layers.LOOSE | Layers.ROBOTS | Layers.PLAYER
+	var free: bool = _clutter.get(k, false) or _clutter.get(k - 1, false) or _clutter.get(k + 1, false)
+	if not free:
+		mask |= Layers.WORLD
+	for r in _query(at + 0.6, 1.4, mask):
+		var n := r.collider as Node3D
+		if n:
+			_ram(n, r.shape)
+		if broken:
+			return
+
+
+func _ram(n: Node3D, shape: int) -> void:
+	var who := Phys.owner_of(n)
+	if who is RobotPart:
+		who = (who as RobotPart).robot
+	if who == null:
+		who = n
+	var id := who.get_instance_id()
+	var now := Engine.get_physics_frames()
+	if now - int(_hit.get(id, -1000)) < 30:
+		return
+	_hit[id] = now
+	var dir := heading(at)
+	var p := place(at) + Vector3.UP * 1.8
+	var kg := Phys.mass(n)
+	var h := Hit.make(Hit.CRUSH, POINTS, p, (dir + Vector3.UP * 0.18).normalized(), null, wagons[0])
+	h.speed = speed
+	h.shape = shape
+	if n.has_meta(&"by") and is_instance_valid(n.get_meta(&"by")):
+		h.by = n.get_meta(&"by")
+	if n.is_in_group(&"player"):
+		h.amount = 45.0
+		h.dir = (dir.cross(Vector3.UP) * (1.0 if randf() < 0.5 else -1.0) + Vector3.UP * 0.6 + dir * 0.4).normalized()
+		h.push = 450.0 * 20.0
+	elif kg < INF:
+		h.push = minf(kg, 6000.0) * speed * 0.8
+	Fx.play(&"crash", p, clampf(kg / 1500.0, 0.6, 3.0) if kg < INF else 3.0, dir)
+	Hit.deal(n, h)
+	hit_something.emit(who as Node3D)
+	if kg == INF:
+		if not h.broke and n.collision_layer & Layers.WORLD:
+			_derail()
+	elif kg >= STOPS:
+		_derail()
+
+
+# ---------------------------------------------------------------- off the rails
+
+func _derail() -> void:
+	if broken:
+		return
+	broken = true
+	_off = at
+	var p := place(at)
+	Fx.play(&"train_brake", p, 2.0, heading(at))
+	Fx.play(&"crash", p + Vector3.UP * 2.0, 3.0, Vector3.UP)
+	derailed.emit(p)
+	_let_go(wagons[0], 1.0)
+
+
+func _let_go(w: BigBody, side: float) -> void:
+	var v := -w.global_basis.z * speed
+	w.let_go(v, Vector3(0, side * 0.35, 0))
+	w.apply_central_impulse(w.global_basis.x * -side * w.mass * 1.6)
+	w.angular_damp = 0.4
+	w.linear_damp = 0.12
+
+
+## Every wagon leaves the line where the first one did, or where it stops.
+func _come_off() -> void:
+	var all := true
+	for i in wagons.size():
+		var w := wagons[i]
+		if not w.standing:
+			continue
+		var nose := at - i * TrainLook.GAP
+		if nose >= _off or speed < 0.5:
+			_let_go(w, 1.0 if i % 2 == 0 else -1.0)
+		else:
+			all = false
+	if all:
+		running = false
+		wait = AFTER_WRECK
+		_stop_roll()
+		wrecks.append_array(wagons)
+		wagons.clear()
+
+
+func _cistern_broken(p: BigPart, hit: Hit, b: BigBody) -> bool:
+	if p.tag != &"cistern":
+		return false
+	b.cutter = Callable()
+	p.hp = 5000.0
+	p.max_hp = 5000.0
+	var by := hit.by
+	var fire: Object = Fx.loop(&"fire", b, Vector3(0, 3.6, 0))
+	await get_tree().create_timer(0.9, false, true).timeout
+	fire.call(&"stop")
+	if not is_instance_valid(b) or p.body() != b:
+		return true
+	var c := b.global_transform * (p.xf * Vector3(0, 2.5, 0))
+	Fx.play(&"blast", c, 3.5)
+	Fx.play(&"car_blast", c, 2.2)
+	Wreck.blast(c, 13.0, 420.0, 14000.0, by)
+	b._draw_parts()
+	for q: BigPart in b._looks:
+		b._looks[q].set_instance_shader_parameter(&"scorch", 1.0)
+	if running and not broken:
+		_derail()
+	return true
+
+
+## Old wrecks go, the furthest first, once nobody looks at them.
+func _tidy() -> void:
+	wrecks = wrecks.filter(func(w: Variant) -> bool: return is_instance_valid(w))
+	var cam := get_viewport().get_camera_3d()
+	for w: BigBody in wrecks.duplicate():
+		if wrecks.size() <= MOST_WRECKS - MAKE_UP.size():
+			return
+		if cam == null or not cam.is_position_in_frustum(w.global_position):
+			wrecks.erase(w)
+			w.queue_free()
+
+
+func _exit_tree() -> void:
+	_stop_roll()
