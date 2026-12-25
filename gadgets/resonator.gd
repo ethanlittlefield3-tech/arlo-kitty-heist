@@ -37,6 +37,7 @@ class Fork extends RefCounted:
 	var normal := Vector3.UP
 	var loose := false
 	var loop: RefCounted
+	var field: GadgetField     ## the rings that run over what it shakes
 
 
 var exo: Node3D
@@ -122,6 +123,8 @@ func _process(delta: float) -> void:
 		f.tines[0].rotation.z = swing
 		f.tines[1].rotation.z = -swing
 		f.node.rotate_object_local(Vector3.BACK, sin(f.t * 143.0) * 0.03 * f.power)
+		f.field.global_position = goal
+		f.field.show_force(f.power, 6.0 + 5.0 * f.t / f.life, delta, 1.25)
 
 
 func _sit(f: Fork) -> void:
@@ -135,6 +138,8 @@ func _sit(f: Fork) -> void:
 	GadgetKit.keep(f.grip.body, true)
 	GadgetKit.mine(f.grip.body, exo) if f.loose else null
 	GadgetKit.tell(f.grip.body, self, &"resonator", true)
+	f.field = GadgetField.make(self, [&"rings"], 4.6, GadgetModels.PUSH)
+	f.field.global_position = f.at
 	f.loop = Fx.loop(&"resonator_hum", f.node)
 	Fx.play(&"resonator_stick", f.at, 1.0, f.normal)
 	stuck.emit()
@@ -218,6 +223,9 @@ func _burst(f: Fork, power: float, already := false) -> void:
 	var host := f.grip.body if f.grip and f.grip.same() else null
 	_drop(f)
 	Fx.play(&"resonator_break", at, 1.6 * power, f.normal)
+	var wave := GadgetField.make(self, [&"lens", &"rings", &"streaks", &"light"], SHOCK, GadgetModels.PUSH)
+	wave.global_position = at
+	wave.burst(GadgetModels.PUSH, SHOCK * 1.3)
 	var done := {}
 	for body in Phys.around(self, at, SHOCK * sqrt(power), Layers.LOOSE | Layers.ROBOTS, 48):
 		var h := GadgetKit.heart(body)
@@ -253,6 +261,8 @@ func _drop(f: Fork) -> void:
 	forks.erase(f)
 	if f.loop:
 		f.loop.stop()
+	if f.field:
+		f.field.queue_free()
 	if f.sits and f.grip and f.grip.same():
 		GadgetKit.keep(f.grip.body, false)
 		GadgetKit.tell(f.grip.body, self, &"resonator", false)

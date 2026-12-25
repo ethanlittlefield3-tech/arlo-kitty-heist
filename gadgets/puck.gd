@@ -36,6 +36,7 @@ var _base := Vector3.ZERO      ## how fast its host went a tick ago
 var _view: Node3D
 var _spin: Node3D
 var _lamp: MeshInstance3D
+var _field: GadgetField
 var _loop: RefCounted
 var _bite := 0.0
 
@@ -109,6 +110,8 @@ func _settle(g: Grip, normal: Vector3) -> void:
 	_bite = 0.0
 	_base = g.vel() if g else Vector3.ZERO
 	_axis = (normal + Vector3(0.35, 0.6, 0.15)).normalized()
+	_field = GadgetField.make(self, [&"lens", &"streaks", &"rings", &"light"], REACH * 0.7)
+	_field.global_position = at
 	_loop = Fx.loop(&"puck_field", _view)
 	Fx.play(&"puck_land", at, 1.0, normal)
 	Fx.play(&"puck_pull", at, 1.0, normal)
@@ -157,6 +160,9 @@ func flip() -> void:
 			h.shape = grip.shape
 		Hit.deal(body, h)
 	_kick_exo()
+	if _field:
+		_field.burst(GadgetModels.PUSH, BLOW)
+		_field = null
 	_finish()
 
 
@@ -186,6 +192,14 @@ func _physics_process(delta: float) -> void:
 			_fly(delta)
 		Is.PULL:
 			_pull(delta)
+
+
+func _process(delta: float) -> void:
+	if _field and _view:
+		_field.global_position = _view.get_global_transform_interpolated().origin
+		# It comes up at once, breathes a little, and goes down with its last half second.
+		var power := clampf(_t / 0.25, 0.0, 1.0) * clampf(left / 0.5, 0.0, 1.0)
+		_field.show_force(power * (0.9 + 0.1 * sin(_t * 9.0)), -7.0, delta, 2.6)
 
 
 func _fly(delta: float) -> void:
@@ -338,6 +352,9 @@ func _finish() -> void:
 	if _loop:
 		_loop.stop()
 		_loop = null
+	if _field:
+		_field.queue_free()
+		_field = null
 	if _view:
 		_view.queue_free()
 		_view = null

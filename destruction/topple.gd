@@ -12,6 +12,7 @@ extends RefCounted
 const G := 12.0
 const BREAK_AT := 0.52          ## Radians at which a tall block starts to come apart, top first.
 const PIECE := 3                ## Storeys in each free block.
+const MOST_SECS := 8.0
 
 var d: Debris
 var h: Breakable
@@ -19,7 +20,7 @@ var way := Vector3.FORWARD      ## Where it falls to: level, length 1.
 var axis := Vector3.RIGHT
 var ground := 0.0               ## Height of what it lands on.
 var theta := 0.0
-var omega := 0.035
+var omega := 0.05
 var done := false
 
 var _start := Transform3D.IDENTITY
@@ -155,7 +156,7 @@ func tick(dt: float) -> void:
 		pull *= 1.0 - pow(minf(theta / _stop, 1.2), 2.0)
 		if theta > _stop * 0.8:
 			omega *= 1.0 - 3.5 * dt
-	omega = minf(omega + pull * 0.85 * dt, 1.4)
+	omega = minf(omega + pull * 1.1 * dt, 1.4)
 	theta += omega * dt
 	# The far foot.
 	if not _hinge.is_empty() and (theta > 0.13 or _t > _hinge_until):
@@ -188,7 +189,7 @@ func tick(dt: float) -> void:
 	if deep > _storey * (_booms + 0.15) and _booms < 12:
 		_booms += 1
 		_boom(_line(0.0), omega * _wide + _sink_v)
-		omega *= 0.80
+		omega *= 0.88
 	if not _eat.is_empty() and (Engine.get_physics_frames() % 3 == 0):
 		_crush()
 		if d.house == null:
@@ -200,6 +201,11 @@ func tick(dt: float) -> void:
 		_break_up()
 	elif _stop < INF and (theta >= _stop * 0.97 or (theta > _stop * 0.8 and omega < 0.02)):
 		_settle()
+	elif _t > MOST_SECS:
+		# Wedged between things that hold: the physics takes over.
+		_clear_ground()
+		if d.house:
+			_free()
 
 ## The line where the block goes into the ground: `u` -1 to 1 along it.
 func _line(u: float) -> Vector3:
@@ -222,6 +228,30 @@ func _boom(at: Vector3, speed: float) -> void:
 			left -= 1
 			if left <= 0 or d.parts.is_empty():
 				break
+
+## Before a piece is let go: nothing of it may stick in the ground, or the physics would throw it out.
+func _clear_ground() -> void:
+	var m := d.at_rest()
+	var up := Vector3(absf(m.basis.x.y), absf(m.basis.y.y), absf(m.basis.z.y))
+	var have := {}
+	for p in _eat:
+		have[p] = true
+	for p in d.parts:
+		if have.has(p):
+			continue
+		var bx := h.box[p]
+		if (m * bx.get_center()).y - up.dot(bx.size) * 0.5 < ground - 0.45:
+			_eat.append(p)
+	var under := PackedInt32Array()
+	for e in d.bits:
+		var bx := h._chunk_box(e >> 6, e & 63)
+		if (m * bx.get_center()).y - up.dot(bx.size) * 0.5 < ground - 0.45:
+			under.append(e)
+	if not under.is_empty():
+		h._take_out(d, PackedInt32Array(), under)
+		for e in under:
+			h.chunk_gone(e, Wreck.now)
+	_crush()
 
 ## The parts that went under: some fly out as pieces, the rest is dust.
 func _crush() -> void:
@@ -295,7 +325,7 @@ func _what_is_in_the_way() -> void:
 					break
 		if not list.is_empty():
 			o.burst_all(list)
-			omega *= 1.0 - 0.010 * list.size()
+			omega *= 1.0 - 0.006 * list.size()
 	# Loose things on the ground under it.
 	var flat := 0
 	for b: Debris in Wreck.live.duplicate():
@@ -340,11 +370,10 @@ func _break_up() -> void:
 		_breaking = Engine.get_physics_frames()
 	if (Engine.get_physics_frames() - _breaking) % 5 != 0:
 		return
-	if not _eat.is_empty():
-		_crush()
-		if d.house == null:
-			done = true
-			return
+	_clear_ground()
+	if d.house == null:
+		done = true
+		return
 	var lo := 9999
 	var hi := -9999
 	for p in d.parts:
@@ -386,8 +415,7 @@ func _free() -> void:
 ## A low block stays as it lies: a slope of floors. It is not simulated any more, so it never twitches.
 func _settle() -> void:
 	done = true
-	if not _eat.is_empty():
-		_crush()
+	_clear_ground()
 	d.topple = null
 	if d.house == null:
 		return
