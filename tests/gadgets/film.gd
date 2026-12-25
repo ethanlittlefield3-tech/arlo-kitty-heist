@@ -13,6 +13,11 @@ var home := Vector3.ZERO
 var ahead := Vector3.FORWARD
 
 
+## --studio: a small place that stands at once, for close pictures (studio.gd).
+func scene() -> String:
+	return "res://tests/gadgets/studio.tscn" if Game.args.has("studio") else super()
+
+
 func play() -> void:
 	bot.on = false
 	Game.exo.set(&"no_harm", true)
@@ -241,3 +246,43 @@ func act_street() -> void:
 	await ticks(5)
 	await eye("throws")
 	hold(&"guard", false)
+
+
+# --- close up, in the studio (--studio) -------------------------------------------
+
+func act_cables() -> void:
+	await stand(Vector3(0, 0.1, 4), Vector3(0, 1.5, -10))
+	var c := car(Vector3(-2.6, 0.1, -5), 0.5)
+	var d := car(Vector3(4.4, 0.1, -9), 1.9, &"taxi")
+	await ticks(15)
+	look(c.global_position + Vector3.UP * 0.9)
+	await click(&"tether")
+	await ticks(3)
+	await eye("flies")
+	look(d.global_position + Vector3.UP * 0.9)
+	await click(&"tether")
+	await ticks(14)
+	await eye("tied")
+	await near("clamp", c.global_position + Vector3.UP * 0.9, 3.0, -0.7, 0.8)
+	await wait(0.6)
+	await eye("meet")
+
+
+func act_hook() -> void:
+	await stand(Vector3(0, 0.1, 6), Vector3(0, 1.5, -10))
+	var c := car(Vector3(-2.6, 0.1, -9), 0.5)
+	await ticks(15)
+	look(c.global_position + Vector3.UP * 0.8)
+	hold(&"grapple")
+	await wait(0.22)
+	await eye("bite")
+	look(Vector3(0, 2.6, -14))
+	await wait(1.0)
+	await eye("hangs")
+	await side("hangs", 7.0, 2.5, 1.0, 4.0, 1.5)
+	hold(&"pile")
+	for i in 5:
+		await ticks(9)
+		await eye("whirl")
+	hold(&"pile", false)
+	hold(&"grapple", false)

@@ -27,6 +27,7 @@ func _yank_and_hold() -> void:
 	await ticks(60)
 	var hang: float = GadgetKit.middle(c).distance_to(belt.haul.global_position)
 	near(hang, belt.haul.length, 1.2, "It hangs at the length of the cable")
+	check(belt.haul.cable.sag < 0.2, "Its weight pulls the cable straight (%.2f m of bow)" % belt.haul.cable.sag)
 	check(c.global_position.y - 0.4 > 0.05, "It is carried clear of the street")
 	check(not Grip.on(post(Vector3(0, 2, 30), Vector3.ONE), Vector3(0, 2, 30)).is_haulable(), "A wall cannot be swung")
 	# Turn right round.
