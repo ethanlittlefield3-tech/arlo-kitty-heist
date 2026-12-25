@@ -1,0 +1,326 @@
+extends AirCase
+## The Magpie steals rubble and drops it on you, and it is greedy enough to die of it.
+
+const DT := 1.0 / 60.0
+
+var ground: Node3D
+var exo: Node3D
+var m: Magpie
+
+
+func run() -> void:
+	seed(7)
+	await _steals_and_drops()
+	await _misses_a_runner()
+	await _greed()
+	await _real_cable()
+	await _bomb()
+	await _wing()
+	await _pulled_down()
+	await _weight()
+	await _dies_with_cargo()
+	await _what_it_leaves()
+	await _perches()
+	await _rakes()
+	await _keeps_clear()
+	await _cost()
+
+
+# --- help ----------------------------------------------------------------------------------
+
+
+## A fresh square with a player in it, and a Magpie.
+func _start(at := Vector3(0, 15, -20)) -> void:
+	if is_instance_valid(ground):
+		ground.queue_free()
+		await ticks(3)
+	ground = field()
+	exo = Game.exo
+	await ticks(2)
+	m = put(&"magpie", at) as Magpie
+	await ticks(1)
+
+
+## A loose block lying on the ground.
+func _block(kg: float, at: Vector3) -> RigidBody3D:
+	var b := throw(kg, at + Vector3.UP * pow(kg / 2000.0, 1.0 / 3.0) * 0.6, at, 0.0)
+	return b
+
+
+func _flat(a: Vector3, b: Vector3) -> float:
+	return Vector2(a.x - b.x, a.z - b.z).length()
+
+
+func _carrying(seconds := 30.0) -> bool:
+	return await until(func() -> bool: return m.mind == Magpie.Mind.CARRY, seconds)
+
+
+# --- rules ---------------------------------------------------------------------------------
+
+
+func _steals_and_drops() -> void:
+	var took := 0
+	var high := 0.0
+	var worst := 0.0
+	var warned := 99.0
+	for place: Vector3 in [Vector3(14, 0, 9), Vector3(-10, 0, 14), Vector3(16, 0, -14)]:
+		await _start()
+		var b := _block(200.0, place)
+		if not await until(func() -> bool: return m.cargo == b, 30.0):
+			continue
+		took += 1
+		await until(func() -> bool: return m.mind == Magpie.Mind.BOMB, 30.0)
+		var shown := 0.0
+		while m.cargo == b and shown < 5.0:
+			shown += DT
+			await ticks(1)
+		warned = minf(warned, shown)
+		high = maxf(high, b.global_position.y)
+		await until(func() -> bool: return b.global_position.y < 2.4, 5.0)
+		worst = maxf(worst, _flat(b.global_position, exo.global_position))
+	check(took == 3, "It finds a block of 200 kg wherever it lies and takes it in its claws (%d of 3)" % took)
+	check(high > 9.0, "It carries it high up (%.1f m)" % high)
+	check(warned > 0.8 and warned < 3.0, "The red ring shows at least 0.8 s before it lets go (%.2f s)" % warned)
+	check(took > 0 and worst < 2.0, "The block comes down within 2 m of a player who stands still (%.2f m)" % worst)
+
+
+func _misses_a_runner() -> void:
+	var closest := 99.0
+	var drops := 0
+	for round in 3:
+		await _start()
+		var b := _block(200.0, Vector3(9 - round * 9, 0, 9))
+		var way := Vector3(1, 0, 0) if round != 1 else Vector3(0, 0, 1)
+		var turned := false
+		var fell := false
+		for i in 60 * 45:
+			# Up and down the square at 9 m/s, and the other way as soon as the ring is there.
+			if m.mind == Magpie.Mind.BOMB and not turned:
+				turned = true
+				way = -way
+			elif not turned and (exo.global_position * way).dot(Vector3.ONE) > 13.0:
+				way = -way
+			exo.velocity = way * 9.0 + Vector3.UP * exo.velocity.y
+			await ticks(1)
+			if turned and m.cargo == null:
+				if b.global_position.y < 2.6:
+					fell = true
+					break
+		if fell:
+			drops += 1
+			closest = minf(closest, _flat(b.global_position, exo.global_position))
+	check(drops == 3, "It also bombs a player who runs (%d of 3)" % drops)
+	check(closest > 1.6, "A player at 9 m/s who turns round when the ring shows is missed (by %.1f m)" % closest)
+
+
+## A line that only pulls, from the cargo to a block of 5 tonnes.
+func _greed() -> void:
+	await _start()
+	var b := _block(200.0, Vector3(8, 0, 16))
+	var anchor := _block(5000.0, Vector3(14, 0, 16))
+	await until(func() -> bool: return m.cargo == b, 30.0)
+	var taut := 0.0
+	var tore := false
+	var high := 0.0
+	var hull := m.hull
+	var stunned := 0.0
+	for i in 60 * 14:
+		var line := anchor.global_position - b.global_position
+		var over := line.length() - 7.0
+		if over > 0.0 and not tore:
+			taut += DT
+			var f := line.normalized() * minf(over * 30000.0, 30000.0)
+			Phys.pull(b, f, b.global_position, DT)
+			Phys.pull(anchor, -f, anchor.global_position, DT)
+		if m.cargo == null and not tore:
+			tore = true
+			stunned = m.stun_left
+			high = m.global_position.y
+		await ticks(1)
+		if tore and m.global_position.y < 2.0:
+			break
+	check(tore and taut < 4.5, "Tied to 5 tonnes, its cargo is torn out of its claws (%.1f s of pulling)" % taut)
+	check(hull - m.hull > 55.0 and stunned > 2.0, "That costs it 60 points and 2.5 s of its wits (%.0f points, %.1f s)" % [hull - m.hull, stunned])
+	check(m.global_position.y < 2.5, "And it falls out of the sky (from %.1f m to %.1f m)" % [high, m.global_position.y])
+
+
+## The same with the exo's own cable.
+func _real_cable() -> void:
+	await _start()
+	var b := _block(200.0, Vector3(8, 0, 16))
+	var anchor := _block(5000.0, Vector3(14, 0, 16))
+	await ticks(30)
+	var c := Cable.new()
+	ground.add_child(c)
+	c.link(Grip.on(b, b.global_position), Grip.on(anchor, anchor.global_position), 8.0)
+	await until(func() -> bool: return m.cargo == b, 30.0)
+	var tore := await until(func() -> bool: return m.cargo == null, 20.0)
+	check(tore and m.stun_left > 2.0, "A tether from the cargo to something heavy does the same")
+
+
+func _bomb() -> void:
+	await _start()
+	var b := _block(150.0, Vector3(10, 0, 10))
+	await _carrying()
+	var hull := m.hull
+	Wreck.blast(b.global_position, 5.0, 130.0)
+	await ticks(2)
+	check(hull - m.hull > 120.0 and not m.dead, "A blast in its claws nearly kills it (%.0f of 200 points)" % (hull - m.hull))
+	check(m.cargo == null and m.stun_left > 1.0, "And it lets go and falls stunned")
+
+
+func _wing() -> void:
+	await _start(Vector3(0, 15, -14))
+	await ticks(30)
+	var w := m.part(&"wing_l")
+	Hit.deal(w, Hit.make(Hit.PILE, 100.0, w.global_position, Vector3.DOWN, exo))
+	await ticks(2)
+	check(w.loose and not m.has(&"wing_l") and not m.dead, "A hit of 100 on a shoulder takes the wing off")
+	var down := await until(func() -> bool: return m.mind == Magpie.Mind.HOP, 12.0)
+	check(down and not m.dead and m.hull <= m.max_hull / 3.0 + 0.1, "It comes down on the wing it has left, alive with a third of its hull (%.0f)" % m.hull)
+	await until(func() -> bool: return _flat(m.global_position, exo.global_position) < 3.4, 25.0)
+	var pecks := func() -> Array: return exo.hits.filter(func(h: Hit) -> bool: return h.via == m and is_equal_approx(h.amount, 6.0))
+	await until(func() -> bool: return pecks.call().size() > 0, 12.0)
+	check(pecks.call().size() > 0, "On the ground it hops after the player and pecks for 6")
+	var other := m.part(&"wing_r")
+	var bird := m
+	Hit.deal(other, Hit.make(Hit.PILE, 100.0, other.global_position, Vector3.DOWN, exo))
+	await ticks(3)
+	check(not is_instance_valid(bird) or bird.dead, "With both wings gone it is dead")
+
+
+func _pulled_down() -> void:
+	await _start(Vector3(0, 15, -14))
+	await ticks(60)
+	var from := m.global_position.y
+	await pull(m.core, Vector3(0, 0, -4), 5000.0, 4.0)
+	check(from > 10.0 and m.global_position.y < 5.0, "A steady pull of 5 kN brings it down (from %.1f m to %.1f m)" % [from, m.global_position.y])
+
+
+func _weight() -> void:
+	var speeds: Array[float] = []
+	for kg: float in [100.0, 400.0]:
+		await _start(Vector3(-24, 15, -20))
+		exo.global_position = Vector3(22, 0, 20)
+		var b := _block(kg, Vector3(-20, 0, -14))
+		var got := await until(func() -> bool: return m.cargo == b, 30.0)
+		await until(func() -> bool: return m.mind == Magpie.Mind.CARRY, 8.0)
+		var a := m.global_position
+		var t := 0.0
+		while got and m.mind == Magpie.Mind.CARRY and t < 20.0:
+			t += DT
+			await ticks(1)
+		speeds.append(_flat(a, m.global_position) / maxf(t, 0.1) if got else 0.0)
+	check(speeds[1] > 2.0 and speeds[1] < speeds[0] * 0.75, "400 kg make it slower than 100 kg (%.1f and %.1f m/s)" % [speeds[1], speeds[0]])
+
+
+func _dies_with_cargo() -> void:
+	await _start()
+	var b := _block(200.0, Vector3(10, 0, 10))
+	await _carrying()
+	var bird := m
+	Hit.deal(m.core, Hit.make(Hit.SPIKE, 900.0, m.global_position, Vector3.DOWN, exo))
+	await ticks(2)
+	check(bird.dead and bird.cargo == null, "It lets go of the cargo when it dies")
+	await ticks(150)
+	check(b.global_position.y < 1.5, "And the cargo falls (it lies at %.1f m)" % b.global_position.y)
+
+
+func _what_it_leaves() -> void:
+	await _start()
+	var heavy := _block(700.0, Vector3(8, 0, 10))
+	_block(15.0, Vector3(-8, 0, 10))
+	var stuck := _block(200.0, Vector3(10, 0, -8))
+	stuck.freeze = true
+	var robot: Node3D = (load("res://core/standins/dummy_robot.gd") as GDScript).new()
+	robot.set(&"mass", 300.0)
+	ground.add_child(robot)
+	robot.global_position = Vector3(-10, 0, -8)
+	var took: Array = []
+	m.grabbed.connect(func(b: RigidBody3D) -> void: took.append(b))
+	await ticks(60 * 25)
+	check(took.is_empty(), "It takes no robot, nothing over 500 kg, nothing small and nothing that is fixed")
+	check(is_instance_valid(robot) and is_instance_valid(heavy), "And they are still there")
+
+
+func _perches() -> void:
+	await _start()
+	var sat := await until(func() -> bool: return m.mind == Magpie.Mind.PERCH and m.since > 0.5, 60.0)
+	var at := m.global_position
+	var far := 0.0
+	var feet := Phys.ray(m, at, at + Vector3.DOWN * 2.0, Layers.WORLD)
+	var t := 0.0
+	while m.mind == Magpie.Mind.PERCH and t < 3.0:
+		far = maxf(far, m.global_position.distance_to(at))
+		t += DT
+		await ticks(1)
+	check(sat and not feet.is_empty() and at.y > 7.0, "With nothing to do it sits down on the edge of a roof (at %.1f m)" % at.y)
+	check(t > 2.0 and far < 0.15, "It sits there without sliding (%.2f m in %.1f s)" % [far, t])
+
+
+func _rakes() -> void:
+	await _start()
+	exo.hits.clear()
+	var call_at := -1.0
+	var hit_at := -1.0
+	for i in 60 * 30:
+		if m.mind == Magpie.Mind.REAR_UP and m.since >= 100.0 and hit_at < 0.0 and (call_at < 0.0 or m.since < 100.02):
+			call_at = i * DT
+		if not exo.hits.is_empty():
+			hit_at = i * DT
+			break
+		await ticks(1)
+	check(hit_at > 0.0 and is_equal_approx(exo.hits[0].amount, 16.0), "With nothing to steal it dives at the player with its claws, for 16")
+	check(call_at >= 0.0 and hit_at - call_at > 0.8, "It screams at least 0.8 s before it hits (%.2f s)" % (hit_at - call_at))
+	var wall := Plated.new()
+	ground.add_child(wall)
+	exo.queue_free()
+	m.set_target(wall)
+	var stopped := await until(func() -> bool: return wall.blocked > 0 and m.stun_left > 0.5, 40.0)
+	check(stopped, "The Rebound Plate stops it in the air and stuns it")
+
+
+## A player behind a Rebound Plate: nothing gets through.
+class Plated extends "res://core/standins/dummy_exo.gd":
+	var blocked := 0
+	func take_hit(_hit: Hit) -> float:
+		blocked += 1
+		return 0.0
+
+
+func _keeps_clear() -> void:
+	await _start()
+	for at: Vector3 in [Vector3(16, 0, 18), Vector3(-18, 0, 16), Vector3(22, 0, -20), Vector3(-14, 0, -22)]:
+		_block(160.0, at)
+	var bumps := 0
+	var worst := ""
+	for i in 60 * 40:
+		await ticks(1)
+		if m.dead:
+			break
+		if m.mind == Magpie.Mind.PERCH or m.mind == Magpie.Mind.TO_PERCH or m.global_position.y < 2.5:
+			continue
+		var near := Phys.around(m, m.global_position, 0.75, Layers.WORLD, 4)
+		if not near.is_empty():
+			bumps += 1
+			worst = "%s at %s" % [Magpie.Mind.keys()[m.mind], m.global_position.snapped(Vector3.ONE * 0.1)]
+	check(bumps == 0 and not m.dead, "It stays clear of the buildings for 40 s (%d ticks against one %s)" % [bumps, worst])
+
+
+func _cost() -> void:
+	await _start()
+	for at: Vector3 in [Vector3(16, 0, 18), Vector3(-18, 0, 16), Vector3(12, 0, -12)]:
+		_block(200.0, at)
+	m.set_physics_process(false)
+	var sum := 0
+	var most := 0
+	var n := 60 * 25
+	for i in n:
+		await ticks(1)
+		var t := Time.get_ticks_usec()
+		m._physics_process(DT)
+		t = Time.get_ticks_usec() - t
+		sum += t
+		most = maxi(most, t)
+	var each := sum / float(n) / 1000.0
+	check(each < 0.35, "Its code costs under 0.35 ms a tick (%.3f ms, at most %.2f ms)" % [each, most / 1000.0])
