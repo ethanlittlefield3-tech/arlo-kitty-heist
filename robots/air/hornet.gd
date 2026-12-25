@@ -91,6 +91,7 @@ var _dodge_wait := 0.0
 var _shake_wait := 0.0
 var _ridden := 0.0
 var _look_out := 0.0
+var _look_at := Vector3.ZERO  # where its nose should point
 var _hum: Variant
 var _burning: Variant
 var _fall := 0.0
@@ -689,12 +690,9 @@ func _thrust(accel: Vector3, dt: float) -> void:
 		core.apply_torque(inertia * (core.global_basis.x * 0.9 + core.global_basis.z * 0.6 * _side) * 2.0)
 		yaw_grip = 1.0
 	else:
-		var look := _look_dir()
-		var fwd := -core.global_basis.z
-		if look.length_squared() > 0.01:
-			yaw_want = clampf(fwd.signed_angle_to(look, Vector3.UP) * 2.2, -turn_rate, turn_rate) - w.dot(up)
-		else:
-			yaw_want = -w.dot(up)
+		yaw_want = -w.dot(up)
+		if _look_at.length_squared() > 0.01:
+			yaw_want += clampf((-core.global_basis.z).signed_angle_to(_look_at, Vector3.UP) * 2.2, -turn_rate, turn_rate)
 	core.apply_torque((inertia * up * yaw_want * 6.0).limit_length(YAW_MASS * maxf(yaw_grip, 0.0) * 1.6))
 	# A lean takes too long to get out of the way: jets on its sides do the first bit.
 	if doing == Do.DODGE and since < 0.2 and live == 4:
@@ -703,9 +701,14 @@ func _thrust(accel: Vector3, dt: float) -> void:
 	core.apply_central_force(-core.linear_velocity * core.mass * 0.12)
 
 
-## The rotors do the turning.
+## The rotors do the turning (`_thrust`).
 func _turn(_dt: float) -> void:
 	pass
+
+
+func face(dir: Vector3) -> void:
+	super(dir)
+	_look_at = Vector3(dir.x, 0.0, dir.z)
 
 
 func _move(dt: float) -> void:
