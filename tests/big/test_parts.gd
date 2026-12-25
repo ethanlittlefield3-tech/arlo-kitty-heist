@@ -38,6 +38,8 @@ func run() -> void:
 		var twin := BigCar.park(kind, Transform3D.IDENTITY)
 		check(twin._whole.mesh == same and (after[Mesh.ARRAY_VERTEX] as PackedVector3Array).size() == points and _tris(same) == before, "%s: the others of its kind stay whole" % kind)
 		twin.free()
+		if kind == &"sedan":
+			await _dents_stay_mine(y)
 		check(c.rip_spots().is_empty(), "%s: nothing comes off twice" % kind)
 		check(c.rip_off(spots[0].id) == null, "%s: asking again gives nothing" % kind)
 		check(c.mass < kg, "%s: it is lighter now" % kind)
@@ -64,3 +66,20 @@ func run() -> void:
 
 func _tris(m: Mesh) -> int:
 	return (MeshCut.arrays(m)[Mesh.ARRAY_INDEX] as PackedInt32Array).size() / 3
+
+
+## What hides behind a door is kept once for all cars: the dents of one must not get into it.
+func _dents_stay_mine(y: Node3D) -> void:
+	var c := BigCar.park(&"sedan", Transform3D(Basis.IDENTITY, Vector3(-20, 0, 0)))
+	y.add_child(c)
+	var look := CarLook.of(&"sedan")
+	var had := (CarParts.door_back(&"sedan", look, -1.0)[Mesh.ARRAY_VERTEX] as PackedVector3Array).duplicate()
+	var reads := MeshCut.reads
+	for i in 3:
+		Hit.deal(c, Hit.make(Hit.PILE, 20.0, c.global_position + Vector3(-0.9, 0.7, 0), Vector3.RIGHT, y.get(&"exo"), null, 3000.0))
+		await ticks(8)
+	c.rip_off(&"door_l", y.get(&"exo"))
+	await ticks(2)
+	check(CarParts.door_back(&"sedan", look, -1.0)[Mesh.ARRAY_VERTEX] == had, "A dented car's door leaves the doors of the others alone")
+	check(MeshCut.reads == reads, "Dents and a torn door never wait for the graphics card")
+	c.queue_free()

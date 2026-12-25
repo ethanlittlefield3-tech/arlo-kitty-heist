@@ -10,6 +10,8 @@ func run() -> void:
 	await ticks(90)
 	check(c.sleeping, "A parked car sleeps and costs nothing")
 	near(c.global_position.y, 0.0, 0.3, "A parked car stands on the street")
+	var own := c._whole.cast_shadow != GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	check(own != c.has_node(^"Shade"), "A car throws one shadow: its own or its boxes'")
 	var before: Mesh = c._whole.mesh
 
 	Hit.deal(c, Hit.make(Hit.PILE, 20.0, c.global_position + Vector3(-0.9, 0.7, 0), Vector3.RIGHT, y.exo, null, 3000.0))

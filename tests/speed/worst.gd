@@ -7,6 +7,8 @@ extends Node3D
 ##   on the laptop:              powershell -ExecutionPolicy Bypass -File scripts\worst.ps1
 ##   which functions cost it:    python3 tests/speed/profile.py res://tests/speed/worst.tscn --only=half
 ## --only=stand,robots,one,half,storm,rest,tour   --secs=0.5 (all times by half)   --quality=high
+## --vsync   keeps to the screen's pace as the game does. Without it the card and the processor
+##           run flat out, which shows how fast they could, but makes a laptop throttle itself.
 ## Alone, a step first brings about what the ones before it would have left behind.
 
 const CARS := 40
@@ -20,8 +22,8 @@ const STEPS := {                      # name: [what it says in the table, second
 	&"rest": ["Everything lies about", 8.0],
 	&"tour": ["Flying through, things break", 8.0],
 }
-const HEAD := "%-38s %6s | %-21s | %-21s | %-21s | %-21s | %-13s | %s"
-const ROW := "%-38s %6.1f | %s | %s | %s | %s | %5.1f %6.1f  | %d, %.2f, %d of %d, %d"
+const HEAD := "%-38s %6s | %-21s | %-21s | %-21s | %-21s | %-13s | %-10s | %s"
+const ROW := "%-38s %6.1f | %s | %s | %s | %s | %5.1f %6.1f  | %3d%% %3d%%  | %d, %.2f, %d of %d, %d"
 
 var clock := SpeedClock.new()
 var cam := Camera3D.new()
@@ -38,7 +40,7 @@ func _ready() -> void:
 	seed(7)
 	_scale = float(Game.args.get("secs", "1"))
 	Quality.hold = true
-	if not Game.headless:
+	if not Game.headless and not Game.args.has("vsync"):
 		DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
 		Engine.max_fps = 0
 	Game.arena = self
@@ -56,7 +58,7 @@ func _ready() -> void:
 	for i in 30:
 		await get_tree().physics_frame
 	print("ON %s, %s, picture %s at %s, ready %.1f s after the start" % [OS.get_processor_name(), RenderingServer.get_video_adapter_name(), Quality.title(), get_window().size, Time.get_ticks_msec() / 1000.0])
-	print("HEAD " + HEAD % ["ms: usual, 1 in 100, worst", "fps", "a picture", "scripts a tick", "physics a tick", "_process", "card", "draws, M triangles, moving of loose, shaders late"])
+	print("HEAD " + HEAD % ["ms: usual, 1 in 100, worst", "fps", "a picture", "scripts a tick", "physics a tick", "_process", "card", "processor", "draws, M triangles, moving of loose, shaders late"])
 	var only := str(Game.args.get("only", "stand,robots,one,half,storm,rest")).split(",", false)
 	for s: StringName in STEPS:
 		if only.has(String(s)):
@@ -115,11 +117,12 @@ func _run(s: StringName) -> void:
 	var r := {"step": s, "fps": snappedf(1000.0 / maxf(SpeedClock.mean(f), 0.001), 0.1), "frame": SpeedClock.spread(f), "scripts": SpeedClock.spread(clock.scripts),
 		"physics": SpeedClock.spread(clock.physics), "process": SpeedClock.spread(clock.column(SpeedClock.PROCESS)), "card": SpeedClock.spread(card),
 		"scripts_mean": SpeedClock.mean(clock.scripts), "physics_mean": SpeedClock.mean(clock.physics),
-		"draws": clock.draws_most, "tris": clock.tris_most, "awake": clock.awake_most, "loose": clock.loose_most, "late": clock.late_shaders, "slow": clock.slow()}
+		"draws": clock.draws_most, "tris": clock.tris_most, "awake": clock.awake_most, "loose": clock.loose_most, "late": clock.late_shaders, "slow": clock.slow(),
+		"speed": clock.speed(), "speed_least": clock.speed_least()}
 	rows.append(r)
 	var three := func(x: Array) -> String: return "%5.1f %6.1f %8.1f" % x
 	print("ROW  " + ROW % ["%s (%s)" % [STEPS[s][0], Quality.NAMES[Quality.level].to_lower()], r.fps, three.call(r.frame), three.call(r.scripts), three.call(r.physics), three.call(r.process),
-		r.card[0], r.card[1], r.draws, r.tris / 1e6, r.awake, r.loose, r.late])
+		r.card[0], r.card[1], r.speed, r.speed_least, r.draws, r.tris / 1e6, r.awake, r.loose, r.late])
 
 func _stand() -> void:
 	pass

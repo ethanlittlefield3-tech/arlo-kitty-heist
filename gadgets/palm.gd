@@ -233,7 +233,7 @@ func _process(_delta: float) -> void:
 	_arcs.clear()
 	var hand := _palm()
 	for h in held:
-		if not is_instance_valid(h.body):
+		if not is_instance_valid(h.body) or not h.body.is_inside_tree():
 			continue
 		var heart := GadgetKit.heart(h.body)
 		var mid := heart.get_global_transform_interpolated().origin
@@ -315,9 +315,9 @@ func _under_fire() -> bool:
 	return plate != null and plate.get(&"last_eat") is float and float(plate.get(&"last_eat")) < 1.0
 
 
-## Nothing solid between the eye and the thing.
+## Nothing solid between the eye and the thing: no wall, and no robot that stands before it.
 func _clear(from: Vector3, to: Vector3, body: Node3D) -> bool:
-	var hit := Phys.ray(self, from, to, Layers.WORLD)
+	var hit := Phys.ray(self, from, to, Layers.WORLD | Layers.ROBOTS)
 	return hit.is_empty() or hit.collider == body or hit.position.distance_to(to) < GadgetKit.radius(body) + 0.3
 
 
