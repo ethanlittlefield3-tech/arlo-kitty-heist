@@ -160,7 +160,7 @@ func _part_hurt(part: RobotPart, hit: Hit) -> float:
 	var from := hit.by.get_instance_id() if is_instance_valid(hit.by) else 0
 	var again: bool = hit.radius > 0.0 and _wave_at == Engine.get_physics_frames() and _wave_by == from and _wave_kind == hit.kind
 	if hit.push > 0.0 and not again:
-		part.push(hit.dir * hit.push, hit.at)
+		_push_of_blow(part, hit.dir * hit.push, hit.at)
 	if hit.stun > 0.0:
 		_from_pile = hit.kind == Hit.PILE or hit.kind == Hit.SPIKE
 		stun(hit.stun)
@@ -201,6 +201,17 @@ func _part_hurt(part: RobotPart, hit: Hit) -> float:
 	if hit.in_opening:
 		_use_opening()
 	return lost
+
+
+## The push of a blow. It is meant for tons: a light part takes what moves it at `BLOWN_AT` m/s, and
+## the robot behind it takes the rest.
+const BLOWN_AT := 14.0
+
+func _push_of_blow(part: RobotPart, impulse: Vector3, at: Vector3) -> void:
+	var own := impulse.limit_length(part.mass * BLOWN_AT)
+	part.push(own, at)
+	if part != core and own != impulse and is_instance_valid(core):
+		core.push((impulse - own) * core.mass / mass_total, at)
 
 
 # --- an opening ----------------------------------------------------------------------------

@@ -66,7 +66,7 @@ func begin() -> void:
 	Sfx.music(&"calm")
 	_cues.clear()
 	_at(0.02, func() -> void: scenes.flyers().over())
-	_at(EYES, func() -> void: Sfx.play(&"visor_boot", _cradle.global_position + Vector3.UP * 2.4, -8.0, 1.6))
+	_at(EYES, func() -> void: Sfx.play(&"suit_eyes", _cradle.global_position + Vector3.UP * 2.4))
 	_at(OPEN, func() -> void: Sfx.play(&"suit_open", _cradle.global_position + Vector3.UP * 1.8))
 	_at(DARK - 0.75, func() -> void: _thump(0.6))
 	_at(DARK - 0.42, func() -> void: _thump(0.8))
