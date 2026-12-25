@@ -272,6 +272,11 @@ func wave_comes() -> void:
 	_spare = 20
 
 
+## The wave that is coming goes round this one: it is in the lump, and is thrown by it.
+func spares(b: Node) -> bool:
+	return _spared.any(func(c: Caught) -> bool: return is_same(c.heart, b))
+
+
 func _spare_no_more() -> void:
 	for c in _spared:
 		if is_instance_valid(c.heart):

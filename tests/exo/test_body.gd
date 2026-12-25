@@ -249,11 +249,11 @@ func _other_eyes() -> void:
 	check(s.visible and s.upper.all(func(m: MeshInstance3D) -> bool: return m.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_ON), "a scene that asks for it sees the whole suit")
 	check(s.aside == Vector3.ZERO, "in its true place")
 	check(not s.lap.visible and s.hips.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_ON and not exo.arms.l.upper.visible, "with the waist and the arms it really has")
-	check(not exo.arms.l.skin.use_z_clip_scale, "and the arms are not drawn through the chest")
+	check(not _drawn_nearer(exo.arms.l.skin), "and the arms are not drawn through the chest")
 	exo.cam.make_current()
 	await ticks(3)
 	check(s.visible and s.upper.all(func(m: MeshInstance3D) -> bool: return m.cast_shadow == ONLY), "back inside, head and chest are a shadow again")
-	check(s.lap.visible and exo.arms.l.upper.visible and exo.arms.l.skin.use_z_clip_scale, "and the pilot's own view is as it was")
+	check(s.lap.visible and exo.arms.l.upper.visible and _drawn_nearer(exo.arms.l.skin), "and the pilot's own view is as it was")
 
 func _on_a_moving_floor() -> void:
 	await start()
@@ -290,3 +290,10 @@ func _switched_off() -> void:
 	exo.respawn(Transform3D(Basis.IDENTITY, Vector3(12, 0.1, 0)))
 	await ticks(90)
 	check(s.lap.global_position.y > 0.98 and s.sole(0).distance_to(exo.global_position) < 0.7, "switched on again it stands up, feet and all, where it is now")
+
+## What the pilot holds before the eye is drawn nearer than it is, so that it never goes into a wall:
+## a plain material and the paint that stands in the light volume each have their own way to say so.
+func _drawn_nearer(m: Material) -> bool:
+	if m is ShaderMaterial:
+		return float(m.get_shader_parameter(&"nearer")) < 0.9
+	return (m as StandardMaterial3D).use_z_clip_scale

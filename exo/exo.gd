@@ -752,9 +752,17 @@ func _move(dt: float) -> void:
 	if on_foot and velocity.y <= 0.0:
 		velocity.y = 0.0
 	var was_on := on_foot
-	platform_floor_layers = 0 if _moved else SOLID
+	platform_floor_layers = 0 if _moved or get_platform_velocity().length() > tune.carry else SOLID
 	_moved = false
+	velocity = velocity.limit_length(tune.top)
+	var was_at := global_position
+	var own := velocity.length()
 	move_and_slide()
+	if global_position.distance_to(was_at) > (own + tune.carry) * dt + 0.4 or velocity.length() > own + tune.carry:
+		# The floor whirled or shot away and took the suit along: it stays behind.
+		global_position = was_at
+		velocity = before.limit_length(tune.top)
+		_moved = true
 	velocity = velocity.limit_length(tune.top)
 	_shove(before)
 	body.after_step(before)
@@ -918,7 +926,7 @@ func blast(at: Vector3, radius: float, push: float, damage: float, kind: StringN
 		if b == null or told.has(b):
 			continue
 		told[b] = true
-		if b is PhysicsBody3D and b.get_collision_exceptions().has(self):
+		if has_hold_of(b):
 			continue
 		var mid: Vector3 = mid_of(b) if b is RigidBody3D else b.global_position
 		var to := mid - at
@@ -956,6 +964,23 @@ func blast(at: Vector3, radius: float, push: float, damage: float, kind: StringN
 			b.apply_impulse((way + Vector3.UP * 0.25).normalized() * dv * b.mass, Vector3(randf() - 0.5, randf() - 0.5, randf() - 0.5) * 0.3)
 			count += 1
 	return count
+
+## What hangs on the hook or sits in the palm or the fist goes through the suit, and no blast of its
+## own touches it. Asked of those who hold it: the engine's list of what a body goes through keeps
+## what is gone long since, and it complains about each of those.
+func has_hold_of(b: Node) -> bool:
+	if grapple.hauling() and _same(b, grapple.hangs()):
+		return true
+	if belt != null and (belt.puck.spares(b) or belt.palm.held.any(func(h: MagnetPalm.Held) -> bool: return _same(b, h.body))):
+		return true
+	return moves != null and _same(b, moves.call(&"holding"))
+
+## One and the same thing: a robot is all of its parts.
+static func _same(b: Node, other: Variant) -> bool:
+	if b == null or not is_instance_valid(other):
+		return false
+	var r := Phys.robot_of(b)
+	return b == other or (r != null and r == Phys.robot_of(other))
 
 static func _far_from(at: Vector3, b: Object) -> float:
 	return at.distance_squared_to(mid_of(b) if b is RigidBody3D else (b as Node3D).global_position) if b is Node3D else INF
@@ -1124,9 +1149,12 @@ func _mantle_tick(dt: float) -> void:
 	if m.on != null and is_instance_valid(m.on) and not (m.on is RigidBody3D and m.on.freeze):
 		var now: Transform3D = m.on.global_transform
 		var move: Transform3D = now * m.frame.affine_inverse()
-		m.from = move * m.from
-		m.to = move * m.to
-		m.frame = now
+		if (move * (m.to as Vector3)).distance_to(m.to) > tune.carry * dt:
+			m.on = null                          # it whirls away: over the edge without it
+		else:
+			m.from = move * m.from
+			m.to = move * m.to
+			m.frame = now
 	var k := clampf(m.t / m.time, 0.0, 1.0)
 	var up := ease_out(clampf(k / 0.72, 0.0, 1.0))
 	var over := smoothstep(0.38, 1.0, k)

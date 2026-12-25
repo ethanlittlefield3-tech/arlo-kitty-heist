@@ -51,6 +51,13 @@ func out() -> bool:
 func hauling() -> bool:
 	return state == State.HAULING or (haul != null and haul.call(&"is_active"))
 
+## What hangs on the cable, or null.
+func hangs() -> Node3D:
+	if not hauling():
+		return null
+	var g: Grip = haul.get(&"grip") if haul != null and haul.call(&"is_active") else grip
+	return g.body if g != null and is_instance_valid(g.body) else null
+
 func anchor() -> Vector3:
 	return grip.pos() if grip != null and grip.alive() else hook_at
 
@@ -89,6 +96,8 @@ func tick(dt: float) -> void:
 				let_go(&"release")
 			elif not grip.alive():
 				_torn_off()
+			elif (grip.vel() as Vector3).length() > exo.tune.carry:
+				let_go(&"lost")                  # it shoots off or whirls: the hook slips out
 			else:
 				_pull(dt)
 		State.HAULING:

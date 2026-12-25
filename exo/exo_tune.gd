@@ -27,6 +27,9 @@ extends Resource
 @export var terminal := 58.0
 ## Nothing, no blast and no falling house, throws the suit faster than this.
 @export var top := 80.0
+## What it stands on, climbs or hangs on takes it along up to this speed. What spins or shoots off
+## faster leaves it behind.
+@export var carry := 32.0
 @export var air_accel := 26.0
 @export var jump := 9.8
 @export var double_jump := 11.2
