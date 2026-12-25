@@ -182,7 +182,8 @@ func _play(m: StringName) -> void:
 	Hud.call(&"begin", exo, cam)
 	ways = Ways.new()
 	add_child(ways)
-	ways.found.connect(func(_id: StringName, title: String) -> void:
+	ways.found.connect(func(id: StringName, title: String) -> void:
+		WaysBook.add(id)
 		Hud.shout(title, "%d of %d ways" % [ways.used.size(), Ways.WAYS.size()])
 		Sfx.ui(&"task_done"))
 	add_child(SlowFall.new())

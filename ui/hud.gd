@@ -48,6 +48,7 @@ func _init() -> void:
 
 func begin(who: Node, cam: Camera3D = null) -> void:
 	finish()
+	WaysBook.begin()
 	player = who as Node3D
 	camera = cam
 	_root = _full(self)

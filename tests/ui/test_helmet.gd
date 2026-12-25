@@ -84,11 +84,13 @@ func run() -> void:
 	await _frames(2)
 	check(Hud.core._refused < 0.1, "A dash asked for in vain shakes the empty flames")
 
+	suit.s.gadgets = [{id = &"charges", ready = 1.0, left = 3, most = 3, on = false}]
 	for big: float in [0.7, 1.4]:
 		Settings.set_value(&"hud_size", big)
 		await _frames(4)
-		var row := (HudCore.PLATES * HudCore.PLATE.x + (HudCore.PLATES - 1) * HudCore.GAP) * 0.5 + 34.0 + 3 * 62.0
-		check(row * big < HelmetFrame.CONSOLE.x * h.frame._big * h.size.y * 0.5, "The console is wide enough for a display of %d %%" % roundi(big * 100.0))
+		var row: float = Hud.core.signs_x() + HudCore.GADGETS.size() * HudCore.APART
+		# measured in the lowest window there is: 1080 units
+		check(row * big < HelmetFrame.CONSOLE.x * h.frame._big * 540.0, "The console is wide enough for a display of %d %%" % roundi(big * 100.0))
 	Settings.set_value(&"hud_size", 1.0)
 	Settings.set_value(&"helmet", false)
 	await _frames(4)

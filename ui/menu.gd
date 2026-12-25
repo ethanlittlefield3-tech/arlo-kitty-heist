@@ -82,9 +82,16 @@ func pause() -> void:
 	Hud.dim(0.0)
 	_open(func() -> MenuPage: return MenuPause.new())
 
+## The wall comes down once more in front of the block, but half of it is gone: what is left of the block stays in view.
 func end_card(won: bool, numbers := {}) -> void:
+	_shut_page()
 	_place = &"end"
-	_trail.clear()
+	if not Game.headless:
+		wall.words = ""
+		wall.come_down(MenuWall.END)
+		await wall.landed
+		if _place != &"end" or not wall.up:
+			return                       # somebody went on meanwhile
 	_open(func() -> MenuPage: return MenuEnd.new(won, numbers))
 
 ## The free-play panel. groups: [{title, items: [{id, title, kind: &"button" or &"switch", on}]}].
@@ -130,7 +137,7 @@ func _open(make: Callable, at := 0) -> void:
 	page = make.call()
 	page.at = at
 	if wall.up:                          # written on the wall, each page further down
-		page.depth = _trail.size()
+		page.depth = _trail.size() + (MenuWall.END if _place == &"end" else 0)
 		page.size = MenuWall.DESIGN
 		wall.walk(page.depth)
 	else:
@@ -203,7 +210,10 @@ func _come_down(then: Callable, words := "Building the block again") -> void:
 	_place = &""
 	if not Game.headless:
 		wall.words = words
-		wall.come_down()
+		if wall.up and not wall.going():
+			wall.go_up()                 # the end card stands on it already
+		else:
+			wall.come_down()
 		await wall.landed
 		await get_tree().process_frame
 	then.call()
