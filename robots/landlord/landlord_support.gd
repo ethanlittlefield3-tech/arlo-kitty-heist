@@ -37,7 +37,7 @@ func hauled(on: bool) -> void:
 
 ## A blow moves it by its strength.
 func knocked(points: float, who: Node) -> void:
-	slid += points / 300.0 * lerpf(0.4, 1.0, grip)
+	slid += points / 300.0 * lerpf(0.2, 1.0, grip)
 	_rest_t = 0.0
 	if who:
 		by = who

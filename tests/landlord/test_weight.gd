@@ -104,11 +104,13 @@ func run() -> void:
 	var feet := [r.legs[2].at, r.legs[1].at]
 	r.supports[2].slid = 1.0
 	var roll := 0.0
+	# From where that corner is now: it breathes while it stands.
+	var corner := (r.core.global_basis * Vector3(-5.5, 0, 6.5)).y
 	deep = 0.0
 	for i in 60:
 		await ticks(1)
 		# The left hind corner: its height against the middle of the deck.
-		roll = maxf(roll, -(r.core.global_basis * Vector3(-5.5, 0, 6.5)).y)
+		roll = maxf(roll, corner - (r.core.global_basis * Vector3(-5.5, 0, 6.5)).y)
 		deep = maxf(deep, level - r.core.global_position.y)
 	check(roll > 0.35, "When a column goes, the deck lurches to that corner (%.2f m)" % roll)
 	check(deep > 0.5, "and its knees give (%.2f m)" % deep)

@@ -930,7 +930,7 @@ func _spare(l: LandlordLeg) -> void:
 			d.y = 0.0
 			var way := d.normalized() if d.length() > 0.3 else (l.at - core.global_position).slide(Vector3.UP).normalized()
 			# A step is no attack: it hurts, but only what was aimed hurts badly.
-			_hurt(target, 34.0 if act == Do.STOMP else 14.0, l.at, way + Vector3.UP * 0.35, 6500.0)
+			_hurt(target, 26.0 if act == Do.STOMP else 14.0, l.at, way + Vector3.UP * 0.35, 6500.0)
 	elif _under.has(l):
 		_under[l] -= get_physics_process_delta_time()
 		if _under[l] <= 0.0 and not is_under:
@@ -1054,7 +1054,7 @@ func _lose_support(s: LandlordSupport) -> void:
 	hull -= max_hull * 0.1
 	# A glint, not a white robot.
 	_flash = 0.25
-	_stumble(way, 1.0)
+	_stumble(way, 1.3)
 	var left := supports_left()
 	support_out.emit(supports.find(s), left)
 	house.corner_out(supports.find(s))
@@ -1142,6 +1142,9 @@ func _part_hurt(part_hit: RobotPart, hit: Hit) -> float:
 		else:
 			part_hit.armor = 0.05
 	else:
+		if hit.kind == Hit.SPIKE and part_hit in [core, tray]:
+			# The plates are as thick as a house: a spike anywhere is work, a spike in the right place wins.
+			hit.amount *= 0.5
 		for l in legs:
 			if part_hit == l.shin or part_hit == l.thigh:
 				_hurt_knee(l, hit)

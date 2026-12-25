@@ -884,7 +884,7 @@ func _plow() -> void:
 			b.apply_central_impulse((want - b.linear_velocity) * b.mass * 0.45)
 	if Engine.get_physics_frames() % 20 == 0:
 		for id in _plowed.keys():
-			var b: Object = _plowed[id]
+			var b: Variant = _plowed[id]          # it may be gone by now
 			if not is_instance_valid(b):
 				_plowed.erase(id)
 			elif not b.is_inside_tree() or b.global_position.distance_to(global_position) > 2.9:
