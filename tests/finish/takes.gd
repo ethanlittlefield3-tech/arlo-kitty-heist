@@ -204,3 +204,59 @@ func _arm_in_fist(f: Node) -> void:
 		var piece := s.take_out()
 		f.exo.moves.take(piece, s.palm_on_piece(), &"torn")
 		b.queue_free())
+
+func _truck(f: Node, from: Vector3, open: bool, what: StringName, done_for := true) -> HiveTruck:
+	var r := (load("res://robots/ground/hive_truck.tscn") as PackedScene).instantiate() as HiveTruck
+	f.lead = 2.2
+	f.exo.position = from
+	if from.z < 0.0:
+		f.exo.set_meta(&"yaw", PI)
+	f.yard.add_child(r)
+	r.begin_nothing()
+	if open:
+		f.at(-1.8, func() -> void: r.begin_crash())
+	if done_for:
+		f.at(-0.5, func() -> void: r.hull = r.max_hull * 0.12)
+	else:
+		f.at(-0.5, func() -> void: r.stun(4.0))
+	f.at(-0.1, func() -> void: f.look(FinishCase.middle(r.part(what))))
+	return r
+
+## The Hive Truck's door slammed shut and nailed, from where it lies on the street.
+func take_shut(f: Node) -> void:
+	_truck(f, Vector3(0.6, 0, 9.6), true, &"nest")
+	f.press(&"pile", 0.0, 0.05)
+
+## The same when it is shut already.
+func take_shutnow(f: Node) -> void:
+	_truck(f, Vector3(-0.8, 0, 9.2), false, &"door")
+	f.press(&"pile", 0.0, 0.05)
+
+func take_shutarm(f: Node) -> void:
+	take_shut(f)
+	_arm_in_fist(f)
+
+## Its engine torn out from the front, and thrown.
+func take_engine(f: Node) -> void:
+	_truck(f, Vector3(0.6, 0, -9.0), false, &"grille")
+	f.press(&"pile", 0.0, 0.05)
+
+func take_enginearm(f: Node) -> void:
+	take_engine(f)
+	_arm_in_fist(f)
+
+## What comes off it while it only reels: its door, its grille, a wheel.
+func take_truckdoor(f: Node) -> void:
+	_truck(f, Vector3(0.7, 0, 9.4), true, &"door", false)
+	f.press(&"plate", 0.0, 0.05)
+	f.at(1.2, func() -> void: f.look(Vector3(0, 3, 40)))
+
+func take_truckgrille(f: Node) -> void:
+	_truck(f, Vector3(0.5, 0, -8.2), false, &"grille", false)
+	f.press(&"plate", 0.0, 0.05)
+	f.at(1.2, func() -> void: f.look(Vector3(0, 3, -40)))
+
+func take_truckwheel(f: Node) -> void:
+	_truck(f, Vector3(4.6, 0, 1.2), false, &"wheel_3", false)
+	f.press(&"plate", 0.0, 0.05)
+	f.at(1.2, func() -> void: f.look(Vector3(40, 3, 0)))

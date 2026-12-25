@@ -20,6 +20,7 @@ var strings := true                ## the robot hangs on the puppet's strings me
 const REACH := 0.09                ## seconds a hand takes to get to its first key
 const LEASH := 3.6                 ## radians a second his eye is drawn to what his hands do, at the most
 const NIMBLE := 2.8                ## metres from its middle to its far end that a robot is still thrown about with
+const COCKED := Vector3(0.40, -0.15, -0.72)     ## the tip of the pile drawn back for a blow, as he sees it
 
 var _keys := {}                    ## track -> array of [time, value or Callable]
 var _beats: Array[Array] = []      ## [time, Callable], in order
@@ -40,7 +41,8 @@ func _write() -> void:
 
 
 ## A key on a track: `eye` (Vector3), `look` (Vector3), `left` and `right` (Transform3D),
-## `grip` (0 open, 1 closed), or what a move makes up for itself. A key of null lets go of the track.
+## `grip` (0 open, 1 closed), `kneel` (metres he goes down for what is low, 0.95 at the most), or what
+## a move makes up for itself. A key of null lets go of the track.
 func key(track: StringName, when: float, what: Variant) -> void:
 	if not _keys.has(track):
 		_keys[track] = []
@@ -82,6 +84,22 @@ static func _of(v: Variant) -> Variant:
 func on(part: RobotPart, local: Vector3) -> Callable:
 	return func() -> Vector3:
 		return Seen.at(part) * local if is_instance_valid(part) else robot.center()
+
+
+## The pile, drawn back at his shoulder from `from` on and out at `when`. `goal` answers the place it
+## strikes, in the world.
+func drive(goal: Callable, from: float, when: float) -> void:
+	key(&"right", from, tip.bind(goal, 0.0))
+	key(&"right", when - 0.05, tip.bind(goal, 0.0))
+	key(&"right", when, tip.bind(goal, 1.0))
+
+
+## The tip of the pile between his shoulder (0) and what it strikes (1).
+func tip(goal: Callable, k: float) -> Transform3D:
+	var see := Transform3D(exo.eye.basis_now(), exo.eye.eye_now())
+	var from := see * COCKED
+	var to: Vector3 = goal.call()
+	return Seen.hand(from.lerp(to, k), (to - from).normalized(), see.basis.y)
 
 
 ## The pile strikes: the picture, the sound, the jolt. What it does to the robot says the move.
@@ -204,6 +222,8 @@ func _bend(_dt: float) -> void:
 
 
 func _lead_body(dt: float) -> void:
+	var kneel: Variant = now(&"kneel")
+	exo.eye.legs.goal = Vector3.DOWN * (kneel if kneel != null else 0.0)
 	var eye: Variant = now(&"eye")
 	if eye != null:
 		exo.velocity = ((eye as Vector3 - exo.eye.eye_now()) / dt).limit_length(26.0)

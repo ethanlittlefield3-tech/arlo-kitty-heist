@@ -12,7 +12,6 @@ const MOUTH := Vector3(0, 1.05, 0)   ## the upper side of its throat
 const HINGE := Vector3(0.95, 0.85, 0)
 const OPEN := 0.476                  ## radians a flap hangs out when it is thrown open
 const IN := 0.55                     ## metres the pile drives it further in
-const COCKED := Vector3(0.40, -0.15, -0.72)     ## the tip of the pile before the blow, as he sees it
 
 const TEAR := 0.27                   ## seconds from the hand closing to the flap in his hand
 const OVER := 0.23                   ## and from there to its edge in the throat
@@ -38,7 +37,7 @@ var _drop := Vector3.DOWN            ## the way it goes in, on the hull
 var _from := Transform3D.IDENTITY    ## his palm as the flap came off, on the hull
 var _sort := HeldPiece.Kind.PLATE    ## what kind of piece it is
 var _long := 1.35                    ## metres from his palm to the far end of it
-var _goal := Callable()              ## where the pile strikes, in the hopper's frame
+var _goal := Callable()              ## where the pile strikes
 var _shut := {}                      ## the flaps -> radians they were shut as it was caught
 var _bolts := 0
 var _said := -1
@@ -193,7 +192,8 @@ func _ram_keys() -> void:
 	key(&"eye", stroke_at - 0.06, eye.bind(0.75, 1.42))
 	key(&"eye", stroke_at + 0.06, eye.bind(0.8, 1.1))
 	key(&"look", slam_at, func() -> Vector3: return _frame() * ((high.call() as Vector3) + Vector3(-0.2, -0.2, -0.3)))
-	_strike_keys(func() -> Vector3: return (high.call() as Vector3) + Vector3(0.0, 0.03, -0.4 if _sort == HeldPiece.Kind.PLATE else -0.1))
+	_goal = func() -> Vector3: return _frame() * ((high.call() as Vector3) + Vector3(0.0, 0.03, -0.4 if _sort == HeldPiece.Kind.PLATE else -0.1))
+	drive(_goal, maxf(slam_at - 0.12, 0.03), stroke_at)
 	beat(slam_at, _slam)
 	beat(stroke_at, _drive_in)
 	_leave_keys(stroke_at + 0.1)
@@ -211,31 +211,16 @@ func _pile_keys() -> void:
 	key(&"left", _go, func() -> Transform3D: return _frame() * Transform3D(Basis(Vector3.FORWARD, Vector3.UP, Vector3.RIGHT), Vector3(0.95, 1.12, 0.6)))
 	key(&"grip", 0.0, 0.1)
 	key(&"grip", _go, 0.8)
-	var goal := func() -> Vector3: return Vector3(0.05, 1.05, -0.1)
-	_strike_keys(goal)
+	_goal = _at(0.05, 1.05, -0.1)
+	drive(_goal, maxf(slam_at - 0.12, 0.03), stroke_at)
 	beat(stroke_at, func() -> void: _blow(0.5))
 	var again := stroke_at + 0.24
-	key(&"right", again - 0.07, _tip.bind(goal, 0.1))
-	key(&"right", again, _tip.bind(goal, 1.0))
+	key(&"right", again - 0.07, tip.bind(_goal, 0.1))
+	key(&"right", again, tip.bind(_goal, 1.0))
 	beat(again, func() -> void:
 		_blow(1.0)
 		_choke())
 	_leave_keys(again + 0.1)
-
-
-## The pile, from where he has it drawn back at his shoulder (0) to what it strikes (1).
-func _tip(goal: Callable, k: float) -> Transform3D:
-	var see := Transform3D(exo.eye.basis_now(), exo.eye.eye_now())
-	var from := see * COCKED
-	var to: Vector3 = _frame() * (goal.call() as Vector3)
-	return Seen.hand(from.lerp(to, k), (to - from).normalized(), see.basis.y)
-
-
-func _strike_keys(goal: Callable) -> void:
-	key(&"right", maxf(slam_at - 0.12, 0.03), _tip.bind(goal, 0.0))
-	key(&"right", stroke_at - 0.05, _tip.bind(goal, 0.0))
-	key(&"right", stroke_at, _tip.bind(goal, 1.0))
-	_goal = goal
 
 
 func _leave_keys(when: float) -> void:
@@ -290,8 +275,8 @@ func _slam() -> void:
 
 
 func _blow(power: float) -> void:
-	var tip := _tip(_goal, 1.0)
-	stroke(tip.origin, -tip.basis.z, power)
+	var end := tip(_goal, 1.0)
+	stroke(end.origin, -end.basis.z, power)
 
 
 ## The pile on the end that stands out: it goes in to stay.
