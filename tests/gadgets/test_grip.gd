@@ -26,6 +26,7 @@ func run() -> void:
 	await _freed()
 	await _shaken_to_pieces()
 	await _on_a_spike()
+	await _how_big()
 
 
 func _gone() -> void:
@@ -108,4 +109,32 @@ func _on_a_spike() -> void:
 		both.append(w.points)
 		w.queue_free()
 	check(both[0] > 100.0 and both[1] < both[0] * 0.5, "On a rail spike a cable tears less than half as much at the wall (%.0f and %.0f points in 2 s)" % both)
+	await done()
+
+
+## A part of a robot counts as the whole of it for as long as it is on it. Off, it is a thing of its
+## own size, also when somebody has asked before.
+func _how_big() -> void:
+	await set_up()
+	var r := robot(Vector3(-4, 0.1, -14))
+	await ticks(3)
+	var leg := r.part(&"leg1")
+	var whole := GadgetKit.radius(leg)
+	near(GadgetKit.radius(r.core), whole, 0.01, "Every part of a robot is as big as the robot (%.1f m)" % whole)
+	leg.break_off()
+	near(GadgetKit.radius(leg), Vector3(0.3, 0.75, 0.4).length(), 0.02, "A leg that came off is as big as a leg")
+	near(GadgetKit.radius(r.core), whole, 0.01, "and the robot is still the robot")
+	var drum := box(Vector3(4, 1, -8), Vector3.ONE, 200.0)
+	var c := CylinderShape3D.new()
+	c.radius = 0.5
+	c.height = 3.0
+	(drum.get_child(0) as CollisionShape3D).shape = c
+	near(GadgetKit.half(drum).distance_to(Vector3(0.5, 1.5, 0.5)), 0.0, 0.01, "A roller is as thick as it is high (%s)" % GadgetKit.half(drum))
+	near(GadgetKit.radius(drum), sqrt(2.5), 0.01, "and reaches as far as its rim")
+	var ball := box(Vector3(8, 1, -8), Vector3.ONE, 200.0)
+	var s := SphereShape3D.new()
+	s.radius = 0.7
+	(ball.get_child(0) as CollisionShape3D).shape = s
+	near(GadgetKit.half(ball).x, 0.7, 0.01, "A ball is as big as a ball")
+	near(GadgetKit.radius(ball), 0.7, 0.02, "all round")
 	await done()

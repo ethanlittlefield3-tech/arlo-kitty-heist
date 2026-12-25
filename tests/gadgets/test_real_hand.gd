@@ -12,6 +12,8 @@ func run() -> void:
 	await _through_the_lump()
 	await _out_of_the_air()
 	await _cable_on_a_spike()
+	await _gone_on_its_way()
+	await _gone_in_the_hand()
 	await all_done()
 
 
@@ -247,3 +249,56 @@ func _cable_on_a_spike() -> void:
 	await ticks(12)
 	check(belt.tether.links.size() == 1 and belt.tether.links[0].b.firm == 1.0, "Beside it the wall itself is taken")
 	belt.tether.cut_all()
+
+
+## Between two rounds everything that lies about is cleared away, a thrown spike too while it flies.
+func _gone_on_its_way() -> void:
+	await start()
+	var w := StaticBody3D.new()
+	w.collision_layer = Layers.WORLD
+	var c := CollisionShape3D.new()
+	var b := BoxShape3D.new()
+	b.size = Vector3(6, 6, 1)
+	c.shape = b
+	w.add_child(c)
+	w.position = Vector3(0, 3, -14)
+	place.add_child(w)
+	var s := RailSpike.new()
+	s.exo = exo
+	s.plant(w, Vector3(0.0, 3.0, -13.5), Vector3.FORWARD, 0)
+	exo.pile.spikes.append(s)
+	await ticks(5)
+	look(s.head())
+	press(&"guard")
+	var t := 0
+	while belt.palm.held.is_empty() and t < 150:
+		await ticks(1)
+		t += 1
+	look(Vector3(0, 30, -14))
+	await ticks(30)
+	press(&"guard", false)
+	await ticks(4)
+	check(belt.palm.spikes._out.size() == 1, "A spike flies from the hand")
+	if not belt.palm.spikes._out.is_empty():
+		belt.palm.spikes._out[0].free()
+	await ticks(5)
+	check(belt.palm.spikes._out.is_empty(), "Cleared away on its way it is forgotten")
+	await all_done()
+
+
+## What the hand holds may be gone in the very step in which it is thrown.
+func _gone_in_the_hand() -> void:
+	await start()
+	var list := _row(2, -8.0)
+	await ticks(20)
+	look(Vector3(0, 0.6, -8))
+	press(&"guard")
+	await ticks(60)
+	check(belt.palm.held.size() == 2, "Two crates hang on the hand")
+	for x in list:
+		place.remove_child(x)
+	check(not belt.palm.throw_one(), "What is no longer there is not thrown")
+	for x in list:
+		x.free()
+	press(&"guard", false)
+	await ticks(5)

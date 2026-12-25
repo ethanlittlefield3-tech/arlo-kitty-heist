@@ -4,6 +4,9 @@ extends Node3D
 ## the magnet palm, and the grapple used as a wrecking ball (Haul). Put belt.tscn under the exo;
 ## it finds the rest by itself. Each gadget has its own button, so they chain.
 ##
+## Tether, puck and fork share three charges. Each comes back by itself, one after the other, as the
+## dashes do: three at once for the plan you have, and then the right one, not all of them.
+##
 ## It is in the group `gadget_belt`, and says what was done with it, for the story and the tips.
 
 signal hauling(body: Node3D)
@@ -13,8 +16,15 @@ signal puck_thrown
 signal resonator_stuck
 signal palm_caught(body: Node3D)
 signal palm_threw(body: Node3D)
+signal charge_changed(charges: float)
+signal refused(what: StringName)     ## pressed, and it cannot go yet
+
+const FIRED: Array[StringName] = [&"tether", &"puck", &"resonator"]
+const CHARGES := 3
+const REFILL := 3.0            ## seconds until a charge is back
 
 var exo: Node3D
+var charges := float(CHARGES)  ## for all that is FIRED; the part after the point is the next one on its way
 var haul: Haul
 var tether: Tether
 var puck: GravityPuck
@@ -59,6 +69,10 @@ func _ready() -> void:
 	tether.tied.connect(func(a: Node3D, b: Node3D) -> void: tethered.emit(a, b))
 	puck.thrown.connect(func() -> void: puck_thrown.emit())
 	resonator.stuck.connect(func() -> void: resonator_stuck.emit())
+	tether.let_go.connect(give_charge)
+	Game.robot_died.connect(_robot_down)
+	if exo and exo.has_signal(&"respawned"):
+		exo.connect(&"respawned", _full)
 	palm.caught.connect(func(body: Node3D) -> void: palm_caught.emit(body))
 	palm.threw.connect(func(body: Node3D) -> void: palm_threw.emit(body))
 
@@ -72,17 +86,23 @@ func _find_exo() -> Node3D:
 	return Game.exo
 
 
-func _physics_process(_delta: float) -> void:
+func _physics_process(delta: float) -> void:
 	GadgetKit.forget_ways()
 	GadgetKit.harden_parts()
+	_refill(delta)
 	if exo == null or exo.get(&"input_on") == false:
 		haul.wind = false
 		if palm:
 			palm.drop()
 		return
-	for what: StringName in [&"tether", &"puck", &"resonator"]:
+	for what in FIRED:
 		var gadget: Object = get(what)
-		if _asked(what, gadget.call(&"ready_in")) and gadget.call(&"press"):
+		var pays: bool = gadget.call(&"pays")
+		var wait: float = gadget.call(&"ready_in")
+		if _asked(what, maxf(wait, next_charge()) if pays else wait) and gadget.call(&"press"):
+			if pays:
+				charges -= 1.0
+				charge_changed.emit(charges)
 			_pose(&"throw")
 	# Who has which button is decided in one place, core/hands.gd: the palm is open while the left
 	# hand guards, and what is on the hook or in the hand is thrown from there.
@@ -108,13 +128,57 @@ func _physics_process(_delta: float) -> void:
 
 ## Was its button pressed? A press a moment too early still counts: the exo remembers it.
 func _asked(what: StringName, wait: float) -> bool:
-	if not exo.has_method(&"early"):
-		return Controls.tapped(what)
+	var early := exo.has_method(&"early")
 	if wait <= 0.0:
-		return exo.call(&"early", what)
-	if wait > 0.24 and Controls.tapped(what):
-		Fx.play(&"gadget_empty", (exo.get(&"palm_l") as Node3D).global_position)
+		return exo.call(&"early", what) if early else Controls.tapped(what)
+	if (wait > 0.24 or not early) and Controls.tapped(what):
+		Fx.play(&"gadget_empty", _hand())
+		refused.emit(what)
 	return false
+
+
+func _hand() -> Vector3:
+	var m: Node3D = exo.get(&"palm_l")
+	return m.global_position if m else GadgetKit.eye(exo).origin
+
+
+# ------------------------------------------------------------ charges
+
+func _refill(delta: float) -> void:
+	if charges >= CHARGES:
+		return
+	var had := int(charges)
+	charges = minf(CHARGES, charges + delta / REFILL)
+	if int(charges) > had:
+		_back()
+
+
+## Seconds until there is one; 0 when there is.
+func next_charge() -> float:
+	return (1.0 - charges) * REFILL if charges < 1.0 else 0.0
+
+
+## One back at once: for an end that was let go again, for a robot brought down.
+func give_charge() -> void:
+	charges = minf(CHARGES, charges + 1.0)
+	charge_changed.emit(charges)
+
+
+func _robot_down(_robot: Node3D, _hit: Hit) -> void:
+	if charges < CHARGES:
+		give_charge()
+		_back()
+
+
+func _back() -> void:
+	charge_changed.emit(charges)
+	if exo:
+		Fx.play(&"gadget_ready", _hand())
+
+
+func _full() -> void:
+	charges = CHARGES
+	charge_changed.emit(charges)
 
 
 ## Something hangs on the hook or in the left hand: the pile button throws that, it does not strike.
@@ -127,13 +191,18 @@ func _pose(called: StringName) -> void:
 		exo.call(&"pose_l", called)
 
 
-## For the display: what is ready, how many are left, what is on.
+## For the display: what is ready, how many are left, what is on. `charges` is what the first three
+## share: how many there are, and how far the next one has come.
 func hud_state() -> Array[Dictionary]:
+	var has := int(charges)
+	var next := 1.0 if charges >= CHARGES else fposmod(charges, 1.0)
+	var go := 1.0 if has > 0 else next
 	return [
-		{id = &"tether", ready = tether.ready01(), left = tether.left(), on = tether.open != null},
-		{id = &"puck", ready = puck.ready01(), left = 1, on = puck.state == GravityPuck.Is.PULL},
-		{id = &"resonator", ready = resonator.ready01(), left = resonator.left, on = not resonator.forks.is_empty()},
+		{id = &"tether", ready = go, left = has, on = tether.open != null},
+		{id = &"puck", ready = minf(puck.ready01(), go) if puck.pays() else puck.ready01(), left = mini(has, 1), on = puck.state == GravityPuck.Is.PULL},
+		{id = &"resonator", ready = go, left = has, on = not resonator.forks.is_empty()},
 		{id = &"magnet", ready = 1.0, left = palm.held.size(), on = palm.on},
+		{id = &"charges", ready = next, left = has, most = CHARGES, on = false},
 	]
 
 
