@@ -400,13 +400,21 @@ func _new_piece(g: Array[BigPart], v: Vector3, w: Vector3, clear := 0.5) -> BigB
 	b.reset_physics_interpolation()
 	var at := b.global_transform * b.center_of_mass
 	b.let_go(v + w.cross(at - global_transform * center_of_mass), w)
-	b.add_collision_exception_with(self)
+	_apart(b, clear)
 	if kg < 4000.0:
 		b._goes_later(pieces_stay)
-	get_tree().create_timer(clear, true, true).timeout.connect(func() -> void:
-		if is_instance_valid(b) and is_instance_valid(self):
-			b.remove_collision_exception_with(self))
 	return b
+
+
+## The two do not touch for so long. Weak: a timer that holds a body itself reports an error when
+## that body is gone before the time is up.
+func _apart(b: BigBody, seconds: float) -> void:
+	b.add_collision_exception_with(self)
+	var one: WeakRef = weakref(b)
+	var other: WeakRef = weakref(self)
+	get_tree().create_timer(seconds, true, true).timeout.connect(func() -> void:
+		if one.get_ref() and other.get_ref():
+			(one.get_ref() as BigBody).remove_collision_exception_with(other.get_ref() as Node))
 
 
 ## Small steel goes after a while, when it lies still, nobody holds it and nobody looks. Big

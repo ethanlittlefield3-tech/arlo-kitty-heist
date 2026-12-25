@@ -134,6 +134,11 @@ func _physics_process(dt: float) -> void:
 			_topple(_mast_part(3), h)
 	if is_instance_valid(top) and falling == null:
 		_turn(dt)
+		if not is_instance_valid(mast) or mast.is_queued_for_deletion():
+			# Nothing under it any more: it comes down as it is.
+			falling = top
+			top = null
+			falling.let_go()
 	if _hinge:
 		_hinge_t += dt
 		if not is_instance_valid(falling) or _hinge_t > 1.0 and (falling.global_basis.y.y < 0.42 or falling.angular_velocity.length() < 0.02):
@@ -162,6 +167,8 @@ func _arm() -> Vector3:
 # ---------------------------------------------------------------- coming down
 
 func _mast_part(k: int) -> BigPart:
+	if not is_instance_valid(mast):
+		return null
 	var some: Array[BigPart] = mast.parts.filter(func(p: BigPart) -> bool: return p.tag == &"mast")
 	some.sort_custom(func(a: BigPart, b: BigPart) -> bool: return a.xf.origin.y < b.xf.origin.y)
 	return some[clampi(k, 0, some.size() - 1)] if some else null
