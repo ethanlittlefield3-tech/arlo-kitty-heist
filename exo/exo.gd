@@ -57,6 +57,7 @@ var arms: ExoArms
 var grapple: ExoGrapple
 var pile: PileDriver
 var plate: ReboundPlate
+var body: BodyBlow               ## going through windows and walls
 var hands: Hands                 ## which job each hand has: guard, tear, throw, finish, hit
 var belt: Node3D                 ## the gadgets: tether, puck, resonator, palm, and the wrecking ball
 var moves: Node3D                ## tearing parts off, throwing them, and finishing moves
@@ -111,6 +112,8 @@ var _safe_t := 0.0
 var _capsule: CapsuleShape3D
 var _shape: CollisionShape3D
 var _plowed := {}                ## small rubble the feet push aside instead of stopping at it
+var _feet := SphereShape3D.new()
+var _wide := CapsuleShape3D.new()
 
 func _init() -> void:
 	physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
@@ -138,6 +141,9 @@ func _ready() -> void:
 	_shape.shape = _capsule
 	_shape.position.y = tune.height * 0.5
 	add_child(_shape)
+	_feet.radius = tune.radius + 0.35
+	_wide.radius = tune.radius + 0.3
+	_wide.height = tune.height + 0.4
 	hull = tune.hull
 	charges = tune.charges
 	air_jumps = tune.air_jumps
@@ -162,6 +168,10 @@ func _ready() -> void:
 	plate.name = "Plate"
 	plate.exo = self
 	add_child(plate)
+	body = BodyBlow.new()
+	body.name = "Body"
+	body.exo = self
+	add_child(body)
 	if ResourceLoader.exists(BELT):
 		belt = (load(BELT) as PackedScene).instantiate() as Node3D
 		add_child(belt)
@@ -355,6 +365,7 @@ func _physics_process(dt: float) -> void:
 	_kick_lock -= dt
 	_no_snap -= dt
 	through -= dt
+	body.tick(dt)
 	if led:
 		_set_burning(false)
 		pile.tick(dt)
@@ -715,6 +726,7 @@ func _move(dt: float) -> void:
 	move_and_slide()
 	velocity = velocity.limit_length(tune.top)
 	_shove(before)
+	body.after_step(before)
 	on_foot = is_on_floor() and _no_snap <= 0.0
 	if on_foot:
 		_coyote = tune.coyote
@@ -789,13 +801,16 @@ func _plow() -> void:
 		return
 	var hv := Vector3(velocity.x, 0.0, velocity.z)
 	var q := PhysicsShapeQueryParameters3D.new()
-	var s := SphereShape3D.new()
-	s.radius = tune.radius + 0.35
-	q.shape = s
-	q.transform = Transform3D(Basis.IDENTITY, global_position + Vector3.UP * 0.6 + hv * 0.03)
+	if through > 0.0:
+		# In a hole it has just made: the whole suit goes through the pieces, head to foot.
+		q.shape = _wide
+		q.transform = Transform3D(Basis.IDENTITY, global_position + Vector3.UP * tune.height * 0.5 + velocity * 0.03)
+	else:
+		q.shape = _feet
+		q.transform = Transform3D(Basis.IDENTITY, global_position + Vector3.UP * 0.6 + hv * 0.03)
 	q.collision_mask = Layers.LOOSE
 	q.exclude = [get_rid()]
-	for r in get_world_3d().direct_space_state.intersect_shape(q, 24):
+	for r in get_world_3d().direct_space_state.intersect_shape(q, 32):
 		var b: Object = r.collider
 		if not b is RigidBody3D or b.mass > (2500.0 if through > 0.0 else 110.0) or b.freeze:
 			continue
@@ -811,7 +826,7 @@ func _plow() -> void:
 			var b: Object = _plowed[id]
 			if not is_instance_valid(b):
 				_plowed.erase(id)
-			elif b.global_position.distance_to(global_position) > 2.6:
+			elif not b.is_inside_tree() or b.global_position.distance_to(global_position) > 2.9:
 				remove_collision_exception_with(b)
 				_plowed.erase(id)
 
