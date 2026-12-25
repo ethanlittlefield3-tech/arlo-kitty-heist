@@ -16,16 +16,19 @@ Folder `res://robots/air/`. `Game.spawn(&"hornet" | &"kites" | &"balloonist" | &
 
 Knobs a kind sets in `_init`: `lift agility climb sags gain reach middle lowest turn_rate`. A kind that is not one body on springs of thrust overrides `_thrust(accel, dt)` and `_turn(dt)`: the Hornet makes four rotor pushes of it, the Kites one push for each kite.
 Stunned, a flyer sinks to about 3 m over the street and staggers there. Out of step (`open_up`) it falters: half its grip, down into reach at `sags` m/s.
+`swings_for()` (in `Robot`) is what the hook asks: INF for anything under 200 kg, else 0 while it is in step (the hook only holds, and it takes him along), 2 to 4 s while it stands open or has a third of its hull or less. After a swing it says 0 for 7 s.
+`chain_most` (0..1): one opening and all that comes of it costs at most this share of the hull, until it was in step for a second. 1 is no limit. The Hornet has 0.42, so it takes three.
 `DangerRing.show_at(at, radius, seconds)` is the red ring on the ground: 0.7 s ahead of anything over 15 points.
 
 ## Hornet (700 kg, hull 260)
-Parts: `Body` (core), `Battery` (weak while its hatch is open), `PodFL PodFR PodBL PodBR` (the rotors, 60 hp each, always weak), `Turret`.
-`calm` (hovers, never attacks), `doing` (`Do.CIRCLE AIM BURST ROCKETS COOL HIDE DODGE SHAKE`), `since`, `shots_fired`, `rockets_fired`, `rotors_left()`, `rotors_running()`, `limping()`, `falling()`, `tied()`, `muzzle()`, `gun_dir()`.
+Parts: `Body` (core), `Battery` (weak while its hatch is open), `PodFL PodFR PodBL PodBR` (the rotors, 75 hp each, always weak), `Turret`.
+`calm` (hovers, never attacks), `doing` (`Do.CIRCLE AIM BURST ROCKETS COOL HIDE DODGE SHAKE TOW`), `since`, `shots_fired`, `rockets_fired`, `rotors_left()`, `rotors_running()`, `limping()`, `falling()`, `tied()`, `muzzle()`, `gun_dir()`.
 - Red laser 0.9 s, then 6 rounds of 4.2 points, every third time two rockets of 22. After that the hatch is open for 2.5 s.
-- Opens (`open_up`): a rotor jams or goes, its rocket struck back, brought up short by a cable, the puck, let go by the grapple, a stun, a round caught on the plate at the last moment. One heavy blow then takes 55 % of its hull at most, a spike into the open battery 86 %.
-- Three rotors: it limps low and spins. Two: it falls. One crash costs 115 points and one rotor at most.
+- Opens (`open_up`): a rotor jams or goes, its rocket struck back, brought up short by a cable, the puck, a stun (not a bash with the plate), a round caught on the plate at the last moment. One heavy blow then takes 40 % of its hull at most, a spike into the open battery 42 %. The crash after a swing opens nothing.
+- Three rotors: it limps low and spins. Two: it falls. After it lost one the others hold for 6 s. One crash costs 78 points at most, one swing with the throw and the fall 110.
+- With him on its hook, in step (`TOW`): 2.4 s up and away with him, then it rolls over and is rid of him. An attack it has begun it finishes first.
 - It brushes past a house without harm, unless the player has just hit it, holds it or rides it.
-- By hand: the rotors come off at any time, the turret while it is open. At its end the battery is the heart.
+- By hand: rotors and turret come off while it is open. At its end the battery is the heart.
 
 `AirShots.fire(from, velocity, amount, by)` is any robot's gun: rounds are numbers, not nodes, drawn in one call. `AirShots.here()` has `fired`, `hit_player`, `count()`.
 `AirRocket.launch(from, dir, target, by)`: `caught(by)`, `thrown(by, velocity)`, `take_hit`, `explode()`. The pile and the plate send it back.
