@@ -545,7 +545,7 @@ func _watch(dt: float) -> void:
 	var crowd := awake.size() > MOST_AWAKE or Wreck.moving.size() > 150
 	_bedtime -= dt                                     # all of a heap in one tick, or each wakes the next
 	var bed := _bedtime <= 0.0
-	if bed: _bedtime = 0.35 if crowd else 1.0
+	if bed: _bedtime = 0.35 if crowd else 1.0; _bed_rubble(crowd)
 	for t: InsideThing in awake.duplicate():
 		if t.gone: continue
 		if t.sleeping: _lie_down(t); continue
@@ -556,6 +556,15 @@ func _watch(dt: float) -> void:
 		if bed and t.slow_for > (0.25 if crowd else 0.8): t.sleeping = true; _lie_down(t)
 	for i in range(_bits_from, kind.size()):
 		if state[i] != GONE and until[i] > 0.0 and now > until[i]: until[i] = 0.0; _going.append([i, 0.3])
+
+## Pieces of wall and cars lie in the same heaps. Wreck puts them to sleep in a rhythm of its own, and
+## whichever is awake just now wakes all the others again, for good: so what lies still goes in this
+## very tick too. (What counts as still is Wreck's own rule.)
+func _bed_rubble(crowd: bool) -> void:
+	for d: Debris in Wreck.moving.duplicate():
+		if d.quiet > (0.35 if crowd else 0.6) and d.house and not d.topple and not d.sleeping and d.kg <= Wreck.HEAVY and d.linear_velocity.length_squared() < (0.2 if crowd else 0.03): Wreck._calm(d)
+	for b: Variant in Wreck.others:
+		if is_instance_valid(b) and not b is InsideThing and not b.sleeping and not b.freeze and Wreck._seen_v.has(b) and Wreck._seen_v[b][2] > 0.6 and Wreck._lies(b): b.sleeping = true
 
 # ================================================================ what holds it
 
