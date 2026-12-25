@@ -1,0 +1,13 @@
+[gd_resource type="ShaderMaterial" load_steps=2 format=3]
+
+[ext_resource type="Shader" path="res://robots/air/streak.gdshader" id="1"]
+
+[resource]
+render_priority = 1
+shader = ExtResource("1")
+shader_parameter/heart = Color(1, 0.8, 0.56, 1)
+shader_parameter/edge = Color(1, 0.13, 0.04, 1)
+shader_parameter/width = 0.2
+shader_parameter/least = 0.0032
+shader_parameter/power = 6.0
+shader_parameter/tail = 1.0
