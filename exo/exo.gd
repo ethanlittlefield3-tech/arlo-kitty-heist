@@ -37,7 +37,7 @@ signal plate_stored(level: float)
 signal plate_let_go(at: Vector3, dir: Vector3, power: float)
 
 const BELT := "res://gadgets/belt.tscn"
-const MOVES := "res://robots/finish/moves.tscn"
+const MOVES := "res://robots/finish/hands.tscn"
 const GADGETS: Array[StringName] = [&"tether", &"puck", &"resonator"]
 
 ## What the feet, hands and hook can touch.
