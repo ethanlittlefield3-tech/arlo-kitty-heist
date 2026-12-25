@@ -16,6 +16,17 @@ static func owner_of(n: Object) -> Node:
 	var r := receiver(n)
 	return r if r else n as Node
 
+## The robot that `n` is a part of. null for anything else, also for a part that was torn off.
+static func robot_of(n: Variant) -> Node3D:
+	if not is_instance_valid(n) or not n is Node or n.get(&"loose") == true or n.get(&"for_itself") == true:
+		return null
+	var at := n as Node
+	while at:
+		if at.is_in_group(&"robots"):
+			return at as Node3D
+		at = at.get_parent()
+	return null
+
 ## True when a push can move it: a loose body, or anything with its own `push`.
 static func movable(b: Object) -> bool:
 	if not is_instance_valid(b):

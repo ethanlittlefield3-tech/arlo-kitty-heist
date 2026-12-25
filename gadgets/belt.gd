@@ -1,0 +1,134 @@
+class_name GadgetBelt
+extends Node3D
+## Everything the exo carries that is not its fists: the tether, the gravity puck, the resonator,
+## the magnet palm, and the grapple used as a wrecking ball (Haul). Put belt.tscn under the exo;
+## it finds the rest by itself. Each gadget has its own button, so they chain.
+##
+## It is in the group `gadget_belt`, and says what was done with it, for the story and the tips.
+
+signal hauling(body: Node3D)
+signal threw(body: Node3D, speed: float)
+signal tethered(a: Node3D, b: Node3D)
+signal puck_thrown
+signal resonator_stuck
+signal palm_caught(body: Node3D)
+signal palm_threw(body: Node3D)
+
+var exo: Node3D
+var haul: Haul
+var tether: Tether
+var puck: GravityPuck
+var palm: MagnetPalm
+var resonator: Resonator
+
+
+func _ready() -> void:
+	add_to_group(&"gadget_belt")
+	exo = _find_exo()
+	haul = Haul.new()
+	haul.name = "Haul"
+	tether = Tether.new()
+	tether.name = "Tether"
+	puck = GravityPuck.new()
+	puck.name = "Puck"
+	palm = MagnetPalm.new()
+	palm.name = "Palm"
+	palm.leave = func(body: Node3D) -> bool: return haul.is_active() and haul.grip and haul.grip.body == body
+	resonator = Resonator.new()
+	resonator.name = "Resonator"
+	resonator.tether = tether
+	resonator.puck = puck
+	for part: Node3D in [haul, tether, puck, palm, resonator]:
+		part.set(&"exo", exo)
+		add_child(part)
+	haul.took.connect(func(g: Grip) -> void: hauling.emit(g.body))
+	haul.threw.connect(func(body: Node3D, speed: float) -> void: threw.emit(body, speed))
+	tether.tied.connect(func(a: Node3D, b: Node3D) -> void: tethered.emit(a, b))
+	puck.thrown.connect(func() -> void: puck_thrown.emit())
+	resonator.stuck.connect(func() -> void: resonator_stuck.emit())
+	palm.caught.connect(func(body: Node3D) -> void: palm_caught.emit(body))
+	palm.threw.connect(func(body: Node3D) -> void: palm_threw.emit(body))
+
+
+func _find_exo() -> Node3D:
+	var n := get_parent()
+	while n:
+		if n.is_in_group(&"player"):
+			return n
+		n = n.get_parent()
+	return Game.exo
+
+
+func _physics_process(_delta: float) -> void:
+	GadgetKit.forget_ways()
+	if exo == null or exo.get(&"input_on") == false:
+		haul.wind = false
+		if palm:
+			palm.drop()
+		return
+	if Input.is_action_just_pressed(&"tether") and _hand_free():
+		if tether.press():
+			_pose(&"throw")
+	if Input.is_action_just_pressed(&"puck") and _hand_free():
+		if puck.press():
+			_pose(&"throw")
+	if Input.is_action_just_pressed(&"resonator") and _hand_free():
+		if resonator.press():
+			_pose(&"throw")
+	if _hand_free():
+		palm.hold(Input.is_action_pressed(&"palm"))
+	else:
+		palm.drop()
+	haul.wind = haul.is_active() and Input.is_action_pressed(&"pile")
+	var wheel := int(Input.is_action_just_pressed(&"reel_in")) - int(Input.is_action_just_pressed(&"reel_out"))
+	if wheel != 0:
+		if haul.is_active():
+			haul.reel(-1.1 * wheel)
+		else:
+			tether.reel(3.0 * wheel)
+	if Input.is_action_just_pressed(&"cut"):
+		tether.cut_all()
+
+
+## The plate covers the left arm: no gadgets behind it.
+func _hand_free() -> bool:
+	return exo.get(&"busy_l") != &"plate"
+
+
+func _pose(called: StringName) -> void:
+	if exo.has_method(&"pose_l"):
+		exo.call(&"pose_l", called)
+
+
+## For the display: what is ready, how many are left, what is on.
+func hud_state() -> Array[Dictionary]:
+	return [
+		{id = &"tether", ready = tether.ready01(), left = tether.left(), on = tether.open != null},
+		{id = &"puck", ready = puck.ready01(), left = 1, on = puck.state == GravityPuck.Is.PULL},
+		{id = &"resonator", ready = resonator.ready01(), left = resonator.left, on = not resonator.forks.is_empty()},
+		{id = &"magnet", ready = 1.0, left = palm.held.size(), on = palm.on},
+	]
+
+
+## What the crosshair is on, for the display: a loose thing, a robot, a part of a building.
+func aim_state() -> Dictionary:
+	var hit := GadgetKit.pick(exo, Tether.REACH)
+	if hit.is_empty():
+		return {what = &"", kg = 0.0, name = "", dist = 0.0}
+	var body: Node3D = hit.collider
+	var who := Phys.owner_of(body)
+	var robot := GadgetKit.robot_of(body)
+	var what := &""
+	if robot:
+		what = &"robot"
+	elif body is RigidBody3D:
+		what = &"loose"
+	elif body.is_in_group(&"breakable") or (who and who.is_in_group(&"breakable")):
+		what = &"part"
+	var kg := Phys.mass(body)
+	return {
+		what = what,
+		kg = kg if kg < 1e7 else 0.0,
+		name = str(robot.get(&"hud_name")) if robot and robot.get(&"hud_name") != null else "",
+		dist = GadgetKit.eye(exo).origin.distance_to(hit.position),
+	}

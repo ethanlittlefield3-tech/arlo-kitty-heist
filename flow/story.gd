@@ -1,21 +1,18 @@
 class_name Story
-extends Node
+extends Mode
 ## The ten minutes: warm-up, two fights, the Landlord. Free play is the same block without them.
 ## One long function that reads like the story; `alive` ends it when the player leaves.
-
-signal over(won: bool)
 
 const REST := 7.0              ## Seconds between two waves.
 const STALE := 75.0            ## After this long the next wave may come while one robot is left.
 
-var ways: Ways
-var alive := true
-var deaths := 0
 var began := 0
 var skip := false
 var _met := {}
 
-func start(from: StringName = &"warmup") -> void:
+func start(from: StringName) -> void:
+	if from == &"":
+		from = &"warmup"
 	began = Time.get_ticks_msec()
 	if from == &"warmup":
 		Game.stage = &"warmup"
@@ -36,13 +33,22 @@ func start(from: StringName = &"warmup") -> void:
 		Game.stage = &"won"
 		over.emit(true)
 
-func stop() -> void:
-	alive = false
+## Skips the warm-up.
+func panel() -> void:
+	skip = true
 
 # ---------------------------------------------------------------- the warm-up
 
+const TRAINING := "res://flow/training/training.gd"
+
 func _warm_up() -> void:
 	skip = false
+	if ResourceLoader.exists(TRAINING):
+		var t := load(TRAINING) as GDScript
+		for m in t.get_script_method_list():
+			if m.name == "warm_up":
+				await t.call(&"warm_up", self)
+				return
 	await _wait(1.2)
 	Hud.say("Warm-up. %s skips it." % Controls.key(&"sandbox"), 5.0)
 	var exo := Game.exo
@@ -104,20 +110,29 @@ func _fight(id: StringName) -> void:
 			await _wait(1.5)
 		var t := 0.0
 		while alive:
-			left = left.filter(func(n: Node3D) -> bool: return is_instance_valid(n) and not (n.get(&"dead") == true))
+			left = still_up(left)
 			if left.is_empty() or (left.size() == 1 and t > STALE):
 				break
 			t += 0.25
 			await _wait(0.25)
 		await _wait(REST if left.is_empty() else 1.0)
 	while alive and not left.is_empty():
-		left = left.filter(func(n: Node3D) -> bool: return is_instance_valid(n) and not (n.get(&"dead") == true))
+		left = still_up(left)
 		await _wait(0.25)
 	if alive:
 		Sfx.ui(&"task_done")
 		Hud.task("")
 		Sfx.music(&"calm")
 		await _wait(REST)
+
+## The ones that still stand. A beaten robot is freed at some point, and Godot hands a freed object
+## to nothing that names its type: so no typed loop and no typed lambda here.
+static func still_up(some: Array[Node3D]) -> Array[Node3D]:
+	var out: Array[Node3D] = []
+	for i in some.size():
+		if is_instance_valid(some[i]) and not (some[i].get(&"dead") == true):
+			out.append(some[i])
+	return out
 
 func _landlord() -> void:
 	Hud.say("The ground shakes.", 4.0)
@@ -126,6 +141,7 @@ func _landlord() -> void:
 	Sfx.music(&"boss")
 	Sfx.ui(&"boss_start")
 	var boss := _bring(&"landlord", "boss")
+	await main.scene(&"landlord_arrives", [boss])
 	Hud.boss(boss)
 	Hud.task("Bring down the Landlord", boss)
 	while alive and is_instance_valid(boss) and not (boss.get(&"dead") == true):
@@ -133,9 +149,10 @@ func _landlord() -> void:
 	Hud.boss(null)
 	Hud.task("")
 	if alive:
-		Game.slowmo(0.25, 2.5)
 		Sfx.music(&"win")
-		await _wait(6.0)
+		if not await main.scene(&"landlord_falls", [boss]):
+			Game.slowmo(0.25, 2.5)
+			await _wait(6.0)
 
 ## Puts a robot in at the spot of its kind that suits best: not on top of the player, not in view
 ## of them when it can be helped.

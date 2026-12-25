@@ -5,6 +5,11 @@ extends Node3D
 ## --seconds=4         per step        --sweep   also each picture setting on its own
 ## --size=1920x1080    --out=file.json (default user://bench.json)   --shots=folder for pictures
 ## A scene can bring its own camera path: a method `bench_path(t: float) -> Transform3D`, t 0..1.
+## With the city in it, the camera flies from the start roof through the square, under the rail,
+## through the station, past the tower and the crane, and back (TOUR).
+
+const TOUR: Array[Vector3] = [Vector3(72, 26, -72), Vector3(46, 16, -46), Vector3(26, 3.0, -8), Vector3(2, 2.6, 14), Vector3(-6, 3.0, -14),
+	Vector3(-20, 14, -52), Vector3(-44, 30, -40), Vector3(-46, 46, 6), Vector3(-30, 24, 56), Vector3(4, 8, 66), Vector3(40, 10, 44), Vector3(46, 30, -10)]
 
 var seconds := 4.0
 var rows: Array[Dictionary] = []
@@ -115,20 +120,40 @@ func _measure(what: String, secs: float) -> void:
 		"worst1_ms": snappedf(times[int(n * 0.99)], 0.01), "gpu_ms": snappedf(gpu / n, 0.01), "draw_cpu_ms": snappedf(cpu / n, 0.01),
 		"physics_ms": snappedf(phys / n, 0.01), "draws": int(draws / n), "tris": int(tris / n),
 		"vram_mb": int(Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED) / 1048576.0),
-		"awake": int(Performance.get_monitor(Performance.PHYSICS_3D_ACTIVE_OBJECTS))}
+		"awake": _awake()}
 	rows.append(row)
 	print("%-34s %6.2f ms %6.1f fps | worst 1%% %6.2f | gpu %6.2f | draw cpu %5.2f | physics %5.2f | draws %5d | tris %8d | vram %d MB | awake %d" % [what, row.ms, row.fps, row.worst1_ms, row.gpu_ms, row.draw_cpu_ms, row.physics_ms, row.draws, row.tris, row.vram_mb, row.awake])
 	if Game.args.has("shots"):
 		var img := get_viewport().get_texture().get_image()
 		img.save_jpg(str(Game.args.shots).path_join("%02d.jpg" % rows.size()), 0.85)
 
+## Loose bodies that are moving (Jolt does not fill in Godot's own counter).
+func _awake() -> int:
+	var k := 0
+	for b in get_tree().get_nodes_in_group(&"loose"):
+		if b is RigidBody3D and not b.sleeping and not b.freeze:
+			k += 1
+	return k
+
 func _fly(t: float) -> void:
 	if subject.has_method(&"bench_path"):
 		cam.global_transform = subject.call(&"bench_path", t)
 		return
+	if is_instance_valid(Game.city):
+		cam.global_position = _tour(t)
+		var ahead := _tour(t + 0.03) - cam.global_position
+		if ahead.length() > 0.1:
+			cam.look_at(cam.global_position + ahead)
+		return
 	var a := t * TAU
 	cam.global_position = Vector3(cos(a) * 58.0, 6.0 + 14.0 * (0.5 - 0.5 * cos(a * 2.0)), sin(a) * 58.0)
 	cam.look_at(Vector3(0, 12, 0))
+
+func _tour(t: float) -> Vector3:
+	var n := TOUR.size()
+	var f := fposmod(t, 1.0) * n
+	var i := int(f)
+	return TOUR[i].cubic_interpolate(TOUR[(i + 1) % n], TOUR[(i - 1 + n) % n], TOUR[(i + 2) % n], f - i)
 
 func _write(path: String) -> void:
 	var f := FileAccess.open(path, FileAccess.WRITE)
@@ -206,6 +231,7 @@ func _made_up(parts: int, loose: int, multi: bool) -> Node3D:
 		b.add_child(mi)
 		b.mass = s.x * s.y * s.z * 1200.0
 		b.can_sleep = false          # the worst case: everything stays awake
+		b.add_to_group(&"loose")
 		b.position = Vector3(rng.randf_range(-14, 14), rng.randf_range(2, 60), rng.randf_range(-14, 14))
 		root.add_child(b)
 	return root

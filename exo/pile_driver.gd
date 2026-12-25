@@ -1,0 +1,337 @@
+class_name PileDriver
+extends Node
+## The right arm: a piledriver that drives rail spikes.
+## Tap: a jab. Hold: it cocks; let go: the suit throws itself at what is under the crosshair and
+## the pile goes in. A hard enough ram leaves the spike standing in the target, where it goes on
+## doing harm. Hit the spike again and it is driven home: the second, bigger blow.
+## Let go in the air while looking down: the slam. Punch the street: it throws you up.
+
+enum State { READY, COCK, LUNGE, STRIKE, BACK, SLAM }
+
+var exo: Exo
+var state := State.READY
+var level := 0.0                     ## how far it is cocked, 0 to 1
+var stage := 0
+var ram := false                     ## this blow was charged
+var spikes: Array[RailSpike] = []
+var power := 0.0                     ## the level of the blow under way
+var t := 0.0                         ## seconds in this state (the arms read it)
+var back_time := 0.3
+var hit_something := false
+
+var _aim := {}
+var _goal: Node3D
+var _goal_at := Vector3.ZERO         ## in the goal's own space
+var _loop: Object
+var _fresh := true                   ## the button was let go since something hung on the cable
+
+func reset() -> void:
+	_go(State.READY)
+	level = 0.0
+	stage = 0
+	_quiet()
+
+func _go(s: State) -> void:
+	state = s
+	t = 0.0
+
+func charging() -> bool:
+	return state == State.COCK and t > exo.tune.tap
+
+func tick(dt: float) -> void:
+	t += dt
+	for i in range(spikes.size() - 1, -1, -1):
+		# A spike goes with what it stood in: what is left in the list then is no spike any more.
+		if not is_instance_valid(spikes[i]) or spikes[i].is_queued_for_deletion():
+			spikes.remove_at(i)
+	if exo.grapple.hauling():
+		_fresh = false                           # the button winds up what hangs on the cable
+	elif not exo.inp.pile:
+		_fresh = true
+	match state:
+		State.READY:
+			if exo.inp.pile and _fresh and exo.alive and not exo.plate.up:
+				if exo._pressed(&"pile") or t > 0.02:
+					_go(State.COCK)
+					level = 0.0
+					stage = 0
+		State.COCK:
+			_cock(dt)
+		State.LUNGE:
+			_lunge(dt)
+		State.STRIKE:
+			if t >= (0.05 if ram else 0.034):
+				_land_blow()
+		State.BACK:
+			if t >= back_time:
+				_go(State.READY)
+		State.SLAM:
+			exo.velocity.x = move_toward(exo.velocity.x, 0.0, 30.0 * dt)
+			exo.velocity.z = move_toward(exo.velocity.z, 0.0, 30.0 * dt)
+			exo.velocity.y = minf(exo.velocity.y, -44.0)
+			if t > 2.5:
+				_go(State.READY)
+
+func _cock(_dt: float) -> void:
+	if exo.plate.up or not exo.alive:
+		reset()
+		return
+	var tune := exo.tune
+	level = clampf((t - tune.tap) / tune.charge_time, 0.0, 1.0)
+	if level > 0.0:
+		exo.slow = minf(exo.slow, lerpf(1.0, 0.82, level))
+		exo.pile_charge.emit(level)
+		if _loop == null:
+			_loop = Fx.loop(&"driver_charge", exo.hand_r)
+		_loop.set(&"level", level)
+		var now := 3 if level >= 1.0 else int(level * 3.0) + 1
+		if now != stage:
+			stage = now
+			exo.pile_stage.emit(stage)
+			exo.eye.push(Vector3(0.04, 0, 0.12) * stage, Vector3(0.05, -0.04, 0.05) * stage)
+	if exo.inp.pile:
+		return
+	_quiet()
+	ram = t >= tune.tap + 0.06
+	power = level if ram else 0.0
+	level = 0.0
+	stage = 0
+	exo.pile_charge.emit(0.0)
+	if ram and not exo.on_foot and exo.eye.pitch < -0.72 and height() > 3.0:
+		_go(State.SLAM)
+		exo.bursting = 0.0
+		exo.grapple.let_go(&"slam")
+		exo.velocity.y = minf(exo.velocity.y, -30.0)
+		Fx.play(&"thrust_burst", exo.chest() + Vector3.UP, 1.4, Vector3.UP)
+		return
+	_aim = find(tune.reach + (tune.lunge * lerpf(0.55, 1.0, power) if ram else 1.6))
+	if _aim.is_empty() or _aim.distance <= tune.reach - 0.5 or not _worth(_aim):
+		_strike()
+	else:
+		_goal = _aim.collider
+		_goal_at = _goal.global_transform.affine_inverse() * (_aim.position as Vector3)
+		_go(State.LUNGE)
+		exo.eye.burst(Vector3(0, 0, -0.7))
+		if exo.on_foot:
+			exo._leave_floor()
+		Fx.play(&"thrust_burst", exo.chest(), 0.7, -exo.eye.forward())
+
+func _quiet() -> void:
+	if _loop:
+		_loop.call(&"stop")
+	_loop = null
+
+## A lunge is for something that can be hurt or moved, or a wall straight ahead: never into thin air,
+## and never at the street one happens to look at.
+func _worth(a: Dictionary) -> bool:
+	if Phys.receiver(a.collider) != null and Phys.receiver(a.collider) != exo:
+		return a.normal.y < 0.7 or a.collider.collision_layer & Layers.WORLD == 0
+	return Phys.movable(a.collider)
+
+func height() -> float:
+	var r := exo.ray(exo.global_position + Vector3.UP * 0.5, exo.global_position + Vector3.DOWN * 40.0)
+	return 40.0 if r.is_empty() else r.distance - 0.5
+
+## What the pile would meet within `far` metres: straight ahead first, then a little round it.
+func find(far: float) -> Dictionary:
+	var from := exo.eye.eye_now()
+	var f := exo.eye.forward()
+	var straight := exo.ray(from, from + f * far, Exo.SOLID | Layers.SHOTS)
+	if not straight.is_empty() and (straight.distance <= exo.tune.reach or Phys.receiver(straight.collider) != null or Phys.movable(straight.collider)):
+		return straight
+	var b := exo.eye.basis_now()
+	var best := straight
+	var best_off := INF
+	for ring: Vector2 in [Vector2(4.0, 6), Vector2(8.5, 8)]:
+		for i in int(ring.y):
+			var a := TAU * i / ring.y
+			var d := (f + (b.x * cos(a) + b.y * sin(a)) * tan(deg_to_rad(ring.x))).normalized()
+			var r := exo.ray(from, from + d * far, Layers.ROBOTS | Layers.LOOSE | Layers.SHOTS)
+			if r.is_empty():
+				continue
+			if not exo.ray(from, r.position - d * 0.15, Layers.WORLD).is_empty():
+				continue
+			if ring.x < best_off or (ring.x == best_off and r.distance < best.distance):
+				best = r
+				best_off = ring.x
+		if best_off < INF:
+			break
+	return best
+
+func _lunge(_dt: float) -> void:
+	if not is_instance_valid(_goal):
+		_strike()
+		return
+	var at: Vector3 = _goal.global_transform * _goal_at
+	var to := at - exo.eye.eye_now()
+	var d := to.length()
+	if d <= exo.tune.reach - 0.9 or t > 0.42:
+		exo.velocity *= 0.55
+		_strike()
+		return
+	var sp := maxf(30.0, exo.velocity.dot(to / d))
+	exo.velocity = to / d * sp
+	exo.bursting = 0.0
+	exo._no_snap = 0.05
+
+func _strike() -> void:
+	_go(State.STRIKE)
+	exo.pile_fired.emit(power)
+	Fx.play(&"driver_fire", exo.hand_r.global_position, 0.5 + power * 1.5, exo.eye.forward())
+	exo.eye.push(Vector3(-0.1, 0.0, -0.8 - power * 1.2), Vector3(-0.25, 0.35 + power * 0.5, -0.4))
+
+## The pile is out: whatever is in front of it now takes the blow.
+func _land_blow() -> void:
+	var tune := exo.tune
+	var f := exo.eye.forward()
+	back_time = lerpf(0.34, 0.62, power) if ram else 0.17
+	hit_something = false
+	var spike := _spike_ahead()
+	if spike != null:
+		_drive(spike)
+		_go(State.BACK)
+		return
+	var a := find(tune.reach + 0.5)
+	if a.is_empty():
+		_go(State.BACK)
+		return
+	hit_something = true
+	var into := maxf(0.0, (exo.velocity - Phys.velocity_at(a.collider, a.position)).dot(f))
+	var bonus := momentum(into)
+	var h := Hit.make(Hit.PILE, (lerpf(tune.ram_low, tune.ram_high, power) if ram else tune.jab_damage) * bonus,
+		a.position, f, exo, exo)
+	h.push = (lerpf(3500.0, 11000.0, power) if ram else 1100.0) * bonus
+	h.stun = lerpf(0.4, 1.4, power) if ram else 0.12
+	h.radius = lerpf(0.5, 1.5, power) if ram else 0.0
+	h.speed = into
+	h.shape = a.get("shape", -1)
+	deal(a.collider, h)
+	exo.pile_hit.emit(h)
+	var size := (0.9 + power * 2.0) if ram else 0.45
+	Fx.play(&"driver_hit", a.position, size, a.normal)
+	Fx.hit(a.position, a.normal, size, a.collider)
+	Game.hitstop(lerpf(0.05, 0.11, power) if ram else 0.028)
+	_recoil(a, f)
+	if ram and power >= 0.45 and not h.broke and is_instance_valid(a.collider):
+		_set_spike(a, f)
+	_go(State.BACK)
+
+## Going in fast makes it worse for them: up to twice the harm at 30 m/s.
+func momentum(speed: float) -> float:
+	return 1.0 + clampf((speed - 8.0) / 22.0, 0.0, 1.0)
+
+static func deal(thing: Object, h: Hit) -> void:
+	var r := Phys.receiver(thing)
+	if r != null:
+		r.call(&"take_hit", h)
+	elif Phys.movable(thing):
+		Phys.push(thing, h.dir * h.push, h.at)
+
+## What does not give way throws the exo back: off a wall, or up from the street.
+func _recoil(a: Dictionary, f: Vector3) -> void:
+	var m := Phys.mass(a.collider) if is_instance_valid(a.collider) else 0.0
+	var firm := 1.0 if m == INF else clampf(m / 6000.0, 0.0, 1.0)
+	if not ram:
+		if firm > 0.5 and not exo.on_foot:
+			exo.kick(-f * 2.0)
+		return
+	var down := f.dot(-a.normal)
+	if a.normal.y > 0.6 and f.y < -0.6:
+		var up := lerpf(8.0, 17.5, power)
+		exo.velocity.y = maxf(exo.velocity.y, 0.0) * 0.3 + up
+		exo._leave_floor()
+		exo.air_jumps = exo.tune.air_jumps
+		exo.jumped.emit(&"pile")
+	else:
+		exo.velocity = exo.velocity.lerp(-f * lerpf(3.0, 8.0, power) * down, firm)
+
+# --- spikes -----------------------------------------------------------------
+
+func _set_spike(a: Dictionary, f: Vector3) -> void:
+	var s := RailSpike.new()
+	s.exo = exo
+	s.plant(a.collider, a.position, f, a.get("shape", -1))
+	spikes.append(s)
+	if spikes.size() > 8:
+		spikes[0].drop()
+	exo.spike_set.emit(s)
+	Fx.play(&"spike_set", a.position, 0.6 + power, a.normal)
+
+## A spike in reach near the crosshair: the next blow goes to its head.
+func _spike_ahead() -> RailSpike:
+	var from := exo.eye.eye_now()
+	var f := exo.eye.forward()
+	var best: RailSpike = null
+	var near := 1.15
+	for s in spikes:
+		if not s.set_in:
+			continue
+		var to := s.head() - from
+		var along := to.dot(f)
+		if along < 0.2 or along > exo.tune.reach + 0.7:
+			continue
+		var off := (to - f * along).length()
+		if off < near:
+			near = off
+			best = s
+	return best
+
+func _drive(s: RailSpike) -> void:
+	hit_something = true
+	var tune := exo.tune
+	var f := exo.eye.forward()
+	var bonus := momentum(maxf(0.0, exo.velocity.dot(f)))
+	var h := Hit.make(Hit.SPIKE, tune.spike_drive * lerpf(0.65, 1.0, power) * bonus, s.global_position, s.dir(), exo, s)
+	h.push = lerpf(6000.0, 14000.0, power) * bonus
+	h.stun = 1.6
+	h.radius = 2.2
+	h.speed = exo.velocity.length()
+	h.shape = s.shape
+	var on := s.on
+	s.drive_home()
+	spikes.erase(s)
+	if is_instance_valid(on):
+		deal(on, h)
+	exo.spike_driven.emit(s)
+	exo.pile_hit.emit(h)
+	Fx.play(&"spike_blast", h.at, 1.6 + power, -h.dir)
+	Fx.hit(h.at, -h.dir, 2.5, on)
+	Game.hitstop(0.12)
+	exo.eye.push(Vector3(0, 0, 1.4), Vector3(0.9, 0.2, 0.5))
+	if not exo.on_foot:
+		exo.velocity = exo.velocity * 0.2 - f * 5.0 + Vector3.UP * 5.0
+		exo.air_jumps = tune.air_jumps
+
+# --- the slam ---------------------------------------------------------------
+
+func on_land(speed: float) -> void:
+	if state != State.SLAM:
+		return
+	var tune := exo.tune
+	var force := clampf(speed / 44.0, 0.5, 1.4)
+	var at := exo.global_position
+	var under := exo.ray(at + Vector3.UP * 0.6, at + Vector3.DOWN * 0.6)
+	var radius := lerpf(5.0, 9.0, power) * force
+	exo.blast(at + Vector3.UP * 0.4, radius, lerpf(4000.0, 9000.0, power) * force, lerpf(45.0, 95.0, power) * force, Hit.SLAM)
+	if not under.is_empty():
+		var h := Hit.make(Hit.SLAM, lerpf(90.0, 180.0, power) * force, under.position, Vector3.DOWN, exo, exo, 9000.0 * force, 1.2)
+		h.radius = 1.8
+		h.speed = speed
+		h.shape = under.get("shape", -1)
+		deal(under.collider, h)
+		Fx.hit(under.position, under.normal, 2.0, under.collider)
+	exo.slammed.emit(at, power)
+	Fx.play(&"driver_hit", at, 2.2 + power, Vector3.UP)
+	Game.hitstop(0.09)
+	exo.velocity.y = tune.jump * 0.62
+	exo._leave_floor()
+	exo.air_jumps = tune.air_jumps
+	back_time = 0.4
+	hit_something = true
+	_go(State.BACK)
+
+func hud_state() -> Dictionary:
+	var ready := 1.0
+	if state == State.BACK:
+		ready = clampf(t / back_time, 0.0, 1.0)
+	return {ready = ready, charge = level, spikes = spikes.size()}

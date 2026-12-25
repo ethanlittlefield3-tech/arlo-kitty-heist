@@ -1,0 +1,59 @@
+extends TestCase
+## What the Landlord does to the player.
+
+func run() -> void:
+	var exo: Node3D = yard().exo
+	exo.global_position = Vector3(4, 0, -14)
+	var r: Landlord = Game.spawn(&"landlord", Vector3.ZERO)
+	r._rest = 9999.0
+	await ticks(5)
+	r._start(Landlord.Do.SLAM)
+	await ticks(200)
+	check(exo.hits.size() >= 1, "The wave of a slam reaches a player in the street")
+	check(exo.global_position.y > -0.1, "and does not push them under it")
+	await ticks(120)
+	exo.hits.clear()
+	exo.global_position = Vector3(0, 9, -20)
+	r._start(Landlord.Do.SLAM)
+	for i in 150:
+		exo.velocity = Vector3.ZERO
+		exo.global_position = Vector3(0, 9, -20)
+		await ticks(1)
+	check(exo.hits.is_empty(), "A player in the air is not reached by it")
+	exo.global_position = r.core.global_position + Vector3(6, -10.5, -8)
+	exo.velocity = Vector3.ZERO
+	await ticks(60)
+	exo.hits.clear()
+	r._start(Landlord.Do.STOMP)
+	for i in 160:
+		await ticks(1)
+	check(exo.hits.size() >= 1, "A foot comes down on a player who stands still")
+	check(exo.global_position.y > -0.1, "and the player is thrown clear, not into the ground (%.2f)" % exo.global_position.y)
+	exo.global_position = Vector3(0, 0, -50)
+	exo.hits.clear()
+	r._start(Landlord.Do.VOLLEY)
+	await ticks(100)
+	var shells := get_tree().get_nodes_in_group(&"catchable")
+	check(shells.size() >= 1, "Its chimneys throw shells the Magnet Palm can catch")
+	await ticks(60)
+	check(r.heart_open > 0.9, "Its heart is open while they do")
+	var hull := r.hull
+	shells = get_tree().get_nodes_in_group(&"catchable")
+	if shells:
+		var s: LandlordShell = shells[0]
+		s.caught(exo)
+		await ticks(5)
+		s.global_position = r.core.global_position + Vector3(0, 0, -14)
+		s.thrown(exo, Vector3(0, 0, 45))
+		await ticks(40)
+		check(r.hull < hull - 50.0, "One thrown back hurts it (%.0f)" % (hull - r.hull))
+	await ticks(260)
+	check(get_tree().get_nodes_in_group(&"catchable").is_empty(), "Every shell bursts")
+	# On its back.
+	exo.global_position = r.core.global_transform * Vector3(0, 1.3, -5.6)
+	exo.velocity = Vector3.ZERO
+	await ticks(30)
+	check(r.has_aboard(exo), "It knows who stands on its deck")
+	r._start(Landlord.Do.SHAKE)
+	await ticks(110)
+	check(exo.velocity.length() > 3.0 or not r.has_aboard(exo), "It shakes off who does not hold on")
