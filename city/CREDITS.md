@@ -13,6 +13,7 @@ the repository.
 | `textures/cracks.png` (cracks in a part that is about to go) | drawn by `make/cracks.py <file>` |
 | `textures/ground_marks.webp`, `ground_kind.png` (street paint, patches, puddles) | `make/ground.py <folder>`; the words on the road are drawn with the DejaVu Sans Bold font (free license) and are only a picture |
 | `street/leaves.png` (twigs and fallen leaves) | drawn by `street/make_leaves.py` |
+| `life/screens.png` (what the light screens show) | drawn by `life/make_screens.py` in the game's own lettering (`ui/type/`) |
 | every mesh | `kit/`, `plan/`, `street/`, `roof/`, `life/`, `field/`, `far/` in code |
 
 | Surface | Poly Haven picture (CC0) |

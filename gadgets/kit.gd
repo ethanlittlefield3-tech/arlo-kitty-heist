@@ -65,10 +65,15 @@ static func shove(body: Node3D, dv: Vector3) -> void:
 static func tell(body: Node3D, by: Node, kind: StringName, on: bool) -> void:
 	var r := robot_of(body)
 	if r and r.has_method(&"hooked") and r.has_method(&"unhooked"):
-		if on:
-			r.call(&"hooked", body, by, kind)
-		else:
-			r.call(&"unhooked", body, by, kind)
+		# What a robot carries (the Landlord's house and its walls) is no part of it: the part that
+		# holds it feels the pull.
+		var part: Node = body
+		while part and part != r and not part is RobotPart:
+			part = part.get_parent()
+		if not part is RobotPart:
+			part = r.get(&"core") as RobotPart
+		if part:
+			r.call(&"hooked" if on else &"unhooked", part, by, kind)
 
 
 # ------------------------------------------------------------ things
@@ -183,6 +188,43 @@ static func mine(body: Node3D, exo: Node3D) -> void:
 		var r := robot_of(body)
 		if r:
 			r.set_meta(&"by", exo)
+		var p := body as RobotPart
+		if p and p.loose and not p.has_meta(&"g_solid"):
+			p.set_meta(&"g_solid", false)
+			_ghosts[p.get_instance_id()] = 240
+			_harden(p)
+
+
+static var _ghosts := {}       # parts that still go through the robot they came from -> ticks to try
+
+## A part that came off goes through the robot it came from, or it could not fall clear of it. Once the
+## player moves it, it is a thing like any other: as soon as nothing of that robot is in its way any
+## more it hits that one too, and a robot can be beaten with its own arm.
+static func _harden(p: RobotPart) -> void:
+	var r := p.robot
+	if is_instance_valid(r) and not r.dead:
+		for n in Phys.around(p, middle(p), radius(p) + 0.15, Layers.ROBOTS, 48):
+			if n is RobotPart and (n as RobotPart).robot == r and not (n as RobotPart).loose:
+				return
+		for q in r.parts:
+			if is_instance_valid(q) and q != p:
+				q.remove_collision_exception_with(p)
+				p.remove_collision_exception_with(q)
+	p.set_meta(&"g_solid", true)
+	_ghosts.erase(p.get_instance_id())
+
+
+## Called by the belt every step.
+static func harden_parts() -> void:
+	for id: int in _ghosts.keys():
+		_ghosts[id] -= 1
+		var p := instance_from_id(id) as RobotPart
+		if p == null or not p.is_inside_tree() or _ghosts[id] <= 0:
+			_ghosts.erase(id)
+			if p:
+				p.remove_meta(&"g_solid")
+		elif _ghosts[id] % 2 == 0:
+			_harden(p)
 
 
 static var _ways := {}
@@ -383,6 +425,9 @@ static func throw_at(exo: Node3D, from: Vector3, fast: float, skip: Array[RID] =
 			# It is led by most of the time it takes to get there.
 			goal += speed(hit.collider) * minf(from.distance_to(goal) / fast, 1.2) * 0.85
 			most = RISE_AT
+		elif (goal - from).dot(xf.basis.z) > 0.0:
+			# It hangs behind that wall already: on, away from you, not back through the wall.
+			goal = xf.origin - xf.basis.z * 160.0
 		elif hit.normal.y < 0.6 and from.distance_to(goal) < 80.0:
 			most = RISE_WALL
 	var v := lob(from, goal, fast, g)

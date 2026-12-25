@@ -1,0 +1,2114 @@
+{
+"breaking/blast_far": {
+"stamp": "f107e7a40fa8",
+"n": 4,
+"loop": false,
+"seconds": 3.956,
+"lufs": -14.0,
+"ch": 2
+},
+"breaking/blast_l": {
+"stamp": "d0ad13477b7f",
+"n": 4,
+"loop": false,
+"seconds": 4.575,
+"lufs": -9.6,
+"ch": 2
+},
+"breaking/blast_m": {
+"stamp": "25022039c0fe",
+"n": 5,
+"loop": false,
+"seconds": 2.868,
+"lufs": -14.3,
+"ch": 1
+},
+"breaking/blast_s": {
+"stamp": "db9fbc62812e",
+"n": 5,
+"loop": false,
+"seconds": 1.485,
+"lufs": -14.2,
+"ch": 1
+},
+"breaking/car_blast": {
+"stamp": "f00775f41925",
+"n": 3,
+"loop": false,
+"seconds": 3.448,
+"lufs": -10.7,
+"ch": 2
+},
+"breaking/car_crush": {
+"stamp": "c0d7f805c3ed",
+"n": 4,
+"loop": false,
+"seconds": 1.684,
+"lufs": -13.0,
+"ch": 1
+},
+"breaking/collapse_l": {
+"stamp": "cb2a1071805a",
+"n": 2,
+"loop": false,
+"seconds": 7.097,
+"lufs": -10.1,
+"ch": 2
+},
+"breaking/collapse_m": {
+"stamp": "20b25763bbdb",
+"n": 3,
+"loop": false,
+"seconds": 4.854,
+"lufs": -11.0,
+"ch": 2
+},
+"breaking/collapse_s": {
+"stamp": "f61fa1795619",
+"n": 3,
+"loop": false,
+"seconds": 3.424,
+"lufs": -13.0,
+"ch": 2
+},
+"breaking/column": {
+"stamp": "6c37e3adc7e8",
+"n": 4,
+"loop": false,
+"seconds": 1.961,
+"lufs": -12.4,
+"ch": 1
+},
+"breaking/crack_l": {
+"stamp": "7ea8692df1bf",
+"n": 4,
+"loop": false,
+"seconds": 1.25,
+"lufs": -13.6,
+"ch": 1
+},
+"breaking/crack_m": {
+"stamp": "46a3829a9182",
+"n": 5,
+"loop": false,
+"seconds": 0.85,
+"lufs": -16.6,
+"ch": 1
+},
+"breaking/crack_s": {
+"stamp": "275c018074cd",
+"n": 5,
+"loop": false,
+"seconds": 0.42,
+"lufs": -20.2,
+"ch": 1
+},
+"breaking/crane": {
+"stamp": "6970ab30d5a7",
+"n": 2,
+"loop": false,
+"seconds": 6.543,
+"lufs": -10.2,
+"ch": 2
+},
+"breaking/crate": {
+"stamp": "ddaadb82f79e",
+"n": 4,
+"loop": false,
+"seconds": 0.8,
+"lufs": -19.0,
+"ch": 1
+},
+"breaking/down": {
+"stamp": "6b14cb35c512",
+"n": 2,
+"loop": false,
+"seconds": 7.497,
+"lufs": -9.1,
+"ch": 2
+},
+"breaking/dust": {
+"stamp": "cb5b6ff989e3",
+"n": 4,
+"loop": false,
+"seconds": 1.573,
+"lufs": -24.0,
+"ch": 1
+},
+"breaking/fire": {
+"stamp": "e9301a73d618",
+"n": 1,
+"loop": true,
+"seconds": 8.0,
+"lufs": -22.0,
+"ch": 2
+},
+"breaking/floor": {
+"stamp": "7c0441486981",
+"n": 4,
+"loop": false,
+"seconds": 2.723,
+"lufs": -12.0,
+"ch": 2
+},
+"breaking/glass_l": {
+"stamp": "0a4298056557",
+"n": 4,
+"loop": false,
+"seconds": 2.782,
+"lufs": -12.5,
+"ch": 2
+},
+"breaking/glass_m": {
+"stamp": "ba872bcbc722",
+"n": 5,
+"loop": false,
+"seconds": 1.591,
+"lufs": -15.0,
+"ch": 1
+},
+"breaking/glass_s": {
+"stamp": "c09952e93eb5",
+"n": 5,
+"loop": false,
+"seconds": 0.8,
+"lufs": -18.0,
+"ch": 1
+},
+"breaking/groan": {
+"stamp": "aee3279b8367",
+"n": 4,
+"loop": false,
+"seconds": 5.14,
+"lufs": -17.0,
+"ch": 1
+},
+"breaking/haze": {
+"stamp": "f24950271871",
+"n": 1,
+"loop": true,
+"seconds": 9.0,
+"lufs": -29.0,
+"ch": 2
+},
+"breaking/metal_groan": {
+"stamp": "b69152bf4b80",
+"n": 5,
+"loop": false,
+"seconds": 2.585,
+"lufs": -17.0,
+"ch": 1
+},
+"breaking/metal_snap": {
+"stamp": "564160e5ee0f",
+"n": 5,
+"loop": false,
+"seconds": 1.596,
+"lufs": -13.0,
+"ch": 1
+},
+"breaking/ring": {
+"stamp": "c3b0bb85ec59",
+"n": 3,
+"loop": false,
+"seconds": 2.75,
+"lufs": -11.0,
+"ch": 2
+},
+"breaking/roar": {
+"stamp": "18d053b6bea5",
+"n": 1,
+"loop": true,
+"seconds": 7.0,
+"lufs": -13.0,
+"ch": 2
+},
+"breaking/slide": {
+"stamp": "2bb5ce524847",
+"n": 1,
+"loop": true,
+"seconds": 6.0,
+"lufs": -19.0,
+"ch": 2
+},
+"breaking/smoke": {
+"stamp": "734f82d96f0c",
+"n": 1,
+"loop": true,
+"seconds": 6.0,
+"lufs": -30.0,
+"ch": 2
+},
+"breaking/splash_l": {
+"stamp": "7e744a1abb7b",
+"n": 3,
+"loop": false,
+"seconds": 2.271,
+"lufs": -13.0,
+"ch": 1
+},
+"breaking/splash_m": {
+"stamp": "c407996dbae9",
+"n": 4,
+"loop": false,
+"seconds": 0.963,
+"lufs": -17.0,
+"ch": 1
+},
+"breaking/splash_s": {
+"stamp": "89a28ed70e17",
+"n": 4,
+"loop": false,
+"seconds": 0.577,
+"lufs": -20.0,
+"ch": 1
+},
+"breaking/tank": {
+"stamp": "7845347f9e83",
+"n": 1,
+"loop": false,
+"seconds": 6.321,
+"lufs": -11.0,
+"ch": 2
+},
+"breaking/trim": {
+"stamp": "8471ded76d51",
+"n": 5,
+"loop": false,
+"seconds": 0.65,
+"lufs": -19.7,
+"ch": 1
+},
+"breaking/wall_l": {
+"stamp": "e2c30c67e339",
+"n": 5,
+"loop": false,
+"seconds": 2.153,
+"lufs": -12.8,
+"ch": 1
+},
+"breaking/wall_m": {
+"stamp": "6fd9226ae2d7",
+"n": 6,
+"loop": false,
+"seconds": 1.3,
+"lufs": -14.8,
+"ch": 1
+},
+"breaking/wall_s": {
+"stamp": "3b2da22ee78f",
+"n": 6,
+"loop": false,
+"seconds": 0.75,
+"lufs": -17.4,
+"ch": 1
+},
+"breaking/water": {
+"stamp": "7df2c0377e28",
+"n": 1,
+"loop": true,
+"seconds": 8.0,
+"lufs": -20.0,
+"ch": 2
+},
+"city/air": {
+"stamp": "e5ffd59b3a62",
+"n": 1,
+"loop": true,
+"seconds": 22.0,
+"lufs": -26.0,
+"ch": 2
+},
+"city/birds": {
+"stamp": "a670cb5fab0e",
+"n": 1,
+"loop": true,
+"seconds": 19.0,
+"lufs": -24.0,
+"ch": 1
+},
+"city/car_alarm": {
+"stamp": "2630dcc64db3",
+"n": 3,
+"loop": true,
+"seconds": 2.4,
+"lufs": -18.0,
+"ch": 1
+},
+"city/field_hum": {
+"stamp": "5b415b505bcf",
+"n": 1,
+"loop": true,
+"seconds": 8.0,
+"lufs": -24.0,
+"ch": 1
+},
+"city/field_touch": {
+"stamp": "d4cc741f754b",
+"n": 5,
+"loop": false,
+"seconds": 1.23,
+"lufs": -15.4,
+"ch": 1
+},
+"city/train_brake": {
+"stamp": "699f59ca6e52",
+"n": 2,
+"loop": false,
+"seconds": 6.073,
+"lufs": -13.0,
+"ch": 1
+},
+"city/train_horn": {
+"stamp": "5067dac1038a",
+"n": 2,
+"loop": false,
+"seconds": 5.462,
+"lufs": -12.0,
+"ch": 1
+},
+"city/train_roll": {
+"stamp": "fc0810a10f9c",
+"n": 1,
+"loop": true,
+"seconds": 4.0,
+"lufs": -16.0,
+"ch": 1
+},
+"city/wires": {
+"stamp": "c5255460f0e5",
+"n": 1,
+"loop": true,
+"seconds": 9.0,
+"lufs": -26.0,
+"ch": 1
+},
+"exo/back": {
+"stamp": "f7cc1eede826",
+"n": 1,
+"loop": false,
+"seconds": 2.0,
+"lufs": -18.0,
+"ch": 1
+},
+"exo/burst": {
+"stamp": "6d9911a82f6a",
+"n": 5,
+"loop": false,
+"seconds": 0.679,
+"lufs": -16.0,
+"ch": 2
+},
+"exo/death": {
+"stamp": "c3b4c365039c",
+"n": 1,
+"loop": false,
+"seconds": 3.528,
+"lufs": -11.0,
+"ch": 1
+},
+"exo/empty": {
+"stamp": "ee2d74204d96",
+"n": 3,
+"loop": false,
+"seconds": 0.159,
+"lufs": -28.1,
+"ch": 1
+},
+"exo/foot": {
+"stamp": "bcb379d61922",
+"n": 7,
+"loop": false,
+"seconds": 0.317,
+"lufs": -22.3,
+"ch": 1
+},
+"exo/foot_heavy": {
+"stamp": "6dc0e5a29511",
+"n": 7,
+"loop": false,
+"seconds": 0.487,
+"lufs": -17.5,
+"ch": 1
+},
+"exo/hook_bite": {
+"stamp": "52ce56ef1e29",
+"n": 6,
+"loop": false,
+"seconds": 0.598,
+"lufs": -15.9,
+"ch": 1
+},
+"exo/hook_fire": {
+"stamp": "a5140c35f808",
+"n": 5,
+"loop": false,
+"seconds": 0.438,
+"lufs": -16.0,
+"ch": 1
+},
+"exo/hook_let": {
+"stamp": "b2c573ac5adb",
+"n": 5,
+"loop": false,
+"seconds": 0.5,
+"lufs": -21.1,
+"ch": 1
+},
+"exo/hook_miss": {
+"stamp": "3e85d83bf772",
+"n": 3,
+"loop": false,
+"seconds": 0.409,
+"lufs": -25.0,
+"ch": 1
+},
+"exo/hook_snap": {
+"stamp": "bcd22ebf321d",
+"n": 3,
+"loop": false,
+"seconds": 1.2,
+"lufs": -14.6,
+"ch": 1
+},
+"exo/hurt": {
+"stamp": "69daf42024cc",
+"n": 6,
+"loop": false,
+"seconds": 0.527,
+"lufs": -15.0,
+"ch": 1
+},
+"exo/idle": {
+"stamp": "0c68a2f4ca77",
+"n": 1,
+"loop": true,
+"seconds": 4.0,
+"lufs": -34.0,
+"ch": 1
+},
+"exo/jump": {
+"stamp": "db9a789261a3",
+"n": 4,
+"loop": false,
+"seconds": 0.339,
+"lufs": -20.4,
+"ch": 1
+},
+"exo/kick": {
+"stamp": "61e73e3645f3",
+"n": 5,
+"loop": false,
+"seconds": 0.57,
+"lufs": -16.0,
+"ch": 1
+},
+"exo/land": {
+"stamp": "cfc3a3ffc401",
+"n": 5,
+"loop": false,
+"seconds": 0.703,
+"lufs": -15.0,
+"ch": 1
+},
+"exo/land_big": {
+"stamp": "68e74d94a136",
+"n": 4,
+"loop": false,
+"seconds": 1.654,
+"lufs": -12.0,
+"ch": 1
+},
+"exo/leg": {
+"stamp": "20f9b7fbff30",
+"n": 6,
+"loop": false,
+"seconds": 0.26,
+"lufs": -31.9,
+"ch": 1
+},
+"exo/low": {
+"stamp": "86b06ba497c4",
+"n": 1,
+"loop": true,
+"seconds": 1.2,
+"lufs": -26.0,
+"ch": 1
+},
+"exo/pile_back": {
+"stamp": "09eec2363329",
+"n": 4,
+"loop": false,
+"seconds": 0.66,
+"lufs": -22.0,
+"ch": 1
+},
+"exo/pile_charge": {
+"stamp": "8fa4fd03669a",
+"n": 1,
+"loop": true,
+"seconds": 2.0,
+"lufs": -20.0,
+"ch": 1
+},
+"exo/pile_fire": {
+"stamp": "8269b7f74608",
+"n": 5,
+"loop": false,
+"seconds": 0.71,
+"lufs": -15.3,
+"ch": 1
+},
+"exo/pile_hit": {
+"stamp": "31da59811ff9",
+"n": 6,
+"loop": false,
+"seconds": 1.5,
+"lufs": -11.2,
+"ch": 1
+},
+"exo/pile_latch": {
+"stamp": "940ff9c934d0",
+"n": 4,
+"loop": false,
+"seconds": 0.375,
+"lufs": -20.2,
+"ch": 1
+},
+"exo/pile_ram": {
+"stamp": "59973743a07e",
+"n": 4,
+"loop": false,
+"seconds": 2.382,
+"lufs": -9.8,
+"ch": 1
+},
+"exo/pile_tail": {
+"stamp": "450a1f504e04",
+"n": 3,
+"loop": false,
+"seconds": 2.584,
+"lufs": -22.0,
+"ch": 2
+},
+"exo/pile_tail_in": {
+"stamp": "34753a621c97",
+"n": 3,
+"loop": false,
+"seconds": 2.222,
+"lufs": -20.0,
+"ch": 2
+},
+"exo/plate_catch": {
+"stamp": "741b43f07b34",
+"n": 6,
+"loop": false,
+"seconds": 0.925,
+"lufs": -14.3,
+"ch": 1
+},
+"exo/plate_down": {
+"stamp": "9e4249874a0c",
+"n": 3,
+"loop": false,
+"seconds": 0.3,
+"lufs": -24.8,
+"ch": 1
+},
+"exo/plate_full": {
+"stamp": "a7177bfe5dca",
+"n": 1,
+"loop": false,
+"seconds": 0.778,
+"lufs": -19.0,
+"ch": 1
+},
+"exo/plate_hold": {
+"stamp": "93656d4c28f6",
+"n": 1,
+"loop": true,
+"seconds": 2.0,
+"lufs": -26.0,
+"ch": 1
+},
+"exo/plate_perfect": {
+"stamp": "70e0f364f896",
+"n": 2,
+"loop": false,
+"seconds": 2.252,
+"lufs": -14.5,
+"ch": 1
+},
+"exo/plate_release": {
+"stamp": "7d5a6f64119d",
+"n": 4,
+"loop": false,
+"seconds": 2.229,
+"lufs": -10.3,
+"ch": 1
+},
+"exo/plate_up": {
+"stamp": "31d41b80f0eb",
+"n": 3,
+"loop": false,
+"seconds": 0.6,
+"lufs": -19.0,
+"ch": 1
+},
+"exo/pop": {
+"stamp": "b131282e97a1",
+"n": 4,
+"loop": false,
+"seconds": 0.486,
+"lufs": -15.0,
+"ch": 2
+},
+"exo/reel": {
+"stamp": "94dee00eb476",
+"n": 1,
+"loop": true,
+"seconds": 1.0,
+"lufs": -22.0,
+"ch": 1
+},
+"exo/repair": {
+"stamp": "92a50e35d930",
+"n": 1,
+"loop": false,
+"seconds": 1.119,
+"lufs": -20.0,
+"ch": 1
+},
+"exo/servo": {
+"stamp": "bf5499b5c31e",
+"n": 1,
+"loop": true,
+"seconds": 1.5,
+"lufs": -28.0,
+"ch": 1
+},
+"exo/settle": {
+"stamp": "dbd79976e696",
+"n": 3,
+"loop": false,
+"seconds": 0.7,
+"lufs": -28.0,
+"ch": 1
+},
+"exo/slide": {
+"stamp": "7cb6eb8b99f9",
+"n": 1,
+"loop": true,
+"seconds": 2.0,
+"lufs": -19.7,
+"ch": 1
+},
+"exo/spike_blast": {
+"stamp": "0bc799ca2a54",
+"n": 4,
+"loop": false,
+"seconds": 2.244,
+"lufs": -10.5,
+"ch": 1
+},
+"exo/spike_set": {
+"stamp": "22f967b44057",
+"n": 4,
+"loop": false,
+"seconds": 0.87,
+"lufs": -15.3,
+"ch": 1
+},
+"exo/strain": {
+"stamp": "765d994ebc4c",
+"n": 1,
+"loop": true,
+"seconds": 3.0,
+"lufs": -24.0,
+"ch": 1
+},
+"exo/thrust": {
+"stamp": "3082846019e5",
+"n": 1,
+"loop": true,
+"seconds": 2.0,
+"lufs": -19.0,
+"ch": 2
+},
+"exo/wind": {
+"stamp": "802c2f1e5603",
+"n": 1,
+"loop": true,
+"seconds": 6.0,
+"lufs": -24.0,
+"ch": 2
+},
+"gadgets/empty": {
+"stamp": "8c9be45927e3",
+"n": 2,
+"loop": false,
+"seconds": 0.277,
+"lufs": -24.6,
+"ch": 1
+},
+"gadgets/haul": {
+"stamp": "c470610fb71c",
+"n": 1,
+"loop": true,
+"seconds": 2.81,
+"lufs": -20.0,
+"ch": 1
+},
+"gadgets/magnet_catch": {
+"stamp": "0e6f764dea4c",
+"n": 3,
+"loop": false,
+"seconds": 0.85,
+"lufs": -17.0,
+"ch": 1
+},
+"gadgets/magnet_drop": {
+"stamp": "ad80a4a4c03f",
+"n": 2,
+"loop": false,
+"seconds": 0.821,
+"lufs": -21.0,
+"ch": 1
+},
+"gadgets/magnet_hold": {
+"stamp": "1c4f24c116a7",
+"n": 1,
+"loop": true,
+"seconds": 3.994,
+"lufs": -25.0,
+"ch": 1
+},
+"gadgets/magnet_on": {
+"stamp": "ad80a4a4c03f",
+"n": 2,
+"loop": false,
+"seconds": 0.693,
+"lufs": -21.0,
+"ch": 1
+},
+"gadgets/magnet_throw": {
+"stamp": "fda0f56d72c7",
+"n": 3,
+"loop": false,
+"seconds": 0.633,
+"lufs": -14.1,
+"ch": 1
+},
+"gadgets/puck_end": {
+"stamp": "62e7067aca29",
+"n": 1,
+"loop": false,
+"seconds": 0.773,
+"lufs": -19.0,
+"ch": 1
+},
+"gadgets/puck_field": {
+"stamp": "c470610fb71c",
+"n": 1,
+"loop": true,
+"seconds": 3.994,
+"lufs": -20.0,
+"ch": 1
+},
+"gadgets/puck_land": {
+"stamp": "298096fdce7c",
+"n": 2,
+"loop": false,
+"seconds": 0.626,
+"lufs": -17.0,
+"ch": 1
+},
+"gadgets/puck_pull": {
+"stamp": "207e99524f9c",
+"n": 2,
+"loop": false,
+"seconds": 1.802,
+"lufs": -13.1,
+"ch": 1
+},
+"gadgets/puck_push": {
+"stamp": "7d9f985981b9",
+"n": 2,
+"loop": false,
+"seconds": 1.501,
+"lufs": -11.0,
+"ch": 1
+},
+"gadgets/puck_throw": {
+"stamp": "e1dca8bb67dd",
+"n": 2,
+"loop": false,
+"seconds": 0.54,
+"lufs": -20.0,
+"ch": 1
+},
+"gadgets/ready": {
+"stamp": "84b727bbe7c2",
+"n": 1,
+"loop": false,
+"seconds": 0.425,
+"lufs": -24.0,
+"ch": 1
+},
+"gadgets/reso_break": {
+"stamp": "18e5f91a3202",
+"n": 2,
+"loop": false,
+"seconds": 2.242,
+"lufs": -11.6,
+"ch": 1
+},
+"gadgets/reso_hum": {
+"stamp": "19fd87be044e",
+"n": 1,
+"loop": true,
+"seconds": 2.995,
+"lufs": -22.0,
+"ch": 1
+},
+"gadgets/reso_pulse_l": {
+"stamp": "1bae99bde6ee",
+"n": 2,
+"loop": false,
+"seconds": 0.881,
+"lufs": -14.0,
+"ch": 1
+},
+"gadgets/reso_pulse_m": {
+"stamp": "f55474156e1a",
+"n": 2,
+"loop": false,
+"seconds": 0.876,
+"lufs": -16.0,
+"ch": 1
+},
+"gadgets/reso_pulse_s": {
+"stamp": "342bc417a916",
+"n": 2,
+"loop": false,
+"seconds": 0.874,
+"lufs": -18.0,
+"ch": 1
+},
+"gadgets/reso_stick": {
+"stamp": "342bc417a916",
+"n": 2,
+"loop": false,
+"seconds": 0.829,
+"lufs": -18.0,
+"ch": 1
+},
+"gadgets/switch": {
+"stamp": "64310e8aa968",
+"n": 3,
+"loop": false,
+"seconds": 0.14,
+"lufs": -27.6,
+"ch": 1
+},
+"gadgets/tether_fire": {
+"stamp": "04ba6e1d7de7",
+"n": 3,
+"loop": false,
+"seconds": 0.669,
+"lufs": -16.5,
+"ch": 1
+},
+"gadgets/tether_link": {
+"stamp": "04ba6e1d7de7",
+"n": 3,
+"loop": false,
+"seconds": 0.598,
+"lufs": -16.2,
+"ch": 1
+},
+"gadgets/tether_snap": {
+"stamp": "1bae99bde6ee",
+"n": 2,
+"loop": false,
+"seconds": 0.929,
+"lufs": -14.8,
+"ch": 1
+},
+"gadgets/tether_strain": {
+"stamp": "19fd87be044e",
+"n": 1,
+"loop": true,
+"seconds": 4.992,
+"lufs": -22.0,
+"ch": 1
+},
+"ground/concrete": {
+"stamp": "dfbdc6cbcf2c",
+"n": 5,
+"loop": false,
+"seconds": 0.254,
+"lufs": -27.1,
+"ch": 1
+},
+"ground/concrete_big": {
+"stamp": "bced82f00137",
+"n": 3,
+"loop": false,
+"seconds": 0.449,
+"lufs": -26.0,
+"ch": 1
+},
+"ground/dirt": {
+"stamp": "dfbdc6cbcf2c",
+"n": 5,
+"loop": false,
+"seconds": 0.198,
+"lufs": -26.2,
+"ch": 1
+},
+"ground/dirt_big": {
+"stamp": "bced82f00137",
+"n": 3,
+"loop": false,
+"seconds": 0.207,
+"lufs": -25.7,
+"ch": 1
+},
+"ground/field": {
+"stamp": "848e5fb04ffa",
+"n": 2,
+"loop": false,
+"seconds": 0.3,
+"lufs": -24.2,
+"ch": 1
+},
+"ground/field_big": {
+"stamp": "f647752fecca",
+"n": 2,
+"loop": false,
+"seconds": 0.45,
+"lufs": -19.9,
+"ch": 1
+},
+"ground/glass": {
+"stamp": "dfbdc6cbcf2c",
+"n": 5,
+"loop": false,
+"seconds": 0.457,
+"lufs": -22.0,
+"ch": 1
+},
+"ground/glass_big": {
+"stamp": "bced82f00137",
+"n": 3,
+"loop": false,
+"seconds": 0.557,
+"lufs": -19.0,
+"ch": 1
+},
+"ground/metal": {
+"stamp": "dfbdc6cbcf2c",
+"n": 5,
+"loop": false,
+"seconds": 0.647,
+"lufs": -22.1,
+"ch": 1
+},
+"ground/metal_big": {
+"stamp": "bced82f00137",
+"n": 3,
+"loop": false,
+"seconds": 0.7,
+"lufs": -20.5,
+"ch": 1
+},
+"ground/water": {
+"stamp": "dfbdc6cbcf2c",
+"n": 5,
+"loop": false,
+"seconds": 0.281,
+"lufs": -23.7,
+"ch": 1
+},
+"ground/water_big": {
+"stamp": "bced82f00137",
+"n": 3,
+"loop": false,
+"seconds": 0.283,
+"lufs": -20.6,
+"ch": 1
+},
+"ground/wood": {
+"stamp": "dfbdc6cbcf2c",
+"n": 5,
+"loop": false,
+"seconds": 0.133,
+"lufs": -27.0,
+"ch": 1
+},
+"ground/wood_big": {
+"stamp": "bced82f00137",
+"n": 3,
+"loop": false,
+"seconds": 0.13,
+"lufs": -24.3,
+"ch": 1
+},
+"hits/strike_concrete_l": {
+"stamp": "015d376d8fb7",
+"n": 5,
+"loop": false,
+"seconds": 1.184,
+"lufs": -14.3,
+"ch": 1
+},
+"hits/strike_concrete_m": {
+"stamp": "e2314f1566c6",
+"n": 6,
+"loop": false,
+"seconds": 0.65,
+"lufs": -17.9,
+"ch": 1
+},
+"hits/strike_concrete_s": {
+"stamp": "4528d9ad91f2",
+"n": 6,
+"loop": false,
+"seconds": 0.35,
+"lufs": -21.4,
+"ch": 1
+},
+"hits/strike_dirt_l": {
+"stamp": "3207054b94ed",
+"n": 4,
+"loop": false,
+"seconds": 0.894,
+"lufs": -14.3,
+"ch": 1
+},
+"hits/strike_dirt_m": {
+"stamp": "9ecb9e62a4c5",
+"n": 5,
+"loop": false,
+"seconds": 0.624,
+"lufs": -17.5,
+"ch": 1
+},
+"hits/strike_dirt_s": {
+"stamp": "7fe83f9a2064",
+"n": 5,
+"loop": false,
+"seconds": 0.4,
+"lufs": -20.0,
+"ch": 1
+},
+"hits/strike_field_l": {
+"stamp": "3f92aa393c4a",
+"n": 3,
+"loop": false,
+"seconds": 1.2,
+"lufs": -16.5,
+"ch": 1
+},
+"hits/strike_field_m": {
+"stamp": "86452cc6e975",
+"n": 3,
+"loop": false,
+"seconds": 0.7,
+"lufs": -18.3,
+"ch": 1
+},
+"hits/strike_field_s": {
+"stamp": "c9a49fe4e1fb",
+"n": 3,
+"loop": false,
+"seconds": 0.4,
+"lufs": -19.7,
+"ch": 1
+},
+"hits/strike_glass_l": {
+"stamp": "2b45a71c8b69",
+"n": 4,
+"loop": false,
+"seconds": 1.145,
+"lufs": -15.1,
+"ch": 1
+},
+"hits/strike_glass_m": {
+"stamp": "583a355c07a7",
+"n": 5,
+"loop": false,
+"seconds": 0.78,
+"lufs": -17.0,
+"ch": 1
+},
+"hits/strike_glass_s": {
+"stamp": "4e74473910cf",
+"n": 5,
+"loop": false,
+"seconds": 0.488,
+"lufs": -20.6,
+"ch": 1
+},
+"hits/strike_metal_l": {
+"stamp": "e297057b6956",
+"n": 5,
+"loop": false,
+"seconds": 1.6,
+"lufs": -13.0,
+"ch": 1
+},
+"hits/strike_metal_m": {
+"stamp": "bca610835696",
+"n": 6,
+"loop": false,
+"seconds": 0.95,
+"lufs": -15.5,
+"ch": 1
+},
+"hits/strike_metal_s": {
+"stamp": "61fd6f9594c2",
+"n": 7,
+"loop": false,
+"seconds": 0.471,
+"lufs": -19.4,
+"ch": 1
+},
+"hits/strike_water_l": {
+"stamp": "d0279f38877e",
+"n": 3,
+"loop": false,
+"seconds": 1.592,
+"lufs": -14.0,
+"ch": 1
+},
+"hits/strike_water_m": {
+"stamp": "b9920ced7b20",
+"n": 4,
+"loop": false,
+"seconds": 0.932,
+"lufs": -17.0,
+"ch": 1
+},
+"hits/strike_water_s": {
+"stamp": "fc328b06c1a8",
+"n": 4,
+"loop": false,
+"seconds": 0.549,
+"lufs": -21.0,
+"ch": 1
+},
+"hits/strike_wood_l": {
+"stamp": "9256a25bbb3b",
+"n": 4,
+"loop": false,
+"seconds": 0.979,
+"lufs": -14.6,
+"ch": 1
+},
+"hits/strike_wood_m": {
+"stamp": "7b1266a67265",
+"n": 5,
+"loop": false,
+"seconds": 0.618,
+"lufs": -16.1,
+"ch": 1
+},
+"hits/strike_wood_s": {
+"stamp": "662779b03057",
+"n": 5,
+"loop": false,
+"seconds": 0.35,
+"lufs": -20.0,
+"ch": 1
+},
+"hits/thud_concrete_l": {
+"stamp": "463893619829",
+"n": 6,
+"loop": false,
+"seconds": 1.37,
+"lufs": -14.3,
+"ch": 1
+},
+"hits/thud_concrete_m": {
+"stamp": "eb9cbf0f9911",
+"n": 7,
+"loop": false,
+"seconds": 0.75,
+"lufs": -18.1,
+"ch": 1
+},
+"hits/thud_concrete_s": {
+"stamp": "7367b4a3ac7b",
+"n": 7,
+"loop": false,
+"seconds": 0.42,
+"lufs": -23.6,
+"ch": 1
+},
+"hits/thud_dirt_l": {
+"stamp": "5a7e2afe2c2e",
+"n": 4,
+"loop": false,
+"seconds": 0.974,
+"lufs": -15.2,
+"ch": 1
+},
+"hits/thud_dirt_m": {
+"stamp": "d883536765ef",
+"n": 5,
+"loop": false,
+"seconds": 0.59,
+"lufs": -18.1,
+"ch": 1
+},
+"hits/thud_dirt_s": {
+"stamp": "f8297f266325",
+"n": 5,
+"loop": false,
+"seconds": 0.35,
+"lufs": -22.6,
+"ch": 1
+},
+"hits/thud_field_l": {
+"stamp": "afa4c996c6f4",
+"n": 2,
+"loop": false,
+"seconds": 1.0,
+"lufs": -17.5,
+"ch": 1
+},
+"hits/thud_field_m": {
+"stamp": "91239d36a57f",
+"n": 2,
+"loop": false,
+"seconds": 0.6,
+"lufs": -19.3,
+"ch": 1
+},
+"hits/thud_field_s": {
+"stamp": "fcabf3d02efd",
+"n": 2,
+"loop": false,
+"seconds": 0.35,
+"lufs": -21.9,
+"ch": 1
+},
+"hits/thud_glass_l": {
+"stamp": "72b000e35fc8",
+"n": 4,
+"loop": false,
+"seconds": 1.26,
+"lufs": -15.5,
+"ch": 1
+},
+"hits/thud_glass_m": {
+"stamp": "966a2d71f812",
+"n": 5,
+"loop": false,
+"seconds": 0.859,
+"lufs": -18.6,
+"ch": 1
+},
+"hits/thud_glass_s": {
+"stamp": "b97e84da55e6",
+"n": 5,
+"loop": false,
+"seconds": 0.447,
+"lufs": -22.5,
+"ch": 1
+},
+"hits/thud_metal_l": {
+"stamp": "55b9ebd58ff5",
+"n": 5,
+"loop": false,
+"seconds": 1.695,
+"lufs": -13.2,
+"ch": 1
+},
+"hits/thud_metal_m": {
+"stamp": "976f38d5c670",
+"n": 6,
+"loop": false,
+"seconds": 1.0,
+"lufs": -16.5,
+"ch": 1
+},
+"hits/thud_metal_s": {
+"stamp": "848c8b84cb2c",
+"n": 6,
+"loop": false,
+"seconds": 0.519,
+"lufs": -20.5,
+"ch": 1
+},
+"hits/thud_water_l": {
+"stamp": "a35d8f4d293c",
+"n": 3,
+"loop": false,
+"seconds": 1.832,
+"lufs": -14.0,
+"ch": 1
+},
+"hits/thud_water_m": {
+"stamp": "a4fca510c7bb",
+"n": 4,
+"loop": false,
+"seconds": 1.043,
+"lufs": -17.0,
+"ch": 1
+},
+"hits/thud_water_s": {
+"stamp": "a4c8ea04ef18",
+"n": 4,
+"loop": false,
+"seconds": 0.605,
+"lufs": -21.0,
+"ch": 1
+},
+"hits/thud_wood_l": {
+"stamp": "0e013fbf7f55",
+"n": 4,
+"loop": false,
+"seconds": 1.018,
+"lufs": -15.1,
+"ch": 1
+},
+"hits/thud_wood_m": {
+"stamp": "21a516b05c62",
+"n": 5,
+"loop": false,
+"seconds": 0.681,
+"lufs": -17.5,
+"ch": 1
+},
+"hits/thud_wood_s": {
+"stamp": "23db6f30af7c",
+"n": 5,
+"loop": false,
+"seconds": 0.397,
+"lufs": -21.1,
+"ch": 1
+},
+"robots/alert": {
+"stamp": "8472313a06dc",
+"n": 3,
+"loop": false,
+"seconds": 0.75,
+"lufs": -19.0,
+"ch": 1
+},
+"robots/balloon_cut": {
+"stamp": "24caedc8e9e0",
+"n": 3,
+"loop": false,
+"seconds": 0.811,
+"lufs": -17.0,
+"ch": 1
+},
+"robots/balloon_drop": {
+"stamp": "e594bb6298ba",
+"n": 4,
+"loop": false,
+"seconds": 1.58,
+"lufs": -18.6,
+"ch": 1
+},
+"robots/balloon_leak": {
+"stamp": "c0c2a1c26e1b",
+"n": 1,
+"loop": true,
+"seconds": 3.0,
+"lufs": -20.0,
+"ch": 1
+},
+"robots/balloon_loop": {
+"stamp": "89e6abe4013c",
+"n": 1,
+"loop": true,
+"seconds": 6.0,
+"lufs": -21.0,
+"ch": 1
+},
+"robots/balloon_pop": {
+"stamp": "4c1e9190b624",
+"n": 3,
+"loop": false,
+"seconds": 2.697,
+"lufs": -14.5,
+"ch": 1
+},
+"robots/blast_far": {
+"stamp": "e7718d7aa564",
+"n": 3,
+"loop": false,
+"seconds": 4.029,
+"lufs": -18.0,
+"ch": 1
+},
+"robots/blocked": {
+"stamp": "2e9d9410e6b2",
+"n": 6,
+"loop": false,
+"seconds": 0.217,
+"lufs": -21.2,
+"ch": 1
+},
+"robots/bullet_hit": {
+"stamp": "a2670a254b46",
+"n": 6,
+"loop": false,
+"seconds": 0.412,
+"lufs": -27.1,
+"ch": 1
+},
+"robots/bullet_pass": {
+"stamp": "41148e5c2c07",
+"n": 6,
+"loop": false,
+"seconds": 0.32,
+"lufs": -23.6,
+"ch": 1
+},
+"robots/bulwark_charge": {
+"stamp": "84adf373c1d8",
+"n": 3,
+"loop": false,
+"seconds": 3.007,
+"lufs": -15.0,
+"ch": 1
+},
+"robots/bulwark_guard": {
+"stamp": "1dfd13bd2041",
+"n": 3,
+"loop": false,
+"seconds": 0.713,
+"lufs": -18.0,
+"ch": 1
+},
+"robots/bulwark_loop": {
+"stamp": "c2fca9c1d08a",
+"n": 1,
+"loop": true,
+"seconds": 4.0,
+"lufs": -20.0,
+"ch": 1
+},
+"robots/bulwark_shell": {
+"stamp": "3d24b1c7e1e3",
+"n": 4,
+"loop": false,
+"seconds": 1.3,
+"lufs": -16.2,
+"ch": 1
+},
+"robots/bulwark_slam": {
+"stamp": "5be5baf9f634",
+"n": 4,
+"loop": false,
+"seconds": 2.015,
+"lufs": -13.8,
+"ch": 1
+},
+"robots/bulwark_trip": {
+"stamp": "e31c33fa6599",
+"n": 2,
+"loop": false,
+"seconds": 2.77,
+"lufs": -14.0,
+"ch": 1
+},
+"robots/burn": {
+"stamp": "9e5a4a16a3ed",
+"n": 1,
+"loop": true,
+"seconds": 6.0,
+"lufs": -22.0,
+"ch": 1
+},
+"robots/crash": {
+"stamp": "042c12c717e9",
+"n": 4,
+"loop": false,
+"seconds": 2.562,
+"lufs": -13.0,
+"ch": 1
+},
+"robots/crash_far": {
+"stamp": "7310b84e9f84",
+"n": 2,
+"loop": false,
+"seconds": 4.315,
+"lufs": -18.0,
+"ch": 1
+},
+"robots/crawler_bite": {
+"stamp": "5c386f11d58b",
+"n": 5,
+"loop": false,
+"seconds": 0.294,
+"lufs": -20.6,
+"ch": 1
+},
+"robots/crawler_die": {
+"stamp": "1a92f2110021",
+"n": 5,
+"loop": false,
+"seconds": 0.735,
+"lufs": -18.7,
+"ch": 1
+},
+"robots/crawler_leap": {
+"stamp": "0aa8d8adc2d3",
+"n": 4,
+"loop": false,
+"seconds": 0.56,
+"lufs": -18.0,
+"ch": 1
+},
+"robots/crawler_loop": {
+"stamp": "7d716de34cf8",
+"n": 1,
+"loop": true,
+"seconds": 3.0,
+"lufs": -23.0,
+"ch": 1
+},
+"robots/die": {
+"stamp": "3f5f6afb6f57",
+"n": 4,
+"loop": false,
+"seconds": 2.421,
+"lufs": -14.6,
+"ch": 1
+},
+"robots/die_big": {
+"stamp": "6b097436d4b3",
+"n": 2,
+"loop": false,
+"seconds": 4.788,
+"lufs": -13.1,
+"ch": 1
+},
+"robots/die_far": {
+"stamp": "301f3f902ad8",
+"n": 2,
+"loop": false,
+"seconds": 4.613,
+"lufs": -18.0,
+"ch": 1
+},
+"robots/die_small": {
+"stamp": "a78f80ffdbbf",
+"n": 5,
+"loop": false,
+"seconds": 0.901,
+"lufs": -15.8,
+"ch": 1
+},
+"robots/gun_far": {
+"stamp": "d810f0965bd6",
+"n": 5,
+"loop": false,
+"seconds": 1.933,
+"lufs": -20.0,
+"ch": 1
+},
+"robots/hit": {
+"stamp": "74e8bd5734b9",
+"n": 6,
+"loop": false,
+"seconds": 0.622,
+"lufs": -18.4,
+"ch": 1
+},
+"robots/hit_big": {
+"stamp": "83156a184321",
+"n": 3,
+"loop": false,
+"seconds": 1.033,
+"lufs": -15.8,
+"ch": 1
+},
+"robots/hornet_crash": {
+"stamp": "7089dd94ba28",
+"n": 2,
+"loop": false,
+"seconds": 2.974,
+"lufs": -13.6,
+"ch": 1
+},
+"robots/hornet_dodge": {
+"stamp": "a54aea058f12",
+"n": 3,
+"loop": false,
+"seconds": 1.15,
+"lufs": -17.0,
+"ch": 1
+},
+"robots/hornet_jam": {
+"stamp": "14681fd46321",
+"n": 3,
+"loop": false,
+"seconds": 1.327,
+"lufs": -15.3,
+"ch": 1
+},
+"robots/hornet_loop": {
+"stamp": "588402c05b83",
+"n": 1,
+"loop": true,
+"seconds": 4.0,
+"lufs": -19.0,
+"ch": 1
+},
+"robots/hornet_shot": {
+"stamp": "49c937a34bad",
+"n": 6,
+"loop": false,
+"seconds": 0.6,
+"lufs": -18.8,
+"ch": 1
+},
+"robots/hornet_spin": {
+"stamp": "85f089ecfabd",
+"n": 3,
+"loop": false,
+"seconds": 1.25,
+"lufs": -17.0,
+"ch": 1
+},
+"robots/kite_dive": {
+"stamp": "bdb7e93e88f9",
+"n": 4,
+"loop": false,
+"seconds": 1.15,
+"lufs": -16.0,
+"ch": 1
+},
+"robots/kite_loop": {
+"stamp": "9cb29fb7b848",
+"n": 1,
+"loop": true,
+"seconds": 4.0,
+"lufs": -25.0,
+"ch": 1
+},
+"robots/kite_snag": {
+"stamp": "e060ec513dff",
+"n": 4,
+"loop": false,
+"seconds": 1.02,
+"lufs": -17.0,
+"ch": 1
+},
+"robots/kite_zap": {
+"stamp": "7a673d7ab6f1",
+"n": 5,
+"loop": false,
+"seconds": 0.34,
+"lufs": -18.4,
+"ch": 1
+},
+"robots/landlord_call": {
+"stamp": "69d863a2c486",
+"n": 3,
+"loop": false,
+"seconds": 4.239,
+"lufs": -13.0,
+"ch": 1
+},
+"robots/landlord_cough": {
+"stamp": "51afe686920f",
+"n": 2,
+"loop": false,
+"seconds": 1.219,
+"lufs": -15.1,
+"ch": 1
+},
+"robots/landlord_die": {
+"stamp": "4f52176b26c3",
+"n": 2,
+"loop": false,
+"seconds": 5.873,
+"lufs": -12.1,
+"ch": 1
+},
+"robots/landlord_down": {
+"stamp": "aafe258b304a",
+"n": 2,
+"loop": false,
+"seconds": 5.858,
+"lufs": -13.0,
+"ch": 1
+},
+"robots/landlord_lift": {
+"stamp": "bd8eeb88419a",
+"n": 3,
+"loop": false,
+"seconds": 1.5,
+"lufs": -15.0,
+"ch": 1
+},
+"robots/landlord_loop": {
+"stamp": "4451385ffe1b",
+"n": 1,
+"loop": true,
+"seconds": 7.0,
+"lufs": -20.0,
+"ch": 1
+},
+"robots/landlord_mortar": {
+"stamp": "c7b591313e69",
+"n": 4,
+"loop": false,
+"seconds": 1.266,
+"lufs": -15.4,
+"ch": 1
+},
+"robots/landlord_roar": {
+"stamp": "5c5071a62895",
+"n": 2,
+"loop": false,
+"seconds": 4.162,
+"lufs": -12.2,
+"ch": 1
+},
+"robots/landlord_slam": {
+"stamp": "f1d70bcf28a6",
+"n": 3,
+"loop": false,
+"seconds": 4.711,
+"lufs": -13.0,
+"ch": 1
+},
+"robots/landlord_slam_far": {
+"stamp": "c11fcce8e725",
+"n": 2,
+"loop": false,
+"seconds": 5.589,
+"lufs": -16.0,
+"ch": 1
+},
+"robots/landlord_stagger": {
+"stamp": "53b4071d111e",
+"n": 3,
+"loop": false,
+"seconds": 2.612,
+"lufs": -14.0,
+"ch": 1
+},
+"robots/landlord_step": {
+"stamp": "70ee8510947c",
+"n": 6,
+"loop": false,
+"seconds": 2.054,
+"lufs": -15.4,
+"ch": 1
+},
+"robots/landlord_step_far": {
+"stamp": "7b5ca3805dc6",
+"n": 4,
+"loop": false,
+"seconds": 3.697,
+"lufs": -17.0,
+"ch": 1
+},
+"robots/landlord_summon": {
+"stamp": "aa2e0bdfada3",
+"n": 2,
+"loop": false,
+"seconds": 2.4,
+"lufs": -14.0,
+"ch": 1
+},
+"robots/landlord_support": {
+"stamp": "830023df884b",
+"n": 5,
+"loop": false,
+"seconds": 1.243,
+"lufs": -15.0,
+"ch": 1
+},
+"robots/landlord_support_off": {
+"stamp": "5d6d5b7ba8af",
+"n": 2,
+"loop": false,
+"seconds": 3.607,
+"lufs": -12.7,
+"ch": 1
+},
+"robots/landlord_tilt": {
+"stamp": "a8fad6b7d056",
+"n": 4,
+"loop": false,
+"seconds": 1.7,
+"lufs": -16.0,
+"ch": 1
+},
+"robots/magpie_call": {
+"stamp": "e9d8909b6ca2",
+"n": 4,
+"loop": false,
+"seconds": 1.019,
+"lufs": -17.0,
+"ch": 1
+},
+"robots/magpie_drop": {
+"stamp": "237af52621aa",
+"n": 4,
+"loop": false,
+"seconds": 0.677,
+"lufs": -18.9,
+"ch": 1
+},
+"robots/magpie_grab": {
+"stamp": "54f02a3e3441",
+"n": 4,
+"loop": false,
+"seconds": 0.9,
+"lufs": -17.1,
+"ch": 1
+},
+"robots/magpie_loop": {
+"stamp": "de63533d4cf0",
+"n": 1,
+"loop": true,
+"seconds": 4.0,
+"lufs": -22.0,
+"ch": 1
+},
+"robots/part_off": {
+"stamp": "94ff09180db6",
+"n": 4,
+"loop": false,
+"seconds": 1.375,
+"lufs": -15.6,
+"ch": 1
+},
+"robots/part_off_big": {
+"stamp": "9fc70e54cb0f",
+"n": 2,
+"loop": false,
+"seconds": 2.25,
+"lufs": -14.0,
+"ch": 1
+},
+"robots/paver_burst": {
+"stamp": "47f17fa8cb01",
+"n": 2,
+"loop": false,
+"seconds": 2.423,
+"lufs": -13.9,
+"ch": 1
+},
+"robots/paver_jam": {
+"stamp": "289fa5fedf9e",
+"n": 3,
+"loop": false,
+"seconds": 1.9,
+"lufs": -16.0,
+"ch": 1
+},
+"robots/paver_lay": {
+"stamp": "785ca63ff4d4",
+"n": 4,
+"loop": false,
+"seconds": 1.04,
+"lufs": -18.0,
+"ch": 1
+},
+"robots/paver_loop": {
+"stamp": "e08c2c85fe0b",
+"n": 1,
+"loop": true,
+"seconds": 4.8,
+"lufs": -19.0,
+"ch": 1
+},
+"robots/paver_wall_up": {
+"stamp": "0e78e194b16b",
+"n": 3,
+"loop": false,
+"seconds": 1.959,
+"lufs": -15.0,
+"ch": 1
+},
+"robots/rocket_blast": {
+"stamp": "0781bc289318",
+"n": 4,
+"loop": false,
+"seconds": 2.459,
+"lufs": -14.7,
+"ch": 1
+},
+"robots/rocket_fire": {
+"stamp": "e9f534a43db5",
+"n": 4,
+"loop": false,
+"seconds": 1.312,
+"lufs": -16.0,
+"ch": 1
+},
+"robots/rocket_fly": {
+"stamp": "a9d56e2bf36c",
+"n": 1,
+"loop": true,
+"seconds": 2.0,
+"lufs": -20.0,
+"ch": 1
+},
+"robots/servo": {
+"stamp": "e04ed5b6d5c0",
+"n": 1,
+"loop": true,
+"seconds": 2.0,
+"lufs": -24.0,
+"ch": 1
+},
+"robots/servo_big": {
+"stamp": "785414ae43be",
+"n": 4,
+"loop": false,
+"seconds": 1.52,
+"lufs": -21.0,
+"ch": 1
+},
+"robots/shot": {
+"stamp": "8843806692b7",
+"n": 6,
+"loop": false,
+"seconds": 0.5,
+"lufs": -20.7,
+"ch": 1
+},
+"robots/stagger": {
+"stamp": "91b6b3d48439",
+"n": 4,
+"loop": false,
+"seconds": 1.6,
+"lufs": -17.0,
+"ch": 1
+},
+"robots/step": {
+"stamp": "e10a2bbf9f00",
+"n": 6,
+"loop": false,
+"seconds": 0.493,
+"lufs": -17.3,
+"ch": 1
+},
+"robots/step_small": {
+"stamp": "12b2dcb576fd",
+"n": 6,
+"loop": false,
+"seconds": 0.2,
+"lufs": -27.0,
+"ch": 1
+},
+"robots/truck_burst": {
+"stamp": "75afa10cd91c",
+"n": 2,
+"loop": false,
+"seconds": 3.126,
+"lufs": -13.3,
+"ch": 1
+},
+"robots/truck_door": {
+"stamp": "0260d7b74c7d",
+"n": 3,
+"loop": false,
+"seconds": 1.537,
+"lufs": -16.0,
+"ch": 1
+},
+"robots/truck_jam": {
+"stamp": "cd3ccb4ee046",
+"n": 3,
+"loop": false,
+"seconds": 1.918,
+"lufs": -16.0,
+"ch": 1
+},
+"robots/truck_loop": {
+"stamp": "5cd4deb8b4d3",
+"n": 1,
+"loop": true,
+"seconds": 5.0,
+"lufs": -19.0,
+"ch": 1
+},
+"robots/truck_ram": {
+"stamp": "3f9a4aa21701",
+"n": 3,
+"loop": false,
+"seconds": 1.604,
+"lufs": -14.3,
+"ch": 1
+},
+"robots/weak": {
+"stamp": "0a32cb28c1b4",
+"n": 6,
+"loop": false,
+"seconds": 0.701,
+"lufs": -16.5,
+"ch": 1
+},
+"ui/back": {
+"stamp": "d89169b7d0c5",
+"n": 1,
+"loop": false,
+"seconds": 0.257,
+"lufs": -22.9,
+"ch": 1
+},
+"ui/ears": {
+"stamp": "bd013a83f57d",
+"n": 1,
+"loop": false,
+"seconds": 3.931,
+"lufs": -30.0,
+"ch": 1
+},
+"ui/move": {
+"stamp": "79d027a48d8c",
+"n": 3,
+"loop": false,
+"seconds": 0.062,
+"lufs": -35.2,
+"ch": 1
+},
+"ui/pick": {
+"stamp": "686d1985968f",
+"n": 1,
+"loop": false,
+"seconds": 0.363,
+"lufs": -20.4,
+"ch": 1
+},
+"ui/say": {
+"stamp": "5ea9dc8d5f5a",
+"n": 2,
+"loop": false,
+"seconds": 0.158,
+"lufs": -29.0,
+"ch": 1
+},
+"ui/slide": {
+"stamp": "846f1b86866c",
+"n": 3,
+"loop": false,
+"seconds": 0.048,
+"lufs": -37.2,
+"ch": 1
+},
+"ui/start": {
+"stamp": "371e30a3d250",
+"n": 1,
+"loop": false,
+"seconds": 2.015,
+"lufs": -17.0,
+"ch": 1
+}
+}

@@ -5,6 +5,7 @@ func run() -> void:
 	await _yank_and_hold()
 	await _wind_and_throw()
 	await _heavy_and_robot()
+	await _its_own_leg()
 	await _straight_throw()
 	await _down_the_street()
 	await _last_piece()
@@ -189,6 +190,32 @@ func _heavy_and_robot() -> void:
 	c.queue_free()
 	await ticks(5)
 	check(not belt.haul.is_active(), "When the thing on the cable is gone, the cable lets go by itself")
+	await done()
+
+
+## A part that came off falls through the robot it came from, so that it gets clear. On the hook it is
+## a thing like any other: a robot can be beaten with its own leg.
+func _its_own_leg() -> void:
+	await set_up()
+	var r: Variant = robot(Vector3(0, 0.1, -22))
+	await ticks(20)
+	var leg: RobotPart = r.part(&"leg1")
+	leg.break_off(Vector3(1500, 1200, 1800))
+	await ticks(70)
+	check(r.hits.is_empty(), "A leg that comes off does not hurt the robot it falls from")
+	look(GadgetKit.middle(leg))
+	belt.haul.begin(Grip.from_hit(exo.aim()))
+	await ticks(50)
+	Input.action_press(&"pile")
+	await ticks(70)
+	look(r.center())
+	await ticks(40)
+	r.hits.clear()
+	Input.action_release(&"pile")
+	belt.haul.release()
+	await ticks(70)
+	var got: Array = r.hits.filter(func(h: Hit) -> bool: return h.kind == Hit.CRUSH)
+	check(not got.is_empty(), "Thrown back at it, it hits (%.0f points)" % (got[0].amount if not got.is_empty() else 0.0))
 	await done()
 
 

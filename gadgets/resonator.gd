@@ -4,6 +4,9 @@ extends Node3D
 ## louder, until it breaks. It goes through armour, brings pillars down one by one, and makes a
 ## loose slab hum: thrown or swung while it hums, it bursts on the first thing it meets.
 ##
+## Off a robot it shakes the part it sits on. The body itself cannot come off: then what hangs on it
+## next to the fork does.
+##
 ## What it shakes shakes on: along a tether to whatever hangs on the other end, and a gravity puck
 ## close by flips when it bursts. One press, no more: it does the rest itself.
 
@@ -17,6 +20,9 @@ const LIFE := 5.0              ## seconds it shakes at most
 const LOOSE_LIFE := 2.6        ## something loose bursts sooner
 const RISE := 1.1              ## seconds until it is at full power
 const SHOCK := 5.5             ## metres its burst reaches
+const AFTER := 1.2             ## seconds it hums on in a piece that broke off with it
+const PASSES := 0.6            ## of the shaking, that goes on through a body to the part next to the fork
+const NEXT := [0.5, 1.2, 2.2, 3.5]  ## metres round the fork in which it looks for that part
 
 
 class Fork extends RefCounted:
@@ -36,6 +42,7 @@ class Fork extends RefCounted:
 	var at := Vector3.ZERO
 	var normal := Vector3.UP
 	var loose := false
+	var beside: RobotPart      ## the part next to it, when the one it sits on cannot come off
 	var loop: RefCounted
 	var field: GadgetField     ## the rings that run over what it shakes
 
@@ -156,12 +163,20 @@ func _shake(f: Fork, delta: float) -> void:
 	f.power = clampf(0.2 + f.t / RISE, 0.0, 1.0)
 	if f.loop:
 		f.loop.level = f.power
+	var on := f.grip.body as RobotPart
+	if on and (on.loose or not is_instance_valid(on.robot)):
+		on = null
 	f.beat -= delta
 	if f.beat <= 0.0:
 		f.beat = lerpf(0.34, 0.11, clampf(f.t / f.life, 0.0, 1.0))
 		Fx.play(&"resonator_pulse", f.at, 0.4 + f.power, f.normal)
 		_dance(f)
-	_shake_body(f.grip.body, f.at, f.power, delta)
+		if on:
+			_rattle(f, on)
+	if on:
+		_shake_robot(f, on, delta)
+	elif f.grip.body.has_method(&"shake"):
+		f.grip.body.call(&"shake", f.at, f.power, delta)
 	if tether:
 		tether.ring(f.grip.body, f.power * 0.9)
 	if not f.grip.alive():
@@ -180,9 +195,54 @@ func _shake(f: Fork, delta: float) -> void:
 		_burst(f, 1.0)
 
 
-func _shake_body(body: Node3D, at: Vector3, power: float, delta: float) -> void:
-	if body.has_method(&"shake"):
-		body.call(&"shake", at, power, delta)
+## A robot holds together better than a wall, so there it gets louder to the very end: one fork is
+## worth three good blows to the part it sits on.
+func _shake_robot(f: Fork, on: RobotPart, delta: float) -> void:
+	var power := f.power * (1.0 + f.t / f.life)
+	on.shake(f.at, power, delta)
+	if on.loose:
+		# It came off: that is a loose thing now, and it hums.
+		f.loose = true
+		f.life = f.t + AFTER
+		f.v = f.grip.vel()
+		GadgetKit.mine(on, exo)
+	elif is_instance_valid(f.beside) and not f.beside.loose and not _comes_off(on):
+		f.beside.shake(f.at, power * PASSES, delta)
+
+
+## With every beat what it works on jumps in its place, and the one next to it is looked for.
+func _rattle(f: Fork, on: RobotPart) -> void:
+	var what := on
+	if not _comes_off(on):
+		if not is_instance_valid(f.beside) or f.beside.loose:
+			f.beside = _next_to(f, on)
+		if f.beside:
+			what = f.beside
+	var m := on.robot.motion
+	if m:
+		var far := 0.07 * f.power * (1.0 + f.t / f.life) * minf(on.robot.size, 2.0)
+		m.kick(what.id, Vector3(randf_range(-1, 1), randf_range(-0.3, 1), randf_range(-1, 1)) * far, Vector3(randf_range(-1, 1), randf_range(-1, 1), randf_range(-1, 1)) * far * 0.8)
+
+
+static func _comes_off(p: RobotPart) -> bool:
+	return p != p.robot.core and (p.breaks or p.has_method(&"knocked"))
+
+
+func _next_to(f: Fork, on: RobotPart) -> RobotPart:
+	for reach: float in NEXT:
+		var best: RobotPart = null
+		var near := INF
+		for body in Phys.around(self, f.at, reach, Layers.ROBOTS, 32):
+			var p := body as RobotPart
+			if p == null or p.robot != on.robot or p.loose or not _comes_off(p):
+				continue
+			var far := (p.global_transform * p.center_of_mass).distance_squared_to(f.at)
+			if far < near:
+				near = far
+				best = p
+		if best:
+			return best
+	return null
 
 
 ## Loose things round it hop with every beat.
@@ -210,7 +270,7 @@ func _broke(f: Fork) -> void:
 	f.grip = next
 	f.loose = true
 	f.t = maxf(f.t, RISE)
-	f.life = f.t + 1.2
+	f.life = f.t + AFTER
 	f.v = next.vel()
 	GadgetKit.keep(next.body, true)
 	GadgetKit.mine(next.body, exo)
@@ -235,9 +295,11 @@ func _burst(f: Fork, power: float, already := false) -> void:
 		var mid := GadgetKit.middle(body)
 		var out := mid - at
 		var near := clampf(1.2 - out.length() / (SHOCK * sqrt(power)), 0.15, 1.0)
-		if GadgetKit.robot_of(body):
+		var who := GadgetKit.robot_of(body)
+		if who:
 			var hit := Hit.make(Hit.SHAKE, 42.0 * near * power, at.lerp(mid, 0.6), out, exo, host, 0.0, 1.3 * near * power)
-			Hit.deal(body, hit)
+			hit.radius = SHOCK             # a wave goes round armour that stops a blow
+			Hit.deal(who.call(&"part_near", at) if who.has_method(&"part_near") else body, hit)
 			GadgetKit.shove(body, (out.normalized() + Vector3.UP * 0.4) * 5.0 * near * power * lerpf(1.0, 0.25, GadgetKit.heft(Phys.mass(body))))
 		elif body != host and Phys.movable(body):
 			GadgetKit.mine(body, exo)

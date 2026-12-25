@@ -3,7 +3,7 @@ extends Node3D
 ##   godot --path . --fixed-fps 60 res://destruction/test/show.tscn -- --what=side --house=tower --dir=0,0,1 \
 ##         --times=0.5,1.5,3 --at=0,20,60 --look=0,10,0 --shots=/tmp/tower
 ## --what: side (the columns of one side of a storey), rams (blows on walls along a line),
-## blast, column (one), crush (a big foot walks through), nothing.
+## hit (one full blow from --from along --dir), blast, column (one), crush (a big foot walks through), nothing.
 ## --rows=2 how many rows of columns go. --storey=0. Between pictures nothing is drawn.
 
 var house: Breakable
@@ -123,6 +123,16 @@ func _act(what: String) -> void:
 				from += _v(str(a.get("step", "2,0,0")))
 				for k in 12:
 					await get_tree().physics_frame
+		"hit":
+			# One blow of the piledriver at full power, as the exo gives it.
+			var from := _v(str(a.get("from", "0,2,40")))
+			var r := Phys.ray(self, from, from + dir * 60.0, Layers.WORLD)
+			if not r.is_empty():
+				var h := Hit.make(Hit.PILE, float(a.get("amount", "140")), r.position, dir)
+				h.radius = float(a.get("radius", "1.5"))
+				h.push = 11000.0
+				h.shape = r.shape
+				print("hit at %s: used %.0f points" % [(r.position as Vector3).snappedf(0.1), Hit.deal(r.collider, h)])
 		"blast":
 			Wreck.blast(_v(str(a.get("from", "0,4,40"))), float(a.get("radius", "6")), float(a.get("amount", "220")))
 		"crush":

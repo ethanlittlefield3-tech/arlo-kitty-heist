@@ -16,6 +16,7 @@ var _hums := {}
 var _wait := 0.0
 var _shaking := false
 var _exo: Node3D
+var _dashes := 3.0
 
 
 func _ready() -> void:
@@ -88,6 +89,13 @@ func _listen(exo: Node3D) -> void:
 		return
 	exo.connect(&"landed", func(speed: float) -> void: knock((speed - 5.0) / 24.0, (speed - 9.0) / 60.0, 0.1 + clampf(speed / 160.0, 0.0, 0.15)))
 	exo.connect(&"thrusted", func(_d: Vector3, _n: int) -> void: knock(0.28, 0.4, 0.13))
+	exo.connect(&"thrust_refused", func() -> void: knock(0.2, 0.0, 0.07))
+	# None left, and now there is one again: the only one of them that is news.
+	_dashes = float(exo.get(&"charges"))
+	exo.connect(&"thrust_changed", func(left: float) -> void:
+		if _dashes < 1.0 and left >= 1.0:
+			knock(0.0, 0.25, 0.05)
+		_dashes = left)
 	exo.connect(&"hurt", func(h: Hit) -> void: knock(0.35 + h.amount / 45.0, 0.3, 0.16 + clampf(h.amount / 300.0, 0.0, 0.2)))
 	exo.connect(&"died", func() -> void: knock(1.0, 0.8, 0.7))
 	exo.connect(&"grapple_fired", func() -> void: knock(0.0, 0.22, 0.05))
