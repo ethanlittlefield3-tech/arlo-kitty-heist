@@ -358,12 +358,10 @@ func _crawl(to: Vector3, dt: float) -> void:
 	if _wave_wait <= 0.0 and absf(b) < 0.4 and far(to) < 30.0 and has(&"drum") and _sees(to):
 		_begin(WAVE)
 		return
-	if feet_left() > 0:
-		gas = 3.0 if far(to) > 8.0 else 1.5
-		turn = clampf(b * 2.0, -1.0, 1.0)
-		sway.rev(1.0)
-		return
 	stop()
+	if feet_left() > 0:
+		_plough(b, 2.6 if far(to) > 9.0 else 0.0, dt)
+		return
 	if not has(&"drum"):
 		return
 	# Up with the roller, down with it, and pull.
@@ -374,7 +372,7 @@ func _crawl(to: Vector3, dt: float) -> void:
 		return
 	_lift_to = -0.12
 	_lift_speed = 7.0
-	if lift < 0.03 and _haul < 2.0:
+	if lift < _least_lift + 0.03 and _haul < 2.0:
 		_haul = 2.0
 		var at := part(&"drum").global_position + Vector3.DOWN * 0.9
 		Fx.play(&"robot_step", at, 2.4, Vector3.UP)
@@ -384,6 +382,21 @@ func _crawl(to: Vector3, dt: float) -> void:
 		core.angular_velocity += Vector3.UP * clampf(b, -0.7, 0.7) * 1.3
 	elif _haul > 2.7:
 		_haul = 0.0
+
+
+## In jerks: its one track pulls, its roller keeps it from going round in circles, and the bare side
+## ploughs through the asphalt.
+func _plough(b: float, speed: float, dt: float) -> void:
+	var jerk := clampf(0.5 + 0.8 * sin(t * 5.0), 0.0, 1.0)
+	gas = speed * jerk
+	sway.rev(0.5 + 0.5 * jerk)
+	if stands_on == 0:
+		return
+	var v := core.linear_velocity
+	core.push((ahead() * gas - Vector3(v.x, 0, v.z)).limit_length(16.0 * dt) * core.mass)
+	core.angular_velocity.y = move_toward(core.angular_velocity.y, clampf(b * 1.6, -0.6, 0.6) * jerk, 5.0 * dt)
+	if jerk > 0.6 and _n % 9 == 0 and (absf(pace_now) > 0.5 or absf(core.angular_velocity.y) > 0.2):
+		Fx.play(&"spark" if _n % 2 == 0 else &"robot_step", core.global_transform * Vector3(1.3 * _bare, -1.5, randf_range(-1.0, 2.2)), 0.7, (core.global_basis.z + Vector3.UP * 0.7).normalized())
 
 
 ## The corner without a track falls on the street and digs itself in.
@@ -892,7 +905,9 @@ func _move(dt: float) -> void:
 func _pose(dt: float) -> void:
 	ease_feet(dt)
 	_kick -= dt
-	lift = move_toward(lift, 0.6, 8.0 * dt) if _kick > 0.0 else move_toward(lift, _lift_to, _lift_speed * dt)
+	# With a track gone it lies on its roller, and that gives way: the bare side comes down.
+	var low := maxf(_lift_to, 0.13) if feet_left() == 3 and doing != WAVE else _lift_to
+	lift = move_toward(lift, 0.6, 8.0 * dt) if _kick > 0.0 else move_toward(lift, low, _lift_speed * dt)
 	var open := 0.0
 	match doing:
 		LAY: open = 0.8

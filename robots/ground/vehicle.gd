@@ -202,7 +202,7 @@ func _on_opened(why: StringName, seconds: float) -> void:
 		reels = maxf(reels, seconds)
 	_puffs = 0.0
 	for i in vents.size():
-		_steam(i, 1.5)
+		_steam(i, 1.0)
 	_out_of_step(why)
 
 
@@ -232,7 +232,7 @@ func _show_open(dt: float) -> void:
 		_puffs -= dt
 		if _puffs <= 0.0:
 			_puffs = randf_range(0.18, 0.34)
-			_steam(randi() % vents.size(), randf_range(0.6, 1.1))
+			_steam(randi() % vents.size(), randf_range(0.45, 0.8))
 
 
 # ------------------------------------------------------------ parts

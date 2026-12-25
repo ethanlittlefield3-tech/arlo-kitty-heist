@@ -472,7 +472,8 @@ func _topple(side: float) -> void:
 	Fx.play(&"metal_snap", at, 1.4, Vector3.UP)
 	Fx.play(&"robot_step", at, 2.4, Vector3.UP)
 	open_up(2.3, &"trip")
-	_slump = Vector3(-0.03, -0.12, -side * 0.12)
+	# The other jack holds its side up.
+	_slump = Vector3(-0.03, -0.05, -side * 0.17)
 	core.push(Vector3.DOWN * core.mass * 1.4, at)
 	core.angular_velocity -= core.global_basis.z * side * 1.1
 	_fell_to = 0.0
