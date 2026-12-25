@@ -10,6 +10,7 @@ func run() -> void:
 	await _at_the_edge()
 	await _on_the_hook()
 	await _hanging_on_it()
+	await _two_blows_at_once()
 
 func _car(at: Vector3, kg := 1400.0) -> RigidBody3D:
 	var b := crate(at, kg, 1.0)
@@ -136,3 +137,11 @@ func _hanging_on_it() -> void:
 	want.jump = true
 	var r := await _worst(40)
 	check(_fine(r, 60.0), "a leap off a thing that spins is a leap and not a shot (moved %.0f, speed %.0f m/s)" % [r.moved, r.speed])
+
+## Two blasts in one tick, or a slam on top of a dash, after his own move of that tick: whoever reads
+## his speed then (a crash, the view, a robot that aims) finds what he really does.
+func _two_blows_at_once() -> void:
+	await start(Vector3(0, 60, 0))
+	exo.kick(Vector3(60, 0, 0))
+	exo.kick(Vector3(60, 0, 0))
+	check(exo.velocity.length() <= exo.tune.top + 0.01, "two blows in one tick give him his top speed and no more (%.0f m/s)" % exo.velocity.length())

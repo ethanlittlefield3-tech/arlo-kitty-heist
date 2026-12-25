@@ -20,13 +20,13 @@ func plant(target: Node3D, at: Vector3, way: Vector3, which := -1) -> void:
 	on = target
 	shape = which
 	target.add_child(self)
-	# Rubble goes back into the pool when it crumbles, and comes out again as another piece.
-	if target.has_signal(&"gone"):
-		target.connect(&"gone", _left_behind)
 	var up := Vector3.UP if absf(way.y) < 0.95 else Vector3.RIGHT
 	global_transform = Transform3D(Basis.looking_at(way, up), at)
 	_way = way
 	set_in = true
+	# Rubble that is swept up goes into a drawer, and comes back as the next piece that breaks off.
+	if target.has_signal(&"gone"):
+		target.connect(&"gone", _left_behind, CONNECT_ONE_SHOT)
 	_draw_it()
 	reset_physics_interpolation()
 

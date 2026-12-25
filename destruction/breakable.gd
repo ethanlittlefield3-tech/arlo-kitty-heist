@@ -340,6 +340,7 @@ func _hang_node(e: Dictionary) -> void:
 
 # ================================================================ asking
 
+## Is it still a part of this body? One that came off is there all the same, but it moves with another.
 func still_there(e: int, body: Node) -> bool:
 	var p := e >> 6
 	var c := (e & 63) - 1
