@@ -1,6 +1,6 @@
 extends Node3D
 ## A look at every car, for scripts/shot.sh: new, and with --rip everything that comes off held
-## beside it (--dent: after a blow).
+## beside it (--dent: after a blow). --burnt: the back row has blown up.
 func _ready() -> void:
 	var y: Node3D = (load("res://core/standins/yard.gd") as GDScript).new()
 	y.set(&"with_exo", false)
@@ -28,3 +28,8 @@ func _ready() -> void:
 					b.global_transform = Transform3D(b.global_basis * turn, b.global_position + car.global_basis * ((s.out as Vector3) * 1.0))
 				car.freeze = true
 		x += (3.0 + 0.55 * i) * (1.7 if rip else 1.0)
+	if Game.args.has("burnt"):
+		await get_tree().physics_frame
+		for c: BigCar in get_tree().get_nodes_in_group(&"car"):
+			if c.position.z > 4.0:
+				Hit.deal(c, Hit.make(Hit.PILE, 900.0, c.global_transform * Vector3(-1.0, 0.8, 0.0), c.global_basis.x))

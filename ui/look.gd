@@ -15,27 +15,26 @@ const MEDAL: Array[Color] = [STONE, Color(0.86, 0.55, 0.33), Color(0.86, 0.90, 0
 
 const EDGE := 3.0               ## The dark edge round everything that lies over the picture.
 
-static var _font: Font
-static var _big: Font
+static var _text: FontFile
+static var _heavy: FontFile
 
-## For words.
+## For words. Our own letters, cut from plate (ui/type/make_type.py draws them).
 static func font() -> Font:
-	if _font == null:
-		var f := FontVariation.new()
-		f.base_font = ThemeDB.fallback_font
-		f.variation_embolden = 0.35
-		_font = f
-	return _font
+	if _text == null:
+		_text = _type("res://ui/type/breach_text.ttf")
+	return _text
 
-## For the name of the game, numbers and what is shouted.
+## For the name of the game, what can be picked, numbers and what is shouted.
 static func big() -> Font:
-	if _big == null:
-		var f := FontVariation.new()
-		f.base_font = ThemeDB.fallback_font
-		f.variation_embolden = 1.1
-		f.spacing_glyph = 1
-		_big = f
-	return _big
+	if _heavy == null:
+		_heavy = _type("res://ui/type/breach_heavy.ttf")
+	return _heavy
+
+## A letter ours do not have comes from the engine's font.
+static func _type(path: String) -> FontFile:
+	var f := load(path) as FontFile
+	f.fallbacks = [ThemeDB.fallback_font]
+	return f
 
 static func label(size: int, col := INK, big_type := false) -> Label:
 	var l := Label.new()
