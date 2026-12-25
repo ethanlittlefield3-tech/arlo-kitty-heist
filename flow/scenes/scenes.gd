@@ -21,6 +21,7 @@ var glass := SceneGlass.new()
 var cradle: SuitCradle               ## the exo's place on the roof; stays there after the opening
 var now: SceneShot                   ## the scene that runs, or null
 var skipped := false                 ## the last scene was ended by a key
+var wreck := Vector3.INF             ## where the Landlord lies
 
 var _skip := false
 var _t := 0.0
@@ -29,6 +30,7 @@ var _back: Camera3D                  ## who had the view before
 func _init() -> void:
 	name = &"Scenes"
 	process_mode = Node.PROCESS_MODE_PAUSABLE
+	process_physics_priority = -50           # a scene that moves the exo speaks before the exo does
 
 func _ready() -> void:
 	add_child(glass)
@@ -74,6 +76,10 @@ func play(shot: SceneShot) -> void:
 	shot.finish()
 	glass.visible = false
 	now = null
+
+func _physics_process(dt: float) -> void:
+	if now:
+		now.tick(dt)
 
 func _input(e: InputEvent) -> void:
 	if now == null or _t < now.hold or not is_skip(e, now.in_play):
@@ -126,8 +132,12 @@ func control(yes: bool) -> void:
 	if e:
 		e.set(&"input_on", yes)
 
+## The display inside the helmet; when it comes back it wakes line by line.
 func display(yes: bool) -> void:
+	var was: Variant = Hud.get(&"visible")
 	Hud.set(&"visible", yes)
+	if yes and was == false and Hud.has_method(&"wake"):
+		Hud.call(&"wake")
 
 ## Where the exo starts, and how high the ground is there.
 func start_spot() -> Transform3D:
@@ -167,6 +177,14 @@ func title(yes: bool) -> void:
 	elif not yes and _title:
 		_title.queue_free()
 		_title = null
+		cradle.body.visible = false            # the player stands in it now, whatever is played
+		_let_out.call_deferred()
+
+## Whatever begins without the opening begins with the clamps open.
+func _let_out() -> void:
+	var e := exo()
+	if now == null and is_instance_valid(cradle) and e:
+		cradle.done(e, e.global_position.distance_to(cradle.global_position) < SuitCradle.FREE_AT)
 
 ## Into the suit, and the suit wakes. At the end the player stands on the roof.
 func opening() -> void:
@@ -174,3 +192,22 @@ func opening() -> void:
 		return
 	await play(OpeningShot.new(opened))
 	opened = true
+
+## The Landlord comes up through the square. Afterwards it stands where Game.spawn put it.
+func landlord_arrives(boss: Node3D) -> void:
+	if not on() or not boss is Landlord:
+		return
+	await play(LandlordRises.new(boss))
+
+## It falls. Afterwards the exo stands clear of it and looks at what is left.
+func landlord_falls(boss: Node3D) -> void:
+	if not on() or not boss is Landlord or exo() == null:
+		return
+	await play(LandlordDown.new(boss))
+
+## The force field goes out, and a last look over the block. The picture lives on behind the card
+## with the numbers. Lost: only the look.
+func ending(won: bool, _numbers: Dictionary) -> void:
+	if not on() or exo() == null:
+		return
+	await play(EndingShot.new(won))
