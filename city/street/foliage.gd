@@ -5,7 +5,7 @@ static var _m: ShaderMaterial
 
 static func mat() -> ShaderMaterial:
 	if _m == null:
-		_m = ShaderMaterial.new(); _m.shader = preload("res://city/street/foliage.gdshader"); _m.set_shader_parameter(&"leaves", preload("res://city/street/leaves.png")); _m.resource_name = &"foliage"
+		_m = ShaderMaterial.new(); _m.shader = preload("res://city/street/foliage.gdshader"); _m.set_shader_parameter(&"leaves", preload("res://city/street/leaves.png")); _m.resource_name = &"foliage"; CityWind.join(_m)
 	return _m
 
 ## One card, `size` wide, looking towards `face`. `n`: the normal all of it is lit by. `cell`: 0 to 2 twigs, 3 fallen leaves.

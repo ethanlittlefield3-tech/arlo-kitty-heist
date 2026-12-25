@@ -1,103 +1,125 @@
 class_name Arc
-extends MeshInstance3D
-## A flash of current from one place to another: a jagged line of light that jumps twice and is gone.
+extends MultiMeshInstance3D
+## Flashes of current from one place to another: jagged lines of light that jump a few times and
+## are gone. One node draws all of them in one call, and the graphics card does the jagging.
 
 const LIFE := 0.22
 const JOINTS := 9
+## More than this many at once nobody can tell apart: the oldest makes room.
+const MOST := 32
 
-static var _mat: StandardMaterial3D
-static var _halo: StandardMaterial3D
+static var _one: Arc
+static var _mat: ShaderMaterial
+static var _strip: ArrayMesh
 
-var _a := Vector3.ZERO
-var _b := Vector3.ZERO
-var _t := 0.0
-var _drawn := -1
-var _lines := ImmediateMesh.new()
+var _now := 0.0
+var _dark := 0.0         # when the last of them is gone
+var _next := 0
 
 
 static func between(a: Vector3, b: Vector3) -> void:
+	if a.distance_to(b) >= 0.3:
+		_put(a, b, 0.0)
+
+
+## Called while the loading picture is up, so that nothing compiles at the first flash: one flash
+## that stays on for a second, where nobody sees it.
+static func warm(at: Vector3) -> void:
+	_put(at, at + Vector3.UP * 3.0, 1.0)
+
+
+static func _put(a: Vector3, b: Vector3, stays: float) -> void:
 	var home := Game.home()
-	if home == null or a.distance_to(b) < 0.3:
+	if home == null:
 		return
-	var s := Arc.new()
-	s._a = a
-	s._b = b
-	home.add_child(s)
+	if not is_instance_valid(_one) or _one.is_queued_for_deletion() or not _one.is_inside_tree():
+		_one = Arc.new()
+		home.add_child(_one)
+	_one._add(a, b, stays)
 
 
-## Called while the loading picture is up, so that nothing compiles at the first flash.
-static func look() -> StandardMaterial3D:
+## How many of them are to be seen right now.
+static func lit() -> int:
+	return _one.multimesh.visible_instance_count if is_instance_valid(_one) and _one.visible else 0
+
+
+func _init() -> void:
+	name = &"Arcs"
 	if _mat == null:
-		_mat = StandardMaterial3D.new()
-		_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		_mat.albedo_color = Color(0.75, 0.93, 1.0)
-		_mat.emission_enabled = true
-		_mat.emission = Color(0.45, 0.8, 1.0)
-		_mat.emission_energy_multiplier = 9.0
-		_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-	return _mat
-
-
-## The blue light round it, that makes it show in the sun.
-static func halo() -> StandardMaterial3D:
-	if _halo == null:
-		_halo = StandardMaterial3D.new()
-		_halo.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		_halo.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		_halo.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
-		_halo.vertex_color_use_as_albedo = true
-		_halo.cull_mode = BaseMaterial3D.CULL_DISABLED
-	return _halo
+		_mat = ShaderMaterial.new()
+		_mat.shader = preload("res://robots/react/arc.gdshader")
+		_mat.set_shader_parameter(&"life", LIFE)
+		_mat.set_shader_parameter(&"joints", float(JOINTS))
+		_strip = _ribbons()
+	multimesh = MultiMesh.new()
+	multimesh.transform_format = MultiMesh.TRANSFORM_3D
+	multimesh.use_custom_data = true
+	multimesh.mesh = _strip
+	multimesh.instance_count = MOST
+	multimesh.visible_instance_count = 0
+	material_override = _mat
+	top_level = true
+	cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	gi_mode = GeometryInstance3D.GI_MODE_DISABLED
+	physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+	custom_aabb = AABB(Vector3.ONE * -600.0, Vector3.ONE * 1200.0)
+	visible = false
 
 
 func _ready() -> void:
-	mesh = _lines
-	top_level = true
 	global_transform = Transform3D.IDENTITY
-	cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
-	_draw_it()
+	set_process(visible)
 
 
 func _process(dt: float) -> void:
-	_t += dt
-	if _t >= LIFE:
-		queue_free()
+	_now += dt
+	if _now >= _dark:
+		visible = false
+		multimesh.visible_instance_count = 0
+		set_process(false)
 		return
-	visible = fmod(_t, 0.09) < 0.065
-	if int(_t / 0.045) != _drawn:
-		_draw_it()
+	_mat.set_shader_parameter(&"now", _now)
 
 
-## Two flat ribbons across each other: seen from every side, and only a few triangles.
-func _draw_it() -> void:
-	_drawn = int(_t / 0.045)
-	var way := _b - _a
+func _add(a: Vector3, b: Vector3, stays: float) -> void:
+	if not visible:
+		_now = 0.0
+		_dark = 0.0
+		_next = 0
+		visible = true
+		set_process(true)
+		_mat.set_shader_parameter(&"now", 0.0)
+	var way := b - a
 	var far := way.length()
 	var side := way.cross(Vector3.UP if absf(way.y) < far * 0.9 else Vector3.RIGHT).normalized()
-	var up := side.cross(way).normalized()
+	var i := _next % MOST
+	_next += 1
+	multimesh.visible_instance_count = mini(_next, MOST)
+	multimesh.set_instance_transform(i, Transform3D(Basis(side, side.cross(way).normalized(), way), a))
+	multimesh.set_instance_custom_data(i, Color(randf(), _now + stays, clampf(far * 0.009, 0.04, 0.1), minf(far * 0.11, 0.9)))
+	_dark = maxf(_dark, _now + stays + LIFE)
+
+
+## Two flat ribbons across each other: seen from every side, and only a few triangles. The shader
+## finds the joint in z (0..1) and how far a point lies off the line in x or y.
+static func _ribbons() -> ArrayMesh:
 	var at := PackedVector3Array()
-	for i in JOINTS + 1:
-		var k := float(i) / JOINTS
-		var wild := sin(k * PI) * minf(far * 0.11, 0.9)
-		at.append(_a + way * k + side * randf_range(-wild, wild) + up * randf_range(-wild, wild))
-	var fade := 1.0 - _t / LIFE * 0.6
-	var thick := clampf(far * 0.009, 0.04, 0.1) * fade
-	_lines.clear_surfaces()
-	_lines.surface_begin(Mesh.PRIMITIVE_TRIANGLES, look())
-	for i in JOINTS:
-		for w: Vector3 in [side * thick, up * thick]:
-			for v: Vector3 in [at[i] - w, at[i] + w, at[i + 1] + w, at[i] - w, at[i + 1] + w, at[i + 1] - w]:
-				_lines.surface_add_vertex(v)
-	_lines.surface_end()
-	var wide := thick * 7.0
-	var lit := Color(0.16, 0.42, 1.0, 0.75 * fade)
-	var dark := Color(0.0, 0.05, 0.3, 0.0)
-	_lines.surface_begin(Mesh.PRIMITIVE_TRIANGLES, halo())
-	for i in JOINTS:
-		for w: Vector3 in [side * wide, up * wide]:
+	var uv := PackedVector2Array()
+	var tri := PackedInt32Array()
+	for r in 2:
+		var first := at.size()
+		for i in JOINTS + 1:
 			for s: float in [-1.0, 1.0]:
-				for v: Array in [[at[i], lit], [at[i] + w * s, dark], [at[i + 1] + w * s, dark], [at[i], lit], [at[i + 1] + w * s, dark], [at[i + 1], lit]]:
-					_lines.surface_set_color(v[1])
-					_lines.surface_add_vertex(v[0])
-	_lines.surface_end()
+				at.append(Vector3(s if r == 0 else 0.0, s if r == 1 else 0.0, float(i) / JOINTS))
+				uv.append(Vector2(s, float(i) / JOINTS))
+		for i in JOINTS:
+			var n := first + i * 2
+			tri.append_array([n, n + 1, n + 3, n, n + 3, n + 2])
+	var all := []
+	all.resize(Mesh.ARRAY_MAX)
+	all[Mesh.ARRAY_VERTEX] = at
+	all[Mesh.ARRAY_TEX_UV] = uv
+	all[Mesh.ARRAY_INDEX] = tri
+	var m := ArrayMesh.new()
+	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, all)
+	return m

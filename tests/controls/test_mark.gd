@@ -5,6 +5,7 @@ var mark: AimMark
 
 func run() -> void:
 	await _signs()
+	await _dashes()
 	await _learns()
 	Controls.pad = false
 
@@ -68,6 +69,29 @@ func _signs() -> void:
 	await ticks(20)
 	check(mark.shows(Hands.TEAR) > 0.9 and mark.shows(&"bring") == 0.0, "a door that comes off: a claw on it, and no corners round the car as well")
 	check(mark.button_for() == Hands.TEAR, "with the left hand's button beside it")
+
+## Three dashes: how many are left is told where the eye is, and only when it matters.
+func _dashes() -> void:
+	await begin()
+	check(mark.dashes() == 0.0, "nobody has dashed: no lights under the point")
+	exo.global_position.y = 60.0
+	exo.eye.pitch = 0.0
+	await ticks(2)
+	await press(&"thrust", 2)
+	await ticks(6)
+	check(mark.dashes() > 0.9 and is_equal_approx(exo.charges, 2.0), "a dash: three lights show under the point, and one of them is out")
+	await ticks(75)
+	check(mark.dashes() == 0.0, "a second later they are gone again")
+	for i in 2:
+		await press(&"thrust", 2)
+		await ticks(24)
+	await ticks(75)
+	check(mark.dashes() == 0.0 and exo.charges < 1.0 and mark.no_dash() == 0.0, "all three are used, up in the air")
+	await press(&"thrust", 2)
+	await ticks(3)
+	check(mark.dashes() > 0.9 and mark.no_dash() > 0.4, "a press with none left: the lights show, all out, and shake")
+	await ticks(75)
+	check(mark.dashes() == 0.0, "and go again")
 
 func _learns() -> void:
 	await begin()
