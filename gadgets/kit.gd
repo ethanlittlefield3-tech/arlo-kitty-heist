@@ -21,7 +21,7 @@ static func gravity() -> float:
 
 ## The living robot that a body is a part of, or null. A part that was torn off is a loose thing.
 static func robot_of(n: Object) -> Node3D:
-	if not is_instance_valid(n) or n.get(&"loose") == true:
+	if not is_instance_valid(n) or n.get(&"loose") == true or n.get(&"own_grip") == true:
 		return null
 	var at := n as Node
 	while at:

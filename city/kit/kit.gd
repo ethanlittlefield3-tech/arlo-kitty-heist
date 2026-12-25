@@ -11,10 +11,10 @@ static func put(p: CityPiece) -> StringName:
 	return p.id
 
 # ---- tints (multiplied into the surface's own color)
-const PALE := Color(1.0, 0.97, 0.90)
-const WARM := Color(0.98, 0.90, 0.79)
-const COOL := Color(0.80, 0.84, 0.88)
-const DIM := Color(0.62, 0.60, 0.58)
+const PALE := Color(1.0, 0.985, 0.955)
+const WARM := Color(0.93, 0.89, 0.835)
+const COOL := Color(0.80, 0.86, 0.92)
+const DIM := Color(0.60, 0.60, 0.61)
 const DARK := Color(0.20, 0.20, 0.21)
 const BRONZE := Color(0.30, 0.22, 0.15)
 const TEAL := Color(0.20, 0.42, 0.42)

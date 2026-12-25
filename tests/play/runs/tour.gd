@@ -6,6 +6,7 @@ extends PlayRun
 func play() -> void:
 	bot.on = false
 	Game.exo.set(&"no_harm", true)
+	await wait(0.8)              # the cover of the loading picture fades
 	var cam := Camera3D.new()
 	cam.fov = 75.0
 	cam.far = 900.0
