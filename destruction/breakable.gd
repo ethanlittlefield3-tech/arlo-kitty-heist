@@ -356,6 +356,24 @@ func near(at: Vector3, r: float) -> PackedInt32Array:
 							out.append(i)
 	return out
 
+## Does something that carries, in the loose body `s`, come within `r` of a point in rest space?
+func carries_near(at: Vector3, r: float, s: int) -> bool:
+	var a0 := Vector3i(((at - Vector3.ONE * r) / GRID).floor())
+	var a1 := Vector3i(((at + Vector3.ONE * r) / GRID).floor())
+	var r2 := r * r
+	for x in range(a0.x, a1.x + 1):
+		for y in range(a0.y, a1.y + 1):
+			for z in range(a0.z, a1.z + 1):
+				var l: Variant = _grid.get(Vector3i(x, y, z))
+				if l == null:
+					continue
+				for i: int in l as PackedInt32Array:
+					if slot[i] == s and state[i] == LOOSE and _structural(i):
+						var b := box[i]
+						if at.distance_squared_to(at.clamp(b.position, b.end)) <= r2:
+							return true
+	return false
+
 # ================================================================ blows
 
 ## How far a blow reaches when it does not say.

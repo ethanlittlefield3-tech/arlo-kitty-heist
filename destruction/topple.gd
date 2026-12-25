@@ -190,12 +190,14 @@ func tick(dt: float) -> void:
 		_booms += 1
 		_boom(_line(0.0), omega * _wide + _sink_v)
 		omega *= 0.88
-	if not _eat.is_empty() and (Engine.get_physics_frames() % 3 == 0):
+	# Two blocks that fall at once take turns with what costs most.
+	var beat := Engine.get_physics_frames() + d.slot
+	if not _eat.is_empty() and beat % 3 == 0:
 		_crush()
 		if d.house == null:
 			done = true
 			return
-	if Engine.get_physics_frames() % 4 == 0:
+	if beat % 4 == 0:
 		_what_is_in_the_way()
 	if _breaking >= 0 or (_stop == INF and theta > BREAK_AT):
 		_break_up()
@@ -344,10 +346,7 @@ func _what_is_in_the_way() -> void:
 			_hurt(r as Node3D, inv)
 
 func _solid_near(q: Vector3) -> bool:
-	for p in h.near(q, 1.6):
-		if h._structural(p) and h.slot[p] == d.slot and h.state[p] == Breakable.LOOSE:
-			return true
-	return false
+	return h.carries_near(q, 1.6, d.slot)
 
 var _hurt_at := {}
 
