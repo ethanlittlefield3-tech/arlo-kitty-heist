@@ -139,9 +139,14 @@ func _palm() -> void:
 	await fly(Vector3(0, 8, -13), 40)
 	Input.action_press(&"palm")
 	var most := 0
+	var since := 0
 	for i in 240:
 		if most == 0:
 			look(k.center())
+		else:
+			since += 1
+			if since > 90:
+				break
 		await ticks(1)
 		most = maxi(most, in_palm().size())
 	check(most == 1, "The magnet palm catches one kite out of the air, never two of a chain (%d)" % most)
@@ -181,6 +186,27 @@ func _palm() -> void:
 	for p in k.living():
 		slow = minf(slow, p.linear_velocity.x)
 	check(slow > 5.0 and k.core == k.living()[0], "And the chain flies after it (the slowest at %.0f m/s)" % slow)
+	await done()
+	# Caught and never thrown.
+	await fly(Vector3(0, 8, -13), 40)
+	Input.action_press(&"palm")
+	var held := 0
+	for i in 420:
+		if in_palm():
+			held += 1
+		elif held > 0:
+			break
+		else:
+			look(k.center())
+		await ticks(1)
+	near(held / 60.0, Kites.GRIP_BURNS, 0.4, "Kept in the hand for close to three seconds it goes off in it")
+	check(exo.hits.size() == 1 and exo.hits[0].amount == Kites.GRIP_HURT, "That costs a few points")
+	var again := 0
+	for i in 120:
+		await ticks(1)
+		again += in_palm().size()
+	check(again == 0 and not k.is_hauled, "And for two seconds no palm gets another one")
+	Input.action_release(&"palm")
 	await done()
 
 

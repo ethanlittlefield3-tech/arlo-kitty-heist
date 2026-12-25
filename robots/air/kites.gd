@@ -33,6 +33,8 @@ const JOLT := 25.0  ## points for every kite when the plate sends it back
 const SPARK := 12.0  ## points for the neighbours of one that dies
 const SHORT := 15.0  ## points a second in a tangle,
 const SHORT_MOST := 27.0  ## until its fuse blows: one tangle alone kills nobody who was whole
+const GRIP_BURNS := 2.8  ## seconds the palm can hold one: it charges up, and goes off in the hand
+const GRIP_HURT := 8.0
 const FASTEST := 29.0  ## faster than this the air holds it back hard
 const DART_SPEED := 28.0
 const DART_HURT := 18.0
@@ -54,8 +56,9 @@ class Kite extends RobotPart:
 	var hands := 0
 	var on_hook: bool:
 		get: return hands != 0
-	## It is on its way out of the palm: something stronger has the chain now.
+	## It is on its way out of the palm: something stronger has the chain now, or it burnt the hand.
 	var slips := false
+	var charge := 0.0  ## seconds the palm has had it
 	var ropes := 0
 	var in_puck := false
 	## Newtons somebody pulls it with, smoothed; `tug` collects the N s of this tick.
@@ -134,6 +137,7 @@ var _puck: GravityPuck
 var _flung: Kite
 var _flung_time := 0.0
 var _let_fly := false
+var _shy := 0.0  # seconds no palm gets one of them
 var _heat := 0.0
 var _heat_to := 0.0
 var _touch_wait := 0.0
@@ -318,6 +322,7 @@ func _brain(dt: float) -> void:
 		return
 	_lay_trail()
 	_watch_tangles(dt)
+	_charge_up(dt)
 	var hold := _someone_held()
 	if hold and mode != Doing.TANGLED and mode != Doing.LOOSE:
 		if mode != Doing.STRAIN:
@@ -481,7 +486,7 @@ func attack(what: Doing) -> void:
 ## hangs slack is something to live with: they attack as far as the leash lets them.
 func _someone_held() -> bool:
 	for k in _live:
-		if k.on_hook or k.in_puck:
+		if (k.on_hook and not k.slips) or k.in_puck:
 			return true
 		if k.ropes > 0 and k.pulled > 1200.0:
 			_tied = maxf(_tied, 0.7)
@@ -540,6 +545,31 @@ func _unhooked(p: RobotPart, _by: Node, kind: StringName) -> void:
 			_thrown(k)
 
 
+## A hand that holds one for long is burnt: it glows brighter and brighter, and then the whole
+## chain's charge goes off in the palm. Throw it before that.
+func _charge_up(dt: float) -> void:
+	if _shy > 0.0:
+		_shy -= dt
+		if _shy <= 0.0 and not kites.any(func(k: Variant) -> bool: return is_instance_valid(k) and k.on_hook):
+			_out_of_hand()
+	for k in _live:
+		if k.hands != HANDS[&"palm"]:
+			if k.charge > 0.0:
+				k.charge = 0.0
+				k.shine = 1.0
+			continue
+		var was := k.charge
+		k.charge += dt
+		k.shine = 1.0 + k.charge * 0.7
+		if k.charge > GRIP_BURNS * 0.5 and fmod(k.charge, 0.3) < fmod(was, 0.3):
+			Fx.play(&"kite_zap", k.global_position, 0.15 + 0.12 * k.charge)
+		if was < GRIP_BURNS and k.charge >= GRIP_BURNS:
+			Fx.play(&"kite_zap", k.global_position, 1.4)
+			hurt_target(GRIP_HURT, Hit.SHOCK, k.global_position, Vector3.UP, 500.0)
+			_shy = 2.5
+			k.slips = true
+
+
 ## Out of the player's hands. If it was thrown the chain goes after it: the ones next to it are
 ## helpless, the others pull up.
 func _thrown(k: Kite) -> void:
@@ -548,6 +578,8 @@ func _thrown(k: Kite) -> void:
 		core = _first
 	var v: Vector3 = PhysicsServer3D.body_get_state(k.get_rid(), PhysicsServer3D.BODY_STATE_LINEAR_VELOCITY)
 	if v.length() < 14.0:
+		_flung_time = 0.0
+		k.remove_meta(&"rope_mass")
 		return
 	for o: Variant in kites:
 		if not is_instance_valid(o) or o.freeze:
@@ -564,8 +596,11 @@ func _thrown(k: Kite) -> void:
 func _out_of_hand() -> void:
 	for o: Variant in kites:
 		if is_instance_valid(o):
-			o.remove_meta(&"no_palm")
 			o.slips = false
+			if _shy > 0.0:
+				o.set_meta(&"no_palm", true)
+			else:
+				o.remove_meta(&"no_palm")
 
 
 ## It flew into a cable that somebody strung across its way.
@@ -1086,7 +1121,8 @@ func _watch_tangles(dt: float) -> void:
 
 
 func _tangled(_dt: float) -> void:
-	_heat = 0.35 + 0.35 * absf(sin(_clock * 23.0)) * absf(sin(_clock * 7.0))
+	# It flickers, and stays under what burns: whoever dragged them together stands next to it.
+	_heat = 0.33 + 0.24 * absf(sin(_clock * 23.0)) * absf(sin(_clock * 7.0))
 	_heat_to = 0.0
 	for k in _live:
 		k.to = k.global_position + Vector3.UP
