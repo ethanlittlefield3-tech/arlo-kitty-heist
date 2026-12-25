@@ -122,13 +122,16 @@ func hit(at: Vector3, dir: Vector3, amount: float, radius := 0.0, kind := Hit.SL
 	return h.broke
 
 ## A big foot, a train, a falling crane: breaks everything of buildings inside a box. `amount` is
-## what each part in it takes. Answers how many pieces came off.
-func crush(box: AABB, xform: Transform3D, amount: float, vel: Vector3) -> int:
+## what each part in it takes. `but` is left alone (the house on a robot's own back).
+## Answers how many pieces came off.
+func crush(box: AABB, xform: Transform3D, amount: float, vel: Vector3, but: Breakable = null) -> int:
 	var n := 0
 	var at := xform * box.get_center()
 	var inv := xform.affine_inverse()
 	var r := box.size.length() * 0.5
 	for b: Breakable in houses.duplicate():
+		if b == but:
+			continue
 		var m := b._home()
 		n += b.crush_box(m.affine_inverse() * at, r, inv * m, box, amount, m.basis.inverse() * vel)
 	for d: Debris in live.duplicate():

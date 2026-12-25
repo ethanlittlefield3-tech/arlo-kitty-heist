@@ -129,6 +129,7 @@ func _sit(f: Fork) -> void:
 	f.v = f.grip.vel()
 	GadgetKit.keep(f.grip.body, true)
 	GadgetKit.mine(f.grip.body, exo) if f.loose else null
+	GadgetKit.tell(f.grip.body, self, &"resonator", true)
 	f.loop = Fx.loop(&"resonator_hum", f.node)
 	Fx.play(&"resonator_stick", f.at, 1.0, f.normal)
 	stuck.emit()
@@ -249,4 +250,18 @@ func _drop(f: Fork) -> void:
 		f.loop.stop()
 	if f.sits and f.grip and f.grip.same():
 		GadgetKit.keep(f.grip.body, false)
+		GadgetKit.tell(f.grip.body, self, &"resonator", false)
 	f.node.queue_free()
+
+
+## Knocked off: every fork on this body (or anywhere on this robot) falls away without its burst.
+## True when there was one.
+func drop_off(body: Node3D) -> bool:
+	var any := false
+	var h := GadgetKit.heart(body)
+	for f in forks.duplicate():
+		if f.sits and f.grip.same() and (f.grip.body == body or GadgetKit.heart(f.grip.body) == h):
+			any = true
+			Fx.play(&"resonator_break", f.at, 0.5, f.normal)
+			_drop(f)
+	return any

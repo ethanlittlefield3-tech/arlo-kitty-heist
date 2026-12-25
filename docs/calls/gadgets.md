@@ -31,6 +31,16 @@ They work on each other without another button: a puck on the car you swing gath
 
 Signals of the belt: `hauling(body)`, `threw(body, speed)`, `tethered(a, b)`, `puck_thrown`, `resonator_stuck`, `palm_caught(body)`, `palm_threw(body)`.
 
+## For whoever fights back
+| Call | What it does |
+| --- | --- |
+| `belt.tether.on_body(part) -> Array[Tether.Link]` | the tethers on a body; `link.a`, `link.b` are Grips, `link.cable.tension` newtons |
+| `link.wear` 0..1 | gnawed or burnt: it frays, pulls less, and snaps at 1. `belt.tether.snap(link, at)` ends it at once |
+| `belt.tether.ring(body, power 0..1)` | shakes whatever hangs on that body's cables, dying away slowly |
+| `link.cable.flow` 0..1, `link.cable.flow_tint` | light running along a cable |
+| `belt.resonator.drop_off(body) -> bool` | every fork on that robot falls off, no burst. It is told `hooked(part, resonator, &"resonator")` when one sticks |
+| `belt.puck.taken(by) -> bool` | somebody snatched the puck. `belt.puck.at`, `.state`, `.held`, `.flip()` |
+
 ## Cables for everybody
 ```gdscript
 var c := Cable.new()

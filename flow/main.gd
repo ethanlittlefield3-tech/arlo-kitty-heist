@@ -132,7 +132,7 @@ func _title() -> void:
 		_title_cam.make_current()
 	Menu.call(&"title")
 	if Menu.get_child_count() == 0:      # the menu is not merged yet
-		_on_start(&"free")
+		_on_start(&"story")
 
 func _process(dt: float) -> void:
 	if is_instance_valid(_title_cam):
@@ -271,7 +271,9 @@ func _notification(what: int) -> void:
 		_pause()
 
 func _pause() -> void:
-	if Menu.get_child_count() == 0:
+	if Menu.get_child_count() == 0:      # no menu yet: Esc lets go of the mouse, Esc again leaves
+		if Input.mouse_mode == Input.MOUSE_MODE_VISIBLE and Input.is_action_pressed(&"menu"):
+			get_tree().quit()
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 		return
 	get_tree().paused = true
