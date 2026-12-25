@@ -83,6 +83,15 @@ func _moment(e: Node3D, at: Vector3, v: Vector3) -> String:
 		var grip: Variant = g.get(&"grip")
 		if is_instance_valid(grip) and grip.has_method(&"alive") and grip.alive():
 			s += " on %s, %.1f m off, going %v" % [run.path_of(grip.body), e.chest().distance_to(grip.pos()), (grip.vel() as Vector3).snappedf(0.1)]
+	var m: Object = e.get(&"moves")
+	if m and m.has_method(&"busy") and m.call(&"busy"):
+		s += ", hands busy (%s)" % [m.get(&"state")]
+	if e.get(&"mantling") == true:
+		s += ", climbs"
+	if e is CharacterBody3D and e.get(&"on_foot") == true:
+		s += ", stands"
+		if (e as CharacterBody3D).get_platform_velocity().length() > 1.0:
+			s += " on what moves at %v" % [(e as CharacterBody3D).get_platform_velocity().snappedf(0.1)]
 	if e is CharacterBody3D:
 		for i in (e as CharacterBody3D).get_slide_collision_count():
 			var c: Object = (e as CharacterBody3D).get_slide_collision(i).get_collider()
