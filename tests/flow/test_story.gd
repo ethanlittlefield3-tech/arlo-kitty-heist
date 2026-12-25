@@ -25,3 +25,10 @@ func run() -> void:
 				check(Game.ROBOTS.has(r[0]), "%s brings a robot that exists: %s" % [f, r[0]])
 	for k: StringName in Game.ROBOTS:
 		check(k == &"crawler" or Tips.ROBOTS.has(k), "There is a tip for %s" % k)
+	var up: Array[Node3D] = []
+	for i in 3:
+		up.append(Game.spawn(&"no_such_robot", Vector3(i * 8, 0, -40)))
+	Hit.deal(up[0], Hit.make(Hit.PILE, 900.0, up[0].global_position, Vector3.FORWARD, Game.exo))
+	up[1].free()
+	up = Story.still_up(up)
+	check(up.size() == 1, "A beaten robot, also one that is gone already, does not hold up the story")
