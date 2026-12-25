@@ -289,7 +289,7 @@ func _on_snapped(_at: Vector3) -> void:
 		return
 	hung.can_sleep = true
 	hung.linear_damp = 0.0
-	hung.tough = 0.35
+	hung.tough = 0.2
 	hung.crash_radius = 2.0
 	hung.crash_scale = 3.0       # what everybody waits for has to be worth it
 	dropped.emit(hung)
