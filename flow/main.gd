@@ -185,6 +185,7 @@ func _play(m: StringName) -> void:
 	ways.found.connect(func(_id: StringName, title: String) -> void:
 		Hud.shout(title, "%d of %d ways" % [ways.used.size(), Ways.WAYS.size()])
 		Sfx.ui(&"task_done"))
+	add_child(SlowFall.new())
 	var word := String(m).get_slice("/", 0)
 	var arg := String(m).get_slice("/", 1) if "/" in String(m) else ""
 	var path: String = MODES.get(StringName(word), "")
@@ -317,7 +318,7 @@ func _again(m: StringName) -> void:
 	if game:
 		game.stop()
 	get_tree().paused = false
-	Engine.time_scale = 1.0
+	Game.full_speed()
 	Game.next_mode = m
 	Hud.call(&"finish")
 	get_tree().reload_current_scene()
