@@ -5,6 +5,11 @@ extends Node3D
 ## --seconds=4         per step        --sweep   also each picture setting on its own
 ## --size=1920x1080    --out=file.json (default user://bench.json)   --shots=folder for pictures
 ## A scene can bring its own camera path: a method `bench_path(t: float) -> Transform3D`, t 0..1.
+## With the city in it, the camera flies from the start roof through the square, under the rail,
+## through the station, past the tower and the crane, and back (TOUR).
+
+const TOUR: Array[Vector3] = [Vector3(72, 26, -72), Vector3(46, 16, -46), Vector3(26, 3.0, -8), Vector3(2, 2.6, 14), Vector3(-6, 3.0, -14),
+	Vector3(-20, 14, -52), Vector3(-44, 30, -40), Vector3(-46, 46, 6), Vector3(-30, 24, 56), Vector3(4, 8, 66), Vector3(40, 10, 44), Vector3(46, 30, -10)]
 
 var seconds := 4.0
 var rows: Array[Dictionary] = []
@@ -134,9 +139,21 @@ func _fly(t: float) -> void:
 	if subject.has_method(&"bench_path"):
 		cam.global_transform = subject.call(&"bench_path", t)
 		return
+	if is_instance_valid(Game.city):
+		cam.global_position = _tour(t)
+		var ahead := _tour(t + 0.03) - cam.global_position
+		if ahead.length() > 0.1:
+			cam.look_at(cam.global_position + ahead)
+		return
 	var a := t * TAU
 	cam.global_position = Vector3(cos(a) * 58.0, 6.0 + 14.0 * (0.5 - 0.5 * cos(a * 2.0)), sin(a) * 58.0)
 	cam.look_at(Vector3(0, 12, 0))
+
+func _tour(t: float) -> Vector3:
+	var n := TOUR.size()
+	var f := fposmod(t, 1.0) * n
+	var i := int(f)
+	return TOUR[i].cubic_interpolate(TOUR[(i + 1) % n], TOUR[(i - 1 + n) % n], TOUR[(i + 2) % n], f - i)
 
 func _write(path: String) -> void:
 	var f := FileAccess.open(path, FileAccess.WRITE)
