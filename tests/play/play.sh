@@ -19,7 +19,7 @@ mkdir -p "$OUT"
 "$G" --headless --path . --import >/dev/null 2>&1
 one() { # name of the log, the run, then the words for the game
   local log=$1 run=$2; shift 2
-  if [[ $run == tour || $run == watch || -n "${WINDOW:-}" ]]; then
+  if [[ $run == tour || $run == watch || $run == freeze || $run == firsts || -n "${WINDOW:-}" ]]; then
     export VK_ICD_FILENAMES=${VK_ICD_FILENAMES:-/usr/share/vulkan/icd.d/lvp_icd.json}
     timeout -k 5 "$LIMIT" xvfb-run -a -s "-screen 0 1280x720x24" "$G" --path . --windowed --resolution 1280x720 --rendering-driver vulkan \
       --audio-driver Dummy --fixed-fps 60 res://tests/play/play.tscn -- --do="$run" --out="$OUT" "$@" >"$OUT/$log.log" 2>&1
