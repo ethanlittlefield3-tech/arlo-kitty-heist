@@ -56,6 +56,9 @@ var _wave_at := -1              # physics frame of the last wave that reached it
 var _wave_by := 0
 var _wave_kind: StringName = &""
 var _wave_paid := 0.0           # what its hull lost by that one
+var _sent_v := Vector3.ZERO     # how its body went into the step, and where its middle was
+var _sent_w := Vector3.ZERO
+var _sent_at := Vector3.ZERO
 
 
 func _init() -> void:
@@ -329,6 +332,16 @@ func push_mass() -> float:
 	return mass_total
 
 
+## How fast its body as a whole went past that place when the last step began.
+func carried_at(at: Vector3) -> Vector3:
+	return _sent_v + _sent_w.cross(at - _sent_at)
+
+
+## Thrown, lying there or on its way up again.
+func is_down() -> bool:
+	return flung or (react != null and react.feet.off())
+
+
 func velocity_at(at: Vector3) -> Vector3:
 	return core.velocity_at(at) if is_instance_valid(core) else Vector3.ZERO
 
@@ -465,6 +478,9 @@ func _physics_process(dt: float) -> void:
 		return
 	react.drive(dt)
 	_feel(dt)
+	_sent_v = core.linear_velocity
+	_sent_w = core.angular_velocity
+	_sent_at = core.global_transform * core.center_of_mass
 	var next := _core_next(dt)
 	for p in parts:
 		if p.holder:

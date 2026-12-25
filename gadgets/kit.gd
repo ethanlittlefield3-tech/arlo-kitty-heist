@@ -65,10 +65,15 @@ static func shove(body: Node3D, dv: Vector3) -> void:
 static func tell(body: Node3D, by: Node, kind: StringName, on: bool) -> void:
 	var r := robot_of(body)
 	if r and r.has_method(&"hooked") and r.has_method(&"unhooked"):
-		if on:
-			r.call(&"hooked", body, by, kind)
-		else:
-			r.call(&"unhooked", body, by, kind)
+		# What a robot carries (the Landlord's house and its walls) is no part of it: the part that
+		# holds it feels the pull.
+		var part: Node = body
+		while part and part != r and not part is RobotPart:
+			part = part.get_parent()
+		if not part is RobotPart:
+			part = r.get(&"core") as RobotPart
+		if part:
+			r.call(&"hooked" if on else &"unhooked", part, by, kind)
 
 
 # ------------------------------------------------------------ things
@@ -420,6 +425,9 @@ static func throw_at(exo: Node3D, from: Vector3, fast: float, skip: Array[RID] =
 			# It is led by most of the time it takes to get there.
 			goal += speed(hit.collider) * minf(from.distance_to(goal) / fast, 1.2) * 0.85
 			most = RISE_AT
+		elif (goal - from).dot(xf.basis.z) > 0.0:
+			# It hangs behind that wall already: on, away from you, not back through the wall.
+			goal = xf.origin - xf.basis.z * 160.0
 		elif hit.normal.y < 0.6 and from.distance_to(goal) < 80.0:
 			most = RISE_WALL
 	var v := lob(from, goal, fast, g)

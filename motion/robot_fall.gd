@@ -1,15 +1,16 @@
 class_name RobotFall
 extends RefCounted
 ## How a robot goes down, before it comes apart. On the ground its legs give way, it tips over the
-## way it was struck and crashes. In the air it loses its lift, spins out and breaks up on what it
-## hits. One that hangs on the grapple or was thrown flies on as a dead weight.
+## way it was struck and crashes. One on tracks or wheels is thrown up by what bursts inside it and
+## comes down on its belly. In the air it loses its lift, spins out and breaks up on what it hits.
+## One that hangs on the grapple or was thrown flies on as a dead weight.
 ##
 ## The robot is dead from the first moment: nobody has to wait for this, it is only what it looks
 ## like. What it falls on is crushed all the same.
 
 signal crashed(at: Vector3, speed: float)
 
-enum Phase { BUCKLE, TIP, LIE, TUMBLE, SPIN, DONE }
+enum Phase { BUCKLE, TIP, LIE, TUMBLE, SPIN, HOP, DONE }
 
 const G := 12.0                    ## m/s², a little more than real: big things look slow
 const LONGEST := 5.0               ## seconds, then it comes apart wherever it is
@@ -29,6 +30,8 @@ var _spin := 1.0
 var _smoke: RefCounted
 var _touch := 0.0                  # m/s of the hardest contact in this tick
 var _touch_at := Vector3.ZERO
+var _held := {}                    # RobotPart -> how it was held when it died, on what holds it
+var _slapped := 0.0                # seconds since one end of it came down
 
 
 static func start(r: Robot, hit: Hit) -> RobotFall:
@@ -52,11 +55,15 @@ func _begin(hit: Hit) -> void:
 	robot.touched.connect(_on_touched)
 	for p in robot.parts:
 		p.set_flash(0.0)
+		if p.holder:
+			_held[p] = p.holder.goal.affine_inverse() * p.goal
 	core.angular_damp = 0.4
 	core.linear_damp = 0.0
 	var walks := robot.react == null or robot.react.walks
 	if robot.is_hauled or robot.flung:
 		_go(Phase.TUMBLE)
+	elif robot.motion.rolls:
+		_go(Phase.HOP)
 	elif walks:
 		_go(Phase.BUCKLE)
 	else:
@@ -80,6 +87,16 @@ func _go(to: Phase) -> void:
 			core.gravity_scale = G / 9.8
 		Phase.SPIN:
 			core.gravity_scale = 0.75
+		Phase.HOP:
+			core.gravity_scale = G / 9.8
+			var up := clampf(4.6 * pow(8000.0 / maxf(robot.mass_total, 500.0), 0.12), 3.4, 5.4)
+			core.linear_velocity = core.linear_velocity * 0.6 + way * 1.2 + Vector3.UP * up
+			core.angular_velocity = core.angular_velocity * 0.4 + _axis * 0.8 + core.global_basis.z * _spin * 0.6
+			# The light things on it are blown off.
+			for p: RobotPart in robot.parts.duplicate():
+				if p != core and not p.loose and p.breaks and p.mass < robot.mass_total * 0.03 and randf() < 0.5:
+					var off := (p.global_position - core.global_position).normalized()
+					p.break_off((off * randf_range(2.0, 5.0) + Vector3.UP * randf_range(4.0, 8.0)) * p.mass)
 
 
 ## One tick. False when it is over and the robot is in pieces.
@@ -101,14 +118,22 @@ func tick(dt: float) -> bool:
 		Phase.LIE: _lie(core)
 		Phase.TUMBLE: _tumble()
 		Phase.SPIN: _spin_out(core, dt)
+		Phase.HOP: _hop(core)
 	if phase == Phase.DONE or t > LONGEST:
 		_come_apart(1.5)
 		return false
 	if phase in [Phase.LIE, Phase.TUMBLE]:
 		robot._feel(dt)
 	var next := robot._core_next(dt)
+	# What it held up sinks to where it hangs by itself.
+	var gone := smoothstep(0.0, 0.5, t)
 	for p in robot.parts:
-		p.goal = p.holder.goal * p.rest if p.holder else next
+		if p.holder == null:
+			p.goal = next
+		elif gone < 1.0 and _held.has(p):
+			p.goal = p.holder.goal * (_held[p] as Transform3D).interpolate_with(p.rest, gone)
+		else:
+			p.goal = p.holder.goal * p.rest
 	if phase in [Phase.BUCKLE, Phase.TIP] and robot.motion.legs.is_valid():
 		robot.motion.legs.call()
 	robot.motion.apply(dt)
@@ -167,6 +192,25 @@ func _crash(speed: float) -> void:
 		if p != core and not p.loose and p.breaks and randf() < 0.3:
 			p.break_off((p.global_position - at).normalized() * p.mass * randf_range(1.5, 4.0) + Vector3.UP * p.mass * 2.0)
 	_go(Phase.LIE)
+
+
+## Up, and down again: mostly on one end first, and then the other end slaps down.
+func _hop(core: RobotPart) -> void:
+	robot.motion.sag(1.0)
+	robot.glow = randf_range(0.0, 0.9) * maxf(1.0 - _in / 0.5, 0.0)
+	var over := core.global_basis.y.angle_to(Vector3.UP)
+	if _slapped > 0.0:
+		_slapped += 1.0 / 60.0
+		if over < 0.12:
+			core.angular_velocity *= 0.5
+	var down := _touch > 1.0 and core.linear_velocity.y < 0.5
+	if _in > 2.5 or (down and (over < 0.12 or _slapped > 0.3)):
+		_crash(maxf(_touch, 4.0))
+	elif down and _slapped == 0.0 and core.linear_velocity.y < -1.0:
+		_slapped = 0.001
+		Fx.thud(_touch_at, robot.mass_total * 0.5, _touch, &"robot")
+		core.angular_velocity = core.angular_velocity * 0.2 + core.global_basis.y.cross(Vector3.UP).normalized() * minf(1.0 + over * 4.0, 2.6)
+		core.linear_velocity *= Vector3(0.6, 0.35, 0.6)
 
 
 func _lie(core: RobotPart) -> void:

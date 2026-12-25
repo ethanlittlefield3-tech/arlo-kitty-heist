@@ -119,6 +119,46 @@ func take_palm(f: Node) -> void:
 	f.at(0.0, func() -> void: f.exo.pose_l(&"palm"))
 	f.at(1.2, func() -> void: f.exo.pose_l(&""))
 
+func take_tether(f: Node) -> void:
+	f.at(0.0, func() -> void: f.exo.pose_l(&"tether"))
+
+func take_puck(f: Node) -> void:
+	f.at(0.0, func() -> void: f.exo.pose_l(&"puck"))
+
+func take_stay(f: Node) -> void:
+	f.at(0.0, func() -> void: f.exo.pose_l(&"stay"))
+
+func take_flip(f: Node) -> void:
+	f.at(0.0, func() -> void: f.exo.pose_l(&"flip"))
+
+func take_resonator(f: Node) -> void:
+	f.at(0.0, func() -> void: f.exo.pose_l(&"resonator"))
+
+func take_gift(f: Node) -> void:
+	f.at(0.0, func() -> void: f.exo.pile.gift = f.exo.tune.gift)
+
+func take_refused(f: Node) -> void:
+	f.at(0.0, func() -> void: f.exo.thrust_refused.emit())
+
+func take_worn(f: Node) -> void:
+	f.at(-0.3, func() -> void:
+		f.exo.hull = f.exo.tune.hull * 0.12
+		f.exo.set(&"_since_hurt", -99.0))
+	f.at(0.0, func() -> void: f.exo.arms._glitch_in = 0.0)
+
+## Straight into a wall, and there it stands.
+func take_crowd(f: Node) -> void:
+	f.block(Vector3(0, 3, -7.0), Vector3(12, 6, 1))
+	f.lead = 0.4
+	f.move = func(_t: float) -> Vector2: return Vector2(0, 1)
+
+## What the hands do for want of anything else: --what=0 to 3.
+func take_bored(f: Node) -> void:
+	var what := int(str(Game.args.get("what", "0")))
+	f.at(0.0, func() -> void:
+		f.exo.arms._did = what
+		f.exo.arms.quiet = 60.0)
+
 func take_hurt(f: Node) -> void:
 	f.at(0.0, func() -> void: f.hit(25.0, f.exo.global_position + Vector3(20, 2, -8), 1500.0))
 

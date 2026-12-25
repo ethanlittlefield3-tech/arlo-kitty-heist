@@ -25,10 +25,20 @@ enum Is { FREE, REACH, PULL, THROW, FINISH }
 const THROUGH := preload("res://robots/finish/moves/through.gd")
 const HEART_OUT := preload("res://robots/finish/moves/heart_out.gd")
 const DRIVE_DOWN := preload("res://robots/finish/moves/drive_down.gd")
+## And robots with an end of their own, by their class. A static `at_hand(robot, exo) -> Vector3` says
+## where he would take hold (INF: not from here).
+const OWN := {&"Landlord": preload("res://robots/finish/moves/evict.gd")}
+
+
+## For the loading picture (core/warm.gd): all there is to draw, before the first tear needs it.
+static func warm_list() -> Array:
+	return [RipWarm.new()]
+
 
 const STAND := 1.15                ## metres from the eye to what the hand holds: a bent arm
 const OVER := 0.85                 ## metres the eye may be over it: what is lower he kneels for
 const KNEEL := 0.95                ## metres he goes down at the most
+const GAIN := 8.0                  ## metres a second more than he came with: he never leaves faster
 const STEP_SPEED := 22.0           ## metres a second the suit comes at most
 const REACH_TIME := 0.14           ## seconds until the hand closes
 const PULL_TIME := 0.3             ## and until the piece is off
@@ -36,12 +46,13 @@ const BOLTS: Array[float] = [0.3, 0.58, 0.84]
 const AIM := 0.1                   ## radians the crosshair may be off a part
 const KEEP := 0.2                  ## seconds an offer stays after the aim has slipped off
 const BRACE := 2.6                 ## metres from the eye in which the pile finds something to push against
+const TOO_NEAR := 0.9              ## nearer than this it would be in his face
 const WIND_UP := 0.09              ## seconds from the click to the piece leaving the hand
 const FAST := 58.0                 ## metres a second a light piece leaves with
 const SLOW := 40.0                 ## and a heavy one
 
 ## How far the fingers close round what he holds.
-const GRIP := {HeldPiece.Kind.PLATE: 0.85, HeldPiece.Kind.CLUB: 0.5, HeldPiece.Kind.LUMP: 0.2}
+const GRIP := {HeldPiece.Kind.PLATE: 0.85, HeldPiece.Kind.CLUB: 0.5, HeldPiece.Kind.LUMP: 0.2, HeldPiece.Kind.RAM: 0.15}
 
 const END := 0.2                   ## share of its hull at which a robot is at its end
 const REELS := 3.5                 ## seconds it reels then, once
@@ -62,6 +73,8 @@ var _bolt := 0
 var _tick := -1
 var _guarding := false             ## guard has been down since the piece is in the fist
 var _afoot := false                ## he began it standing on something
+var _came := 0.0                   ## and how fast he was
+var _hold_on_at := Vector3.ZERO    ## where the robot at its end is taken hold of
 var _brace_on: Node3D              ## the pile is set against this while the left hand pulls
 var _brace := Transform3D.IDENTITY ## the tip of the pile, in its space
 var _ghosts: Array[RobotPart] = [] ## parts he does not bump into meanwhile
@@ -79,7 +92,7 @@ func offer(hand: StringName) -> Dictionary:
 	if hand == &"right":
 		var r := _at_hand()
 		if r != null:
-			return {what = Hands.FINISH, body = r, at = r.center(), name = r.hud_name}
+			return {what = Hands.FINISH, body = r, at = _hold_on_at, name = r.hud_name}
 		if holding() != null:
 			return {what = Hands.THROW, body = held.body, at = exo.eye.eye_now() + exo.eye.forward() * 3.0, name = ""}
 		return {}
@@ -99,6 +112,7 @@ func go(o: Dictionary) -> void:
 			_find_brace()
 			_pass_through(spot.on)
 			_afoot = exo.on_foot
+			_came = exo.velocity.length()
 			_go(Is.REACH)
 		Hands.THROW:
 			throw_it()
@@ -170,6 +184,8 @@ func reset() -> void:
 
 
 func _go(s: Is) -> void:
+	if state in [Is.REACH, Is.PULL] and s == Is.FREE:
+		exo.velocity = exo.velocity.limit_length(_came + GAIN)
 	state = s
 	t = 0.0
 	_bolt = 0
@@ -186,6 +202,9 @@ func _look() -> void:
 		return
 	_tick = now
 	var found := _find()
+	if found != null and found.too_fast():
+		found = null
+		_seen = null
 	if found != null:
 		_seen = found
 		_seen_for = KEEP
@@ -211,7 +230,7 @@ func _find() -> RipSpot:
 		if part == null or not RipSpot.can_come_off(part):
 			continue
 		var to := part.global_transform * part.center_of_mass - eye
-		var off := maxf(f.angle_to(to) - atan2(GadgetKit.half(part).length() * 0.6, to.length()), 0.0)
+		var off := maxf(f.angle_to(to) - atan2(HeldPiece.half_of(part).length() * 0.6, to.length()), 0.0)
 		if off < least:
 			least = off
 			best = part
@@ -221,7 +240,7 @@ func _find() -> RipSpot:
 # --- tearing -------------------------------------------------------------------------------
 
 func _reach(dt: float) -> bool:
-	if not spot.alive():
+	if not spot.alive() or spot.too_fast():
 		reset()
 		return false
 	_hang_on(dt, maxf(REACH_TIME - t, dt))
@@ -236,7 +255,7 @@ func _reach(dt: float) -> bool:
 
 
 func _pull(dt: float) -> bool:
-	if not spot.alive():
+	if not spot.alive() or spot.too_fast():
 		reset()
 		return false
 	_hang_on(dt, 0.06)
@@ -312,11 +331,14 @@ func _find_brace() -> void:
 	var eye := exo.eye.eye_now()
 	eye = g + (eye - g).normalized() * STAND
 	var right := exo.eye.basis_now().x
+	# Not on the part that he pulls at: that comes towards him.
 	var same := func(n: Object) -> bool:
-		return n == spot.on or n is RobotPart and spot.on is RobotPart and n != spot.on and (n as RobotPart).robot == (spot.on as RobotPart).robot
+		if n is RobotPart and spot.on is RobotPart:
+			return n != spot.on and (n as RobotPart).robot == (spot.on as RobotPart).robot
+		return n == spot.on
 	for to: Vector3 in [g + right * 0.8 - Vector3.UP * 0.12, g + right * 0.55 - Vector3.UP * 0.35, g + right * 1.2]:
 		var hit := exo.ray(eye, eye + (to - eye).normalized() * BRACE)
-		if hit.is_empty() or not same.call(hit.collider):
+		if hit.is_empty() or not same.call(hit.collider) or eye.distance_to(hit.position) < TOO_NEAR:
 			continue
 		_brace_on = hit.collider
 		var shoulder := eye + right * 0.42 - Vector3.UP * 0.42
@@ -379,17 +401,31 @@ func _at_hand() -> Robot:
 		var r := n as Robot
 		if r == null or not can_finish(r, exo):
 			continue
+		var own := own_end(r)
+		if own != null:
+			var at: Vector3 = own.call(&"at_hand", r, exo)
+			var off := f.angle_to(at - eye) if at != Vector3.INF else INF
+			if off < 0.45 and off * 0.5 < least:
+				least = off * 0.5
+				best = r
+				_hold_on_at = at
+			continue
 		for p in r.parts:
 			var to := p.global_transform * p.center_of_mass - eye
 			var d := to.length()
-			var wide := GadgetKit.half(p).length() * 0.7
+			var wide := HeldPiece.half_of(p).length() * 0.7
 			if d - wide > FINISH_REACH:
 				continue
 			var off := maxf(f.angle_to(to) - atan2(wide, d), 0.0)
 			if off < least:
 				least = off
 				best = r
+				_hold_on_at = r.center()
 	return best
+
+
+static func own_end(r: Robot) -> GDScript:
+	return OWN.get((r.get_script() as Script).get_global_name())
 
 
 func _finish(r: Robot) -> void:
@@ -408,6 +444,9 @@ func _finish(r: Robot) -> void:
 
 ## Which move: from above, from behind, or from the front.
 func _way_in(r: Robot) -> FinishMove:
+	var own := own_end(r)
+	if own != null:
+		return own.new()
 	var mid := r.center()
 	var d := exo.eye.eye_now() - mid
 	var flat := Vector3(d.x, 0.0, d.z)
@@ -475,17 +514,28 @@ func _let_fly() -> void:
 	var f := exo.eye.forward()
 	# It leaves from in front of the shoulder, never from behind a wall.
 	var from := eye + f * 1.1 - exo.eye.basis_now().x * 0.45 - Vector3.UP * 0.1
-	var gap := exo.ray(eye, from + f * 0.4, Layers.WORLD)
-	if not gap.is_empty():
-		from = eye + (gap.position - eye) * 0.4
+	var ram := held.kind == HeldPiece.Kind.RAM
+	if ram:
+		# From his shoulder, and its tip not in the wall that he stands at.
+		from = eye + f * 0.6 - exo.eye.basis_now().x * 0.7 - Vector3.UP * 0.5
+		var wall := exo.ray(eye, eye + f * (held.reach() + 0.8), Layers.WORLD)
+		if not wall.is_empty():
+			from -= f * (held.reach() + 0.8 - eye.distance_to(wall.position))
+	else:
+		var gap := exo.ray(eye, from + f * 0.4, Layers.WORLD)
+		if not gap.is_empty():
+			from = eye + (gap.position - eye) * 0.4
 	var skip: Array[RID] = [piece.get_rid()]
-	var fast := lerpf(FAST, SLOW, held.heft)
-	var goal := GadgetKit.far_point(exo, 160.0, skip)
-	var v := GadgetKit.lob(from, goal, fast) + exo.velocity * 0.25
+	# What speed he has the way he looks goes into it; what he has to the side does not spoil his aim.
+	var fast := lerpf(FAST, SLOW, held.heft) + maxf(exo.velocity.dot(f), 0.0) * 0.6
+	var v := _aim(from, fast, skip)
 	var spin := exo.eye.basis_now() * (Vector3(2, 16, 0) if held.kind == HeldPiece.Kind.PLATE else Vector3(-11, 3, 0))
 	var lies := piece.global_basis
 	if held.kind == HeldPiece.Kind.PLATE:
 		lies = held.flat(exo.eye.basis_now() * Basis(Vector3.BACK, 0.22))
+	elif ram:
+		lies = held.spear(v.normalized())
+		spin = v.normalized() * 2.0
 	piece.global_transform = Transform3D(lies, from - lies * piece.center_of_mass)
 	piece.add_collision_exception_with(exo)
 	get_tree().create_timer(0.5, false, true).timeout.connect(_solid_again.bind(piece.get_instance_id()))
@@ -503,6 +553,18 @@ func _let_fly() -> void:
 	exo.eye.push(Vector3(0.1, 0, -0.9), Vector3(-0.45, -0.5, -0.35))
 	exo.kick(-f * clampf(kg / 450.0, 0.15, 1.6))
 	threw.emit(piece, v.length())
+
+
+## The speed that takes it to what he looks at. A robot or a loose thing that runs is led all the way.
+func _aim(from: Vector3, fast: float, skip: Array[RID]) -> Vector3:
+	var hit := GadgetKit.pick(exo, 160.0, Layers.WORLD | Layers.LOOSE | Layers.ROBOTS, 1.3, skip)
+	if hit.is_empty() or not GadgetKit.moves(hit.collider):
+		return GadgetKit.throw_at(exo, from, fast, skip)
+	var runs := GadgetKit.speed(hit.collider)
+	var goal: Vector3 = hit.position
+	for i in 4:
+		goal = hit.position + runs * minf(from.distance_to(goal) / fast, 1.5)
+	return GadgetKit.lob(from, goal, fast)
 
 
 func _solid_again(id: int) -> void:

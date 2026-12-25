@@ -111,18 +111,18 @@ func _physics_process(delta: float) -> void:
 		palm.hold(hands.guard)
 		haul.wind = hands.wind
 	else:
-		palm.hold((Input.is_action_pressed(&"palm") or Input.is_action_pressed(&"guard")) and exo.get(&"busy_l") != &"rip")
-		haul.wind = haul.is_active() and Input.is_action_pressed(&"pile")
-		if Input.is_action_just_pressed(&"pile") and not haul.is_active():
+		palm.hold((Controls.down(&"palm") or Controls.down(&"guard")) and exo.get(&"busy_l") != &"rip")
+		haul.wind = haul.is_active() and Controls.down(&"pile")
+		if Controls.tapped(&"pile") and not haul.is_active():
 			palm.throw_one()
 	# Extras that nobody needs to know: the wheel lets cables in and out, the cut button drops them.
-	var wheel := int(Input.is_action_just_pressed(&"reel_in")) - int(Input.is_action_just_pressed(&"reel_out"))
+	var wheel := int(Controls.tapped(&"reel_in")) - int(Controls.tapped(&"reel_out"))
 	if wheel != 0:
 		if haul.is_active():
 			haul.reel(-1.1 * wheel)
 		else:
 			tether.reel(3.0 * wheel)
-	if Input.is_action_just_pressed(&"cut"):
+	if Controls.tapped(&"cut"):
 		tether.cut_all()
 
 
@@ -130,8 +130,8 @@ func _physics_process(delta: float) -> void:
 func _asked(what: StringName, wait: float) -> bool:
 	var early := exo.has_method(&"early")
 	if wait <= 0.0:
-		return exo.call(&"early", what) if early else Input.is_action_just_pressed(what)
-	if (wait > 0.24 or not early) and Input.is_action_just_pressed(what):
+		return exo.call(&"early", what) if early else Controls.tapped(what)
+	if (wait > 0.24 or not early) and Controls.tapped(what):
 		Fx.play(&"gadget_empty", _hand())
 		refused.emit(what)
 	return false
