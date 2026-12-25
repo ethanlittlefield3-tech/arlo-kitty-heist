@@ -7,7 +7,7 @@ const ROBOTS := {
 	&"bulwark": ["BULWARK", "Front is armor. Trip it or crush it."],
 	&"kites": ["KITES", "They fly tied together. Hook one, drag all."],
 	&"hive_truck": ["HIVE TRUCK", "It lets crawlers out. Block its door."],
-	&"balloonist": ["BALLOONIST", "Shake a bomb loose, or pull it down."],
+	&"balloonist": ["BALLOONIST", "Punch its bag, or shake a bomb loose."],
 	&"paver": ["PAVER", "It walls you in. Use its walls."],
 	&"hornet": ["HORNET", "Guard its shots, then give them back."],
 	&"magpie": ["MAGPIE", "It steals rubble. Tie its load down."],
