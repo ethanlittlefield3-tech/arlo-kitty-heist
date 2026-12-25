@@ -1,11 +1,11 @@
-# Nunchuck Kit
+# BREACH
 
-Starter template for Nunchuck Studios browser games (up to 7 friends, PC + Xbox controller + phone). Read README.md first, then docs/DECISIONS.md before changing a library.
+A Godot 4.8 sample game (first person, solo): a small exo against big robots in a city block that breaks. Read `docs/INTERFACES.md` before writing anything: folders and who owns them, layers, groups, `Hit`, `Phys`, buttons, speed limits.
 
-- `src/kit/` is the shared kit; `src/game.js` is the game. Games made from the template change `src/kit/config.js` and replace `src/game.js`; fixes to the kit go back to this repo.
-- Use `three/addons/...` imports (three r187 is ES modules only). Build with `npm run build`; never commit `dist/`.
-- Every gameplay path must work with keyboard+mouse, a standard gamepad and touch. Add each new action to the game's ACTIONS with `keys`, `pad` and `touch`.
-- Host-authoritative: only the host simulates shared things; players move their own character locally.
-- Run `npm test` (headless room of 7) before pushing changes to `src/kit/`. Headless Chromium uses SwiftShader, so judge speed by draw calls, not fps.
-- Assets: CC0 or listed in assets/LICENSES.md, in the same commit.
-- No personal information in files or commits.
+- The owner's picks are fixed: first person, solo, no guns for the player, the gadgets, robots and map named in README.md. Anything else is open.
+- Write only in your own area's folders; `core/`, `flow/`, `scripts/` and `project.godot` are the lead's.
+- `bash scripts/test.sh <area>` before every push. Test names are rules in plain English.
+- Only the lead merges to `main`.
+- Aim: 60 frames a second at 1080p on an RTX 3050 6 GB laptop. Judge it on that laptop, not in software.
+- Assets: made here or CC0, named in the folder's `CREDITS.md` in the same commit.
+- No personal information in files or commits: the repository is public.
