@@ -59,6 +59,27 @@ func run() -> void:
 	check(heard == ["landed", "split", "gave_way"], "Told to give way without a blow, it cracks and breaks by itself")
 	heard.clear()
 
+	wall.come_down(MenuWall.END)
+	wall.set_process(false)
+	_run(0.5)
+	check(heard == ["landed"] and wall.through(), "At the end it comes down as the wall one left: the letters are out of it")
+	var card := Vector2(200, 200 + MenuWall.DESIGN.y)
+	near(wall.to_screen(card).y, home.y - MenuWall.DESIGN.y * wall._scale(), 40.0, "One looks at the end card at once, not at the title")
+	check(_gap() == 1.0, "And beside the card half of the wall is gone, so the block stays in view")
+	heard.clear()
+	wall.go_up()
+	_run(0.1)
+	check(heard.is_empty(), "From there it goes back up to the name")
+	_run(0.7)
+	check(heard == ["landed"] and wall._cut == 0.0 and not wall.through(), "Where nothing is cut out yet, so nobody sees the block being built")
+	check(_gap() < 0.0, "And the gap is closed")
+	_run(0.6)
+	check(heard == ["landed"], "It says so once")
+	wall.saw_to(0.3)
+	_run(1.0)
+	near(wall._cut, 0.3, 0.001, "The saw begins again")
+	heard.clear()
+
 	wall.stand()
 	wall.set_process(false)
 	wall.give()
@@ -74,6 +95,9 @@ func run() -> void:
 		for i in range(0, v.size(), 3):
 			area += absf((v[i + 1] - v[i]).cross(v[i + 2] - v[i])) * 0.5
 		near(area / (full.x * full.y), 1.0, 0.02, "The pieces fill a picture of %d by %d, without holes" % [size.x, size.y])
+
+func _gap() -> float:
+	return wall._mat.get_shader_parameter(&"gap_at")
 
 func _run(seconds: float) -> void:
 	for i in int(ceil(seconds / DT)):

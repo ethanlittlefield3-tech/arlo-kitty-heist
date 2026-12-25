@@ -2,6 +2,7 @@ shader_type spatial;
 // Paving that a wave throws up. `age` is the wave's own clock: a slab leaps as the front gets to it,
 // tumbles once, lies crooked, and sinks when the street is mended.
 render_mode diffuse_burley;
+#include "res://look/light.gdshaderinc"
 
 instance uniform float age = 0.0;
 instance uniform float power = 1.0;
@@ -39,4 +40,5 @@ void fragment() {
 	ALBEDO = tint;
 	ROUGHNESS = 0.92;
 	SPECULAR = 0.25;
+	LOOK_LIGHT;
 }

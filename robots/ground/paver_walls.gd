@@ -1,19 +1,22 @@
 class_name PaverWalls
 extends Node3D
 ## The concrete a Paver leaves behind. Every slab is a wall of its own, like any wall in the block:
-## it stands, cracks and breaks into chunks that the gadgets can use. Only so many stand at once;
-## the oldest crumbles. They stay when the Paver is gone.
+## it stands, cracks and breaks into chunks that the gadgets can use. They stay when the Paver is
+## gone. Only so many are there at once, of all Pavers together: the oldest goes behind the player's
+## back, and crumbles if he sees them all.
 
 const LONG := 2.6
 const HIGH := 4.2
 const THICK := 0.62
 const HP := 100.0
-const MOST := 24
+const MOST := 40
 const LOOKS := 3
 
 ## Whose they are: gets the credit for what they do. May be gone.
 var maker: Node3D
 var slabs: Array[Breakable] = []
+
+static var _all: Array = []    # of every Paver, the oldest first
 
 
 ## The kit piece of a slab. Its foot is y = 0, it is long along x.
@@ -70,6 +73,7 @@ func place(at: Transform3D, look := -1) -> Breakable:
 	p.measure()
 	var b := Breakable.build(p, self)
 	slabs.append(b)
+	_all.append(b)
 	_thin_out()
 	DriveMap.of(self).changed(at * p.bounds)
 	return b
@@ -107,15 +111,28 @@ static func burst(b: Breakable, at: Vector3, dir: Vector3, speed := 8.0) -> void
 
 
 func _thin_out() -> void:
-	for i in range(slabs.size() - 1, -1, -1):
-		if not is_instance_valid(slabs[i]):
-			slabs.remove_at(i)
-	var up := slabs.filter(standing)
-	while up.size() > MOST:
-		var old: Breakable = up.pop_front()
-		old.crumble(0)
-	# What is broken for good goes with its last chunk.
-	for b in slabs.duplicate():
-		if not standing(b) and slabs.size() > MOST * 2:
-			slabs.erase(b)
-			b.queue_free()
+	for list: Array in [_all, slabs]:
+		for i in range(list.size() - 1, -1, -1):
+			if not is_instance_valid(list[i]):
+				list.remove_at(i)
+	if _all.size() <= MOST:
+		return
+	# A wall takes its chunks with it: not while one of them is in his hand or in his sight.
+	var used := {}
+	for d: Debris in Wreck.live:
+		if d.house and d.house.plan is CityPlan and (d.house.plan as CityPlan).id == &"paver_wall" and not used.has(d.house):
+			if Wreck.is_kept(d) or not OutOfSight.is_there(self, d.global_position, d.reach):
+				used[d.house] = true
+	for whole: bool in [false, true]:
+		for b: Breakable in _all.duplicate():
+			if standing(b) == whole and not used.has(b) and OutOfSight.is_there(self, b.span.get_center(), 2.6):
+				_all.erase(b)
+				slabs.erase(b)
+				DriveMap.of(self).changed(b.span)
+				b.queue_free()
+				if _all.size() <= MOST:
+					return
+	for b: Breakable in _all:
+		if standing(b):
+			b.crumble(0)
+			return

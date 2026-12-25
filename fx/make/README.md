@@ -47,7 +47,7 @@ To light a puff: turn the direction to the sun into the picture's own axes (righ
 
 `python3 stills.py` makes all of them, `python3 stills.py crater_a chips` only some (`crater_a` makes its normal map too). Normal maps are OpenGL style (green is up).
 
-* `sparks` 2 x 2, head at the top: R the streak, G and B its white core. `flash` 2 x 2, already coloured from hot core to orange.
+* `flash` 2 x 2, already coloured from hot core to orange. (Sparks have no picture: `shaders/spark.gdshader` draws them, so they stay sharp at any size.)
 * `chips` 4 x 4: R and G the normal, B how light the stone is. `glass` 4 x 4: R brightness, G the bright edge, B which way it leans, A.
 * `ring`: R and G push outwards (for bending the air), B a sharp line, A the soft ring.
 * `noise_tile` (tiles): R clouds, G round bumps, B ridges, A grain. `curl_tile` (tiles): RG a swirling flow, 0.5 is still.

@@ -13,6 +13,8 @@ var awake := PackedInt32Array()
 var on := true
 var slowest: Array[Dictionary] = []   ## the five slowest script ticks: {ms, secs}
 
+var slowest_frames: Array[Dictionary] = []   ## the same for what runs once a picture
+
 var _t0 := 0
 var _t1 := 0
 var _p0 := 0
@@ -59,13 +61,18 @@ func _ticked() -> void:
 	if on:
 		var ms := (now - _t0) / 1000.0
 		scripts.append(ms)
-		if slowest.size() < 5 or ms > float(slowest[-1].ms):
-			slowest.append({"ms": snappedf(ms, 0.1), "secs": snappedf(scripts.size() / 60.0, 0.1)})
-			slowest.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a.ms > b.ms)
-			slowest.resize(mini(slowest.size(), 5))
+		_note(slowest, ms)
 		if scripts.size() % 10 == 0:
 			awake.append(moving())
 	_t1 = Time.get_ticks_usec()          # the count above belongs to neither share
+
+## Keeps the five slowest, slowest first.
+func _note(list: Array[Dictionary], ms: float) -> void:
+	if list.size() == 5 and ms <= float(list[-1].ms):
+		return
+	list.append({"ms": snappedf(ms, 0.1), "secs": snappedf(scripts.size() / 60.0, 0.1)})
+	list.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a.ms > b.ms)
+	list.resize(mini(list.size(), 5))
 
 ## Loose bodies that move right now. (Godot's own monitor stays 0 with Jolt.)
 func moving() -> int:
@@ -77,7 +84,9 @@ func moving() -> int:
 
 func _drawn() -> void:
 	if on:
-		frame.append((Time.get_ticks_usec() - _p0) / 1000.0)
+		var ms := (Time.get_ticks_usec() - _p0) / 1000.0
+		frame.append(ms)
+		_note(slowest_frames, ms)
 
 func clear() -> void:
 	scripts.clear()
@@ -85,12 +94,13 @@ func clear() -> void:
 	frame.clear()
 	awake.clear()
 	slowest.clear()
+	slowest_frames.clear()
 
 func numbers() -> Dictionary:
 	var most := 0
 	for n in awake:
 		most = maxi(most, n)
-	return {"scripts": spread(scripts), "physics": spread(physics), "frame": spread(frame), "awake_most": most, "ticks": scripts.size(), "slowest": slowest}
+	return {"scripts": spread(scripts), "physics": spread(physics), "frame": spread(frame), "awake_most": most, "ticks": scripts.size(), "slowest": slowest, "slowest_frames": slowest_frames}
 
 ## Milliseconds: the usual one, the one in a hundred, the worst.
 static func spread(of: PackedFloat32Array) -> Dictionary:

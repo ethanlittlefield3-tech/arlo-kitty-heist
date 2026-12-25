@@ -1,9 +1,29 @@
 extends GadgetBench
 
 
+## Holds itself in the air, with so much lift to spare.
+class Flier extends Robot:
+	const HIGH := 11.0
+
+	func _build() -> void:
+		max_hull = 300.0
+		var box := BoxShape3D.new()
+		box.size = Vector3(2.4, 0.7, 2.4)
+		add_part(&"core", 900.0, null, Transform3D.IDENTITY, null, [box])
+
+	func _move(dt: float) -> void:
+		var v := core.linear_velocity
+		var lift := clampf((HIGH - core.global_position.y) * 4.0 - v.y * 4.0, -12.0, 12.0)
+		core.linear_velocity += Vector3(-v.x * 2.0, lift, -v.z * 2.0) * dt
+		core.angular_velocity *= exp(-6.0 * dt)
+		core.angular_velocity += core.global_basis.y.cross(Vector3.UP) * 30.0 * dt
+
+
 func run() -> void:
 	await _lump_and_flip()
 	await _on_things()
+	await _nothing_flies_by_itself()
+	await _weighs_down()
 	await _in_the_air()
 	await _jump()
 
@@ -84,6 +104,14 @@ func _on_things() -> void:
 	for b in list:
 		near_it += int(GadgetKit.middle(b).distance_to(GadgetKit.middle(c)) < 5.0)
 	check(near_it >= 7, "Wind that up and the wrecking ball gathers rubble as it goes (%d of 14)" % near_it)
+	look(Vector3(0, 6, -60))
+	Input.action_release(&"pile")
+	belt.haul.release()
+	await ticks(36)
+	near_it = 0
+	for b in list:
+		near_it += int(GadgetKit.middle(b).distance_to(GadgetKit.middle(c)) < 7.0)
+	check(c.linear_velocity.length() > 22.0 and near_it >= 6, "Thrown, it flies on with all that round it (%.0f m/s, %d of 14)" % [c.linear_velocity.length(), near_it])
 	await done()
 	await set_up()
 	var w := wall(Vector3(0, 0, -16))
@@ -94,6 +122,56 @@ func _on_things() -> void:
 	await tap(&"puck")
 	await ticks(260)
 	check(w.parts.size() < 20, "Next to a cracked wall it pulls the wall apart (%d pieces out)" % (24 - w.parts.size()))
+	await done()
+
+
+## The heap presses against what the puck sits on, and the puck pulls it back as hard: together they
+## go nowhere. (They once shot a road machine of 21 t a hundred metres through the air.)
+func _nothing_flies_by_itself() -> void:
+	for what in ["robot", "car"]:
+		await set_up()
+		var b: Node3D
+		if what == "robot":
+			var r := robot(Vector3(0, 0.1, -20))
+			b = r.core
+		else:
+			b = car(Vector3(0, 0.5, -20), 0.6)
+		_rubble(Vector3(0, 0, -20), 34, 9.0)
+		await ticks(40)
+		look(GadgetKit.middle(b))
+		await tap(&"puck")
+		await ticks(40)
+		check(belt.puck.grip != null and GadgetKit.heart(belt.puck.grip.body) == b, "The puck sits on the %s" % what)
+		var from := GadgetKit.middle(b)
+		var far := 0.0
+		var fast := 0.0
+		for i in 300:
+			await ticks(1)
+			far = maxf(far, GadgetKit.middle(b).distance_to(from))
+			fast = maxf(fast, GadgetKit.speed(b).length())
+		check(far < 4.0 and fast < 7.0, "The rubble that flies onto a %s does not carry it off (%.1f m, %.1f m/s)" % [what, far, fast])
+		await done()
+
+
+## The puck carries what it holds, and what it sits on carries the puck.
+func _weighs_down() -> void:
+	await set_up()
+	var f := Flier.new()
+	f.position = Vector3(0, Flier.HIGH, -22)
+	y.add_child(f)
+	_rubble(Vector3(0, 0, -22), 34, 9.0)
+	await ticks(90)
+	var high := f.core.global_position.y
+	check(high > Flier.HIGH - 1.0, "A robot flies there (%.1f m up)" % high)
+	look(f.core.global_position)
+	await tap(&"puck")
+	var low := high
+	for i in 330:
+		await ticks(1)
+		low = minf(low, f.core.global_position.y)
+	check(low < 5.0, "The rubble that flies onto it drags it down (to %.1f m)" % low)
+	await ticks(200)
+	check(f.core.global_position.y > high - 2.0 or f.dead, "Without the puck it flies again (%.1f m)" % f.core.global_position.y)
 	await done()
 
 

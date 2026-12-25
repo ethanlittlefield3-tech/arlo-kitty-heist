@@ -53,7 +53,12 @@ func run() -> void:
 	await ticks(240)
 	check(d.house != null and d.sleeping and not d.in_moving, "then it rests again")
 
-	# A blast throws it.
+	# A blast throws it: out on the street, where no wall is in its way. (A blast can also break it.)
+	d.global_transform = Transform3D(d.global_basis, Vector3(25.0, d.far + 0.1, -25.0))
+	d.reset_physics_interpolation()
+	Wreck.rouse(d)
+	await ticks(150)
+	check(d.sleeping, "put down on the street it lies still")
 	was = d.global_position
 	Wreck.blast(was + Vector3(0.6, -0.2, 0.6), 4.0, 5.0, 4000.0)
 	await ticks(20)

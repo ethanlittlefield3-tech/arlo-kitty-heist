@@ -25,6 +25,23 @@ func take_stun(f: Node) -> void:
 	f.lead = 1.0
 	f.at(0.0, func() -> void: f.bot.stun(1.4))
 
+## The timed third punch throws it out of step: it stands open for `--secs=1.4`. With `--ram=1.0`
+## a full ram goes through it that long after.
+func take_open(f: Node) -> void:
+	f.lead = 1.0
+	var secs := float(str(Game.args.get("secs", "1.4")))
+	f.bot.max_hull = 9000.0
+	f.bot.hull = 9000.0
+	f.at(0.0, func() -> void:
+		f.strike(&"core", 70.0, Vector3(0.1, 0, 1), 6000.0)
+		f.bot.open_up(secs, &"stagger")
+		f.bot.push(Vector3(0, 0, 1) * minf(f.bot.push_mass() * 1.6, 42000.0), f.bot.center()))
+	if Game.args.has("ram"):
+		f.at(float(str(Game.args.ram)), func() -> void:
+			f.strike(&"core", 150.0, Vector3(0.1, 0, 1), 11000.0)
+			f.bot.call(&"_use_opening")
+			f.bot.push(Vector3(0, 0, 1) * minf(f.bot.push_mass() * 3.4, 42000.0), f.bot.center()))
+
 func take_strain(f: Node) -> void:
 	f.lead = 1.0
 	f.at(0.0, func() -> void: _every_tick(f, 1.4, func() -> void: f.bot.motion.strain(Vector3(14, 2, -4), 1.0)))

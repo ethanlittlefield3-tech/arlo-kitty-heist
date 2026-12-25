@@ -79,7 +79,7 @@ func tick(dt: float) -> Vector3:
 		_smack -= dt
 		if _smack <= 0.0 and is_instance_valid(_falls):
 			var kg: float = (_falls as RigidBody3D).mass
-			var h := Hit.make(Hit.CRUSH, clampf(kg / 30.0, 12.0, 70.0), robot.core.global_transform * Vector3(0, react.top(), 0), Vector3.DOWN, Game.exo, _falls)
+			var h := Hit.make(Hit.CRUSH, clampf(kg / 30.0, 12.0, 70.0), robot.core.global_transform * Vector3(0, react.top(), 0), Vector3.DOWN, Elements.player(), _falls)
 			h.speed = 9.0
 			Hit.deal(robot.core, h)
 			Fx.thud(h.at, kg, 9.0, robot.core)
@@ -121,8 +121,8 @@ func drop() -> void:
 		if robot.stun_left > 0.0:
 			var dv := Vector3.DOWN * 9.0
 			GadgetKit.shove(body, dv)
-			if is_instance_valid(Game.exo):
-				body.set_meta(&"by", Game.exo)
+			if Elements.player():
+				body.set_meta(&"by", Elements.player())
 			_smack = 0.1
 			_falls = body
 	_go(Is.IDLE)
@@ -209,7 +209,7 @@ func _let_go(clear := 0.5) -> void:
 
 func _throw(at: Vector3) -> void:
 	var b := body
-	var goal := robot.target if is_instance_valid(robot.target) else Game.exo
+	var goal := robot.target if is_instance_valid(robot.target) else Elements.player()
 	_let_go()
 	body = null
 	_go(Is.IDLE)

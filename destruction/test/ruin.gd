@@ -89,7 +89,7 @@ func _rest(what: String) -> void:
 		sets += 1
 		rows += s.used
 		for i in k.chunk_mesh.get_surface_count():
-			tris += s.used * k.chunk_mesh.surface_get_array_len(i) / 3e6
+			tris += s.used * k.chunk_mesh.surface_get_array_index_len(i) / 3e6
 	print("REST %-15s scripts %4.1f (worst %4.1f), physics %4.1f (worst %4.1f) ms | %d parts cut, %d chunks stand, shapes %d (one storey %d) | loose %d, awake %d | cut sets %d, rows %d, %.2f M corners/3" % [
 		what, _mean(clock.scripts), _most(clock.scripts), _mean(clock.physics), _most(clock.physics), cut, chunks, shapes, most, Wreck.live.size(), Wreck._awake, sets, rows, tris])
 

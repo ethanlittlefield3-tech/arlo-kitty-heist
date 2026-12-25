@@ -8,6 +8,7 @@ func run() -> void:
 	await _thrust_small()
 	await _walk()
 	await _stomp()
+	await _he_stands_still()
 	await _wave()
 	await _barrier()
 	await _fire()
@@ -91,6 +92,21 @@ func _stomp() -> void:
 	check(r.stun_left > 0.0 or r.react._t - r.react._checked < 2.5, "And makes it reel")
 	if exo.has_method(&"bounce"):
 		check(up > 4.0, "The suit bounces off (%.1f m/s up)" % up)
+
+
+func _he_stands_still() -> void:
+	await start()
+	var r := _walker(Vector3(0, 0, -7), 260.0, 0.4)
+	await ticks(20)
+	var bumps := [0]
+	r.react.run_down.connect(func(_at: Vector3, _s: float, _d: bool) -> void: bumps[0] += 1)
+	var was := r.hull
+	for v: float in [6.0, 14.0, 24.0]:
+		r.core.linear_velocity = Vector3(0, 0, v)
+		r.react.bumped(exo, r.core, Vector3.ZERO, r.center() + Vector3(0, 0, 0.6), Vector3(0, 0, -1))
+		await ticks(50)
+	check(bumps[0] == 0 and r.hull == was, "Who stands still and is run into has checked nobody, however fast it came")
+	await all_done()
 
 
 func _wave() -> void:

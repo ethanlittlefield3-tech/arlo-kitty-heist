@@ -19,6 +19,13 @@ const CUES := {
 		{"s": "robots/blocked", "db": 1.0, "grow": 3.0, "reach": 12.0, "bus": R, "vary": 0.08}]},
 	&"robot_stagger": {"gap": 0.2, "most": 3, "stir": 0.8, "layers": [
 		{"s": "robots/stagger", "db": -3.0, "grow": 3.0, "deep": 0.18, "reach": 16.0, "bus": R}]},
+	# Its armour springs open: heard over everything, because it says now. While it stands open the second one goes on.
+	&"robot_open": {"gap": 0.15, "most": 3, "stir": 1.2, "duck": -3.0, "layers": [
+		{"s": "robots/open", "db": 1.0, "grow": 1.0, "deep": 0.10, "reach": 26.0, "bus": R, "vary": 0.015}]},
+	&"robot_open_on": {"rise": 0.12, "fall": 0.10, "layers": [
+		{"s": "robots/open_on", "db": 0.0, "reach": 14.0, "bus": R}]},
+	&"robot_open_hit": {"gap": 0.15, "most": 2, "stir": 2.5, "duck": -7.0, "mass": 0.8, "big": true, "layers": [
+		{"s": "robots/open_hit", "db": 0.5, "grow": 1.5, "deep": 0.08, "reach": 30.0, "bus": R, "vary": 0.03}]},
 	&"robot_part_off": {"gap": 0.08, "most": 4, "stir": 1.0, "duck": -2.0, "layers": [
 		{"s": "robots/part_off", "to": 2.0, "db": -1.5, "grow": 3.0, "deep": 0.14, "reach": 16.0, "bus": R},
 		{"s": "robots/part_off_big", "from": 2.0, "db": -5.0, "grow": 2.0, "reach": 28.0, "bus": R}]},

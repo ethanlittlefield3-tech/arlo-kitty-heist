@@ -8,6 +8,7 @@ func run() -> void:
 	await with_shake_at_nothing_the_eye_holds_still()
 	await nothing_but_the_player_and_a_soft_hand_turns_the_aim()
 	await a_fallen_suit_goes_down_on_its_knees_and_gets_up_again()
+	await a_wall_stops_the_eye_and_a_loose_piece_does_not()
 
 func frame() -> void:
 	await get_tree().process_frame
@@ -134,3 +135,35 @@ func a_fallen_suit_goes_down_on_its_knees_and_gets_up_again() -> void:
 	check(off()[0].y > -0.6, "a new start does not begin on the ground (%.2f)" % off()[0].y)
 	await ticks(90)
 	near(off()[0].y, 0.0, 0.03, "and it stands")
+
+func a_wall_stops_the_eye_and_a_loose_piece_does_not() -> void:
+	await start()
+	with_feel(1.0)
+	await ticks(60)
+	var bit := RigidBody3D.new()
+	bit.freeze = true
+	bit.collision_layer = Layers.LOOSE
+	bit.collision_mask = 0
+	var cs := CollisionShape3D.new()
+	cs.shape = BoxShape3D.new()
+	(cs.shape as BoxShape3D).size = Vector3(0.6, 0.12, 0.6)
+	bit.add_child(cs)
+	add_child(bit)
+	exo.add_collision_exception_with(bit)
+	var worst := 0.0
+	for i in 20:
+		# It passes between the chest and the eye, from left to right.
+		bit.global_position = exo.global_position + Vector3(lerpf(-0.8, 0.8, i / 19.0), 1.8, 0.0)
+		await ticks(1)
+		await frame()
+		worst = maxf(worst, (off()[0] as Vector3).length())
+	check(worst < 0.03, "a loose piece that flies past the chin leaves the view alone (%.3f m)" % worst)
+	bit.free()
+	box(Vector3(0, 2, -1.15) + exo.global_position * Vector3(1, 0, 1), Vector3(6, 4, 1))
+	await ticks(2)
+	var near_ := INF
+	for i in 40:
+		exo.eye.place.v = Vector3(0, 0, -14.0)
+		await frame()
+		near_ = minf(near_, exo.cam.global_position.z - (exo.global_position.z - 0.65))
+	check(near_ > 0.08, "however hard the head is thrown forward, it never goes into the wall in front (%.2f m left)" % near_)
