@@ -25,6 +25,7 @@ var torn := 0.0                       ## When to look whether it still hangs tog
 var topple: Topple                    ## Set while it goes over (topple.gd moves it).
 var settled := false                  ## Lies for good: a slope of floors that is not simulated.
 var rests_at := 0.0                   ## The height it came to lie at.
+var on_what: Array[Array] = []        ## What carries it while it is bedded: [body, element, slot, place].
 var boomed := 0.0
 var snapped := 0.0
 var struck := 0.0                     ## No new blow dealt before this moment.

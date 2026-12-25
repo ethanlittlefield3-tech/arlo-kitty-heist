@@ -64,7 +64,7 @@ func run() -> void:
 					big = d
 			var lean := rad_to_deg(big.lean()) if big else 0.0
 			print("  %s: %d rows, went %s, %.0f%% came down, biggest block %.0f t of %.0f leans %.0f%s, standing %.0f t" % [id, rows[id], "%.1f s ago" % (Wreck.now - went[id]) if went.has(id) else "NOT", 100.0 * float(went_kg.get(id, 0.0)) / h.full_kg, big.kg / 1000.0 if big else 0.0, h.full_kg / 1000.0, lean, " settled" if big and big.settled else "", h.stands_kg / 1000.0])
-			check(went.has(id), "side %d of %s: with its supports out it goes" % [n, id])
+			check(float(went_kg.get(id, 0.0)) > h.full_kg * 0.1, "side %d of %s: with its supports out it goes" % [n, id])
 			check(big == null or big.kg < 150000.0 or lean > 7.0, "side %d of %s: nothing big comes to rest upright" % [n, id])
 		check(Wreck._awake < 12, "side %d: the heaps lie still" % n)
 		y.queue_free()
