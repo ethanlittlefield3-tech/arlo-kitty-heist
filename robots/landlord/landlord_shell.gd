@@ -228,7 +228,9 @@ func burst() -> void:
 	var street := get_world_3d().direct_space_state.intersect_ray(down)
 	if not street.is_empty() and street.normal.y > 0.8:
 		LandlordMark.leave(Game.home(), street.position, 10.0, 20.0, 1.0)
-	Wreck.blast(global_position, RADIUS, POINTS if by == mine else POINTS * 2.5, 3200.0, by)
+	# Whoever sent it may be gone by now.
+	var who: Node = by if is_instance_valid(by) else null
+	Wreck.blast(global_position, RADIUS, POINTS * 2.5 if who and who != mine else POINTS, 3200.0, who)
 	if _loop:
 		_loop.stop()
 	queue_free()

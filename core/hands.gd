@@ -271,7 +271,11 @@ func _look_ahead() -> void:
 	var near: float = exo.get(&"tune").reach + 1.6
 	var a: Dictionary = pile.call(&"find", near + exo.get(&"tune").lunge)
 	if not a.is_empty() and pile.call(&"_worth", a):
-		mark.right = HIT if a.distance <= near else &"ram"
+		# A ram gets nearly everywhere: only say so where it matters, at a robot.
+		if a.distance <= near:
+			mark.right = HIT
+		elif GadgetKit.robot_of(a.collider) != null:
+			mark.right = &"ram"
 		mark.right_at = a.position
 
 
