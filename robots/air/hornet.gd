@@ -44,6 +44,9 @@ const DASH_PUSH := 34.0       ## m/s2 for a fifth of a second
 const TILT := deg_to_rad(35.0)
 const TILT_HARD := deg_to_rad(52.0)
 const RIDER_WEIGHT := 3000.0  ## newtons
+## It feels for walls all round (`_keep_off`).
+const FEELERS: Array[Vector3] = [Vector3(1, 0, 0), Vector3(0.7071, 0, 0.7071), Vector3(0, 0, 1), Vector3(-0.7071, 0, 0.7071),
+	Vector3(-1, 0, 0), Vector3(-0.7071, 0, -0.7071), Vector3(0, 0, -1), Vector3(0.7071, 0, -0.7071)]
 ## The turret's reach, in the body's frame.
 const PITCH_LOW := deg_to_rad(-80.0)
 const PITCH_HIGH := deg_to_rad(12.0)
@@ -92,6 +95,9 @@ var _shake_wait := 0.0
 var _ridden := 0.0
 var _look_out := 0.0
 var _look_at := Vector3.ZERO  # where its nose should point
+var _feeler := 0
+var _ways: Array[Vector3] = []   # the feelers: which way, and how far to the wall there
+var _room: Array[float] = []
 var _hum: Variant
 var _burning: Variant
 var _fall := 0.0
@@ -116,6 +122,9 @@ func _init() -> void:
 	reach = 3.4
 	lowest = 7.0
 	turn_rate = 1.6
+	_ways.resize(11)
+	_room.resize(11)
+	_room.fill(INF)
 
 
 # --- the body ------------------------------------------------------------------------------
@@ -264,7 +273,7 @@ func _brain(dt: float) -> void:
 	_dodge_wait -= dt
 	_shake_wait -= dt
 	_blind = 0.0 if sight else _blind + dt
-	if falling() or target == null:
+	if falling() or not is_instance_valid(target):
 		return
 	_watch(dt)
 	if calm and doing == Do.CIRCLE:
@@ -600,11 +609,17 @@ func _fire_rockets(dt: float) -> void:
 	if _left <= 0:
 		_begin(Do.COOL)
 		return
-	_gap = 0.4 if _left > 1 else 0.3
-	_left -= 1
-	var side := 1.0 if _left % 2 == 0 else -1.0
+	var side := 1.0 if _left % 2 == 1 else -1.0
 	var from := core.global_transform * Vector3(TUBE_AT.x * side, TUBE_AT.y, TUBE_AT.z - 0.5)
 	var dir := (-core.global_basis.z + core.global_basis.x * side * 0.25 + (aim_point() - from).normalized() * 0.6).normalized()
+	# Not into a wall right in front of it: the blast would be its own.
+	if not clear(core.global_position, from + dir * 10.0):
+		_gap = 0.1
+		if since > 1.8:
+			_begin(Do.CIRCLE, 0.8)
+		return
+	_left -= 1
+	_gap = 0.4 if _left > 0 else 0.3
 	AirRocket.launch(from, dir, target, self, core.linear_velocity)
 	rockets_fired += 1
 
@@ -618,6 +633,8 @@ func _thrust(accel: Vector3, dt: float) -> void:
 	var up := core.global_basis.y
 	var most := TILT_HARD if doing in [Do.DODGE, Do.SHAKE] else TILT
 	var live := rotors_running()
+	if live > 2 and not is_hauled and doing != Do.SHAKE:
+		accel = _keep_off(accel, dt)
 	if live < 4:
 		# It sinks and wanders, and just keeps itself off the street.
 		accel.x *= 0.4
@@ -699,6 +716,41 @@ func _thrust(accel: Vector3, dt: float) -> void:
 		core.apply_central_force(_dash.normalized() * core.mass * DASH_PUSH * power)
 	# Air on a body this size.
 	core.apply_central_force(-core.linear_velocity * core.mass * 0.12)
+
+
+## Whatever it wants, it does not fly into a wall by itself: near one it may only go as fast as
+## it can still stop. Two feelers a tick: one of eight all round, one of three the way it goes
+## (its middle and both sides, or the corner of a house slips through between them).
+func _keep_off(accel: Vector3, dt: float) -> Vector3:
+	var me := core.global_position
+	var v := core.linear_velocity
+	_feeler = (_feeler + 1) % 24
+	_probe(_feeler % 8, FEELERS[_feeler % 8], me, v)
+	var ahead := Vector3(v.x, 0.0, v.z)
+	if ahead.length_squared() > 4.0:
+		ahead = ahead.normalized()
+		var k := _feeler % 3
+		_probe(8 + k, ahead, me + ahead.cross(Vector3.UP) * (k - 1) * (reach + 0.6), v)
+	for k in 11:
+		if _room[k] == INF:
+			continue
+		var way := _ways[k]
+		var toward := v.dot(way)
+		_room[k] -= toward * dt
+		var left := _room[k] - reach - 1.0
+		var may := sqrt(9.0 * left) if left > 0.0 else left * 1.5
+		if toward > may:
+			accel -= way * (maxf(accel.dot(way), 0.0) + (toward - may) * 4.0)
+			if k > 7:
+				# Only one side would touch: slide past on the other.
+				accel -= way.cross(Vector3.UP) * (k - 9) * 6.0
+	return accel
+
+
+func _probe(k: int, way: Vector3, from: Vector3, v: Vector3) -> void:
+	_ways[k] = way
+	var r := Phys.ray(self, from, from + way * (reach + 3.0 + maxf(v.dot(way), 0.0) * 1.3), Layers.WORLD)
+	_room[k] = from.distance_to(r.position) if r else INF
 
 
 ## The rotors do the turning (`_thrust`).

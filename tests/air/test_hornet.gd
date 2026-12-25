@@ -290,6 +290,13 @@ func rockets() -> void:
 	await ticks(60 * 4)
 	check(Game.exo.hull < 95.0 and Game.exo.hull > 60.0, "A rocket hurts a player who stands still (hull %d)" % Game.exo.hull)
 
+	await fresh(Vector3(46, 14, 26), true)
+	Game.exo.global_position = Vector3(46, 0, 72)
+	await ticks(150)
+	h._begin(Hornet.Do.ROCKETS)
+	await ticks(130)
+	check(h.rockets_fired == 0 and h.hull > 259.0, "It does not fire a rocket into a wall right in front of it")
+
 
 func flies_well() -> void:
 	await fresh()
