@@ -61,7 +61,7 @@ func _at_heart() -> Vector3:
 
 func _reach_in() -> void:
 	Fx.play(&"glass_break", _at_heart(), 0.7, _to)
-	Fx.play(&"grapple_hit", _at_heart(), 1.2, _to)
+	Fx.hit(_at_heart(), _to, 1.1, &"metal")
 	Game.hitstop(0.035)
 	exo.eye.push(Vector3(0, 0, -0.6), Vector3(-0.2, 0.2, 0.1))
 

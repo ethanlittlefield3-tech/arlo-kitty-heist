@@ -126,7 +126,7 @@ func _way_there(l: Vector3) -> void:
 	if l.x * _s < 0.0 and l.y < 3.5:
 		via = Vector3(0, 4.0, HOPPER.z)
 	elif l.z > 2.2 and absf(l.x) < 2.6 and l.y < 3.0:
-		via = Vector3(2.8 * _s, 1.75, 2.1)
+		via = Vector3(3.2 * _s, 2.0, 2.6)
 	var far := l.distance_to(to) if via == Vector3.INF else l.distance_to(via) + via.distance_to(to)
 	_go = clampf(far / 20.0, 0.15, 0.36)
 	key(&"eye", 0.0, exo.eye.eye_now())
@@ -255,7 +255,7 @@ func _land() -> void:
 		return
 	_spot.grab()
 	_cords = _spot.tie()
-	Fx.play(&"grapple_hit", _spot.grip(), 1.3, _spot.pull_way())
+	Fx.hit(_spot.grip(), _spot.pull_way(), 1.2, &"metal")
 	Game.hitstop(0.03)
 
 

@@ -266,7 +266,7 @@ func _reach(dt: float) -> bool:
 		spot.grab()
 		_cords = spot.tie()
 		took_hold.emit(spot)
-		Fx.play(&"grapple_hit", spot.grip(), 1.2, -spot.pull_way())
+		Fx.hit(spot.grip(), -spot.pull_way(), 1.1, &"metal")
 		Game.hitstop(0.03)
 		exo.eye.push(Vector3(0, 0, -0.5), Vector3(-0.2, 0.15, 0.1))
 	return true

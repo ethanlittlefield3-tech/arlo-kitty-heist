@@ -57,7 +57,7 @@ func _write() -> void:
 
 
 func _grab() -> void:
-	Fx.play(&"grapple_hit", Seen.at(robot.core) * _collar, 1.4, _to)
+	Fx.hit(Seen.at(robot.core) * _collar, _to, 1.3, &"metal")
 	Fx.play(&"metal_groan", robot.center(), 0.7, _to)
 	Game.hitstop(0.035)
 	exo.eye.push(Vector3(0, -0.1, -0.6), Vector3(-0.25, 0.1, 0.2))
