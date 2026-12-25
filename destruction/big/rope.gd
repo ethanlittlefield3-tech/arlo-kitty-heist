@@ -30,9 +30,16 @@ var _calm := 0.0
 var _sound: Object             # of the winch: loud while its brake slips, low while it winds up
 var _groaned := -1000
 
+var _bow := Vector3.ZERO      # how far its middle hangs beside the straight line, m
+var _bow_v := Vector3.ZERO
+var _shiver := 0.0            # m
+var _shook := 0.0
+var _was_t := 0.0             # the tension of the last picture
+var _was_mid := Vector3.INF
+
 var _over := 0
 var _line: MeshInstance3D
-var _end: MeshInstance3D
+var _end: Node3D
 var _feel: Area3D
 var _shape: CapsuleShape3D
 
@@ -50,12 +57,9 @@ func _ready() -> void:
 	top_level = true
 	global_transform = Transform3D.IDENTITY
 	physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
-	var s := BigShape.new()
-	s.paint(BigShape.STEEL, Color(0.16, 0.16, 0.17))
-	for x: float in [-0.3, 0.3]:
-		s.round_bar(THICK, 1.0, Vector3(x, 0.5, 0), Vector3.UP, 6, 0.0)
 	_line = MeshInstance3D.new()
-	_line.mesh = s.mesh()
+	_line.mesh = _cable()
+	_line.extra_cull_margin = 4.0
 	add_child(_line)
 	# Feels what flies through it. It stops nothing and nobody can stand on it.
 	_feel = Area3D.new()
@@ -69,6 +73,36 @@ func _ready() -> void:
 	_feel.add_child(c)
 	add_child(_feel)
 	_feel.body_entered.connect(_flown_through)
+
+
+static var _cables: ArrayMesh
+
+## Two cables side by side, 1 m high, with enough rings to bow (see rope.gdshader).
+static func _cable() -> ArrayMesh:
+	if _cables:
+		return _cables
+	var t := SurfaceTool.new()
+	t.begin(Mesh.PRIMITIVE_TRIANGLES)
+	const RINGS := 20
+	const SIDES := 6
+	for c in 2:
+		for r in RINGS + 1:
+			for k in SIDES + 1:
+				var n := Vector3(cos(TAU * k / SIDES), 0, sin(TAU * k / SIDES))
+				t.set_normal(n)
+				t.set_uv(Vector2(float(k) / SIDES, float(r) / RINGS))
+				t.add_vertex(n * THICK + Vector3(-0.3 + 0.6 * c, float(r) / RINGS, 0))
+		for r in RINGS:
+			for k in SIDES:
+				var i := (c * (RINGS + 1) + r) * (SIDES + 1) + k
+				var j := i + SIDES + 1
+				for q: int in [i, i + 1, j, i + 1, j + 1, j]:
+					t.add_index(q)
+	var m := ShaderMaterial.new()
+	m.shader = preload("res://destruction/big/rope.gdshader")
+	t.set_material(m)
+	_cables = t.commit()
+	return _cables
 
 
 func a_point() -> Vector3:
@@ -150,6 +184,10 @@ func _physics_process(dt: float) -> void:
 		j = strongest * dt
 	else:
 		_over = 0
+	var now := Engine.get_physics_frames()
+	if tension > brake * 0.72 and now - _groaned > 170:
+		_groaned = now               # the bottom of a big swing: you hear what it carries
+		Fx.play(&"metal_groan", pa, 0.6, Vector3.DOWN)
 	b.sleeping = false
 	PhysicsServer3D.body_apply_impulse(b.get_rid(), -n * j, pb - b.global_position)
 	a.push(n * j, pa)
@@ -201,7 +239,7 @@ func _along(d: Vector3) -> Basis:
 	return Basis(x, y, x.cross(y))
 
 
-func _process(_dt: float) -> void:
+func _process(dt: float) -> void:
 	if cut:
 		return
 	var a := from.body()
@@ -214,6 +252,32 @@ func _process(_dt: float) -> void:
 	var d := pb - pa
 	var basis_ := _along(d)
 	_line.global_transform = Transform3D(basis_.scaled_local(Vector3(1, d.length(), 1)), pa)
+	_hang(d, (pa + pb) * 0.5, basis_, minf(dt, 0.05))
+
+
+## How it hangs between its ends. A tight one is straight, trails a little behind a swing and
+## trembles when the load jerks at it; a slack one sags to one side.
+func _hang(d: Vector3, mid: Vector3, b: Basis, dt: float) -> void:
+	if dt <= 0.0:
+		return
+	var l := d.length()
+	var v := (mid - _was_mid) / dt if _was_mid.is_finite() else Vector3.ZERO
+	_was_mid = mid
+	var slack := maxf(length - l, 0.0)
+	var side := Vector3.DOWN - b.y * Vector3.DOWN.dot(b.y)
+	side = side.normalized() if side.length() > 0.08 else b.x
+	var goal := side * minf(sqrt(slack * l * 0.375), 3.5) - (v - b.y * v.dot(b.y)).limit_length(25.0) * 0.018
+	var stiff := 30.0 if slack > 0.05 else 90.0
+	_bow_v += ((goal - _bow) * stiff - _bow_v * 5.0) * dt
+	_bow += _bow_v * dt
+	_bow = (_bow - b.y * _bow.dot(b.y)).limit_length(4.0)
+	_shiver = minf(maxf(_shiver * exp(-2.2 * dt), 0.0) + absf(tension - _was_t) / strongest * 0.10, 0.16)
+	_was_t = tension
+	# The tighter, the faster it trembles.
+	_shook = fmod(_shook + (18.0 + 40.0 * clampf(tension / strongest, 0.0, 1.0)) * dt, TAU * 10.0)
+	_line.set_instance_shader_parameter(&"bow", Vector2(_bow.dot(b.x), _bow.dot(b.z)))
+	_line.set_instance_shader_parameter(&"long", l)
+	_line.set_instance_shader_parameter(&"shiver", Vector2(_shiver if _shiver > 0.004 else 0.0, _shook))
 
 
 ## Lets go. A piece of cable whips from what it hung on.
@@ -235,13 +299,14 @@ func _stub() -> void:
 	var a := from.body()
 	if a == null:
 		return
-	var s := BigShape.new()
-	s.paint(BigShape.STEEL, Color(0.16, 0.16, 0.17))
-	for x: float in [-0.3, 0.3]:
-		s.round_bar(THICK, 6.0 + x * 5.0, Vector3(x, -3.0 - x * 2.5, 0), Vector3.UP, 5, 0.0)
-	_end = MeshInstance3D.new()
-	_end.mesh = s.mesh()
+	# What is left of it hangs from the trolley: a node to swing, the cable below it.
+	_end = Node3D.new()
 	_end.position = from.xf * from_at
+	var m := MeshInstance3D.new()
+	m.mesh = _cable()
+	m.transform = Transform3D(Basis.from_scale(Vector3(1, 6.5, 1)), Vector3.DOWN * 6.5)
+	_end.add_child(m)
+	m.set_instance_shader_parameter(&"long", 6.5)
 	a.add_child(_end)
 	var t := _end.create_tween()
 	t.tween_property(_end, "rotation:z", 0.9, 0.18).set_ease(Tween.EASE_OUT)

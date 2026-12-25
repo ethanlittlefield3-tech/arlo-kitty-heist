@@ -41,6 +41,9 @@ var _clutter := {}            # places where something of the city reaches into 
 var _hit := {}
 var _horns := 0
 var _roll: Object
+var _brakes: Object
+var _play: Array[Vector3] = []   # of each wagon in its couplings: metres off its place, m/s, seconds until the jolt gets there
+var _jolt := 0.0
 var _front: BoxShape3D
 
 
@@ -165,6 +168,9 @@ func _start() -> void:
 	running = true
 	_horns = 0
 	_hit.clear()
+	_play.clear()
+	for i in wagons.size():
+		_play.append(Vector3.ZERO)
 	_set_places()
 	_roll = Fx.loop(&"train_roll", wagons[0])
 	coming.emit()
@@ -211,7 +217,52 @@ func _place_of(i: int) -> Transform3D:
 func _set_places() -> void:
 	for i in wagons.size():
 		if _there(i) and wagons[i].standing:
-			wagons[i].global_transform = _place_of(i)
+			wagons[i].global_transform = _place_of(i) * _sway(i)
+
+
+## Heavy wagons on old rails: they roll and nod by where they are, and have play in their couplings.
+func _sway(i: int) -> Transform3D:
+	var k := clampf(speed / SPEED, 0.0, 1.0)
+	var s := at - i * TrainLook.GAP
+	var turn := Basis(Vector3.BACK, (0.008 * sin(s * 0.21 + i * 1.7) + 0.005 * sin(s * 0.47 + i)) * k)
+	turn *= Basis(Vector3.RIGHT, 0.0022 * sin(s * 0.33 + i * 2.3) * k)
+	var off := _play[i].x if i < _play.size() else 0.0
+	return Transform3D(turn, Vector3(0, (0.012 + 0.012 * sin(s * 0.55 + i * 2.1)) * k, off))
+
+
+## Something stops the nose for a moment: the blow runs back from wagon to wagon.
+func _bump(power: float) -> void:
+	_jolt = power
+	for i in _play.size():
+		_play[i].z = 0.001 + i * 0.07
+
+
+func _rattle(dt: float) -> void:
+	for i in _play.size():
+		var p := _play[i]
+		if p.z > 0.0:
+			p.z -= dt
+			if p.z <= 0.0:
+				p.y += _jolt * (1.0 - 0.09 * i)
+				if i > 0 and _jolt > 0.7:
+					Fx.hit(place(at - i * TrainLook.GAP + 0.5) + Vector3.UP, Vector3.UP, 0.5, &"metal")
+		p.y += (-70.0 * p.x - 4.5 * p.y) * dt
+		p.x = clampf(p.x + p.y * dt, -0.35, 0.35)
+		_play[i] = p
+
+
+## Locked wheels on the rail.
+func _brake_sparks() -> void:
+	if speed < 3.0 or Engine.get_physics_frames() % 4 != 0:
+		return
+	var n := Engine.get_physics_frames() / 4
+	for k in wagons.size():
+		var i := (n + k) % wagons.size()
+		if _there(i) and wagons[i].standing:
+			var side := 0.78 if n % 2 == 0 else -0.78
+			var wheel := wagons[i].global_transform * Vector3(side, 0.05, -5.3 if n % 4 < 2 else 5.3)
+			Fx.hit(wheel, (heading(at) + Vector3.UP * 0.45).normalized(), 0.4 + 1.2 * speed / SPEED, &"metal")
+			return
 
 
 func _run(dt: float) -> void:
@@ -222,8 +273,12 @@ func _run(dt: float) -> void:
 		speed = move_toward(speed, SPEED, 2.0 * dt)
 	_pull = 0.0
 	at += speed * dt
+	_rattle(dt)
 	_set_places()
 	if broken:
+		_brake_sparks()
+		if _brakes:
+			_brakes.set(&"level", clampf(speed / SPEED, 0.0, 1.0))
 		_come_off()
 		return
 	_ahead()
@@ -247,6 +302,9 @@ func _gone() -> void:
 
 
 func _stop_roll() -> void:
+	if _brakes:
+		_brakes.call(&"stop")
+		_brakes = null
 	if _roll:
 		_roll.call(&"stop")
 		_roll = null
@@ -301,6 +359,7 @@ func _ram(n: Node3D, shape: int) -> void:
 	Fx.play(&"crash", p, clampf(kg / 1500.0, 0.6, 3.0) if kg < INF else 3.0, dir)
 	Hit.deal(n, h)
 	hit_something.emit(who as Node3D)
+	_bump(clampf(kg / 3000.0, 0.3, 2.0) if kg < INF else 2.0)
 	if kg == INF:
 		if not h.broke and n.collision_layer & Layers.WORLD:
 			_derail()
@@ -319,6 +378,11 @@ func _derail() -> void:
 	Fx.play(&"train_brake", p, 2.0, heading(at))
 	Fx.play(&"crash", p + Vector3.UP * 2.0, 3.0, Vector3.UP)
 	derailed.emit(p)
+	_bump(2.4)
+	for i in range(1, wagons.size()):
+		if _there(i):
+			_brakes = Fx.loop(&"train_brake", wagons[i])
+			break
 	if _there(0):
 		_let_go(wagons[0], 1.0)
 
