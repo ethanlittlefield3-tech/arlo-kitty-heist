@@ -31,7 +31,7 @@ func _move() -> void:
 	if Game.headless:                    # nothing is drawn by itself then
 		get_tree().process_frame.connect(_picture)
 	get_tree().change_scene_to_file("res://flow/main.tscn")
-	get_tree().create_timer(30.0, true, false, true).timeout.connect(_end.bind("not even now"))
+	get_tree().create_timer(float(Game.args.get("most", "30")), true, false, true).timeout.connect(_end.bind("not even now"))
 
 func _picture() -> void:
 	var now := Time.get_ticks_usec()

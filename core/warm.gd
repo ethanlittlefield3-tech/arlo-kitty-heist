@@ -64,8 +64,11 @@ func _all() -> void:
 	flat.layer = -100
 	flat.add_child(Flat.new())
 	add_child(flat)
-	# All of them side by side in the same few pictures: one after the other would be fifty.
+	# Side by side, some more with each picture. The first start of a new version makes hundreds of
+	# shaders here: all in one picture would stand still for eight seconds.
 	var all: Array[Node] = []
+	var each := 4
+	var left := each
 	for t: Variant in things:
 		var n := _node(t)
 		if n == null:
@@ -76,6 +79,12 @@ func _all() -> void:
 		cam.make_current()
 		all.append(n)
 		Loading.go_on()
+		left -= 1
+		if left <= 0:
+			var from := Time.get_ticks_msec()
+			await get_tree().process_frame
+			each = clampi(each * 2 if Time.get_ticks_msec() - from < 60 else each / 2, 1, 16)
+			left = each
 	for i in PICTURES:
 		await get_tree().process_frame
 	for n in all:
