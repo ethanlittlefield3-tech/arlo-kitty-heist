@@ -98,8 +98,8 @@ func _throw() -> void:
 ## How big its shapes are together, in its own axes.
 func _size(b: RigidBody3D) -> Vector3:
 	var box := AABB()
-	for c: Node in b.get_children():
-		if c is CollisionShape3D and c.shape:
-			var one: AABB = c.transform * c.shape.get_debug_mesh().get_aabb()
+	for o in b.get_shape_owners():                 # many bodies here have shapes and no shape nodes
+		for i in b.shape_owner_get_shape_count(o):
+			var one: AABB = b.shape_owner_get_transform(o) * b.shape_owner_get_shape(o, i).get_debug_mesh().get_aabb()
 			box = one if box.size == Vector3.ZERO else box.merge(one)
 	return box.size

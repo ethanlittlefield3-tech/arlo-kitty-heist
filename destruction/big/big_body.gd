@@ -509,11 +509,15 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 		if v < SLOWEST or (thrown and mine.dot(normal) > 0.0):
 			continue                       # Only a touch, or it was thrown away from it.
 		# A long thing lands bit by bit: each of its parts has a landing of its own.
-		var key := hash([other.get_instance_id(), _part_of_shape(state.get_contact_local_shape(i)).n if parts.size() > 1 else 0])
+		# The part may be off by now: the touch is told one tick late.
+		var part := _part_of_shape(state.get_contact_local_shape(i))
+		if part == null:
+			continue
+		var key := hash([other.get_instance_id(), part.n if parts.size() > 1 else 0])
 		if now - int(_touched.get(key, -1000)) < (1.0 if thrown else AGAIN * 60.0):
 			continue
 		_touched[key] = now
-		_todo.append({"other": other, "at": at, "own": own, "v": v, "dir": (mine - theirs).normalized(), "n": normal, "shape": state.get_contact_collider_shape(i), "mine": _part_of_shape(state.get_contact_local_shape(i))})
+		_todo.append({"other": other, "at": at, "own": own, "v": v, "dir": (mine - theirs).normalized(), "n": normal, "shape": state.get_contact_collider_shape(i), "mine": part})
 	if _touched.size() > 80:
 		_touched.clear()
 

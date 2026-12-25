@@ -1729,7 +1729,7 @@ func _drive(k: Kite, accel: Vector3, dt: float) -> void:
 	f = f.normalized()
 	var up := (Vector3.UP * G * 0.8 + k.lean * 0.9).normalized()
 	if absf(f.dot(up)) > 0.97:
-		up = k.global_basis.y if absf(f.dot(k.global_basis.y)) < 0.97 else Vector3.RIGHT
+		up = k.global_basis.y if absf(f.dot(k.global_basis.y)) < 0.97 else (Vector3.RIGHT if absf(f.x) < 0.9 else Vector3.BACK)
 	var now := k.global_basis
 	var q := (Basis.looking_at(f, up).get_rotation_quaternion() * now.get_rotation_quaternion().inverse())
 	if q.w < 0.0:

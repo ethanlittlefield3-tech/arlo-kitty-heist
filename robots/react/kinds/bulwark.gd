@@ -357,6 +357,8 @@ func _aim_the_shove(b: Bulwark) -> void:
 	var c := _car
 	_car = null
 	_car_wait = randf_range(5.0, 8.0)
+	if not is_instance_valid(c) or not c.is_inside_tree():
+		return                                   # the blow itself broke it
 	var at := GadgetKit.middle(c)
 	if _far(robot.center(), at) > 6.5 or absf(b.bearing(at)) > 0.8 or not is_instance_valid(robot.target):
 		return
