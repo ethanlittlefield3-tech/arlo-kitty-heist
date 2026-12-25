@@ -178,13 +178,12 @@ func _carry(at: Vector3, dt: float) -> void:
 	body.apply_torque_impulse(-body.angular_velocity * body.mass * 0.12)
 
 
-## The player has a line on it, or the puck pulls at it: for a moment both hold on, then it is gone.
+## The player has his line on it, or his open palm: for a moment both hold on, then it is gone.
 func _fought_over(dt: float) -> bool:
-	var hooks := 0
 	var belt := robot.get_tree().get_first_node_in_group(&"gadget_belt") as GadgetBelt
-	if belt and belt.haul and belt.haul.grip and belt.haul.grip.body == body:
-		hooks = 1
-	if hooks == 0:
+	var hook := belt != null and belt.haul != null and belt.haul.grip != null and belt.haul.grip.body == body
+	var palm := belt != null and belt.palm != null and belt.palm.has(body)
+	if not hook and not palm:
 		_lost = 0.0
 		return false
 	_lost += dt

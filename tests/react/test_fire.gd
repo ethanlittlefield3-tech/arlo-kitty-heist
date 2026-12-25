@@ -24,7 +24,7 @@ func _from_a_car() -> void:
 	check(r.hull < before - 2.0 and r.hull > before - 6.0, "Fire eats its hull (%.0f in half a second)" % (before - r.hull))
 	check(r.react.aim_off > 0.1, "And it aims badly while it burns")
 	await until(func() -> bool: return c.state == BigCar.BURNT, 120)
-	check(r.hull < before - 60.0, "The car blows up beside it")
+	check(r.hull < before - 60.0, "The car blows up beside it (%.0f)" % (before - r.hull))
 	var out := await until(func() -> bool: return r.react.fire <= 0.0, 900)
 	check(out > 0, "It burns out by itself (%.1f s later)" % (out / 60.0))
 	await done()

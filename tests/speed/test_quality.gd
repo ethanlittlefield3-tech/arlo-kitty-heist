@@ -51,7 +51,9 @@ func run() -> void:
 	_play(5.0)
 	near(Quality.scale, 1.0, 0.001, "A card that keeps up draws the full picture")
 	card = 21.0
-	_play(3.0)
+	_play(1.0)
+	near(Quality.scale, 1.0, 0.001, "One slow second is no reason to draw coarser")
+	_play(8.0)
 	check(Quality.scale < 0.9 and Quality.gpu_ms < Quality.TOO_MUCH, "A card with too much to do draws coarser until it keeps up (%.2f, %.1f ms)" % [Quality.scale, Quality.gpu_ms])
 	var turns := 0
 	var last: float = Quality.scale
@@ -62,8 +64,11 @@ func run() -> void:
 			last = Quality.scale
 	check(turns == 0, "It stays there: the picture does not go back and forth (%d changes in half a minute)" % turns)
 	card = 6.0
+	var coarse: float = Quality.scale
 	_play(30.0)
-	near(Quality.scale, 1.0, 0.001, "When the card has room again the full picture comes back")
+	near(Quality.scale, coarse, 0.001, "It never changes back in the middle of play, which would be a hitch of its own")
+	await Quality.settle()
+	near(Quality.scale, 1.0, 0.001, "The next loading starts from the full picture again")
 
 	Quality.clock = Callable()
 	Quality._step = 0

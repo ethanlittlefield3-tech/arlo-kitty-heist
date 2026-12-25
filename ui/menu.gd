@@ -19,10 +19,14 @@ const LEFT := 0.38                  ## The menus stand on this much of the pictu
 
 var page: MenuPage                  ## what is open, or null
 var root: Control
-var _trail: Array[Callable] = []    # how to make the pages behind this one
+var _trail: Array[Array] = []       # the pages behind this one: how to make each, and its picked line
 var _here := Callable()
 var _shade: ColorRect
 var _shade_a := 0.0
+var _wide := 0.5                    # how far the dark edge reaches, and how dark it is
+var _deep := 0.86
+var _wide_now := 0.5
+var _deep_now := 0.86
 var _place: StringName = &""        ## &"title", &"pause", &"end", &"panel" or &""
 
 func _ready() -> void:
@@ -74,7 +78,7 @@ func close() -> void:
 	_here = Callable()
 	_place = &""
 	if is_instance_valid(page):
-		page.leave()
+		page.leave(true)
 	page = null
 	Hud.dim(1.0)
 
@@ -83,32 +87,43 @@ func close() -> void:
 ## Opens a page over this one; `back` returns here.
 func go(make: Callable) -> void:
 	if _here.is_valid():
-		_trail.append(_here)
+		_trail.append([_here, page.at if is_open() else 0])
 	_open(make)
 
 func back() -> void:
 	Sfx.ui(&"back")
 	if not _trail.is_empty():
-		_open(_trail.pop_back())
+		var last: Array = _trail.pop_back()
+		_open(last[0], last[1])
 	elif _place == &"pause" or _place == &"panel":
 		close()
 		resume.emit()
 
-func _open(make: Callable) -> void:
+func _open(make: Callable, at := 0) -> void:
 	_here = make
 	if is_instance_valid(page):
 		page.leave()
 	page = make.call()
+	page.at = at
 	page.set_anchors_preset(Control.PRESET_FULL_RECT)
 	root.add_child(page)
-	(_shade.material as ShaderMaterial).set_shader_parameter(&"wide", page.shade())
+	_wide = page.shade()
+	_deep = page.deep()
+	if _shade_a <= 0.0:                  # nothing is to be seen yet: no need to glide there
+		_wide_now = _wide
+		_deep_now = _deep
 	set_process(true)
 
 func _process(dt: float) -> void:
 	var want := 1.0 if is_open() else 0.0
 	_shade_a = move_toward(_shade_a, want, dt / 0.25)
 	_shade.visible = _shade_a > 0.0
-	(_shade.material as ShaderMaterial).set_shader_parameter(&"amount", smoothstep(0.0, 1.0, _shade_a))
+	_wide_now = Look.ease_to(_wide_now, _wide, 12.0, dt)
+	_deep_now = Look.ease_to(_deep_now, _deep, 12.0, dt)
+	var m := _shade.material as ShaderMaterial
+	m.set_shader_parameter(&"wide", _wide_now)
+	m.set_shader_parameter(&"deep", _deep_now)
+	m.set_shader_parameter(&"amount", smoothstep(0.0, 1.0, _shade_a))
 	if not is_open() and _shade_a <= 0.0:
 		set_process(false)
 

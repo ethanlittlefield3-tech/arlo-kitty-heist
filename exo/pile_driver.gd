@@ -180,6 +180,18 @@ func find(far: float) -> Dictionary:
 			break
 	return best
 
+## What it lunged at, when that is still there: something low is under the crosshair no more once the
+## suit has come close.
+func _on_goal(far: float) -> Dictionary:
+	if not is_instance_valid(_goal) or not _goal.is_inside_tree():
+		return {}
+	var from := exo.eye.eye_now()
+	var to := _goal.global_transform * _goal_at - from
+	if to.length() > far or to.normalized().dot(exo.eye.forward()) < 0.6:
+		return {}
+	var r := exo.ray(from, from + to.normalized() * (to.length() + 0.4), Exo.SOLID | Layers.SHOTS)
+	return r if not r.is_empty() and r.collider == _goal else {}
+
 func _lunge(_dt: float) -> void:
 	if not is_instance_valid(_goal):
 		_goal = null
@@ -214,7 +226,9 @@ func _land_blow() -> void:
 		_drive(spike)
 		_go(State.BACK)
 		return
-	var a := find(tune.reach + 0.5)
+	var a := _on_goal(tune.reach + 0.5)
+	if a.is_empty():
+		a = find(tune.reach + 0.5)
 	if a.is_empty():
 		_go(State.BACK)
 		return
@@ -231,6 +245,10 @@ func _land_blow() -> void:
 	h.radius = lerpf(0.5, 1.5, power) if ram else 0.0
 	h.speed = into
 	h.shape = a.get("shape", -1)
+	if a.collider is RigidBody3D and f.y > -0.8 and Phys.robot_of(a.collider) == null:
+		# What lies on the street goes along it, not into it.
+		h.dir = Vector3(f.x, maxf(f.y, 0.22), f.z).normalized()
+		h.push = minf(h.push, Phys.mass(a.collider) * 45.0)
 	var gave := _give_back(h, a.collider)
 	deal(a.collider, h)
 	exo.pile_hit.emit(h)
