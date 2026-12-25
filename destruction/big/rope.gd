@@ -105,8 +105,11 @@ static func _cable() -> ArrayMesh:
 	return _cables
 
 
+## Takes the nod of a crane's arm out of the place where the cable pulls.
+var level := Transform3D.IDENTITY
+
 func a_point() -> Vector3:
-	return from.world(from_at)
+	return level * from.world(from_at)
 
 
 func b_point() -> Vector3:

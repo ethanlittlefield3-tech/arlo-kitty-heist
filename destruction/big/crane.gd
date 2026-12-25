@@ -12,7 +12,7 @@ const GRIP := 90000.0         ## N m of friction in the ring
 const MOTOR := 260000.0       ## N m the motor has
 const SWEEP := 0.34           ## rad to both sides
 const SWEEP_TIME := 64.0
-const NOD := 0.011            ## rad the arm dips for a load of twice the weight it is used to
+const NOD := 0.011          ## rad the arm dips for a load of twice the weight it is used to
 const FALL_START := 0.16      ## rad/s the fall begins with
 
 signal toppled(toward: Vector3)
@@ -128,8 +128,7 @@ func _pushed(impulse: Vector3, at: Vector3) -> void:
 
 
 func _top_speed(at: Vector3) -> Vector3:
-	var r := at - global_position
-	return Vector3(0, spin, 0).cross(r) + (_arm().cross(Vector3.DOWN) * _dip_v).cross(r - Vector3.UP * _ring)
+	return Vector3(0, spin, 0).cross(at - global_position)
 
 
 func _physics_process(dt: float) -> void:
@@ -169,7 +168,10 @@ func _turn(dt: float) -> void:
 	_dip += _dip_v * dt
 	var up := Vector3.UP * _ring
 	var nod := Basis(_jib_dir.cross(Vector3.DOWN).normalized(), _dip)
-	top.global_transform = global_transform * Transform3D(Basis(Vector3.UP, angle)) * Transform3D(nod, up - nod * up)
+	var level := global_transform * Transform3D(Basis(Vector3.UP, angle))
+	top.global_transform = level * Transform3D(nod, up - nod * up)
+	# Only to look at: the load swings as if the arm were stiff, or a well aimed throw would miss.
+	rope.level = level * top.global_transform.affine_inverse()
 
 
 func _arm() -> Vector3:
