@@ -8,6 +8,8 @@ func run() -> void:
 	await untouchable()
 	await not_yet()
 	await gone()
+	await behind_a_wall()
+	await in_view()
 
 ## Hurts a robot until it is at its end.
 func wear_down(r: Robot, share := 0.15) -> void:
@@ -68,6 +70,45 @@ func from_each_side() -> void:
 		check(not moves.busy(), "and his hands are free")
 		check(_brightest(place) < 0.05, "What is left of it does not stay lit by the blow (%.1f)" % _brightest(place))
 	check(ways.size() == 3, "Three sides, three ways (%s)" % ", ".join(ways.keys()))
+
+func behind_a_wall() -> void:
+	await start(Vector3(0, 0, 4.0))
+	var r := brute()
+	var wall := StaticBody3D.new()
+	wall.collision_layer = Layers.WORLD
+	var c := CollisionShape3D.new()
+	var s := BoxShape3D.new()
+	s.size = Vector3(8, 8, 0.4)
+	c.shape = s
+	wall.add_child(c)
+	wall.position = Vector3(0, 0, 2.4)
+	place.add_child(wall)
+	await ticks(4)
+	wear_down(r)
+	await ticks(3)
+	check(moves.offer(&"right").is_empty(), "A robot behind a wall is not for his hands")
+	wall.free()
+	await ticks(2)
+	check(moves.offer(&"right").get("what") == Hands.FINISH, "The wall is gone: now it is")
+
+## His mouse is on a leash meanwhile: it moves the view, but not away from what his hands do.
+func in_view() -> void:
+	for mouse: Array in [[0.0, 40.0, 0.25, "He looked past it: his view comes round to what his hands do"],
+			[2.6, 0.0, 0.5, "He pulls the mouse away all the while: his hands stay in view"]]:
+		await finish_front()
+		await click()
+		check(moves.state == RipMoves.Is.FINISH, "A finishing move is under way")
+		exo.eye.yaw += deg_to_rad(mouse[1])
+		var at: Vector3
+		while moves.state == RipMoves.Is.FINISH and moves.move.t < 0.5:
+			exo.eye._own = 0.0
+			exo.eye.yaw += float(mouse[0]) / 60.0
+			at = moves.move.now(&"look")
+			await ticks(1)
+		var off := exo.eye.forward().angle_to(at - exo.eye.eye_now())
+		check(off < mouse[2], "%s (%.0f degrees off)" % [mouse[3], rad_to_deg(off)])
+		if mouse[0] > 0.0:
+			check(off > 0.1, "but the view is still his")
 
 ## The highest `flash` that any drawn part still has.
 func _brightest(under: Node) -> float:

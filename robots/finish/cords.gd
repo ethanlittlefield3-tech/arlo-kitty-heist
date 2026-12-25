@@ -1,13 +1,15 @@
 class_name RipCords
-extends MeshInstance3D
+extends Node3D
 ## Cables between a thing that is torn out and what it is torn out of. They hang in a bow, go
 ## taut as the hands pull, and snap one by one: both ends whip back and are gone.
 
-const SIDES := 5
-const STEPS := 8
+const SIDES := 6
+const STEPS := 10
 const WHIP := 0.26                 ## seconds the two ends take to whip back
+const NEAR := 9.0                  ## metres round its first place in which it is drawn
 const RUBBER := Color(0.035, 0.034, 0.036)
-const BARE := Color(1.0, 0.46, 0.16)    ## the torn ends
+const RED := Color(0.52, 0.07, 0.04)
+const YELLOW := Color(0.72, 0.47, 0.06)
 
 class Cord:
 	var from: Callable             ## answers where it is fixed, in the world
@@ -17,34 +19,41 @@ class Cord:
 	var bow := Vector3.DOWN        ## the way it hangs while it is slack
 	var cut := -1.0                ## seconds since it snapped
 	var where := 0.5               ## and where along it
+	var tubes: Array[MeshInstance3D] = []
 
-static var _paint: StandardMaterial3D
+static var _paint: ShaderMaterial
+static var _unit: ArrayMesh
 
 var cords: Array[Cord] = []
 
-var _im := ImmediateMesh.new()
 var _done := false
 
 
 func _init() -> void:
-	mesh = _im
 	top_level = true
 	physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
-	cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	material_override = paint()
-	extra_cull_margin = 4.0
+	add_to_group(&"rip_cords")
 
 
-static func paint() -> StandardMaterial3D:
+static func paint() -> ShaderMaterial:
 	if _paint == null:
-		_paint = StandardMaterial3D.new()
-		_paint.vertex_color_use_as_albedo = true
-		_paint.vertex_color_is_srgb = true
-		_paint.roughness = 0.5
+		_paint = ShaderMaterial.new()
+		_paint.shader = preload("res://robots/finish/cords.gdshader")
 	return _paint
 
 
-func add(from: Callable, to: Callable, thick: float, long: float, bow: Vector3) -> void:
+## An end that stays on a thing, at a place in its own space. Is the thing gone, it stays where it was.
+static func on(thing: Node3D, place: Vector3) -> Callable:
+	var id := thing.get_instance_id()
+	var last := [thing.global_transform * place]
+	return func() -> Vector3:
+		var n := instance_from_id(id) as Node3D
+		if n != null and n.is_inside_tree():
+			last[0] = Seen.at(n) * place
+		return last[0]
+
+
+func add(from: Callable, to: Callable, thick: float, long: float, bow: Vector3, color := RUBBER) -> void:
 	var c := Cord.new()
 	c.from = from
 	c.to = to
@@ -52,7 +61,19 @@ func add(from: Callable, to: Callable, thick: float, long: float, bow: Vector3) 
 	c.long = long
 	c.bow = bow.normalized()
 	c.where = randf_range(0.35, 0.65)
+	for i in 2:
+		var m := MeshInstance3D.new()
+		m.mesh = _tube()
+		m.material_override = paint()
+		m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		m.custom_aabb = AABB((from.call() as Vector3) - Vector3.ONE * NEAR, Vector3.ONE * NEAR * 2.0)
+		m.visible = i == 0
+		m.set_instance_shader_parameter(&"thick", thick)
+		m.set_instance_shader_parameter(&"tint", color)
+		add_child(m)
+		c.tubes.append(m)
 	cords.append(c)
+	_draw(c)
 
 
 ## Cables that still hold.
@@ -78,83 +99,69 @@ func finish() -> void:
 
 func _process(dt: float) -> void:
 	global_transform = Transform3D.IDENTITY
-	_im.clear_surfaces()
 	var alive := false
 	for c in cords:
 		if c.cut >= 0.0:
 			c.cut += dt
-			if c.cut > WHIP:
-				continue
-		alive = true
-	if not alive:
-		if _done:
-			queue_free()
-		return
-	_im.surface_begin(Mesh.PRIMITIVE_TRIANGLES)
-	for c in cords:
 		if c.cut <= WHIP:
+			alive = true
 			_draw(c)
-	_im.surface_end()
+		else:
+			for m in c.tubes:
+				m.visible = false
+	if not alive and _done:
+		queue_free()
 
 
 func _draw(c: Cord) -> void:
 	var a: Vector3 = c.from.call()
 	var b: Vector3 = c.to.call()
 	if c.cut < 0.0:
-		_tube(a, _middle(a, b, c.long, c.bow), b, c.thick, 0.0, 1.0, false)
+		_lay(c.tubes[0], a, _middle(a, b, c.long, c.bow), b, false)
 		return
 	# Two ends, each on its own side, curling up as they fly back.
 	var gone := c.cut / WHIP
 	var left := 1.0 - gone * gone
 	var swing := c.bow * sin(gone * 5.0) * c.long * 0.5
 	var at := a.lerp(b, c.where)
-	_tube(a, a.lerp(at, 0.5 * left) + swing, a.lerp(at, left) + swing * 1.4, c.thick, 0.0, 1.0, true)
-	_tube(b, b.lerp(at, 0.5 * left) - swing, b.lerp(at, left) - swing * 1.4, c.thick, 0.0, 1.0, true)
+	_lay(c.tubes[0], a, a.lerp(at, 0.5 * left) + swing, a.lerp(at, left) + swing * 1.4, true)
+	_lay(c.tubes[1], b, b.lerp(at, 0.5 * left) - swing, b.lerp(at, left) - swing * 1.4, true)
 
 
-## The point a slack cable bows through.
+func _lay(m: MeshInstance3D, a: Vector3, mid: Vector3, b: Vector3, torn: bool) -> void:
+	m.visible = true
+	m.set_instance_shader_parameter(&"from_at", a)
+	m.set_instance_shader_parameter(&"via_at", mid)
+	m.set_instance_shader_parameter(&"to_at", b)
+	m.set_instance_shader_parameter(&"torn", 1.0 if torn else 0.0)
+
+
+## The point a slack cable bows through. As long as its two ends lie together there is nothing of
+## it to be seen.
 static func _middle(a: Vector3, b: Vector3, long: float, bow: Vector3) -> Vector3:
 	var d := a.distance_to(b)
-	return (a + b) * 0.5 + bow * sqrt(maxf(long * long - d * d, 0.0)) * 0.75
+	return (a + b) * 0.5 + bow * minf(sqrt(maxf(long * long - d * d, 0.0)) * 0.75, d * 1.2)
 
 
-func _tube(a: Vector3, mid: Vector3, b: Vector3, thick: float, _u0: float, _u1: float, torn: bool) -> void:
-	var last: Array[Vector3] = []
-	var last_n: Array[Vector3] = []
-	var side := Vector3.UP
+## A straight tube of length and radius 1: the shader bends it.
+static func _tube() -> ArrayMesh:
+	if _unit != null:
+		return _unit
+	var points := PackedVector3Array()
+	var tris := PackedInt32Array()
 	for i in STEPS + 1:
-		var k := float(i) / STEPS
-		var p := a.lerp(mid, k).lerp(mid.lerp(b, k), k)
-		var way := (mid - a).lerp(b - mid, k)
-		way = way.normalized() if way.length_squared() > 0.000001 else Vector3.FORWARD
-		if absf(way.dot(side)) > 0.95:
-			side = Vector3.RIGHT if absf(way.x) < 0.9 else Vector3.UP
-		var x := way.cross(side).normalized()
-		var y := way.cross(x)
-		var ring: Array[Vector3] = []
-		var ns: Array[Vector3] = []
-		# A torn end thins out into bare wire.
-		var r := thick * (1.0 if not torn or k < 0.7 else lerpf(1.0, 0.35, (k - 0.7) / 0.3))
 		for s in SIDES:
 			var t := TAU * s / SIDES
-			var n := x * cos(t) + y * sin(t)
-			ns.append(n)
-			ring.append(p + n * r)
-		if i > 0:
-			var color := BARE if torn and k > 0.8 else RUBBER
-			for s in SIDES:
+			points.append(Vector3(cos(t), sin(t), float(i) / STEPS))
+			if i > 0:
 				var u := (s + 1) % SIDES
-				_corner(last[s], last_n[s], color)
-				_corner(ring[s], ns[s], color)
-				_corner(ring[u], ns[u], color)
-				_corner(last[s], last_n[s], color)
-				_corner(ring[u], ns[u], color)
-				_corner(last[u], last_n[u], color)
-		last = ring
-		last_n = ns
-
-
-func _corner(p: Vector3, n: Vector3, color: Color) -> void:
-	_im.surface_set_color(color)
-	_im.surface_set_normal(n)
-	_im.surface_add_vertex(p)
+				var here := i * SIDES
+				tris.append_array([here - SIDES + s, here + s, here + u, here - SIDES + s, here + u, here - SIDES + u])
+	var all := []
+	all.resize(Mesh.ARRAY_MAX)
+	all[Mesh.ARRAY_VERTEX] = points
+	all[Mesh.ARRAY_NORMAL] = points
+	all[Mesh.ARRAY_INDEX] = tris
+	_unit = ArrayMesh.new()
+	_unit.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, all)
+	return _unit

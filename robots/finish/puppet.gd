@@ -3,6 +3,8 @@ extends RefCounted
 ## Holds a robot's strings for the second a finishing move takes: its own code rests, its parts keep
 ## the pose they were caught in, and the move bends them from there. They stay real bodies.
 
+const WHEELS: Array[String] = ["track", "wheel"]
+
 var robot: Robot
 ## How the core stands off from where it was caught, in its own space.
 var lean := Transform3D.IDENTITY
@@ -10,6 +12,7 @@ var lean := Transform3D.IDENTITY
 var _start := Transform3D.IDENTITY
 var _rest: Dictionary[RobotPart, Transform3D] = {}
 var _bend: Dictionary[RobotPart, Transform3D] = {}
+var _stands: Dictionary[RobotPart, Transform3D] = {}    ## what it stands on -> its place on the core
 var _drift := Vector3.ZERO
 var _falls := 1.0
 
@@ -21,6 +24,8 @@ func take(r: Robot) -> void:
 	for p in r.parts:
 		if p.holder != null:
 			_rest[p] = p.holder.global_transform.affine_inverse() * p.global_transform
+			if p in _stands or WHEELS.any(func(w: String) -> bool: return String(p.id).contains(w)):
+				_stands[p] = _start.affine_inverse() * p.global_transform
 	r.set_physics_process(false)
 	_falls = r.core.gravity_scale
 	r.core.gravity_scale = 0.0
@@ -30,6 +35,18 @@ func take(r: Robot) -> void:
 func bend(part: RobotPart, by: Transform3D) -> void:
 	if part != null and is_instance_valid(part):
 		_bend[part] = by
+
+
+## Holds a part in a place on its holder, however it was caught.
+func pose(part: RobotPart, on_holder: Transform3D) -> void:
+	bend(part, (_rest.get(part, part.rest) as Transform3D).affine_inverse() * on_holder)
+
+
+## This part stays where it stands, however the body leans. Tracks and wheels do anyway. To be said
+## before the strings are taken up.
+func stands(part: RobotPart) -> void:
+	if part != null:
+		_stands[part] = Transform3D.IDENTITY
 
 
 ## Where the core stands now, by the strings (its body follows a step later).
@@ -51,7 +68,7 @@ func step(dt: float) -> void:
 	_drive(c, dt)
 	for p in robot.parts:
 		if p.holder != null and p.hold == RobotPart.Hold.SERVO:
-			p.goal = p.holder.goal * _rest.get(p, p.rest) * _bend.get(p, Transform3D.IDENTITY)
+			p.goal = _start * _stands[p] if p in _stands else p.holder.goal * _rest.get(p, p.rest) * _bend.get(p, Transform3D.IDENTITY)
 			_drive(p, dt)
 	robot.global_transform = Transform3D(c.global_basis.orthonormalized(), c.global_position)
 

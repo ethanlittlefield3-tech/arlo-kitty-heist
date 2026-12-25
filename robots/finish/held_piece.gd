@@ -58,6 +58,7 @@ var palm := Transform3D.IDENTITY
 
 var up := 0.0                      ## 0 hangs low, 1 held up in front
 var back := 0.0                    ## 1: drawn back for the throw
+var led := 0.0                     ## 1: a finishing move leads the hand, and it lies straight in there
 var fresh := 1.0                   ## 1 as it comes off, 0 when it has settled in the hand
 var settle := SETTLE               ## seconds that takes: what is long and heavy comes round slowly
 
@@ -99,6 +100,17 @@ func take(b: RigidBody3D, on_it: Transform3D, cam: Transform3D) -> void:
 	b.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 
 
+## What kind of thing it is, by half its length along each axis.
+static func kind_of(h: Vector3) -> Kind:
+	var s := [h.x, h.y, h.z]
+	s.sort()
+	if s[0] < s[1] * 0.42 and s[2] < s[1] * 2.2:
+		return Kind.PLATE
+	if s[2] <= s[1] * 1.5:
+		return Kind.LUMP
+	return Kind.RAM if s[2] > RAM_LONG and s[0] > RAM_THICK else Kind.CLUB
+
+
 ## How the palm lies on it once it has settled: the thumb is X, the back of the hand Y.
 func _lie(com: Vector3, eye: Basis) -> Transform3D:
 	var axes := [0, 1, 2]
@@ -106,16 +118,14 @@ func _lie(com: Vector3, eye: Basis) -> Transform3D:
 	var thin: int = axes[0]
 	var mid: int = axes[1]
 	var long: int = axes[2]
-	kind = Kind.PLATE if half[thin] < half[mid] * 0.42 and half[long] < half[mid] * 2.2 else (Kind.CLUB if half[long] > half[mid] * 1.5 else Kind.LUMP)
-	if kind == Kind.CLUB and half[long] > RAM_LONG and half[thin] > RAM_THICK:
-		kind = Kind.RAM
+	kind = kind_of(half)
 	var off := _palm.origin - com
 	var sky := eye.y
 	match kind:
 		Kind.RAM:
 			# Its upper end comes down forwards; the side that faced him is on top then. He has it a
 			# little behind its middle.
-			var ahead := _unit(long, 1.0 if (sky - eye.z)[long] >= 0.0 else -1.0)
+			var ahead := unit(long, 1.0 if (sky - eye.z)[long] >= 0.0 else -1.0)
 			var top := _nearest(sky * 0.6 + eye.z, [thin, mid])
 			return Transform3D(Basis(top.cross(-ahead), top, -ahead), com - ahead * half[long] * 0.12 + top * absf(top.dot(half)) * 0.96)
 		Kind.CLUB:
@@ -123,16 +133,16 @@ func _lie(com: Vector3, eye: Basis) -> Transform3D:
 			var at := clampf(off[long], -half[long] * 0.8, half[long] * 0.8)
 			if absf(at) < half[long] * 0.25:
 				at = half[long] * 0.5 * (-1.0 if at < 0.0 else 1.0)
-			var x := _unit(long, -signf(at))
+			var x := unit(long, -signf(at))
 			var y := _nearest(_palm.basis.y, [thin, mid])
-			return Transform3D(Basis(x, y, x.cross(y)), com + _unit(long, at) + y * absf(y.dot(half)) * 0.92)
+			return Transform3D(Basis(x, y, x.cross(y)), com + unit(long, at) + y * absf(y.dot(half)) * 0.92)
 		Kind.PLATE:
 			# The edge that he pulled at; the rest of it goes away from the palm.
 			var edge := mid if absf(off[mid]) / half[mid] > absf(off[long]) / half[long] else long
 			var side := long if edge == mid else mid
-			var y := _unit(edge, 1.0 if off[edge] >= 0.0 else -1.0)
-			var x := _unit(side, 1.0 if sky[side] >= 0.0 else -1.0)
-			return Transform3D(Basis(x, y, x.cross(y)), com + y * half[edge] * 0.96 + _unit(side, clampf(off[side], -half[side] * 0.5, half[side] * 0.5)))
+			var y := unit(edge, 1.0 if off[edge] >= 0.0 else -1.0)
+			var x := unit(side, 1.0 if sky[side] >= 0.0 else -1.0)
+			return Transform3D(Basis(x, y, x.cross(y)), com + y * half[edge] * 0.96 + unit(side, clampf(off[side], -half[side] * 0.5, half[side] * 0.5)))
 	var under := _nearest(off, [0, 1, 2])
 	var out := _nearest(under.cross(_palm.basis.z), [0, 1, 2].filter(func(i: int) -> bool: return absf(under[i]) < 0.5))
 	return Transform3D(Basis(out, under, out.cross(under)), com + under * absf(under.dot(half)) * 0.94)
@@ -193,7 +203,7 @@ static func _box_of(s: Shape3D) -> AABB:
 	return AABB(Vector3.ONE * -0.4, Vector3.ONE * 0.8)
 
 
-static func _unit(axis: int, much: float) -> Vector3:
+static func unit(axis: int, much: float) -> Vector3:
 	var v := Vector3.ZERO
 	v[axis] = much
 	return v
@@ -205,7 +215,7 @@ static func _nearest(way: Vector3, axes: Array) -> Vector3:
 	for i: int in axes:
 		if absf(way[i]) > absf(way[best]):
 			best = i
-	return _unit(best, -1.0 if way[best] < 0.0 else 1.0)
+	return unit(best, -1.0 if way[best] < 0.0 else 1.0)
 
 
 ## Every frame: where the palm has to be, in the eye's space.
@@ -229,7 +239,7 @@ func draw(at: Transform3D) -> void:
 
 ## How the piece lies in the palm right now.
 func in_palm() -> Transform3D:
-	var t := Transform3D(Basis(Vector3.RIGHT, deg_to_rad(_mix(3))), Vector3.ZERO) * palm.affine_inverse()
+	var t := Transform3D(Basis(Vector3.RIGHT, deg_to_rad(_mix(3)) * (1.0 - led)), Vector3.ZERO) * palm.affine_inverse()
 	return _palm.affine_inverse().interpolate_with(t, _settled()) if fresh > 0.0 else t
 
 
@@ -281,6 +291,25 @@ func spear(way: Vector3) -> Basis:
 ## How far it reaches from its middle to its end.
 func reach() -> float:
 	return half[half.max_axis_index()]
+
+
+## The way it goes on from the palm, in the palm's space: what he strikes with is at that end.
+func beyond() -> Vector3:
+	match kind:
+		Kind.CLUB:
+			return Vector3.RIGHT
+		Kind.RAM:
+			return Vector3.FORWARD
+	return Vector3.DOWN
+
+
+## Metres from the palm to that end.
+func length() -> float:
+	var box := box_round(body)
+	var far := 0.0
+	for i in 8:
+		far = maxf(far, beyond().dot(palm.affine_inverse() * box.get_endpoint(i)))
+	return far
 
 
 ## Does it stand in the way of a blow that travels along `dir`, for someone who looks along `look`?

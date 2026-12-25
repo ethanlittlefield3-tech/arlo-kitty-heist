@@ -146,3 +146,61 @@ func take_chimney(f: Node) -> void:
 	f.press(&"plate", 0.0, 0.05)
 	f.at(1.3, func() -> void: f.look(foe.center()))
 	f.press(&"pile", 1.75, 1.8)
+
+## A piece of a road machine that reels: he stands off that side of it, takes the piece, throws it.
+func _machine(f: Node, kind: StringName, id: StringName, from: Vector3) -> Robot:
+	var r := (load("res://robots/ground/%s.tscn" % kind) as PackedScene).instantiate() as Robot
+	f.lead = 1.5
+	f.exo.position = from
+	f.yard.add_child(r)
+	r.call(&"begin_nothing")
+	f.at(-0.5, func() -> void: r.stun(4.0))
+	f.at(-0.1, func() -> void: f.look(r.part(id).global_transform * (r.part(id).get_node(^"grip") as Node3D).position))
+	f.press(&"plate", 0.0, 0.05)
+	var foe := f.brute(from + Vector3(from.x, 0, 0).normalized() * 22.0 + Vector3(0, 0, -8)) as TestBrute
+	f.at(1.0, func() -> void: f.look(foe.center()))
+	f.press(&"plate", 1.1, 1.4)
+	return r
+
+func take_paverwing(f: Node) -> void:
+	_machine(f, &"paver", &"wing_r", Vector3(4.6, 0, -1.6))
+
+func take_paverhead(f: Node) -> void:
+	_machine(f, &"paver", &"head", Vector3(1.2, 4.0, 2.2))
+
+func take_paverstack(f: Node) -> void:
+	_machine(f, &"paver", &"stack_r", Vector3(3.8, 0, 3.4))
+
+## The Paver at its end: he leaps up, tears a flap off and rams it down its throat.
+func _feed(f: Node, from: Vector3) -> Robot:
+	var r := (load("res://robots/ground/paver.tscn") as PackedScene).instantiate() as Robot
+	f.lead = 1.5
+	f.exo.position = from
+	f.yard.add_child(r)
+	r.call(&"begin_nothing")
+	f.at(-0.5, func() -> void: r.hull = r.max_hull * 0.12)
+	f.at(-0.1, func() -> void: f.look(r.part(&"throat").global_position))
+	f.press(&"pile", 0.0, 0.05)
+	return r
+
+func take_feed(f: Node) -> void:
+	_feed(f, Vector3(4.8, 0, -2.0))
+
+func take_feedleft(f: Node) -> void:
+	_feed(f, Vector3(-4.8, 0, 0.0))
+
+## The same with a robot's arm in his fist already: that goes down its throat.
+func take_feedarm(f: Node) -> void:
+	_feed(f, Vector3(4.8, 0, -2.0))
+	_arm_in_fist(f)
+
+func _arm_in_fist(f: Node) -> void:
+	var b := f.brute(Vector3(14, 0, 9)) as TestBrute
+	f.at(-1.1, func() -> void:
+		var s := RipSpot.new()
+		s.on = b.part(&"arm_r")
+		s.out = Vector3.RIGHT
+		s.lay_hand(b.center() + Vector3(0, 0.4, 3.0))
+		var piece := s.take_out()
+		f.exo.moves.take(piece, s.palm_on_piece(), &"torn")
+		b.queue_free())

@@ -1,3 +1,4 @@
+class_name TestGrips
 extends FinishCase
 ## The hands are where the work is: on what he tears, on what he holds, on what he ends.
 
