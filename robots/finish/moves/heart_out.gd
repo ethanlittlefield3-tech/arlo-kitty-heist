@@ -22,32 +22,32 @@ func _write() -> void:
 	_to = towards()
 	_axis = Vector3.UP.cross(_to)
 	_heart = weak_spot(_to)
-	_back = c.global_transform.affine_inverse() * (_heart.global_transform * _heart.center_of_mass) if _heart != null \
+	_back = c.global_transform.affine_inverse() * (Seen.at(_heart) * _heart.center_of_mass) if _heart != null \
 		else skin(c, (_to + Vector3.UP * 0.2).normalized())
 	var floor_eye := exo.eye.eye_now().y
 	key(&"eye", 0.0, exo.eye.eye_now())
 	key(&"eye", IN, func() -> Vector3:
-		var at := c.global_transform * _back + _to * 1.45
+		var at := Seen.at(c) * _back + _to * 1.45
 		at.y = clampf(at.y + 0.3, floor_eye - 0.3, floor_eye + 1.5)
 		return at)
 	key(&"eye", OUT, func() -> Vector3:
-		var at := c.global_transform * _back + _to * 2.0
+		var at := Seen.at(c) * _back + _to * 2.0
 		at.y = clampf(at.y + 0.35, floor_eye - 0.3, floor_eye + 1.5)
 		return at)
 	key(&"look", 0.0, on(c, _back))
-	key(&"left", 0.0, func() -> Transform3D: return hand(c.global_transform * _back + _to * 0.6, -_to))
-	key(&"left", IN, func() -> Transform3D: return hand(_at_heart(), -_to))
+	key(&"left", 0.0, func() -> Transform3D: return Seen.hand(Seen.at(c) * _back + _to * 0.6, -_to))
+	key(&"left", IN, func() -> Transform3D: return Seen.hand(_at_heart(), -_to))
 	key(&"grip", 0.0, 0.0)
 	key(&"grip", IN + 0.04, 1.0)
 	var brace := func(back: float) -> Transform3D:
-		return hand(c.global_transform * _back + _axis * 0.42 + Vector3.UP * 0.25 + _to * back, -_to)
+		return Seen.hand(Seen.at(c) * _back + _axis * 0.42 + Vector3.UP * 0.25 + _to * back, -_to)
 	key(&"right", 0.05, brace.bind(0.7))
 	key(&"right", POP - 0.05, brace.bind(0.08))
 	key(&"right", OUT, brace.bind(0.3))
 	beat(IN, _reach_in)
 	beat(0.25, _snap)
 	beat(POP, func() -> void:
-		stroke(c.global_transform * _back + _axis * 0.42 + Vector3.UP * 0.25, -_to, 0.5)
+		stroke(Seen.at(c) * _back + _axis * 0.42 + Vector3.UP * 0.25, -_to, 0.5)
 		_snap())
 	beat(0.47, _snap)
 	beat(OUT, _out)
@@ -55,7 +55,7 @@ func _write() -> void:
 
 
 func _at_heart() -> Vector3:
-	return _heart.global_transform * _heart.center_of_mass if is_instance_valid(_heart) else robot.core.global_transform * _back
+	return Seen.at(_heart) * _heart.center_of_mass if is_instance_valid(_heart) else Seen.at(robot.core) * _back
 
 
 func _reach_in() -> void:
@@ -96,7 +96,8 @@ func _out() -> void:
 	var piece := _loose_heart()
 	if piece != null:
 		piece.set_meta(&"rip_blast", 150.0)
-		exo.moves.call(&"take", piece, piece.center_of_mass, &"heart")
+		var on_it := piece.global_transform.affine_inverse() * Seen.hand(piece.global_transform * piece.center_of_mass, -_to)
+		(exo.moves as RipMoves).take(piece, on_it, &"heart")
 
 
 ## The heart as a loose thing: its own part, or a glowing cell when it has none.
@@ -111,5 +112,5 @@ func _loose_heart() -> RigidBody3D:
 
 
 func _fall() -> void:
-	kill(robot.core.global_transform * _back, (-_to - Vector3.UP * 0.1).normalized(), 2500.0)
+	kill(Seen.at(robot.core) * _back, (-_to - Vector3.UP * 0.1).normalized(), 2500.0)
 	exo.velocity = _to * 2.0
