@@ -40,6 +40,7 @@ var house: LandlordHouse
 var path := LandlordPath.new()
 
 var act := Do.WALK
+var _shine: OmniLight3D        ## what the open heart throws on the deck
 var _next_act := -1            ## what it will do once it stands
 var _perch_t := 0.0
 var _own_mess := -99.0         ## when it last broke something itself
@@ -115,6 +116,14 @@ func _build() -> void:
 	tray = add_part(&"tray", 14000.0, deck, Transform3D(Basis.IDENTITY, HOUSE_AT + Vector3(0, DECK_TOP + GAP, 0)), look.of(&"tray"), look.shapes(&"tray"))
 	heart = add_part(&"heart", 2200.0, deck, Transform3D(Basis.IDENTITY, HOUSE_AT + Vector3(0, DECK_TOP, 0)), look.of(&"heart"), look.shapes(&"heart"))
 	_petals = look.petals(heart)
+	_shine = OmniLight3D.new()
+	_shine.position = Vector3(0, 2.0, 0)
+	_shine.light_color = Color(0.435, 0.953, 1.0)
+	_shine.omni_range = 9.0
+	_shine.visible = false
+	_shine.distance_fade_enabled = true
+	_shine.distance_fade_begin = 60.0
+	heart.add_child(_shine)
 	for i in 4:
 		var s := LandlordSupport.new()
 		var sx := -1.0 if i % 2 == 0 else 1.0
@@ -795,6 +804,8 @@ func _mind_heart(dt: float) -> void:
 		_petals[i].rotation.x = 1.25 * smoothstep(0.0, 1.0, heart_open)
 	var beat := pow(maxf(sin(_clock * TAU * (1.6 if is_wild() else 0.9)), 0.0), 6.0)
 	glow = 0.75 + 0.65 * beat
+	_shine.visible = heart_open > 0.05
+	_shine.light_energy = heart_open * (1.4 + 2.2 * beat)
 
 
 func _pose(dt: float) -> void:
@@ -1103,6 +1114,7 @@ func _physics_process(dt: float) -> void:
 		_lean_now.y = 0.02 * sin(_clock * 40.0)
 	core.linear_velocity = core.linear_velocity.move_toward(Vector3(0, -_fall_v + _bounce_v * 0.5, 0), 40.0 * dt)
 	_turn_to(Basis(Vector3.UP, _yaw) * Basis(Vector3.RIGHT, _lean_now.x) * Basis(Vector3.BACK, _lean_now.y), dt)
+	_shine.light_energy = maxf(3.0 - _falling * 1.6, 0.0)
 	glow = maxf(1.6 - _falling * 0.9, 0.0) * (0.6 + 0.4 * sin(_clock * 45.0))
 	if _crushed and y + core.linear_velocity.y * dt <= low + 1.2:
 		_lie_down()
