@@ -55,9 +55,10 @@ func yank(who: Node) -> void:
 func work(dt: float, deck: Basis) -> void:
 	var f := pull.length()
 	if f > 18000.0:
-		# Straight out is best, but any hard pull works it loose.
+		# Straight out is best, but any hard pull works it loose. Somebody who only hangs on it, or
+		# shoves at it with quick punches, pulls with a tenth of what the hook does.
 		var good := 0.75 + 0.25 * maxf((pull / f).dot(deck * way), 0.0)
-		slid += minf(f / 150000.0 * 0.4 + 0.17, FASTEST) * good * grip * dt
+		slid += minf(f / 150000.0 * 0.42 + 0.02, FASTEST) * good * grip * dt
 		_rest_t = 0.0
 		# Nobody else pulls at these.
 		if not is_instance_valid(by):

@@ -1,5 +1,6 @@
 shader_type spatial;
 render_mode unshaded, blend_mix, depth_draw_never, cull_disabled, shadows_disabled, world_vertex_coords;
+#include "res://look/light.gdshaderinc"
 // A puff of simulated smoke that takes light. The sheets hold how the cloud looks lit from six sides
 // (fx/make/README.md), so the low sun gilds one flank, the far side stays blue, and a blast lights it from within.
 
@@ -9,7 +10,7 @@ uniform sampler2D heat_ramp : filter_linear, repeat_disable;
 uniform sampler2D depth_tex : hint_depth_texture, filter_nearest, repeat_disable;
 uniform vec3 sun_to = vec3(-0.82, 0.34, 0.46);     // towards the sun
 uniform vec3 sun_light = vec3(4.2, 3.0, 1.85);
-uniform vec3 sky_light = vec3(0.60, 0.68, 0.86);
+uniform vec3 sky_light = vec3(0.60, 0.68, 0.86);       // where the light volume has nothing to say
 uniform vec3 street_light = vec3(0.42, 0.33, 0.25);
 uniform float heat_light = 9.0;
 // How high the shade of the buildings reaches over every place of the block (fx/sunlight.gd).
@@ -24,6 +25,8 @@ varying flat float heat;
 varying vec3 lit_a;
 varying vec3 lit_b;
 varying vec3 sky;
+varying vec3 above;           // what falls on it from above and from below
+varying vec3 below;
 varying float near_fade;
 varying float soft;
 
@@ -53,6 +56,22 @@ void vertex() {
 	// Light. A cloud lets some light through to its far side, so all six sides keep a little.
 	float shade_top = textureLod(shade_map, (VERTEX.xz - shade_box.xy) / shade_box.zw, 0.0).r;
 	float sun = smoothstep(shade_top - 0.5, shade_top + 2.0, VERTEX.y + size * 0.1);
+	// In a street the light volume knows the shade of the houses, in a room it knows how dark it is.
+	above = sky_light;
+	below = street_light;
+	vec3 at = mix(mid, VERTEX, 0.7) - LIGHT_CORNER;
+	float here = light_here(at);
+	if (here > 0.0) {
+		vec4 air = light_face(at, 6.0);
+		if (air.a < 0.15) {           // this corner is in a wall: what the middle gets
+			at = mid - LIGHT_CORNER;
+			air = light_face(at, 6.0);
+		}
+		here *= smoothstep(0.05, 0.15, air.a);
+		above = mix(above, light_from(at, vec3(0.0, 1.0, 0.0)), here);
+		below = mix(below, light_from(at, vec3(0.0, -1.0, 0.0)), here);
+		sun = mix(sun, min(sun, smoothstep(0.05, 0.5, air.g / max(air.a, 0.05))), here);
+	}
 	vec3 l = vec3(dot(sun_to, pr), dot(sun_to, pu), dot(sun_to, f));
 	vec3 w = l * l;
 	vec3 plus = step(vec3(0.0), l);
@@ -91,7 +110,7 @@ void fragment() {
 
 	float round_ = (a.r + b.r + a.g + b.b) * 0.25;
 	vec3 light = sun_light * (dot(a.rgb, lit_a) + dot(b.rgb, lit_b));
-	light += sky_light * (0.45 * a.g + 0.55 * round_) + street_light * b.g * 0.5;
+	light += above * (0.45 * a.g + 0.55 * round_) + below * b.g * 0.5;
 	light += sky * (0.35 + 0.65 * round_);
 	vec3 color = COLOR.rgb * light;
 	float h = b.a * heat;

@@ -76,6 +76,13 @@ static func tell(body: Node3D, by: Node, kind: StringName, on: bool) -> void:
 			r.call(&"hooked" if on else &"unhooked", part, by, kind)
 
 
+## A gadget has thrown it out of step: for a moment one heavy blow goes through its armour wherever it
+## lands (Robot.open_up). `why` is tied, dazed or jam.
+static func open_up(who: Variant, seconds: float, why: StringName) -> void:
+	if is_instance_valid(who) and who.has_method(&"open_up"):
+		who.call(&"open_up", seconds, why)
+
+
 # ------------------------------------------------------------ things
 
 ## Loose pieces of a building are used again after they crumbled (Debris): the same body, another
@@ -84,12 +91,18 @@ static func life(body: Object) -> float:
 	return (body as Debris).born if body is Debris else 0.0
 
 
-## How big it is: the radius of a ball round its middle. Worked out once.
+## How big it is: the radius of a ball round its middle. Worked out once. A part of a robot is as big
+## as the whole of it, and that is kept with the robot: once it came off it is a thing of its own size.
 static func radius(body: Node3D) -> float:
 	if body is Debris:
 		return maxf((body as Debris).reach, 0.2)
 	if body.has_meta(&"g_radius"):
 		return body.get_meta(&"g_radius")
+	var of := robot_of(body)
+	if of == null:
+		of = body
+	elif of.has_meta(&"g_radius"):
+		return of.get_meta(&"g_radius")
 	var r := 0.0
 	var mid := middle(body)
 	for co in bodies(body):
@@ -100,7 +113,7 @@ static func radius(body: Node3D) -> float:
 	if r <= 0.0:
 		var kg := Phys.mass(body)
 		r = clampf(pow((kg if kg < 1e6 else 300.0) / 600.0, 1.0 / 3.0) * 0.7, 0.2, 6.0)
-	body.set_meta(&"g_radius", r)
+	of.set_meta(&"g_radius", r)
 	return r
 
 
@@ -125,7 +138,7 @@ static func half(body: Node3D) -> Vector3:
 		for id in co.get_shape_owners():
 			var xf := co.shape_owner_get_transform(id)
 			for i in co.shape_owner_get_shape_count(id):
-				var h := _half(co.shape_owner_get_shape(id, i))
+				var h := _box(co.shape_owner_get_shape(id, i))
 				var b := xf * AABB(-h, h * 2.0)
 				box = b if box.size == Vector3.ZERO else box.merge(b)
 	var out := box.size * 0.5 if box.size != Vector3.ZERO else Vector3.ONE * radius(body) * 0.6
@@ -133,6 +146,17 @@ static func half(body: Node3D) -> Vector3:
 	return out
 
 
+## Half of the box round a shape, along its own axes.
+static func _box(s: Shape3D) -> Vector3:
+	if s is SphereShape3D:
+		return Vector3.ONE * (s as SphereShape3D).radius
+	var h := _half(s)
+	if s is CapsuleShape3D or s is CylinderShape3D:
+		h.z = h.x
+	return h
+
+
+## Its farthest point from its middle.
 static func _half(s: Shape3D) -> Vector3:
 	if s is BoxShape3D:
 		return (s as BoxShape3D).size * 0.5
@@ -414,8 +438,12 @@ const RISE_AT := 0.5
 ## The speed that takes something from where it is now to what is under the crosshair. Too far off
 ## for that, or nothing there at all, it still goes through the crosshair, as far out as it gets
 ## without a high arc: what is thrown down a street flies down the street.
-static func throw_at(exo: Node3D, from: Vector3, fast: float, skip: Array[RID] = [], g := gravity()) -> Vector3:
+## Is it a hole in a robot that he looks at (`mouth()`, controls/drop_in.gd), `thing` goes down there.
+static func throw_at(exo: Node3D, from: Vector3, fast: float, skip: Array[RID] = [], g := gravity(), thing: Node3D = null) -> Vector3:
 	var hit := pick(exo, 160.0, Layers.WORLD | Layers.LOOSE | Layers.ROBOTS, 1.3, skip)
+	var down := DropIn.aim(exo, hit, from, thing, g, skip)
+	if down != Vector3.INF:
+		return down
 	var xf := eye(exo)
 	var goal := xf.origin - xf.basis.z * 160.0
 	var most := RISE

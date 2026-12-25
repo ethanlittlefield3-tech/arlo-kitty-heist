@@ -21,6 +21,7 @@ const HUSH := -44.0               ## Quieter than this at the ear is not played.
 const SOUND_SPEED := 340.0
 const ARM := 8.0                  ## Metres: the suit's own sounds nearer than this are heard inside it.
 const RING := 0.55                ## From this much daze on the ears ring.
+const FRONT := 0.22               ## Seconds a sound may not be cut off for the next one of its kind.
 
 ## How deep inside a building the ear is, 0..1. Felt out by itself; a scene may ask for more by setting it.
 var inside := 0.0
@@ -82,6 +83,7 @@ class Layer:
 	var wait := 0.0
 	var vary := 0.05
 	var chance := 1.0
+	var id: StringName            # the cue it belongs to
 	# only for loops:
 	var p0 := 1.0                 # pitch at level 0 and at level 1
 	var p1 := 1.0
@@ -105,7 +107,7 @@ class Cue:
 	var fall := 0.25
 	var last := -9.0
 	var last_loud := -80.0
-	var on: Array[float] = []     # when the running ones end
+	var on: Array[Vector2] = []   # the running ones: when they began, when they end
 
 
 class Voice:
@@ -115,6 +117,8 @@ class Voice:
 	var began := 0.0
 	var pitch := 1.0
 	var follow: Node3D            # goes along with this
+	var id: StringName            # the cue it plays
+	var leaving := false          # fades out in a moment: a newer one of its kind has come
 
 
 ## What Fx.loop and Sfx.loop hand back. Set `level` as often as you like.
@@ -182,9 +186,14 @@ func cue(id: StringName, at: Variant = null, power := 1.0, surface: Variant = &"
 	var rough := 6.0 * log(power) / log(2.0) - 20.0 * log(maxf(d / 12.0, 0.7)) / log(10.0)
 	if _now - c.last < c.gap and rough < c.last_loud + 5.0:
 		return
-	c.on = c.on.filter(func(t: float) -> bool: return t > _now)
-	if c.on.size() >= c.most and rough < c.last_loud + 3.0:
-		return
+	c.on = c.on.filter(func(t: Vector2) -> bool: return t.y > _now)
+	if c.on.size() >= c.most:
+		# As many as may be: the oldest gives way to the new one, once its front has been heard.
+		if _now - c.on[0].x > FRONT and rough > c.last_loud - 12.0:
+			_give_way(id, c.on[0].x)
+			c.on.remove_at(0)
+		elif rough < c.last_loud + 3.0:
+			return
 	var late := minf(d / SOUND_SPEED, 0.6) if c.big and d > 25.0 else 0.0
 	var stuff := ""
 	var played := 0.0
@@ -208,7 +217,7 @@ func cue(id: StringName, at: Variant = null, power := 1.0, surface: Variant = &"
 	if played > 0.0:
 		c.last = _now
 		c.last_loud = rough
-		c.on.append(_now + minf(played, 1.2))
+		c.on.append(Vector2(_now, _now + minf(played, 1.2)))
 		if c.duck < 0.0:
 			_dip = minf(_dip, c.duck * clampf(0.5 + power * 0.5, 0.4, 1.6) * clampf(1.0 - d / 160.0, 0.2, 1.0))
 		if c.daze > 0.0 and power > 0.7 and d < c.daze * minf(sqrt(power), 1.8):
@@ -241,7 +250,7 @@ func thud(at: Vector3, kg: float, speed: float, surface: Variant = &"concrete") 
 ## Something that goes on, following a node. Ends by itself with the node. Never null.
 func loop(id: StringName, node: Node3D = null, offset := Vector3.ZERO) -> Loop:
 	var lp := Loop.new()
-	var c: Cue = _cues.get(id)
+	var c: Cue = _cues.get(StringName(str(id) + "_on"), _cues.get(id))     # a name can happen and go on
 	if c == null:
 		_unknown(id)
 		return lp
@@ -375,6 +384,8 @@ func _shot(l: Layer, file: String, at: Variant, g: float, p: float, in_ear := fa
 	v.began = _now
 	v.ends = _now + length
 	v.pitch = p
+	v.id = l.id
+	v.leaving = false
 	v.follow = at as Node3D if at is Node3D and not ear else null
 	_loudest = maxf(_loudest, loud)
 	var n := v.node
@@ -481,6 +492,7 @@ func _process(dt: float) -> void:
 	_run_roar(real)
 	_run_loops(real)
 	_go_along()
+	_let_go(real)
 	_feel_room(real)
 	_feel_heat(real)
 
@@ -493,6 +505,27 @@ func _find_ear(dt: float) -> void:
 	var v := (p - _at) / maxf(dt, 0.001)
 	_going = _going.lerp(v, minf(1.0, dt * 8.0)) if v.length() < 120.0 else Vector3.ZERO
 	_at = p
+
+
+## The voices of a cue that began at that moment fade out within a twentieth of a second.
+func _give_way(id: StringName, began: float) -> void:
+	for list in [_world, _ear]:
+		for v: Voice in list:
+			if v.id == id and absf(v.began - began) < 0.02 and v.ends > _now + 0.05:
+				v.leaving = true
+				v.ends = _now + 0.05
+				v.loud = -80.0
+
+
+func _let_go(dt: float) -> void:
+	for list in [_world, _ear]:
+		for v: Voice in list:
+			if v.leaving:
+				if v.ends <= _now:
+					v.leaving = false
+					v.node.call(&"stop")
+				else:
+					v.node.set(&"volume_db", float(v.node.get(&"volume_db")) - 900.0 * dt)
 
 
 func _go_along() -> void:
@@ -943,6 +976,7 @@ func _read_cues() -> void:
 					c.set(key, row[key])
 			for r: Dictionary in row.layers:
 				var l := Layer.new()
+				l.id = id
 				for key: String in r:
 					l.set(key, r[key])
 				c.layers.append(l)

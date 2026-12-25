@@ -54,12 +54,13 @@ void fragment() {
 		col = texture(screen, look).rgb;
 	}
 	if (smear > 0.0005) {
-		vec3 sum = col;
-		for (int i = 1; i < 8; i++) {
-			float o = (float(i) / 7.0 - 0.5) * smear;
-			sum += texture(screen, look + vec2(o, 0.0)).rgb;
+		// Every pixel looks a little aside from its neighbour, or the steps between the looks are stripes.
+		float off = fract(52.9829189 * fract(dot(floor(FRAGCOORD.xy), vec2(0.06711056, 0.00583715))));
+		vec3 sum = vec3(0.0);
+		for (int i = 0; i < 16; i++) {
+			sum += texture(screen, look + vec2(((float(i) + off) / 16.0 - 0.5) * smear, 0.0)).rgb;
 		}
-		col = sum / 8.0;
+		col = sum / 16.0;
 	}
 	// Too bright at first.
 	col = mix(col, vec3(1.0, 0.93, 0.80), clamp(glare * (0.55 + 0.6 * dot(col, vec3(0.33))), 0.0, 1.0));

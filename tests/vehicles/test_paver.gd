@@ -20,6 +20,7 @@ func run() -> void:
 	await _slams()
 	await _charges()
 	await _chokes()
+	await _eats_furniture()
 	await _fights()
 
 
@@ -116,6 +117,43 @@ func _chokes() -> void:
 	await _until(func() -> bool: return p.gutted, 4.0)
 	check(p.gutted and p.hull < p.max_hull * 0.6, "Then its hopper bursts from inside (hull %.0f)" % p.hull)
 	check(not p.has(&"wing_l") and not p.has(&"wing_r"), "The flaps fly off")
+
+
+## The rooms keep their furniture in a pool, and count on getting it back.
+class Rooms extends CityInside:
+	var back: Array[InsideThing] = []
+	func crumble(t: InsideThing, _dir: Vector3, _power: float, _by: Node) -> void:
+		t.gone = true
+		back.append(t)
+		t.get_parent().remove_child.call_deferred(t)
+
+
+func _eats_furniture() -> void:
+	await _put(Vector3(0, 0, -24))
+	await ticks(30)
+	p.gape(6.0)
+	await ticks(25)
+	var rooms := Rooms.new()
+	var desk := InsideThing.new()
+	desk.inside = rooms
+	desk.kind = InsideKind.new()
+	desk.mass = 300.0
+	desk.collision_layer = Layers.LOOSE
+	desk.collision_mask = Layers.LOOSE_MASK
+	var c := CollisionShape3D.new()
+	var b := BoxShape3D.new()
+	b.size = Vector3(1.2, 0.6, 0.7)
+	c.shape = b
+	desk.add_child(c)
+	Game.home().add_child(desk)
+	desk.global_position = p.part(&"throat").global_position + Vector3.UP * 2.0
+	await _until(func() -> bool: return p.doing == Paver.JAM, 3.0)
+	check(p.doing == Paver.JAM, "A desk thrown into its throat makes it choke too")
+	await ticks(3)
+	check(is_instance_valid(desk) and rooms.back == [desk], "and the rooms get it back, it is not just gone")
+	if is_instance_valid(desk):
+		desk.free()
+	rooms.free()
 
 
 func _fights() -> void:

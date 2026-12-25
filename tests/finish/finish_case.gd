@@ -73,6 +73,24 @@ func until(what: Callable, most := 240) -> int:
 		await ticks(1)
 	return -1
 
+## Calls `what` in every picture, after everything in it has moved. Free it when it is enough.
+func every_picture(what: Callable) -> Node:
+	var n := Watcher.new()
+	n.what = what
+	n.process_priority = 1000
+	place.add_child(n)
+	return n
+
+class Watcher extends Node:
+	var what: Callable
+	func _process(_dt: float) -> void:
+		what.call()
+
+## How far a place is from a part's box, both as they are drawn.
+static func gap_seen(p: RobotPart, at: Vector3) -> float:
+	var l := p.get_global_transform_interpolated().affine_inverse() * at - p.center_of_mass
+	return (l.abs() - GadgetKit.half(p)).max(Vector3.ZERO).length()
+
 ## A robot that reels, and its right arm torn off: in the left hand.
 func with_arm(at := Vector3(0, 0, 3.2)) -> RigidBody3D:
 	await start(at)

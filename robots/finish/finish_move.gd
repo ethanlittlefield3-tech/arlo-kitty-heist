@@ -2,7 +2,7 @@ class_name FinishMove
 extends RefCounted
 ## One way to end a robot by hand, less than a second long. A move is written as keys on a clock:
 ## where the eye is, where it is drawn to look, where each hand is, how the robot is bent, and what
-## happens at which beat. The player keeps looking around: only the suit is led.
+## happens at which beat. The mouse still moves the view, on a leash.
 ##
 ## Keys hold a value or a function that answers one, so they can stay on a part that moves.
 
@@ -12,18 +12,27 @@ var robot: Robot
 var puppet: RobotPuppet
 var t := 0.0
 var long := 0.8                    ## seconds until the hands are free
+var tail := 0.0                    ## seconds its last beats still go on after that, by themselves
+var ahead := 0.0                   ## the same clock for his hands: they are moved a picture after they are told
 var over := false
+var sealed := false                ## as good as dead, by his hand: also when it dies a moment later
 var strings := true                ## the robot hangs on the puppet's strings meanwhile; else it does as it likes
 
 const REACH := 0.09                ## seconds a hand takes to get to its first key
+const LEASH := 3.6                 ## radians a second his eye is drawn to what his hands do, at the most
+const NIMBLE := 2.8                ## metres from its middle to its far end that a robot is still thrown about with
+const COCKED := Vector3(0.40, -0.15, -0.72)     ## the tip of the pile drawn back for a blow, as he sees it
 
-var _keys := {}                    ## track -> array of [time, value or Callable]
+var _keys := {}                    ## track -> array of [time, value or Callable, which way round to the next]
 var _beats: Array[Array] = []      ## [time, Callable], in order
 var _next := 0
 var _was_eye := Vector3.ZERO
 var _ghosts: Array[RobotPart] = []
 var _apart := 0.0
 var _lit := []                     ## the parts that flash with a blow
+var _flash := 0.0                  ## and how brightly they still do
+var _nods := -1.0                  ## how much of a lean it takes, 0 to 1
+var _turning := Vector2.ZERO       ## radians a second his eye is drawn, yaw and pitch
 
 
 # --- for the moves -------------------------------------------------------------------------
@@ -34,11 +43,12 @@ func _write() -> void:
 
 
 ## A key on a track: `eye` (Vector3), `look` (Vector3), `left` and `right` (Transform3D),
-## `grip` (0 open, 1 closed), or what a move makes up for itself. A key of null lets go of the track.
+## `grip` (0 open, 1 closed), `kneel` (metres he goes down for what is low, 0.95 at the most), or what
+## a move makes up for itself. A key of null lets go of the track.
 func key(track: StringName, when: float, what: Variant) -> void:
 	if not _keys.has(track):
 		_keys[track] = []
-	_keys[track].append([when, what])
+	_keys[track].append([when, what, OneWay.new()])
 
 
 func beat(when: float, what: Callable) -> void:
@@ -64,7 +74,7 @@ func now(track: StringName, clock := t) -> Variant:
 	var k01 := smoothstep(0.0, 1.0, clampf((clock - float(a[0])) / (float(b[0]) - float(a[0])), 0.0, 1.0))
 	var to: Variant = _of(b[1])
 	if from is Transform3D:
-		return (from as Transform3D).interpolate_with(to, k01)
+		return (a[2] as OneWay).between(from, to, k01)
 	return lerp(from, to, k01)
 
 
@@ -78,6 +88,27 @@ func on(part: RobotPart, local: Vector3) -> Callable:
 		return Seen.at(part) * local if is_instance_valid(part) else robot.center()
 
 
+## The pile, drawn back at his shoulder from `from` on and out at `when`. `goal` answers the place it
+## strikes, in the world.
+func drive(goal: Callable, from: float, when: float) -> void:
+	key(&"right", from, tip.bind(goal, 0.0))
+	key(&"right", when - 0.05, tip.bind(goal, 0.0))
+	key(&"right", when, tip.bind(goal, 1.0))
+
+
+## The tip of the pile between his shoulder (0) and what it strikes (1).
+func tip(goal: Callable, k: float) -> Transform3D:
+	var see := Transform3D(exo.eye.basis_now(), sees_from())
+	var from := see * COCKED
+	var to: Vector3 = goal.call()
+	return Seen.hand(from.lerp(to, k), (to - from).normalized(), see.basis.y)
+
+
+## Where he sees it from. On his knees that is lower than where the suit has its eye.
+func sees_from() -> Vector3:
+	return exo.eye.eye_now() + exo.eye.legs.x * exo.eye.feel()
+
+
 ## The pile strikes: the picture, the sound, the jolt. What it does to the robot says the move.
 func stroke(at: Vector3, dir: Vector3, power: float) -> void:
 	exo.arms.strike(0.75 + 0.6 * power, 0.4 + 0.6 * power)
@@ -86,10 +117,28 @@ func stroke(at: Vector3, dir: Vector3, power: float) -> void:
 	Fx.play(&"robot_weak_hit", at, 0.8 + power, -dir)
 	Game.hitstop(0.045 + 0.04 * power)
 	exo.eye.push(Vector3(-0.08, 0.05, -0.9 * power), Vector3(-0.2, 0.3, -0.35) * (0.6 + power))
-	robot.set(&"_flash", 1.0)
+	flash(0.8)
+
+
+## A blow lights the robot up for a blink.
+func flash(much: float) -> void:
 	_lit = robot.parts.duplicate()
-	for p: RobotPart in _lit:
-		p.set_flash(1.0)
+	_flash = much
+	_fade(0.0)
+
+
+## On his strings it does not fade that by itself, and it is right in front of his eyes.
+func _fade(dt: float) -> void:
+	if _lit.is_empty():
+		return
+	_flash = maxf(_flash - dt * 12.0, 0.0)
+	if is_instance_valid(robot):
+		robot.set(&"_flash", 0.0)
+	for p: Variant in _lit:
+		if is_instance_valid(p):
+			(p as RobotPart).set_flash(_flash)
+	if _flash <= 0.0:
+		_lit.clear()
 
 
 func glow(level: float) -> void:
@@ -109,12 +158,18 @@ func kill(at: Vector3, dir: Vector3, push := 6000.0) -> void:
 	for p: Variant in parts:
 		if is_instance_valid(p) and (p as RobotPart).loose:
 			(p as RobotPart).apply_central_impulse(dir * p.mass * push / 1500.0)
-	# Nobody fades the flash of the last blow on something that is dead, or that was torn out of it.
-	robot.set(&"_flash", 0.0)
-	for p: Variant in _lit:
-		if is_instance_valid(p):
-			(p as RobotPart).set_flash(0.0)
-	_lit.clear()
+	# Nobody else fades the flash of the last blow on something that is dead, or was torn out of it.
+	_flash = 0.0
+	_fade(0.0)
+
+
+## From here on nothing saves it: it is his, however it dies.
+func seal() -> void:
+	sealed = true
+	robot.set_meta(&"by", exo)
+	robot.set_meta(&"way", &"finish")
+	robot.set_meta(&"no_finish", true)
+	robot.stun(2.0)
 
 
 ## The hands are free, and he goes off with this speed: from here on the suit has its own legs again.
@@ -147,11 +202,10 @@ func step(dt: float) -> bool:
 	if not is_instance_valid(robot) or (robot.dead and _next < _beats.size()):
 		stop()
 		return false
-	while _next < _beats.size() and t >= float(_beats[_next][0]):
-		_next += 1
-		(_beats[_next - 1][1] as Callable).call()
-		if over:
-			return false
+	_due()
+	_fade(dt)
+	if over:
+		return false
 	_bend(dt)
 	puppet.step(dt)
 	_lead_body(dt)
@@ -161,19 +215,46 @@ func step(dt: float) -> bool:
 	return true
 
 
+## The beats whose time has come. The one that lets him go is the last of those he is needed for.
+func _due() -> void:
+	while _next < _beats.size() and t >= float(_beats[_next][0]) and not (over and t < long):
+		_next += 1
+		(_beats[_next - 1][1] as Callable).call()
+
+
+## One tick after the hands are free: its last beats. `watch`: his eye still goes with it, as far as
+## the mouse lets it. False when that is over too.
+func trail(dt: float, watch: bool) -> bool:
+	t += dt
+	_due()
+	_fade(dt)
+	_trail(dt)
+	var look: Variant = now(&"look")
+	if watch and look != null:
+		exo.eye.steer((look as Vector3) - exo.eye.eye_now(), 1.0)
+	return t < long + tail
+
+
+## What still goes on then, every tick.
+func _trail(_dt: float) -> void:
+	pass
+
+
 ## How the robot is bent this tick: `puppet.lean`, `puppet.bend(...)`.
 func _bend(_dt: float) -> void:
 	pass
 
 
 func _lead_body(dt: float) -> void:
+	var kneel: Variant = now(&"kneel")
+	exo.eye.legs.goal = Vector3.DOWN * (kneel if kneel != null else 0.0)
 	var eye: Variant = now(&"eye")
 	if eye != null:
 		exo.velocity = ((eye as Vector3 - exo.eye.eye_now()) / dt).limit_length(26.0)
 		exo.move_and_slide()
 	var look: Variant = now(&"look")
 	if look != null:
-		Steer.toward(exo, look, dt)
+		_draw_eye(look, dt)
 
 
 ## Every frame: both hands to where the keys say. They reach out, they are not there at once.
@@ -181,6 +262,7 @@ func lead_hands() -> void:
 	if over or not is_instance_valid(robot):
 		return
 	var clock := t - (1.0 - Engine.get_physics_interpolation_fraction()) / Engine.physics_ticks_per_second
+	ahead = clock + exo.get_process_delta_time()
 	var grip: Variant = now(&"grip", clock)
 	var l: Variant = now(&"left", clock)
 	if l != null:
@@ -189,6 +271,11 @@ func lead_hands() -> void:
 	if r != null:
 		exo.arms.lead_r(r, smoothstep(0.0, REACH, clock - float(_keys[&"right"][0][0])), 1.0, false)
 	_draw(clock)
+
+
+## The left hand goes where this move says: also with a piece in it.
+func has_left() -> bool:
+	return not over and now(&"left") != null
 
 
 ## What a move draws by itself, every frame.
@@ -201,6 +288,9 @@ func stop() -> void:
 	if over:
 		return
 	over = true
+	if not sealed:
+		_flash = 0.0
+		_fade(0.0)
 	puppet.give_back()
 	if _apart > 0.0:
 		exo.get_tree().create_timer(_apart, false, true).timeout.connect(_solid)
@@ -220,24 +310,29 @@ func keep_apart(seconds: float) -> void:
 	_apart = seconds
 
 
-## Turns the eye a little towards what matters. The mouse always wins.
-class Steer:
-	static func toward(exo: Exo, at: Vector3, dt: float, most := 2.6) -> void:
-		var d := (at - exo.eye.eye_now()).normalized()
-		if exo.eye.has_method(&"steer"):
-			exo.eye.call(&"steer", d, 1.0)
-			return
-		if exo.eye.turn_rate.length() > most * 1.3:
-			return
-		var yaw := atan2(-d.x, -d.z)
-		var pitch := clampf(asin(clampf(d.y, -1.0, 1.0)), -1.2, 1.2)
-		var off := Vector2(wrapf(yaw - exo.eye.yaw, -PI, PI), pitch - exo.eye.pitch)
-		var go := (off * 9.0).limit_length(most) * dt
-		exo.eye.yaw = wrapf(exo.eye.yaw + go.x, -PI, PI)
-		exo.eye.pitch = clampf(exo.eye.pitch + go.y, -1.5, 1.5)
+## Turns the eye to what his hands do. The mouse still moves it, but on a leash: the farther off, the
+## harder it is drawn back.
+func _draw_eye(at: Vector3, dt: float) -> void:
+	var d := (at - sees_from()).normalized()
+	var off := Vector2(wrapf(atan2(-d.x, -d.z) - exo.eye.yaw, -PI, PI), clampf(asin(clampf(d.y, -1.0, 1.0)), -1.3, 1.3) - exo.eye.pitch)
+	_turning = _turning.move_toward((off * 9.0).limit_length(LEASH), LEASH * 11.0 * dt)
+	exo.eye.yaw = wrapf(exo.eye.yaw + _turning.x * dt, -PI, PI)
+	exo.eye.pitch = clampf(exo.eye.pitch + _turning.y * dt, -1.5, 1.5)
 
 
 # --- the shape of a robot, for moves that fit any of them ----------------------------------
+
+## Leans the whole robot. What is as tall as he or half as tall again goes all the way with his
+## hands; something as long as a truck only nods.
+func sway(by: Transform3D) -> void:
+	if _nods < 0.0:
+		var far := 0.1
+		for p in robot.parts:
+			var h := HeldPiece.half_of(p)
+			far = maxf(far, robot.center().distance_to(p.global_transform * p.center_of_mass) + h[h.max_axis_index()])
+		_nods = minf(pow(NIMBLE / far, 2.0), 1.0)
+	puppet.lean = Transform3D.IDENTITY.interpolate_with(by, _nods)
+
 
 ## Flat, from the robot to the exo.
 func towards() -> Vector3:

@@ -24,10 +24,6 @@ static func front(kind: int, word: String, door_left: bool) -> StringName:
 	m.block(Vector3(-s * 1.75, 0.35, 0.05), Vector3(2.9, 0.7, 0.4), 0.03)
 	m.block(Vector3(0, 4.02, 0.08), Vector3(7.0, 1.1, 0.56), 0.04); m.box(Vector3(0, 4.62, 0.2), Vector3(7.0, 0.14, 0.84), 0.03).box(Vector3(0, 3.46, 0.16), Vector3(7.0, 0.1, 0.6), 0.02)
 	m.mat(&"plaster", Color(1.0, 0.90, 0.68), 1.3); CityWords.write(m, word, Vector3(0, 4.02, 0.37), 0.66, 0.17, 0.05)
-	for i in 10:                                          # the awning over the window
-		var x0 := -s * 1.75 - 1.5 + i * 0.3; m.mat(&"plaster", c * 1.2 if i % 2 == 0 else Color(0.93, 0.91, 0.86))
-		m.quad(Vector3(x0, 3.42, 0.4), Vector3(x0 + 0.3, 3.42, 0.4), Vector3(x0 + 0.3, 2.86, 1.7), Vector3(x0, 2.86, 1.7)); m.quad(Vector3(x0, 2.86, 1.7), Vector3(x0 + 0.3, 2.86, 1.7), Vector3(x0 + 0.3, 3.40, 0.4), Vector3(x0, 3.40, 0.4))
-		m.quad(Vector3(x0, 2.86, 1.7), Vector3(x0 + 0.3, 2.86, 1.7), Vector3(x0 + 0.3, 2.64, 1.7), Vector3(x0, 2.64, 1.7))
 	return CityKit.put(m.piece(id, &"steel", 1500.0, 80.0, Vector3i(4, 3, 1)))
 
 ## A brick wall without windows, with something painted on it long ago.
@@ -61,7 +57,7 @@ static func shops() -> CityPlan:
 				continue
 			var t: Color = brick[house(i)]; var left := i % 2 == 0
 			if l == 0:
-				f.side(i, 0, 1, CityFrame.S, front(SHOP[i][1], SHOP[i][0], left), CityPart.WALL, 0.1); f.pane(i, 0, 1, CityFrame.S, pane, 0.1, 0.7, 1.75 if left else -1.75)
+				var w := f.side(i, 0, 1, CityFrame.S, front(SHOP[i][1], SHOP[i][0], left), CityPart.WALL, 0.1); CityCloths.add_awning(f.p, f.p.parts[w].xf, 6.5, PAINT[SHOP[i][1]] * 1.15, PackedInt32Array([w])); f.pane(i, 0, 1, CityFrame.S, pane, 0.1, 0.7, 1.75 if left else -1.75)
 				f.side(i, 0, 0, CityFrame.N, door if i % 2 == 1 else plain, CityPart.WALL, 0.1, t)
 			else:
 				for q in [[1, CityFrame.S], [0, CityFrame.N]]:

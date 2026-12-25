@@ -1,6 +1,7 @@
 class_name CityCordon extends Node3D
 ## The streets are closed: outside the field, at the end of each of them, cars with flashing lamps
-## stand behind a row of barriers. Nothing here can be reached. Six draw calls for all of it.
+## stand behind a row of barriers. Nothing here can be reached. The cars are drawn street by street, so
+## that only those cost something that are in the picture: a car has over 6,000 triangles, drawn twice.
 
 ## Where a street leaves the block, and which way it goes on.
 const ENDS := [[Vector3(-44, 0, -118), Vector3(0, 0, -1)], [Vector3(44, 0, -118), Vector3(0, 0, -1)], [Vector3(-44, 0, 118), Vector3(0, 0, 1)], [Vector3(44, 0, 118), Vector3(0, 0, 1)], [Vector3(118, 0, -55), Vector3(1, 0, 0)], [Vector3(118, 0, 69), Vector3(1, 0, 0)], [Vector3(-118, 0, -55), Vector3(-1, 0, 0)], [Vector3(-118, 0, 69), Vector3(-1, 0, 0)]]
@@ -18,7 +19,7 @@ func _ready() -> void:
 		bar.append(car.translated_local(Vector3(0, y, z)))
 		for s in 2: lamps.append([car * Vector3(-0.42 + 0.84 * s, y + 0.12, z), 6.5, RED if s == 0 else BLUE, Color(beat + 0.5 * s, 0, pace)])
 		lamps.append([Vector3(car.origin.x, 0.05, car.origin.z), 17.0, RED, Color(beat, 1, pace)]); lamps.append([Vector3(car.origin.x, 0.06, car.origin.z), 17.0, BLUE, Color(beat + 0.5, 1, pace)])
-	_cars(&"sedan", low, Color(0.80, 0.82, 0.84)); _cars(&"van", big, Color(0.05, 0.08, 0.16))
+	for i in big.size(): _cars(&"sedan", low.slice(i * 2, i * 2 + 2), Color(0.80, 0.82, 0.84)); _cars(&"van", big.slice(i, i + 1), Color(0.05, 0.08, 0.16))
 	var m := CityMesher.new(); m.mat(&"metal", CityKit.DARK).box(Vector3(0, 0.03, 0), Vector3(1.3, 0.08, 0.34), 0.0); m.mat(&"plaster", RED, 0.5).box(Vector3(-0.36, 0.13, 0), Vector3(0.52, 0.13, 0.28), 0.02); m.mat(&"plaster", BLUE, 0.5).box(Vector3(0.36, 0.13, 0), Vector3(0.52, 0.13, 0.28), 0.02)
 	_many(&"Bars", m.mesh(), bar)
 	m = CityMesher.new()

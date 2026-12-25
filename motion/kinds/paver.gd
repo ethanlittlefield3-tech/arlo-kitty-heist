@@ -37,6 +37,14 @@ func _parts_of_it() -> void:
 	throat.hangs = 0.0
 
 
+## Out of step its flaps stand up and clap, and its head hangs back on its thin neck.
+func _more(dt: float) -> void:
+	super(dt)
+	for id: StringName in [&"wing_l", &"wing_r"]:
+		joint(id).aims = Vector3.BACK * (-0.30 if id == &"wing_l" else 0.30) * open * (0.7 + 0.3 * sin(_round * 3.0))
+	joint(&"head").aims = Vector3(0.30, 0.22 * sin(_round), 0.0) * _wild
+
+
 func _stroke(power: float) -> void:
 	for id: StringName in [&"stack_l", &"stack_r"]:
 		var pipe := joint(id)

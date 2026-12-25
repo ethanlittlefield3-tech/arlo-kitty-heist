@@ -121,6 +121,30 @@ func ring(at: Vector2, radius: float, width: float, from: float, to: float, col:
 		pts.append(at + Vector2.from_angle(lerpf(from, to, float(k) / steps)) * radius)
 	path(pts, width, col, edge, full)
 
+## A bow bent round `at`, thick in its middle and running out to nothing at both ends. It bulges outward.
+func bow(at: Vector2, radius: float, thick: float, way: float, half: float, col: Color, edge := 0.0) -> void:
+	if edge > 0.0:
+		_bow(at, radius - edge, thick + edge * 2.0, way, half + edge * 4.0 / radius, Color(SOOT, SOOT.a * col.a))
+	_bow(at, radius, thick, way, half, col)
+
+func _bow(at: Vector2, radius: float, thick: float, way: float, half: float, col: Color) -> void:
+	if col.a <= 0.002:
+		return
+	var steps := clampi(int(half * 2.0 * radius / 9.0), 6, 48)
+	var none := Color(col, 0.0)
+	var from := _p.size()
+	var h := soft * 0.5
+	for k in steps + 1:
+		var u := 2.0 * k / steps - 1.0
+		var d := Vector2.from_angle(way + half * u)
+		var out := radius + thick * (1.0 - u * u)
+		_p.append_array([at + d * (radius - h), at + d * (radius + h), at + d * maxf(out - h, radius), at + d * (out + h)])
+		_c.append_array([none, col, col, none])
+	for k in steps:
+		var a := from + k * 4
+		for s in 3:
+			_i.append_array([a + s, a + s + 1, a + s + 5, a + s, a + s + 5, a + s + 4])
+
 func disc(at: Vector2, radius: float, col: Color, edge := 0.0, steps := 0) -> void:
 	var n := steps if steps > 2 else clampi(int(radius * 0.9) + 8, 8, 48)
 	var pts := PackedVector2Array()

@@ -18,12 +18,19 @@ const LEG := 0.96                          ## metres from there to what they hol
 const CLAW := Vector3(0.0, -1.24, -0.10)   ## between the feet when they reach down, on the body
 const REACH := Vector2(0.62, 1.12)         ## how far ahead and below the body the claws reach in a dive
 const STAND := 1.12                        ## height of the body over what it stands on
-const LEAST := 40.0                        ## kg it bothers to steal
-const MOST := 500.0                        ## kg it can lift
+const LEAST := 60.0                        ## kg it bothers to steal
+const MOST := 1500.0                       ## kg it can lift: a car, a pallet of bricks, a street barrier
+const CHUNK := 27.0                        ## points its cargo should be worth when it lands on somebody,
+const CAR := 42.0                          ## and what is as heavy as a car
+const CLAWS := 18.0                        ## points its claws rake with
+const BEAK := 8.0                          ## and its beak pecks with, when it can't fly any more
+const HEAD := 2.4                          ## metres over the street where the player's head is
+const OPEN_MOST := 0.6                     ## what one heavy blow in an opening takes of its hull, at most
+const CRASH_MOST := 0.4                    ## and what being thrown at a wall takes, with one wing at most
 const TEAR := 9000.0                       ## newtons on the claws that tear the cargo out of them
 const STUBBORN := 2.5                      ## seconds it will not let go of what is held back
 const WARN := 0.9                          ## seconds the ring shows before it lets go
-const THROW := 14.0                        ## m/s it throws the cargo down with
+const THROW := 21.0                        ## m/s it can throw its cargo down with, a light one
 const FALL := 12.0                         ## the world's gravity, m/s2
 const FEELERS := 8                         ## ways it feels for walls, all round (`_keep_off`)
 const UNDER := 2.7                         ## metres of air it wants under its body for the wing beat
@@ -68,6 +75,7 @@ var _was := Vector3.ZERO          # its speed then
 var _dragged := Vector3.ZERO      # newtons from outside on the body, smoothed
 
 var _grip := Vector3.ZERO         # where the claws hold the cargo, in its space
+var _level := Vector3.UP          # which way was up for it when it was taken, in its space
 var _held := 0.0                  # seconds it has held it
 var _greed := 0.0                 # seconds it has been held back
 var _strain := 0.0                # seconds of a pull that tears
@@ -89,11 +97,14 @@ var _is_exact := false            # flies `_exact_v` this tick, not the wishes o
 var _exact_v := Vector3.ZERO
 var _exact_a := Vector3.ZERO
 var _start := Vector3.INF
+var _nearest := INF               # metres it has come to it, and when
+var _nearer := 0.0
 var _spot := Vector3.INF          # where the cargo will land
 var _ring: DangerRing
 var _tries: Dictionary[int, int] = {}
 var _rakes := 0
 var _raids := 0                   # things it took since it last sat down
+var _stole := 0                   # and in its whole life
 var _startled := 0.0              # seconds the player has been coming at it on its perch
 var _look := Vector3.FORWARD      # what the head turns to, a direction
 var _look_next := 0.0
@@ -105,6 +116,7 @@ var _blast_claws := -1
 var _blast_most := 0.0
 var _lost_tick := -10             # when its cargo blew up in its claws
 var _wing_side := 0.0             # which wing is left when one is gone: 1 right, -1 left
+var _spared := 0                  # until this physics frame that one stays on
 var _belt: GadgetBelt             # the player's gadgets
 var _in_puck := false
 var _thrown := 0.0                # seconds it only tumbles after a hook, a hand or the puck let go
@@ -119,7 +131,7 @@ var _space := PackedFloat32Array()
 func _init() -> void:
 	super()
 	hud_name = "MAGPIE"
-	max_hull = 200.0
+	max_hull = 240.0
 	size = 0.9
 	lift = 3.4
 	agility = 15.0
@@ -178,6 +190,7 @@ func _build() -> void:
 		w.set_meta(&"loose_mass", 34.0)
 		_hands[id] = w.get_child(w.get_child_count() - 1) as CollisionShape3D
 	part_broken.connect(_on_broken)
+	opened.connect(_on_opened)
 
 
 ## Puts a drawn piece on the one it turns on, at its hinge.
@@ -213,6 +226,16 @@ func go(to: Mind) -> void:
 	mind = to
 	since = 0.0
 	_nose = 0.0
+	_nearest = INF
+	_nearer = 0.0
+
+
+## It has come no nearer to where it wants to go for a while: there is a house in between.
+func _gets_nowhere(d: float) -> bool:
+	if d < _nearest - 0.4:
+		_nearest = d
+		_nearer = since
+	return since - _nearer > 1.7 or since > 12.0
 
 
 func _brain(dt: float) -> void:
@@ -262,7 +285,8 @@ func _tempted() -> void:
 		if b and _fits(b) and here.distance_to(b.global_position) < 40.0 and clear(here, _middle(b) + Vector3.UP * 0.8):
 			loot = b
 			call_out(1.2)
-			_line_up_start()
+			if not _line_up_start(true):
+				_give_up()
 			return
 
 
@@ -298,28 +322,37 @@ func _seek() -> void:
 	var out := Vector3(cos(_angle), 0.0, sin(_angle)) * 21.0
 	fly_to(p + out + Vector3.UP * (14.0 + 2.5 * sin(_angle * 2.0)), 11.5)
 	_look_at_point(p)
-	if since > 1.6:
+	if since > (0.25 if _rakes < _raids * 2 else 0.6):
 		_choose()
 
 
-## After two raids it sits down for a while and looks at what it has done: the moment to get at it.
+## A raid, and two dives with its claws while the player still looks at what fell on them; after two
+## rounds of that it sits down for a while and looks at what it has done: the moment to get at it.
 func _choose() -> void:
-	if _raids >= 2 and _in_hand() == null and _find_perch():
-		go(Mind.TO_PERCH)
+	if _in_hand() == null:
+		if _raids >= 2 and _rakes >= 4 and _find_perch():
+			go(Mind.TO_PERCH)
+			return
+		if _rakes < _raids * 2 and _near():
+			_rakes += 1
+			go(Mind.REAR_UP)
+			return
+	if _set_out():
 		return
-	loot = _find_loot()
-	if loot:
-		_line_up_start()
-		return
-	if _rakes < 2 and is_instance_valid(target):
+	if _rakes < 2 and _near():
 		_rakes += 1
 		go(Mind.REAR_UP)
-		return
-	_rakes = 0
-	if _find_perch():
+	elif _find_perch():
 		go(Mind.TO_PERCH)
 	else:
 		since = 0.0
+		_rakes = 0
+		_raids = 0
+
+
+## Close enough to the player to go for them right away.
+func _near() -> bool:
+	return is_instance_valid(target) and sight and core.global_position.distance_to(aim_point()) < 45.0
 
 
 func _to_perch() -> void:
@@ -327,7 +360,7 @@ func _to_perch() -> void:
 	var d := core.global_position.distance_to(over)
 	_look_at_point(_perch)
 	if d > 7.0:
-		fly_to(over + Vector3.UP * 3.0, 10.0)
+		fly_to(over + Vector3.UP * 3.0, 13.0)
 	else:
 		# The last metres: settle down onto it, legs first.
 		var to := over - core.global_position
@@ -336,10 +369,13 @@ func _to_perch() -> void:
 		if d < 0.55 and velocity().length() < 2.6:
 			go(Mind.PERCH)
 			_raids = 0
+			_rakes = 0
+			_tries.clear()    # from up here everything is worth another try
 			_startled = 0.0
 			Fx.thud(_perch, WEIGHT, 2.0)
-	if since > 10.0 or (since > 3.0 and d > 3.0 and velocity().length() < 1.2):
+	if mind == Mind.TO_PERCH and _gets_nowhere(d):
 		_raids = 0
+		_rakes = 0
 		go(Mind.SEEK)    # it does not get there
 
 
@@ -361,18 +397,31 @@ func _sit() -> void:
 	_startled = _startled + get_physics_process_delta_time() if coming else 0.0
 	if _dragged.length() > 1600.0 or gone or _startled > 0.55:
 		go(Mind.AWAY)    # pulled at, frightened off, or the roof has gone from under it
-	elif since > 3.6 and randf() < 0.02 or since > 6.5:
-		loot = _find_loot()
-		if loot:
+	elif since > 2.6 and randf() < 0.02 or since > 5.0:
+		if _set_out():
 			call_out()
-			_line_up_start()
 		else:
 			go(Mind.REAR_UP if randf() < 0.6 and sight else Mind.SEEK)
 
 
+## Off to steal something: the best thing it can get at from here. False when there is nothing.
+func _set_out() -> bool:
+	var found := _find_loot()
+	for b in found:
+		loot = b
+		if _line_up_start(false):
+			return true
+	if not found.is_empty():
+		loot = found[0]
+		if _line_up_start(true):
+			return true
+	loot = null
+	return false
+
+
 ## Chooses the side to dive from: right here if it can, or else the nearest one with a free run
-## down to the loot.
-func _line_up_start() -> void:
+## down to the loot. `far`: also one it has to look for a way to. False when there is none.
+func _line_up_start(far_ones: bool) -> bool:
 	var g := _loot_top()
 	var from := core.global_position - g
 	var high := from.y
@@ -381,30 +430,31 @@ func _line_up_start() -> void:
 	if far > 9.0 and far < 26.0 and high > 5.0 and high < far * 0.9 + 2.0 and _room(core.global_position, g, from / far):
 		_run = -from / far
 		go(Mind.SWOOP)
-		return
-	go(Mind.LINE_UP)
+		return true
 	var base := atan2(from.z, from.x)
 	_start = Vector3.INF
 	for i in 8:
 		var a := base + (i / 2 + (i % 2)) * (PI / 4.0) * (1.0 if i % 2 else -1.0) * _side
 		var dir := Vector3(cos(a), 0.0, sin(a))
 		var up := g + dir * 15.0 + Vector3.UP * 11.0
-		if _room(up, g, dir):
+		if (far_ones or clear(core.global_position, up)) and _room(up, g, dir):
 			_start = up
-			break
-	if not _start.is_finite():
-		_give_up()
+			go(Mind.LINE_UP)
+			return true
+	return false
 
 
 ## Room for its wings all the way from `from` down to the loot at `g`, and up again behind it.
 ## `out`: level, from the loot to where it comes from.
 func _room(from: Vector3, g: Vector3, out: Vector3) -> bool:
-	if not Phys.around(self, from, reach + 0.4, Layers.WORLD, 1).is_empty():
+	if not fits(from, reach + 0.4):
 		return false
-	var side := out.cross(Vector3.UP) * 3.5
-	for k: float in [0.0, 1.0, -1.0]:
-		var low := g + Vector3.UP * 1.2 + side * k * 0.5
-		if not clear(from + side * k, low) or not clear(g - out * 9.0 + Vector3.UP * 8.0 + side * k, low):
+	# A ball as wide as the bird is in its dive, down to the loot and up again.
+	var low := g + Vector3.UP * 2.6
+	for end: Vector3 in [from, g - out * 9.0 + Vector3.UP * 9.0]:
+		var way := end - low
+		var far := way.length()
+		if room_to(low, way / far, far, 2.2) < far - 0.2:
 			return false
 	return true
 
@@ -418,8 +468,9 @@ func _line_up() -> void:
 		_run = (loot.global_position - core.global_position) * Vector3(1, 0, 1)
 		_run = _run.normalized() if _run.length() > 0.5 else -core.global_basis.z
 		go(Mind.SWOOP)
-	elif since > 9.0:
-		_give_up()
+		return
+	if _gets_nowhere(core.global_position.distance_to(_start)):
+		_give_up()    # there is more to steal elsewhere
 
 
 ## A dive that flattens out over the loot, legs out in front.
@@ -487,7 +538,8 @@ func _lift_off() -> void:
 		go(Mind.SEEK)
 		return
 	var up := 7.5 - 3.5 * _load()
-	fly_at(_run * (7.0 - 3.0 * _load()) + Vector3.UP * up)
+	# Up first: what hangs under it still stands between other things.
+	fly_at(_run * (7.0 - 3.0 * _load()) * clampf(since * 1.4, 0.25, 1.0) + Vector3.UP * up)
 	face(_run)
 	if since > 1.1 and core.global_position.y - ground_at(core.global_position) > 7.0 or since > 3.0:
 		go(Mind.CARRY)
@@ -498,19 +550,37 @@ func _load() -> float:
 	return clampf(cargo.mass / MOST, 0.0, 1.0) if cargo else 0.0
 
 
-## Height it drops from: lower with a heavy load.
+## m/s the cargo has to come down with to be worth its points: a barrel has to be hurled, a car only
+## let go of. So whatever it finds is worth stealing, and nothing it finds kills at one blow.
+func _hits_with() -> float:
+	if cargo == null:
+		return 20.0
+	return sqrt(2.0 * 3000.0 * lerpf(CHUNK, CAR, smoothstep(700.0, 1150.0, cargo.mass)) / cargo.mass)
+
+
+## Metres it falls before it meets a head.
+func _drop_height() -> float:
+	return clampf(_hits_with() * _hits_with() / (2.0 * FALL), 5.5, 11.0)
+
+
+## Height over the street it drops from.
 func _height() -> float:
-	return lerpf(17.0, 11.5, _load())
+	return _drop_height() + HEAD + _cargo_size * 0.4
+
+
+## m/s it throws the cargo down with, on top of the fall.
+func _hurls() -> float:
+	return clampf(sqrt(maxf(_hits_with() * _hits_with() - 2.0 * FALL * _drop_height(), 0.0)), 0.0, THROW)
 
 
 func _cruise() -> float:
-	return lerpf(12.5, 5.5, _load())
+	return lerpf(13.5, 6.0, _load())
 
 
 ## Seconds the cargo takes to fall `h` metres when it is thrown down. `rise`: how fast it goes up
 ## just then.
 func _falls(h: float, rise := 0.0) -> float:
-	var down := maxf(THROW - rise, 1.0)
+	var down := _hurls() - rise
 	return (sqrt(down * down + 2.0 * FALL * maxf(h, 0.5)) - down) / FALL
 
 
@@ -532,7 +602,7 @@ func _bring() -> void:
 	_look_at_point(aim_point())
 	# Over the roofs on its way with what hangs under it.
 	var roof := ground_at(core.global_position + velocity() * 0.5)
-	fly_to(Vector3(spot.x, maxf(spot.y + h + 1.6, roof + 4.5), spot.z), _cruise(), 1.5)
+	fly_to(Vector3(spot.x, maxf(spot.y + h + 1.0 + _cargo_size * 0.6, roof + 3.4 + _cargo_size), spot.z), _cruise(), 1.5)
 	var gap := (spot - cargo.global_position) * Vector3(1, 0, 1)
 	var high := cargo.global_position.y - spot.y
 	if gap.length() < _cruise() * t * 0.75 and high > h * 0.72 and may_attack():
@@ -566,7 +636,7 @@ func _bomb() -> void:
 	# The speed the cargo needs to land there. The bird flies a little ahead of it: it hangs behind.
 	var v := (gap / maxf(maxf(left, 0.0) + fall, 0.35)).limit_length(_cruise() * 1.25)
 	var lag := v - cargo.linear_velocity * Vector3(1, 0, 1)
-	var over := _spot.y + _height() + 1.6 - core.global_position.y
+	var over := _spot.y + _height() + 1.0 + _cargo_size * 0.6 - core.global_position.y
 	_exact(v + lag * 0.7 + Vector3.UP * clampf(over, -2.0, 2.0), -v / maxf(fall, 0.35) if left <= 0.0 else Vector3.ZERO)
 	face(v if v.length() > 1.0 else _run)
 	_look_at_point(_spot)
@@ -574,7 +644,9 @@ func _bomb() -> void:
 		var lands := gap - cargo.linear_velocity * Vector3(1, 0, 1) * fall
 		if lands.length() < 0.45 or (left < -0.7 and lands.length() < 1.6) or left < -1.6:
 			_ring = null    # it stays until its time is over
-			_drop(Vector3.DOWN * THROW)
+			# A flick of the feet on the way out sends it where the ring is.
+			cargo.angular_velocity *= 0.3
+			_drop(Vector3.DOWN * _hurls() + (lands / maxf(fall, 0.35)).limit_length(2.5))
 			Fx.play(&"magpie_drop", c, clampf(_cargo_size, 0.6, 2.0), Vector3.DOWN)
 			go(Mind.GLOAT)
 
@@ -590,12 +662,9 @@ func _gloat() -> void:
 		_roll_extra = 0.0
 	if since > 0.15 and since - get_physics_process_delta_time() <= 0.15:
 		call_out()
-	if since > 1.7:
+	if since > 1.3:
 		_roll_extra = 0.0
-		if randf() < 0.4 and _find_perch():
-			go(Mind.TO_PERCH)
-		else:
-			go(Mind.SEEK)
+		go(Mind.SEEK)
 
 
 ## Nothing to steal: it rears up in the air, screams, and comes down claws first.
@@ -611,10 +680,10 @@ func _rear_up() -> void:
 	face(-away)
 	if since < 100.0:
 		# Getting into place; the scream starts the clock.
-		if fly_to(place, 13.0, 3.5) and sight and may_attack():
+		if fly_to(place, 17.0, 3.5) and sight and may_attack():
 			since = 100.0
 			call_out(1.5)
-		elif since > 7.0:
+		elif since > 5.0:
 			go(Mind.SEEK)
 		return
 	fly_at((place - core.global_position) * 0.8 + Vector3.UP * 1.2)
@@ -642,7 +711,7 @@ func _rake() -> void:
 	_look_at_point(chest)
 	var claws := core.global_transform * CLAW + _run * 0.6
 	if claws.distance_to(chest) < 1.55:
-		var got := hurt_target(16.0, Hit.SLAM, chest, _run, 2400.0)
+		var got := hurt_target(CLAWS, Hit.SLAM, chest, _run, 2400.0)
 		Fx.play(&"magpie_grab", chest, 1.0, _run)
 		go(Mind.AWAY)
 		if got <= 0.0:
@@ -663,7 +732,7 @@ func _away() -> void:
 	if not clear(core.global_position, ahead):
 		f = f.rotated(Vector3.UP, _side * 0.9)
 	fly_at(f * s + Vector3.UP * 8.0)
-	if since > 1.2:
+	if since > (0.9 if _rakes < _raids * 2 else 1.2):
 		go(Mind.SEEK)
 
 
@@ -686,11 +755,14 @@ func _look_at_point(p: Vector3) -> void:
 # --- what it steals ------------------------------------------------------------------------
 
 
-## The best thing to steal within 60 m: what the player holds in the magnet palm, then shiny
-## things, then what is close and of a good weight.
-func _find_loot() -> RigidBody3D:
+## The best things to steal within 60 m: what the player holds in the magnet palm, then shiny
+## things, then what hits hardest for the time it takes to fetch it and to carry it over the player.
+## Every third time it is out for something big.
+func _find_loot() -> Array[RigidBody3D]:
 	var here := core.global_position
+	var goal := target.global_position if is_instance_valid(target) else here
 	var in_hand := _in_hand()
+	var wants_big := _stole % 3 == 2
 	var best: Array[RigidBody3D] = []
 	var score: Array[float] = []
 	for group: StringName in [&"loose", &"catchable", &"gadget"]:
@@ -702,7 +774,11 @@ func _find_loot() -> RigidBody3D:
 			if d > 60.0:
 				continue
 			var tried: int = _tries.get(b.get_instance_id(), 0)
-			var s: float = 60.0 - d - absf(b.mass - 220.0) * 0.05 - tried * 15.0
+			var kg := b.mass
+			var worth := CHUNK * minf(kg / 215.0, 1.0)
+			if kg > 700.0:
+				worth = CAR if wants_big else CHUNK * 0.8
+			var s: float = worth * 1.5 - d * 0.2 - b.global_position.distance_to(goal) * 3.5 / lerpf(13.5, 6.0, kg / MOST) - tried * 15.0
 			if is_shiny(b):
 				s += 60.0
 			if b == in_hand:
@@ -710,18 +786,16 @@ func _find_loot() -> RigidBody3D:
 			var i := 0
 			while i < score.size() and score[i] > s:
 				i += 1
-			if i < 4:
+			if i < 5:
 				score.insert(i, s)
 				best.insert(i, b)
-				if best.size() > 4:
+				if best.size() > 5:
 					best.pop_back()
 					score.pop_back()
 	# Only what has free air over it.
-	for b in best:
+	return best.filter(func(b: RigidBody3D) -> bool:
 		var top := _middle(b) + Vector3.UP * _size_of(b) * 0.6
-		if clear(top + Vector3.UP * 7.0, top + Vector3.UP * 0.3):
-			return b
-	return null
+		return clear(top + Vector3.UP * 7.0, top + Vector3.UP * 0.3) and fits(top + Vector3.UP * 3.6, 2.6))
 
 
 ## Loose, of the right weight, lying still, and nothing the player stands on.
@@ -729,6 +803,10 @@ func _fits(b: RigidBody3D) -> bool:
 	if b.mass < LEAST or b.mass > MOST or b.freeze or b.linear_velocity.length_squared() > 9.0:
 		return false
 	if b.has_meta(&"stolen") or int(_tries.get(b.get_instance_id(), 0)) >= 2 or Phys.robot_of(b) or _swung(b):
+		return false
+	# Not a gas tank and not a car on fire: those would kill whoever stands there at one blow.
+	var bang: Variant = b.get(&"bang")
+	if (bang != null and float(bang) > 0.0) or (b is BigCar and (b as BigCar).state != BigCar.FINE):
 		return false
 	if is_instance_valid(target):
 		var near := b.global_position.distance_to(target.global_position)
@@ -815,6 +893,7 @@ func _grab(b: RigidBody3D) -> void:
 	cargo = b
 	loot = null
 	_grip = b.to_local(top)
+	_level = b.global_basis.orthonormalized().inverse() * Vector3.UP
 	_held = 0.0
 	_greed = 0.0
 	_strain = 0.0
@@ -826,6 +905,7 @@ func _grab(b: RigidBody3D) -> void:
 	b.angular_damp = 2.0
 	_out_of_hand(b)
 	_raids += 1
+	_stole += 1
 	b.set_meta(&"by", self)
 	b.set_meta(&"stolen", true)
 	if b.has_method(&"caught"):
@@ -868,8 +948,8 @@ func _drop(extra: Vector3) -> void:
 	Wreck.keep(b, false)
 	if extra != Vector3.ZERO:
 		core.apply_central_impulse((-extra * b.mass).limit_length(core.mass * 3.0))
-	if b.has_method(&"let_go"):
-		b.call(&"let_go", b.linear_velocity + extra, self)
+	if b.has_method(&"caught") and b.has_method(&"let_go"):
+		b.call(&"let_go", b.linear_velocity + extra, self)     # a bomb: its fuse runs again
 	elif extra != Vector3.ZERO:
 		b.apply_central_impulse(extra * b.mass)
 	_free.append([b, Engine.get_physics_frames() + 45])
@@ -897,13 +977,29 @@ func _blown_up() -> void:
 		go(Mind.AWAY)
 
 
+## Its load has only caught on a wall or a railing; nobody holds it: no cable, hook, palm or puck.
+func _snagged() -> bool:
+	var belt := _gadgets()
+	if belt and ((is_instance_valid(belt.tether) and not belt.tether.on_body(cargo).is_empty()) or _swung(cargo)
+			or (is_instance_valid(belt.palm) and belt.palm.has(cargo)) or _live_puck()):
+		return false
+	return not Phys.around(self, _middle(cargo), _cargo_size * 0.8 + 0.3, Layers.WORLD, 1).is_empty()
+
+
 ## Held back too long or too hard: the claws give, it is thrown about and drops out of the sky.
 func _torn_out() -> void:
+	if _greed > STUBBORN and _snagged():
+		# Its load only caught on something: it lets go and looks for another.
+		_tries[cargo.get_instance_id()] = 2
+		_drop(Vector3.ZERO)
+		go(Mind.AWAY)
+		return
 	var pull := held_back.normalized() if held_back.length() > 100.0 else Vector3.DOWN
 	var at := core.global_transform * CLAW
 	_drop(Vector3.ZERO)
 	Fx.play(&"robot_part_off", at, 0.7, pull)
 	call_out(1.5)
+	open_up(2.5, &"tied")
 	stun(2.5)
 	core.linear_velocity += (pull + Vector3.DOWN * 0.6).normalized() * 8.0
 	core.angular_velocity += Vector3(randf_range(-1, 1), randf_range(-0.4, 0.4), randf_range(-1, 1)).normalized() * 6.0
@@ -936,27 +1032,28 @@ func _move(dt: float) -> void:
 		if fast > 14.0 and _thrown > 1.3:
 			stun(0.9)
 		_thrown = _thrown - dt if fast > 8.0 or _thrown > 1.3 else 0.0
-	flung = stun_left > 0.0 or is_hauled or _in_puck or _thrown > 0.0
+	flung = out_cold() or is_hauled or _in_puck or _thrown > 0.0
 	_low = false
-	if stun_left > 0.0:
+	if out_cold():
 		power = 0.12
 	elif is_hauled or _in_puck:
 		power = 0.35
 	control = move_toward(control, power, dt * (6.0 if power < control else 1.6))
-	_wings_bump((stun_left <= 0.0 or _thrown > 0.0) and mind != Mind.PERCH and mind != Mind.HOP)
+	var diving := mind == Mind.SWOOP or mind == Mind.RAKE or (mind == Mind.AWAY and since < 1.5)
+	_wings_bump((not out_cold() or _thrown > 0.0) and mind != Mind.PERCH and mind != Mind.HOP and (flung or not diving))
 	match mind:
 		Mind.SPIRAL: _spiral(dt)
 		Mind.HOP: _hopping(dt)
 		Mind.PERCH: _hold_perch(dt)
 		_:
-			if stun_left > 0.0 and not is_hauled:
+			if out_cold() and not is_hauled:
 				_tumble(dt)
-			elif _is_exact:
+			elif _is_exact and open_left <= 0.0:
 				_careful = mind == Mind.BOMB
 				_thrust(_exact_a + ((_exact_v - core.linear_velocity) * 7.0).limit_length(26.0), dt)
 				_turn(dt)
 			else:
-				_careful = not is_hauled and stun_left <= 0.0 and _thrown <= 0.0 \
+				_careful = not is_hauled and not out_cold() and _thrown <= 0.0 \
 					and not (mind == Mind.TO_PERCH and core.global_position.distance_to(_perch) < 8.0)
 				super(dt)
 	_is_exact = false
@@ -967,7 +1064,8 @@ func _move(dt: float) -> void:
 
 
 ## Limp or folded wings give way to the ground and to rubble instead of being pushed off their
-## shoulders. What hits them still hits them.
+## shoulders, and so do those of a dive: no bird tears its own wing off at a lamp post. What hits
+## them still hits them.
 func _wings_bump(on: bool) -> void:
 	if on == _bump:
 		return
@@ -1024,7 +1122,9 @@ func _thrust(accel: Vector3, dt: float) -> void:
 	var f := m * (accel + Vector3.UP * FALL)
 	if cargo:
 		f += Vector3.UP * FALL * cargo.mass + accel * cargo.mass * 0.8
-	f = f.limit_length(lift * WEIGHT * FALL * control)
+	# It is as strong as what it carries is heavy, or a bird that lifts a car could also fly off with
+	# the player on its cable.
+	f = f.limit_length((lift * WEIGHT + (cargo.mass * 1.45 if cargo else 0.0)) * FALL * control)
 	f += Vector3.UP * (-cos(_beat * TAU) * _x[BEAT] * 5.0 * m * control)
 	_send(f)
 
@@ -1150,9 +1250,12 @@ func _carry(dt: float) -> void:
 	var side := (way - hang) - n * n.dot(way - hang)
 	var drift := rel - n * rel.dot(n)
 	var f := -(n * along + side * 9.0 + drift * 2.4) * share
-	f = f.limit_length(lerpf(3500.0, 30000.0, clampf((_held - 0.15) / 0.7, 0.0, 1.0)))
+	f = f.limit_length(lerpf(3500.0, 30000.0 + c.mass * 14.0, clampf((_held - 0.15) / 0.7, 0.0, 1.0)))
 	tension = lerpf(tension, f.length(), 0.3)
 	c.apply_force(f, grip - c.global_position)
+	# Both feet hold it, a stride apart: it hangs as it stood on the street, and falls flat.
+	var tilt := c.global_basis.orthonormalized() * _level
+	c.apply_torque((tilt.cross(Vector3.UP) * 9.0 - c.angular_velocity * 3.0).limit_length(6.0) * c.mass * _cargo_size * _cargo_size * 0.2)
 	_cargo_sent = f
 	_send(-f)
 	core.apply_torque((hip - core.global_position).cross(-f).limit_length(2600.0) * 0.12)
@@ -1165,7 +1268,7 @@ func _carry(dt: float) -> void:
 	else:
 		_greed = maxf(_greed - dt * 1.5, 0.0)
 	# One jerk does not open its claws: 9 kN have to last a third of a second.
-	_strain = _strain + dt if back > TEAR * 0.75 or (tension > TEAR and back > TEAR * 0.3) else maxf(_strain - dt, 0.0)
+	_strain = _strain + dt if back > TEAR * 0.75 or (tension - c.mass * FALL > TEAR and back > TEAR * 0.3) else maxf(_strain - dt, 0.0)
 	if _strain > 0.33 or _greed > STUBBORN:
 		_torn_out()
 
@@ -1173,22 +1276,22 @@ func _carry(dt: float) -> void:
 # --- perches -------------------------------------------------------------------------------
 
 
-## Looks for the edge of a flat top 7 to 45 m over the street, with a drop on the player's side.
+## Looks for the edge of a flat top 7 to 26 m over the street, near the player, with a drop on their side.
 ## One it can fly to in a straight line comes first.
 func _find_perch() -> bool:
 	var found_one := false
 	var space := get_world_3d().direct_space_state
 	var mid := target.global_position if is_instance_valid(target) else core.global_position
-	for i in 24:
+	for i in 30:
 		var a := randf() * TAU
-		var d := randf_range(16.0, 56.0)
+		var d := randf_range(12.0, 38.0) if i < 20 else randf_range(38.0, 60.0)
 		var at := mid + Vector3(cos(a), 0.0, sin(a)) * d
 		var top := _down(space, at, 90.0)
 		if top.is_empty() or top.normal.y < 0.96:
 			continue
 		# Not under the player when they stand on a roof themselves, and never out of their sight up there.
 		var y: float = top.position.y
-		if y < 7.0 or y < mid.y - 12.0 or y - mid.y > 45.0:
+		if y < 7.0 or y < mid.y - 12.0 or y - mid.y > 26.0:
 			continue
 		# Walk toward the player until the roof ends.
 		var dir := Vector3(-cos(a), 0.0, -sin(a))
@@ -1251,12 +1354,28 @@ func _down(space: PhysicsDirectSpaceState3D, at: Vector3, from: float) -> Dictio
 # --- hurt ----------------------------------------------------------------------------------
 
 
+## Something threw it out of step: whatever it was about to do is off, and what it carries goes.
+func _on_opened(_why: StringName, _seconds: float) -> void:
+	if cargo:
+		_drop(Vector3.ZERO)
+	if mind in [Mind.LINE_UP, Mind.SWOOP, Mind.LIFT, Mind.CARRY, Mind.BOMB, Mind.REAR_UP, Mind.RAKE]:
+		go(Mind.AWAY)
+
+
 func _part_hurt(p: RobotPart, hit: Hit) -> float:
 	if dead:
 		return 0.0
 	if hit.kind == Hit.BLAST:
 		return _blasted(hit)
+	if p != core and Engine.get_physics_frames() < _spared:
+		return 0.0    # one crash, one wing
+	if hit.kind == Hit.CRUSH and flung:
+		hit.amount = minf(hit.amount, max_hull * CRASH_MOST / (core.armor if p == core else p.weak_scale))
 	var points := hit.amount
+	if is_open() and hit.by_player() and hit.kind in [Hit.PILE, Hit.SPIKE] and (hit.heavy or points >= HEAVY_BLOW):
+		# The blow it was opened for. One is not the end of a whole bird.
+		hit.heavy = true
+		hit.amount = minf(points, max_hull * OPEN_MOST / OPEN_HEAVY)
 	# The cell in the belly shows only while the doors are open.
 	var cell := core.global_transform * Vector3(0.0, -0.52, -0.2)
 	var lost := 0.0
@@ -1267,16 +1386,22 @@ func _part_hurt(p: RobotPart, hit: Hit) -> float:
 		p.weak = false
 	else:
 		lost = super(p, hit)
-	if dead:
+	if dead or hit.in_opening:
 		return lost
-	if cargo and points >= 60.0:
+	if points >= 45.0:
+		stun(0.5)
+	if points >= 12.0 and hit.by_player() and mind < Mind.SPIRAL:
+		# Hit with its claws full it fumbles what it holds; hit on its perch it falls off.
+		if cargo:
+			open_up(1.6, &"jam")
+		elif mind == Mind.PERCH or mind == Mind.TO_PERCH:
+			open_up(1.3, &"down")
+	elif cargo and points >= 60.0:
 		_drop(Vector3.ZERO)
 		if mind < Mind.SPIRAL:
 			go(Mind.AWAY)
 	elif mind == Mind.PERCH or mind == Mind.TO_PERCH:
 		go(Mind.AWAY)
-	if points >= 45.0:
-		stun(0.5)
 	return lost
 
 
@@ -1348,6 +1473,13 @@ func _shaken(p: RobotPart, at: Vector3, power: float, dt: float) -> void:
 		die(Hit.make(Hit.SHAKE, 1.0, at))
 
 
+## A wing comes off when somebody pulls at it, or when the bird is thrown against something; never
+## because it brushed a parked car by itself.
+func _part_torn(p: RobotPart) -> void:
+	if Engine.get_physics_frames() >= _spared and (flung or is_hooked(p) or is_hooked(core)):
+		super(p)
+
+
 func _on_broken(p: RobotPart) -> void:
 	p.mass = p.get_meta(&"loose_mass", p.mass)
 	p.collision_mask = Layers.ROBOT_MASK
@@ -1363,6 +1495,7 @@ func _on_broken(p: RobotPart) -> void:
 		die.call_deferred()
 		return
 	hull = minf(hull, max_hull / 3.0)
+	_spared = Engine.get_physics_frames() + 90
 	go(Mind.SPIRAL)
 
 
@@ -1413,9 +1546,9 @@ func _hopping(dt: float) -> void:
 		_peck += dt
 		if _peck > 0.7:
 			_peck = -1.0
-			_hop = 0.9
+			_hop = 1.4
 			if far < 3.4:
-				hurt_target(6.0, Hit.SLAM, aim_point(), dir, 500.0)
+				hurt_target(BEAK, Hit.SLAM, aim_point(), dir, 500.0)
 				Fx.hit(aim_point(), -dir, 0.6, &"metal")
 	elif _hop <= 0.0 and (h < STAND + 0.25 or v.length() < 0.4):
 		if far < 2.7 and far > 1.3 and h < STAND + 0.25:
@@ -1506,7 +1639,7 @@ func _posture(dt: float) -> void:
 	var s := v.length()
 	var flat := Vector2(v.x, v.z).length()
 	var need := clampf((_acc.y + 3.0) / 12.0 + _load() * 0.75 + clampf((6.0 - flat) / 9.0, 0.0, 0.6), 0.0, 1.4)
-	var wild := stun_left > 0.0 or is_hauled or _in_puck or _greed > 0.1 or _dragged.length() > 1800.0
+	var wild := stun_left > 0.0 or is_hauled or _in_puck or _greed > 0.1 or _dragged.length() > 1800.0 or is_open()
 	_calling = maxf(_calling - dt, 0.0)
 	# Flying: beats when it needs lift, holds still and glides when it does not.
 	var beat := clampf(need * 0.62, 0.0, 0.80)

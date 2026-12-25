@@ -7,6 +7,7 @@ const APART := LINK + 2.05
 
 var k: Kites
 var worst := 0.0
+var placing := false  ## a rule moves them by hand
 
 
 ## A player with the Rebound Plate up: nothing gets through.
@@ -35,17 +36,21 @@ func run() -> void:
 	await _resonator()
 	await _current()
 	await _dart_and_spike()
+	await _three_dives()
+	await _out_of_step()
 	await _plate()
 	await _trawl()
 	await _ring()
 	await _corner()
+	await _saws_free()
+	await _shut_in()
 	await _last_two()
 	await _round_the_block()
 	check(worst < 1.08, "No cable was ever more than 8 percent too long (worst %.1f %%)" % ((worst - 1.0) * 100.0))
 
 
 func _measure() -> void:
-	if not is_instance_valid(k):
+	if placing or not is_instance_valid(k):
 		return
 	for c in k.cables:
 		if c:
@@ -380,12 +385,14 @@ func _dart_and_spike() -> void:
 		t += 1
 		held = held and on_a_leash(q)
 	check(held, "While it sticks, the chain cannot leave")
+	check(k._stitch == 0, "You are far off by then, so no other dives after it")
 	check(t > 120 and t < 190, "It sits there for about two and a half seconds (%.1f s)" % (t / 60.0))
 	await ticks(180)
 	check(q.alive and not q.freeze and q.global_position.y > 3.0, "Left alone it pulls itself out and flies on")
 	q = await miss()
 	check(q.stuck > 0.0, "It dives again")
-	await ticks(40)
+	await ticks(100)
+	check(not k.is_open(), "The first second and a half of that it stands open, no longer")
 	Hit.deal(q, Hit.make(Hit.SPIKE, 260.0, q.global_position, Vector3.DOWN, exo))
 	var at := q.global_position
 	check(q.pinned and not q.alive, "A rail spike nails it down")
@@ -395,6 +402,101 @@ func _dart_and_spike() -> void:
 		held = held and on_a_leash(q)
 	check(q.global_position.distance_to(at) < 0.05, "It stays nailed")
 	check(held and k.living().size() == 6, "And the others fly on a leash, for good")
+	await done()
+
+
+func _three_dives() -> void:
+	await fly()
+	k.attack(Kites.Doing.DART)
+	var t := 0
+	var was := 0
+	var aimed := 0
+	var seen: Array[int] = []
+	var most := 0
+	while k.mode == Kites.Doing.DART and t < 1500:
+		await ticks(1)
+		t += 1
+		if k.step != was:
+			was = k.step
+			match was:
+				1:
+					aimed = t
+				2:
+					# A step to the side, no more.
+					exo.global_position.x += 2.6 if seen.size() % 2 == 0 else -2.6
+				3:
+					seen.append(t - aimed)
+		var sticks := 0
+		for q in k.living():
+			sticks += int(q.stuck > 0.0)
+		most = maxi(most, sticks)
+	check(seen.size() == 3 and exo.hits.is_empty(), "Who only steps aside gets the next one up the cable, and one more: three dives, and all can be dodged (%d, %d hits)" % [seen.size(), exo.hits.size()])
+	check(most == 3, "Then all three stick in the ground at once, and that is your moment (%d)" % most)
+	check(not seen.is_empty() and seen.min() >= 40, "A red ring shows every one of them, the shortest %.1f s ahead" % ((seen.min() if seen else 0) / 60.0))
+	await done()
+
+
+## A blow of the pile at one of them.
+func ram(q: Kites.Kite, points := 140.0) -> Hit:
+	var b := Hit.make(Hit.PILE, points, q.global_position, Vector3.DOWN, exo, exo)
+	Hit.deal(q, b)
+	return b
+
+
+func _out_of_step() -> void:
+	await fly()
+	ram(k.kites[3], 20.0)
+	near(k.kites[3].hp, Kites.HP - 10.0, 0.1, "In step a quick punch at a kite counts half")
+	ram(k.kites[6])
+	await ticks(2)
+	check(k.living().size() == 6 and not k.is_open(), "A full ram ends the one it hits, no more")
+	await done()
+	# A dive that misses.
+	await fly()
+	k.attack(Kites.Doing.DART)
+	var t := 0
+	while k.mode == Kites.Doing.DART and k.step < 2 and t < 560:
+		await ticks(1)
+		t += 1
+	exo.global_position += Vector3(9, 0, 4)
+	while k.mode == Kites.Doing.DART and k.step < 3 and t < 700:
+		await ticks(1)
+		t += 1
+	var q := k._dart
+	check(k.is_open() and k.open_why == &"down" and q.stuck > 0.0, "A dive that sticks in the street throws them out of step")
+	var place := q.place
+	var blow := ram(q)
+	await ticks(2)
+	var gone: Array[int] = []
+	for i in 7:
+		if not k.kites[i].alive:
+			gone.append(i)
+	check(blow.in_opening and gone.size() >= 2 and gone.has(place), "A full ram in that moment runs on down the cable: %d kites gone (%s, hit was %d)" % [gone.size(), gone, place])
+	check(not k.is_open(), "One blow for one opening")
+	await done()
+	# In a knot.
+	await fly()
+	for o in k.living():
+		o.global_position = k.center() + Vector3(o.place % 3 - 1, o.place / 3.0 - 1, (o.place * 2) % 3 - 1) * 1.4
+		o.linear_velocity = Vector3.ZERO
+	placing = true
+	k._swung = 2.0
+	await ticks(20)
+	check(k.mode == Kites.Doing.TANGLED and k.is_open() and k.open_why == &"tied", "Tangled up they stand open")
+	ram(k.kites[3])
+	await ticks(2)
+	check(k.living().size() <= 4, "And one heavy blow into the knot ends three of them (%d left)" % k.living().size())
+	placing = false
+	await done()
+	# Out of the player's hands.
+	await fly(Vector3(0, 12, -16))
+	k.hooked(k.kites[4], exo, &"grapple")
+	k.hauled(true)
+	check(k.is_open(), "One of them caught, the others are out of step")
+	await ticks(150)
+	k.unhooked(k.kites[4], exo, &"grapple")
+	k.hauled(false)
+	check(k.is_open() and k.open_left > 1.0, "And once more when it is let go")
 	await done()
 
 
@@ -418,6 +520,7 @@ func _plate() -> void:
 	check(not s.hits.is_empty() and hurt == 7, "Taken on the Rebound Plate, the jolt runs back through all seven (%d hurt)" % hurt)
 	check(limp == 7, "And they hang limp for a moment")
 	check(k.cables[0].heat < 0.2, "The cables go cold")
+	check(k.is_open() and k.open_why == &"guard", "That is an opening")
 	await done()
 
 
@@ -444,19 +547,42 @@ func _trawl() -> void:
 	await ticks(120)
 	k.attack(Kites.Doing.TRAWL)
 	var red := -1
+	var glows := INF
 	var t := 0
-	var jumped := false
+	var jumps := 0
+	var was := 0
+	var ways: Array[Vector3] = []
 	while k.mode == Kites.Doing.TRAWL:
 		await ticks(1)
 		t += 1
-		if red < 0 and k.cables[2].heat > 0.3:
+		if k.step != was:
+			was = k.step
+			if was == 2:
+				red = -1
+				ways.append(k._line_dir)
+		if red < 0 and was >= 2 and k.cables[2].heat > 0.3:
 			red = t
-		if not jumped and k.step == 3 and _line_away() < 18.0 * 0.62:
-			jumped = true
+		if was == 3 and jumps < ways.size() and _line_away() < Kites.LINE_SPEED * 0.62:
+			jumps += 1
 			exo.velocity.y = sqrt(2.0 * 12.0 * 3.0)
-			red = t - red
-	check(jumped and exo.hits.is_empty(), "A jump of 3 m at the right moment clears it")
-	check(red > 60, "The cables glow for over a second before the line arrives (%.1f s)" % (red / 60.0))
+			glows = minf(glows, (t - red) / 60.0)
+	check(ways.size() == 2 and ways[0].dot(ways[1]) < -0.99, "The line turns round behind you and comes back, once (%d times over you)" % ways.size())
+	check(jumps == 2 and exo.hits.is_empty(), "A jump of 3 m at the right moment clears it, both times (%d jumps, %d hits)" % [jumps, exo.hits.size()])
+	check(glows > 0.9, "Each time the cables glow for a second and a half before the line arrives (%.1f s until you have to jump)" % glows)
+	await done()
+	# Gone when it turns round.
+	await fly()
+	k.attack(Kites.Doing.TRAWL)
+	was = 0
+	var passes := 0
+	while k.mode == Kites.Doing.TRAWL:
+		await ticks(1)
+		if k.step != was:
+			was = k.step
+			passes += int(was == 3)
+			if was == 4:
+				exo.global_position += k._line_dir.cross(Vector3.UP) * 34.0
+	check(passes == 1, "Nobody there any more, it does not come back (%d)" % passes)
 	await done()
 
 
@@ -511,6 +637,108 @@ func _corner() -> void:
 		a.apply_central_force(Vector3(-200, 0, -600))
 		await ticks(1)
 	check(c.bends.is_empty(), "Pulled back, it comes off the corner again")
+	await done()
+
+
+## Something that breaks, and remembers by what.
+class Weak extends StaticBody3D:
+	var hp := 100.0
+	var by: Array[StringName] = []
+	func take_hit(hit: Hit) -> float:
+		by.append(hit.kind)
+		hp -= hit.amount
+		if hp <= 0.0:
+			queue_free()
+		return hit.amount
+
+
+func weak(at: Vector3, size: Vector3, hp: float) -> Weak:
+	var b := Weak.new()
+	b.hp = hp
+	b.collision_layer = Layers.WORLD
+	b.collision_mask = 0
+	var c := CollisionShape3D.new()
+	var s := BoxShape3D.new()
+	s.size = size
+	c.shape = s
+	b.add_child(c)
+	y.add_child(b)
+	b.global_position = at
+	return b
+
+
+## Lays the fourth cable round the corner of a post that stands at (0, 8, -20) and is 1 m thick, and
+## holds both ends there with the cable pulled straight.
+func round_the_post() -> AirCable:
+	var c: AirCable = k.cables[3]
+	var a: Kites.Kite = c.a
+	var b: Kites.Kite = c.b
+	for q in [a, b]:
+		q.freeze_mode = RigidBody3D.FREEZE_MODE_KINEMATIC
+		q.freeze = true
+	var hold := func(q: Kites.Kite, end: Vector3, own: Vector3) -> void:
+		q.global_transform = Transform3D(Basis.IDENTITY, end - own * q.grown)
+	var edge := Vector3(0.5, 8.0, -20.5)
+	var first := Vector3(-3.0, 8.0, -21.2)
+	var rest := c.length - first.distance_to(edge) - 0.05
+	placing = true
+	for i in 60:
+		var way := Vector3(1.0, 0.0, -0.2).normalized().slerp(Vector3(0.75, 0.0, 0.66).normalized(), i / 59.0)
+		hold.call(a, first, Kites.TAIL)
+		hold.call(b, edge + way * rest, Kites.NOSE)
+		if i == 0:
+			c.bends.clear()
+		await ticks(1)
+	await ticks(20)
+	placing = false
+	return c
+
+
+func _saws_free() -> void:
+	# A post that breaks.
+	await fly(Vector3(0, 14, -34), 30)
+	var p := weak(Vector3(0, 8, -20), Vector3(1, 16, 1), 100.0)
+	var c: AirCable = await round_the_post()
+	check(c.bends.size() > 0 and c.heat < 0.3, "A cable lies round a post and pulls (%d bends)" % c.bends.size())
+	var t := 0
+	var red := 0
+	while is_instance_valid(p) and t < 600:
+		await ticks(1)
+		t += 1
+		if red == 0 and c.heat > 0.6:
+			red = t
+	check(not is_instance_valid(p) and red > 20 and t - red > 10, "After two seconds it is red hot, and then it saws the post in two (red after %.1f s, through after %.1f s)" % [red / 60.0, t / 60.0])
+	await ticks(60)
+	check(c.bends.is_empty() and c.heat < 0.5, "Free again, it cools down")
+	await done()
+	# One that does not.
+	await fly(Vector3(0, 14, -34), 30)
+	post(Vector3(0, 8, -20), Vector3(1, 16, 1))
+	c = await round_the_post()
+	t = 0
+	while not c.bends.is_empty() and t < 900:
+		await ticks(1)
+		t += 1
+	check(c.bends.is_empty(), "What it cannot saw through it slips off (after %.1f s)" % (t / 60.0))
+	await done()
+
+
+func _shut_in() -> void:
+	await fly(Vector3(0, 6, -30), 1)
+	post(Vector3(0, 12.5, -30), Vector3(26, 1, 22))
+	post(Vector3(0, 6, -41.5), Vector3(26, 12, 1))
+	post(Vector3(-13.5, 6, -30), Vector3(1, 12, 24))
+	post(Vector3(13.5, 6, -30), Vector3(1, 12, 24))
+	var panes: Array[Weak] = []
+	for i in 4:
+		panes.append(weak(Vector3(-9.75 + 6.5 * i, 6, -18.5), Vector3(6.5, 12, 0.4), 40.0))
+	var t := 0
+	while t < 1500 and k.living().any(func(q: Kites.Kite) -> bool: return q.global_position.z < -18.0 and q.global_position.y < 12.0):
+		await ticks(1)
+		t += 1
+	var broken := panes.filter(func(w: Variant) -> bool: return not is_instance_valid(w)).size()
+	check(t < 1500 and broken > 0, "Shut in, they beat a way out through the windows (%d of 4 broken, all out after %.0f s)" % [broken, t / 60.0])
+	check(k.living().size() == 7, "And lose nobody over it (%d left)" % k.living().size())
 	await done()
 
 

@@ -30,7 +30,7 @@ func _ready() -> void:
 		_quad(st, b * Vector3(-E, 0, -E), b * Vector3(E, 0, -E), b * Vector3(E, y0, -E), b * Vector3(-E, y0, -E), Vector2(u0 - E, 0), Vector2(u0 + E, 0), Vector2(u0 + E, y0), Vector2(u0 - E, y0), b * Vector3(0, 0, 1))
 		_quad(st, b * Vector3(-E, y0, -E), b * Vector3(E, y0, -E), b * Vector3(i0, TOP, -i0), b * Vector3(-i0, TOP, -i0), Vector2(u0 - E, y0), Vector2(u0 + E, y0), Vector2(u0 + i0, y0 + sl), Vector2(u0 - i0, y0 + sl), b * Vector3(0, -1, 1).normalized())
 	_quad(st, Vector3(-i0, TOP, -i0), Vector3(i0, TOP, -i0), Vector3(i0, TOP, i0), Vector3(-i0, TOP, i0), Vector2(-i0, -i0), Vector2(i0, -i0), Vector2(i0, i0), Vector2(-i0, i0), Vector3.DOWN)
-	var mi := MeshInstance3D.new(); mi.mesh = st.commit(); mi.material_override = mat; mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; mi.sorting_offset = 40.0; mi.name = &"Skin"; add_child(mi)
+	var mi := MeshInstance3D.new(); mi.mesh = st.commit(); mi.material_override = mat; mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; mi.sorting_offset = -400.0; mi.name = &"Skin"; add_child(mi)
 	body = StaticBody3D.new(); body.collision_layer = Layers.FIELD; body.collision_mask = 0; body.set_meta(&"surface", &"field"); body.add_to_group(&"field"); body.name = &"Wall"
 	for q in 4:
 		var b := Basis(Vector3.UP, PI / 2 * q)

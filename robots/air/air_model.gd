@@ -10,14 +10,18 @@ static var _paint: Dictionary[StringName, ShaderMaterial] = {}
 ## New nodes on every call, each with its paint on, under the names they have in the model.
 static func pieces(id: StringName) -> Dictionary[StringName, MeshInstance3D]:
 	var out: Dictionary[StringName, MeshInstance3D] = {}
-	var all := _open(id)
-	for piece: StringName in all:
-		var m := MeshInstance3D.new()
-		m.name = String(piece)
-		m.mesh = all[piece][0]
-		m.material_override = material(id)
-		out[piece] = m
+	for piece: StringName in _open(id):
+		out[piece] = one(id, piece)
 	return out
+
+
+## One piece alone, for what is made again and again in a fight: a rocket, a bomb.
+static func one(id: StringName, piece: StringName) -> MeshInstance3D:
+	var m := MeshInstance3D.new()
+	m.name = String(piece)
+	m.mesh = _open(id)[piece][0]
+	m.material_override = material(id)
+	return m
 
 
 ## Where a piece rests in the model.
