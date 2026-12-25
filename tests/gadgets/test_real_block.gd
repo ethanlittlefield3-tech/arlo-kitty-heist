@@ -10,6 +10,7 @@ func run() -> void:
 	await _fork_in_a_pillar()
 	await _car_through_a_pillar()
 	await _car_tied_to_a_wall()
+	await _fork_in_a_car()
 	await all_done()
 
 
@@ -103,3 +104,21 @@ func _car_tied_to_a_wall() -> void:
 	await click(&"tether")
 	await ticks(90)
 	check(_broken(Breakable.COLUMN) + _broken(Breakable.WALL) >= 1, "A car tied to a building flies into it and breaks it")
+
+
+## A car is as loose as a stone: it hums, and goes off where it lands.
+func _fork_in_a_car() -> void:
+	await start(Vector3(0, 0, 4))
+	var c := car(Vector3(1, 0, -7), 0.5)
+	await ticks(20)
+	var g := Grip.on(c, c.global_position + Vector3.UP)
+	check(g.is_rigid() and not g.is_fixed(), "A real car counts as a loose thing")
+	look(c.global_position + Vector3.UP * 0.7)
+	await click(&"resonator")
+	await ticks(20)
+	check(belt.resonator.forks.size() == 1 and belt.resonator.forks[0].loose, "and hums when a fork sits on it")
+	press(&"grapple")
+	await ticks(50)
+	check(belt.haul.is_active(), "also on the hook")
+	press(&"grapple", false)
+	await ticks(5)

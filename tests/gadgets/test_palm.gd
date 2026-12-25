@@ -8,6 +8,8 @@ func run() -> void:
 	await _wall_and_drone()
 	await _limits()
 	await _busy_hand()
+	await _tells()
+	await _club()
 
 
 func _pieces(mid: Vector3, n: int) -> Array[RigidBody3D]:
@@ -193,4 +195,37 @@ func _busy_hand() -> void:
 	await ticks(30)
 	check(belt.palm.held.size() == 3, "And opens again after that (%d)" % belt.palm.held.size())
 	Input.action_release(&"palm")
+	await done()
+
+
+## For the mark at the crosshair.
+func _tells() -> void:
+	await set_up()
+	var list := _pieces(Vector3(0, 0, -10), 1)
+	await ticks(20)
+	look(list[0].global_position)
+	await ticks(4)
+	check(belt.palm.would_take() == list[0] and belt.palm.held.is_empty(), "Shut, the palm tells what it would take")
+	look(Vector3(30, 5, 0))
+	await ticks(4)
+	check(belt.palm.would_take() == null, "and that there is nothing")
+	await done()
+
+
+## The arm of a robot is held like a club.
+func _club() -> void:
+	await set_up()
+	var arm := box(Vector3(0, 0.4, -4), Vector3(0.45, 0.45, 2.4), 260.0)
+	await ticks(20)
+	look(Vector3(0, 2.2, -30))
+	belt.palm.take(arm)
+	await ticks(60)
+	var cam: Camera3D = exo.cam
+	var at := cam.global_transform.affine_inverse() * GadgetKit.middle(arm)
+	var up := absf(arm.global_basis.z.normalized().dot(cam.global_basis.y))
+	check(up > 0.8, "Something long is held upright (%.2f)" % up)
+	check(at.x < -0.6 and at.z < -1.2 and at.z > -4.0, "at the left, out of the middle (%s)" % at.snappedf(0.1))
+	await tap(&"pile")
+	await ticks(10)
+	check(arm.linear_velocity.length() > 35.0, "and thrown like everything else (%.0f m/s)" % arm.linear_velocity.length())
 	await done()

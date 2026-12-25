@@ -5,7 +5,7 @@ Folder `res://gadgets/`. One scene, `res://gadgets/belt.tscn` (`class GadgetBelt
 ## One button each
 | Button | What it does |
 | --- | --- |
-| `tether` | Press on one thing, press on another: a cable pulls them together. Between two fixed things it is a tight line to trip over. Pressed at nothing: the end in the hand is let go |
+| `tether` | Press on one thing, press on another (as fast as you like, both ends fly at once): a cable pulls them together. Between two fixed things it is a tight line to trip over. Pressed at nothing: the end in the hand is let go |
 | `puck` | Throws it: it sticks to anything and pulls all that is loose for 14 m round into one lump. Again: while it flies, it stays hanging there; while it pulls, it flips and everything flies apart (the exo too, when close). By itself it stops after 5.5 s |
 | `resonator` | Shoots a fork that shakes what it hits until it breaks. Three on the belt, one comes back every 4 s |
 | `palm` (the guard button) | Held: catches rockets and bombs, takes what is loose where you look, small robots too (up to 330 kg), or pulls a piece out of the wall in front. Six pieces or 1,900 kg. `pile` throws one, letting go throws all, the plate's charge makes them faster |
@@ -23,7 +23,9 @@ They work on each other without another button: a puck on the car you swing gath
 | `belt.haul.is_active()` | while true `pile` winds the thing up |
 | `haul.pull_on_exo` | newtons, add to the exo every tick: `velocity += haul.pull_on_exo / 450 * dt` |
 | `haul.tension` 0..1, `haul.swing_dir`, `haul.speed`, `haul.state` | for the camera's lean, the arm and the display |
-| `belt.palm.take(body)` | puts a body into the left hand: a torn-off arm, a car door. It stays until `pile` throws it, or the guard button is pressed and let go |
+| `belt.palm.take(body)` | puts a body into the left hand: a torn-off arm, a car door. Something long is held upright at the left like a club. It stays until `pile` throws it, or the guard button is pressed and let go |
+| `belt.palm.would_take() -> Node3D` | what guard would bring into the hand now, also while it is not pressed; null for nothing. Cheap: asked every third tick |
+| `GadgetKit.aim(exo, reach) -> Dictionary` | what tether, puck and resonator would get, like a ray hit. Steady: a robot 2.4 degrees beside the crosshair wins over the wall behind it, and stays picked up to 4 degrees |
 | `belt.palm.held`, `.weight()`, `.has(body)` | what is in the hand |
 | `Grip.from_hit(hit).strain(force, dt, exo)` | call it while a taut cable pulls on a wall: enough pull tears the part out |
 | `grip.rip(toward) -> Grip` | a cracked part comes out at once; hand the new grip to `haul.begin()` |

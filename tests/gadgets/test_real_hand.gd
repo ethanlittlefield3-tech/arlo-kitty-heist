@@ -7,6 +7,7 @@ func run() -> void:
 	await _charge_goes_into_the_throw()
 	await _hook_to_hand()
 	await _rocket()
+	await _a_little_early()
 	await all_done()
 
 
@@ -112,3 +113,19 @@ func _rocket() -> void:
 	check(exo.hull == exo.tune.hull, "and hurts nobody")
 	press(&"guard", false)
 	await ticks(5)
+
+
+func _a_little_early() -> void:
+	await start()
+	look(Vector3(0, 0, -14))
+	await click(&"puck")
+	await ticks(40)
+	check(belt.puck.state == GravityPuck.Is.PULL, "The puck pulls")
+	await click(&"puck")
+	check(belt.puck.state == GravityPuck.Is.REST, "and has burst")
+	while belt.puck.ready_in() > 0.12:
+		await ticks(1)
+	await click(&"puck")
+	check(belt.puck.state == GravityPuck.Is.REST, "A press a moment before it is back")
+	await ticks(12)
+	check(belt.puck.state == GravityPuck.Is.FLY or belt.puck.state == GravityPuck.Is.PULL, "still throws it")
