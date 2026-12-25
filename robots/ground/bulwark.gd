@@ -18,6 +18,8 @@ const LEGS: Array[StringName] = [&"thigh_l", &"thigh_r", &"shin_l", &"shin_r", &
 
 const STAND := 3.2               ## Metres from the street to the middle of its body, knees a little bent.
 const SOLE := 0.37
+## Nobody stops it by standing in its way: the exo feels it, it does not feel the exo.
+const TOUCHES := Layers.ROBOT_MASK & ~Layers.PLAYER
 const PACE := 3.1                ## m/s
 const RUN := 12.5
 const TURN := 0.95               ## rad/s: slow enough to get behind it.
@@ -37,6 +39,8 @@ const HARM_SLAM := 40.0
 const HARM_WAVE := 32.0
 const HARM_BASH := 18.0
 const HARM_STEP := 9.0
+## How often what falls on it counts: the city is what it can not hold its shield against.
+const CRUSHED := 2.2
 
 var doing := WALK
 ## Seconds in what it does now.
@@ -45,11 +49,14 @@ var t := 0.0
 var idle := false
 var calm := false
 var gait: Gait
+var fall: BulwarkFall
 ## Seconds it still lets off steam: the lids stand open.
 var venting := 0.0
 ## Seconds its shield is still out of the way, and to which side: -1 left, 1 right.
 var aside := 0.0
 var aside_way := 1.0
+## Where it holds the shield, on its body.
+var hold := Transform3D(Basis.IDENTITY, Vector3(0, -0.3, -2.0))
 
 var _go := Vector3.ZERO          # m/s it wants to go
 var _accel := 9.0
@@ -69,12 +76,16 @@ var _aim := 0.0                  # radians the shield is turned after the player
 var _hold_at := Vector3(0, -0.3, -2.0)
 var _hold_turn := Vector3.ZERO   # pitch, yaw, roll
 var _lids := 0.0
+var _side_of := {}                 # and its right side
+var _elbow := {-1.0: Vector3(-0.8, -0.6, 0.0), 1.0: Vector3(0.8, -0.6, 0.0)}     # which way it points
 var _barrel := 0.3
 var _tug := 0.0
 var _tight := 0.0
+var _own_mess := 0.0             # seconds what falls on it is its own doing
 var _knees := 0.0                # points its legs took lately
-var _solid := true
+var _feels := true
 var _prey := Vector3.INF
+var _falls_to := Vector3.ZERO
 var _look_wait := 0.0
 var _around := 0.0               # seconds it still goes round instead of through
 var _path := PackedVector3Array()
@@ -123,6 +134,7 @@ func _build() -> void:
 			a.hp = 260.0
 			a.armor = 0.4
 			a.tear_force = 150000.0
+			a.hold_accel = 900.0             # two long links: the second one has a long way round
 		_grip(up, Vector3(s * 0.2, -0.3, 0), Vector3(s, 0, 0))
 		var th := _add(StringName("thigh" + side), 330.0, &"core", [_box(Vector3(0.75, 1.6, 0.9), Vector3(0, -0.65, 0))])
 		var sh := _add(StringName("shin" + side), 300.0, th.id, [_box(Vector3(0.75, 1.6, 0.9), Vector3(0, -0.72, 0))])
@@ -143,6 +155,7 @@ func _build() -> void:
 	shield.set_meta(&"rip", &"never")
 	for p in parts:
 		p.max_hp = p.hp
+		p.collision_mask = TOUCHES & ~Layers.WORLD if p.id in LEGS else TOUCHES
 	_lamp = OmniLight3D.new()
 	_lamp.position = Vector3(0, 0, 0.9)
 	_lamp.light_color = Color(0.435, 0.953, 1.0)
@@ -180,6 +193,8 @@ func _ready_robot() -> void:
 	gait.add(&"thigh_l", &"shin_l", &"foot_l", Vector3(-1.0, 0, 0.1), 0, Vector3.FORWARD, SOLE)
 	gait.add(&"thigh_r", &"shin_r", &"foot_r", Vector3(1.0, 0, 0.1), 1, Vector3.FORWARD, SOLE)
 	gait.stepped.connect(_on_step)
+	fall = BulwarkFall.new(self)
+	fall.landed.connect(_on_landed)
 	_stroll()
 	stunned.connect(_on_stunned)
 	opened.connect(_on_opened)
@@ -194,6 +209,7 @@ func _ready_robot() -> void:
 func _ready() -> void:
 	super()
 	react.ran_into.connect(_on_ran_into)
+	react.feet.fell.connect(_on_fell)
 	if react.get_script() == RobotReact:
 		_tune_react()
 
@@ -226,7 +242,8 @@ func _begin(what: int) -> void:
 	doing = what
 	t = 0.0
 	_done = false
-	_struck.clear()
+	if what != BRAKE:
+		_struck.clear()
 	acted.emit(NAMES[what])
 	if what == WIND:
 		Fx.play(&"bulwark_charge", center() + Vector3.DOWN * 2.0, 1.0, ahead())
@@ -345,8 +362,14 @@ func _walk_to(to: Vector3, d: float, high: float, dt: float) -> void:
 	var aim := to
 	if high > 5.0:
 		aim = _hold_of(to, dt)
-	elif react.pressed() > 1.2:
-		_around = 7.0
+	else:
+		_look_wait -= dt
+		if _look_wait <= 0.0:
+			_look_wait = 0.6
+			# Through a house it only goes at a run. At a walk it goes round.
+			var r := Phys.ray(self, core.global_position, to + Vector3.UP * 1.5, Layers.WORLD)
+			if not r.is_empty() and far(r.position) < d - 3.0 or react.pressed() > 1.2:
+				_around = 2.0
 	_around -= dt
 	if d > 45.0 or _around > 0.0:
 		aim = _round_to(aim, dt)
@@ -359,6 +382,7 @@ func _walk_to(to: Vector3, d: float, high: float, dt: float) -> void:
 	way = (way.normalized() + ahead()).normalized()
 	var fast := PACE * (0.45 if venting > 0.0 or aside > 0.0 else 1.0)
 	_go = way * fast * clampf(1.5 - absf(b), 0.0, 1.0)
+	_plough()
 
 
 ## The player is up in a building: it goes for what holds that up.
@@ -421,20 +445,23 @@ func _wind() -> void:
 
 
 func _charge(dt: float) -> void:
-	var to := _prey if _prey.is_finite() else target_at()
-	var b := bearing(to)
-	if far(to) > 6.0 and absf(b) < 0.9:
-		_way = _way.rotated(Vector3.UP, clampf(b, -0.4 * dt, 0.4 * dt))
+	var to := (_prey if _prey.is_finite() else target_at()) - core.global_position
+	to.y = 0.0
+	# It hardly steers once it runs: who steps aside late enough is out of its way.
+	var off := _way.signed_angle_to(to.normalized(), Vector3.UP) if to.length() > 0.1 else 0.0
+	if to.length() > 6.0 and absf(off) < 0.9:
+		_way = _way.rotated(Vector3.UP, clampf(off, -0.4 * dt, 0.4 * dt))
 	_go = _way * RUN
-	_turn_to(core.global_position + _way * 10.0, 2.0)
+	_turn_to(core.global_position + _way * 10.0, 2.5)
 	var fast := _flat().length()
 	_ran += fast * dt
-	_was_fast = maxf(_was_fast - 20.0 * dt, fast)
+	_was_fast = maxf(_was_fast - 8.0 * dt, fast)
+	_burst(fast)
 	_run_over(fast)
 	if t > 0.5 and _was_fast > 6.0 and fast < _was_fast - 4.5:
 		_crash()
 		return
-	var past := absf(b) > 1.4 and _ran > 4.0
+	var past := absf(off) > 1.4 and _ran > 4.0
 	if _ran > 36.0 or t > 4.0 or (t > 0.8 and fast < 2.5) or past:
 		_begin(BRAKE)
 
@@ -455,6 +482,37 @@ func _flat() -> Vector3:
 	return Vector3(core.linear_velocity.x, 0, core.linear_velocity.z)
 
 
+## Houses do not stop it: what stands before the shield is broken before it gets there.
+func _burst(fast: float) -> void:
+	if fast < 5.0 or _n % 2 == 0:
+		return
+	var deep := 0.8 + fast * 0.06
+	var low := 0.25 - STAND + _low
+	var box := AABB(Vector3(-2.4, low, -3.7 - deep), Vector3(4.8, 2.5 - low, 2.2 + deep))
+	var shape := BoxShape3D.new()
+	shape.size = box.size
+	var q := PhysicsShapeQueryParameters3D.new()
+	q.shape = shape
+	var xf := core.global_transform.orthonormalized()
+	q.transform = xf * Transform3D(Basis.IDENTITY, box.get_center())
+	q.collision_mask = Layers.WORLD
+	var house := false
+	for r in get_world_3d().direct_space_state.intersect_shape(q, 12):
+		if r.collider is BreakBody:
+			house = true
+			break
+	if not house:
+		return
+	if Wreck.crush(box, xf, 460.0, _way * fast) > 0:
+		_own_mess = 4.0
+		core.linear_velocity *= 0.97
+		_was_fast = minf(_was_fast, fast)
+		if _n % 6 == 1:
+			var at := core.global_position + _way * 3.6
+			Fx.play(&"robot_step", at, 1.6, _way)
+			motion.flinch(at, -_way, 0.4)
+
+
 ## What stands before the shield at a run.
 func _run_over(fast: float) -> void:
 	if fast < 4.0 or _n % 2 == 1:
@@ -466,14 +524,40 @@ func _run_over(fast: float) -> void:
 				_blow(b, HARM_RUN if fast > 6.5 else HARM_BASH, Hit.SLAM, _way + Vector3.UP * 0.5, 450.0 * (4.0 + fast * 0.9))
 		elif Phys.robot_of(b):
 			_blow(b, 110.0, Hit.CRUSH, _way + Vector3.UP * 0.2, minf(Phys.mass(b) * 5.0, 40000.0), 0.8)
+		elif b is Debris and (b as Debris).kg < 900.0 and not Wreck.is_kept(b):
+			Wreck.retire(b)                 # small rubble is dust under it
 		elif b is RigidBody3D:
-			if Phys.mass(b) > 300.0:
-				_blow(b, 70.0, Hit.CRUSH, _way + Vector3.UP * 0.25, 0.0)
-			GadgetKit.shove(b, (_way * (fast * 1.15) + Vector3.UP * 2.5) * clampf(4200.0 / maxf(Phys.mass(b), 1.0), 0.15, 1.0))
+			var kg := Phys.mass(b)
+			GadgetKit.shove(b, (_way * (fast * 1.15) + Vector3.UP * 2.5) * clampf(4200.0 / maxf(kg, 1.0), 0.15, 1.0))
+			if kg > 300.0:
+				_blow(b, 70.0, Hit.CRUSH, _way + Vector3.UP * 0.25, 0.0)      # last: it may not outlive it
+
+
+## Rubble before the shield goes to both sides, like snow before a plough.
+func _plough() -> void:
+	if _n % 6 != 0 or _go.length() < 0.5:
+		return
+	var mid := core.global_position
+	var front := ahead()
+	var right := core.global_basis.x
+	for b in _before_it(Vector3(4.6, 4.6, 1.8), Vector3(0, -0.6, -3.2)):
+		if not b is RigidBody3D or b is RobotPart:
+			continue
+		var kg := Phys.mass(b)
+		var v := Phys.velocity_at(b, b.global_position)
+		if b is Debris and kg < 500.0 and not Wreck.is_kept(b):
+			Wreck.retire(b)
+			continue
+		if kg > 7000.0 or v.dot(front) > 3.0:
+			continue
+		var side := signf((b.global_position - mid).dot(right))
+		GadgetKit.shove(b, (front * 2.6 + right * side * 3.0 + Vector3.UP * 1.4) * clampf(2500.0 / maxf(kg, 1.0), 0.25, 1.0))
 
 
 ## It breaks what stands in its way, or that breaks its run.
 func _on_ran_into(_at: Vector3, _dir: Vector3, through: bool) -> void:
+	if through:
+		_own_mess = 4.0
 	if doing != CHARGE:
 		return
 	if through:
@@ -551,18 +635,20 @@ func _bash() -> void:
 		return
 	_spin_to = 0.0
 	_go = ahead() * (6.0 if t < DRAWN + 0.16 else 0.0)
-	if not _done and t > DRAWN + 0.07:
-		_done = true
-		Fx.play(&"bulwark_guard", core.global_position + ahead() * 3.4, 1.4, ahead())
+	if t > DRAWN + 0.05 and t < DRAWN + 0.24:
 		for b in _before_it(Vector3(4.6, 4.8, 2.6), Vector3(0, -0.6, -3.4)):
 			if b.is_in_group(&"player"):
 				_blow(b, HARM_BASH, Hit.SLAM, ahead() + Vector3.UP * 0.35, 450.0 * 13.0)
 			elif Phys.robot_of(b):
 				_blow(b, 60.0, Hit.SLAM, ahead(), minf(Phys.mass(b) * 5.0, 30000.0), 0.5)
-			elif b is RigidBody3D:
+			elif b is RigidBody3D and not _struck.has(b):
+				_struck[b] = true
 				b.set_meta(&"by", self)
 				GadgetKit.shove(b, (ahead() * 12.0 + Vector3.UP * 3.0) * clampf(2600.0 / maxf(Phys.mass(b), 1.0), 0.1, 1.0))
-		Wreck.crush(AABB(Vector3(-2.2, -2.6, -4.4), Vector3(4.4, 4.8, 2.4)), core.global_transform.orthonormalized(), 160.0, ahead() * 7.0)
+		if not _done:
+			_done = true
+			Fx.play(&"bulwark_guard", core.global_position + ahead() * 3.4, 1.4, ahead())
+			Wreck.crush(AABB(Vector3(-2.2, -2.6, -4.4), Vector3(4.4, 4.8, 2.4)), core.global_transform.orthonormalized(), 160.0, ahead() * 7.0)
 	if t > DRAWN + 0.7:
 		_stroll(randf_range(1.6, 2.4))
 
@@ -682,9 +768,13 @@ func _dragged_from() -> Vector3:
 		var hook: Variant = exo.get(&"grapple")
 		if hook is Object and is_instance_valid(hook) and (hook as Object).has_method(&"holds") and hook.call(&"holds", s):
 			return exo.global_position + Vector3.UP
+	# The palm pulls at the whole of it: from in front the shield is what the magnet gets hold of.
+	if is_instance_valid(exo) and absf(bearing(exo.global_position)) < 1.3:
+		for p: RobotPart in _hooks:
+			for h: Array in _hooks[p]:
+				if h[1] == &"palm":
+					return exo.global_position + Vector3.UP
 	for h: Array in _hooks.get(s, []):
-		if h[1] == &"palm" and is_instance_valid(exo):
-			return exo.global_position + Vector3.UP
 		if h[1] == &"tether" and is_instance_valid(h[0]) and (h[0] as Object).has_method(&"on_body"):
 			for l: Tether.Link in h[0].call(&"on_body", s):
 				var other := l.b if l.a and l.a.robot == self else l.a
@@ -716,8 +806,14 @@ func _part_hurt(p: RobotPart, hit: Hit) -> float:
 			guard_off(hit.at, 1.8)
 		elif hit.kind == Hit.PILE:
 			_pause = minf(_pause, 0.25)          # who hammers at it gets it in the face
+	# What comes down on it is the best there is against it: no plate helps. Not what it brought down
+	# on itself, and not on its shield.
+	var plate := p.armor
+	if hit.kind == Hit.CRUSH and p.id != &"shield":
+		p.armor = 0.4 if hit.by == self or (_own_mess > 0.0 and not hit.by_player()) else CRUSHED
 	var lost := super(p, hit)
-	if not dead and p.id in LEGS and hit.amount >= HEAVY_BLOW and not is_down():
+	p.armor = plate
+	if not dead and p.id in LEGS and hit.amount >= HEAVY_BLOW and hit.kind != Hit.CRUSH and not is_down():
 		_knees += hit.amount
 		if _knees > 200.0:
 			_knees = 0.0
@@ -732,11 +828,48 @@ func trip(at: Vector3, dir: Vector3, power: float) -> void:
 		return
 	_stroll(1.0)
 	Fx.play(&"bulwark_trip", at, 0.8 + power, ahead())
+	_falls_to = ahead()
 	react.feet.throw_off()
-	# Its legs stay behind, the rest of it goes on: on its face.
-	core.linear_velocity += ahead() * (1.6 + fast * 0.15) + Vector3.UP * 1.2
-	core.angular_velocity = -core.global_basis.x * (1.7 + power * 0.6)
+
+
+## Off its feet: over its toes when there is a street under it, else it just drops.
+func _on_fell() -> void:
+	var v := _flat()
+	var to := _falls_to
+	_falls_to = Vector3.ZERO
+	if to == Vector3.ZERO:
+		to = v.normalized() if v.length() > 1.0 else ahead()
+	if core.global_basis.y.y > 0.6 and core.global_position.y - gait.height() < STAND + 0.7:
+		fall.tip(to, v.length())
 	vent(3.0)
+
+
+## Eight tons on their face.
+func _on_landed(at: Vector3, speed: float) -> void:
+	Fx.thud(at, mass_total, speed, &"robot")
+	Fx.play(&"robot_step", at, 2.2, Vector3.UP)
+	Fx.shake(0.4, at)
+	motion.flinch(at, Vector3.UP, 1.0)
+	_struck.clear()
+	for o in _before_it(Vector3(3.4, 3.6, 2.0), Vector3(0, 0.8, -0.9 if fall.on_face else 0.9)):
+		if o.is_in_group(&"player"):
+			_blow(o, HARM_BASH, Hit.SLAM, fall.way + Vector3.UP * 0.4, 4200.0)
+		elif Phys.robot_of(o):
+			_blow(o, 160.0, Hit.CRUSH, Vector3.DOWN, 0.0, 1.0)
+		elif o is RigidBody3D and Phys.mass(o) > 200.0:
+			_blow(o, 170.0, Hit.CRUSH, Vector3.DOWN, 0.0)
+	hull = maxf(hull - 25.0, 1.0)
+	stun(1.6)
+	open_up(2.2, &"trip")
+	vent(3.2)
+
+
+## Struck down where it lies it only comes apart, nothing topples any more.
+func _die(hit: Hit) -> void:
+	var lay := fall.state == BulwarkFall.LIES and not is_hauled and velocity().length() < 2.0
+	super(hit)
+	if lay and motion.fall:
+		motion.fall._go(RobotFall.Phase.LIE)
 
 
 ## The blow that tears a piece off was meant for the whole of it: what is too much for the piece the
@@ -759,15 +892,16 @@ func _on_lets_go(p: RobotPart) -> void:
 func _move(dt: float) -> void:
 	_n += 1
 	_knees = maxf(_knees - 25.0 * dt, 0.0)
+	_own_mess = maxf(_own_mess - dt, 0.0)
 	venting = maxf(venting - dt, 0.0)
 	_mind_shield(dt)
-	_mind_legs()
-	if flung or is_hauled:
-		core.gravity_scale = 1.0
+	_mind_street()
+	if is_hauled or is_down():
 		if doing != WALK:
 			_stroll(0.6)
-		gait.reset()
+		fall.move(dt)
 		return
+	fall.stood()
 	core.gravity_scale = 0.0
 	if not can_act():
 		if doing != WALK:
@@ -775,37 +909,38 @@ func _move(dt: float) -> void:
 		_go = Vector3.ZERO
 		_spin_to = 0.0
 		_accel = 14.0
-	var rises := react.feet.off()
-	if rises:
-		gait.reset()
 	_low = move_toward(_low, _low_to, dt * (1.2 if _low_to > _low else 1.6))
 	var v := core.linear_velocity
 	var flat := Vector3(v.x, 0, v.z)
 	flat += (_go - flat).limit_length((_accel if _go != Vector3.ZERO else maxf(_accel, 12.0)) * dt)
-	var up := clampf((gait.height() + STAND - _low - core.global_position.y) * 8.0, -8.0, 2.4 if rises else 5.0)
+	var up := clampf((gait.height() + STAND - _low - core.global_position.y) * 8.0, -8.0, 5.0)
 	core.linear_velocity = Vector3(flat.x, move_toward(v.y, up, 45.0 * dt), flat.z)
 	var w := core.angular_velocity
 	var round_ := w.y
 	w.y = 0.0
-	w = w * exp(-(4.0 if rises else 8.0) * dt) + core.global_basis.y.cross(Vector3.UP) * (8.0 if rises else 40.0) * dt
-	w.y = move_toward(round_, _spin_to, 3.4 * dt)
+	w = w * exp(-8.0 * dt) + core.global_basis.y.cross(Vector3.UP) * 40.0 * dt
+	w.y = move_toward(round_, _spin_to, (14.0 if doing == CHARGE else 3.4) * dt)
 	core.angular_velocity = w
 
 
-## Standing, its legs do not feel the street they stand on; lying there it lies on them.
-func _mind_legs() -> void:
-	var solid := is_down() or is_hauled
-	if solid == _solid:
+## Its legs stand where they are put and never feel the street. Down there only its body does: with
+## its arms and the shield pushing at the street it would throw itself about.
+func _mind_street() -> void:
+	var feels := not (is_down() or is_hauled)
+	if feels == _feels:
 		return
-	_solid = solid
-	for id in LEGS:
-		if has(id):
-			part(id).collision_mask = Layers.ROBOT_MASK if solid else Layers.ROBOT_MASK & ~Layers.WORLD
+	_feels = feels
+	for p in parts:
+		if p != core and not p.id in LEGS:
+			p.collision_mask = TOUCHES if feels else TOUCHES & ~Layers.WORLD
 
 
 func _pose(dt: float) -> void:
-	_pose_shield(dt)
 	_pose_back(dt)
+	if fall.off():
+		fall.pose(dt)
+		return
+	_pose_shield(dt)
 	var to := react.looks_at if react.looks_at.is_finite() else target_at()
 	if can_act():
 		motion.look(to + Vector3.UP * 1.2, 1.0)
@@ -868,15 +1003,12 @@ func _pose_shield(dt: float) -> void:
 		turn = Vector3(0, -1.25 * aside_way, -0.22 * aside_way)
 		quick = 13.0
 		follows = 0.0
-	elif is_down():
-		at = Vector3(0, -0.4, -1.65)
-		follows = 0.0
 	var k := 1.0 - exp(-quick * dt)
 	_aim = lerpf(_aim, clampf(bearing(target_at()), -0.55, 0.55) * follows, 1.0 - exp(-4.0 * dt))
 	_hold_at = _hold_at.lerp(at, k)
 	_hold_turn = _hold_turn.lerp(turn, k)
 	var swing := Basis(Vector3.UP, _aim)
-	var hold := Transform3D(swing * Basis.from_euler(_hold_turn), swing * _hold_at)
+	hold = Transform3D(swing * Basis.from_euler(_hold_turn), swing * _hold_at)
 	var there := has(&"shield")
 	if there:
 		part(&"shield").goal = core.goal * hold
@@ -914,20 +1046,26 @@ func _arm(s: float, hand: Vector3) -> void:
 	var reach := clampf(d.length(), 0.6, UPPER + FORE - 0.02)
 	d = d.normalized()
 	var c := clampf((UPPER * UPPER + reach * reach - FORE * FORE) / (2.0 * UPPER * reach), -1.0, 1.0)
+	# An elbow never jumps to the other side of its arm: it comes round.
 	var out := Vector3(s * 0.9, -0.7, 0.45)
-	out = (out - d * out.dot(d)).normalized()
+	var was: Vector3 = _elbow[s]
+	out = ((was - d * was.dot(d)).normalized() * 9.0 + out - d * out.dot(d)).normalized()
+	_elbow[s] = out
 	var elbow := at + d * UPPER * c + out * UPPER * sqrt(1.0 - c * c)
-	up.goal = core.goal * Transform3D(_limb(elbow - at), at)
+	up.goal = core.goal * Transform3D(_limb(elbow - at, s), at)
 	var fore := part(StringName("forearm" + side))
 	if fore and not fore.loose:
-		fore.goal = core.goal * Transform3D(_limb(at + d * reach - elbow), elbow)
+		fore.goal = core.goal * Transform3D(_limb(at + d * reach - elbow, s * 2.0), elbow)
 
 
-## A limb that hangs down its own -Y, its sides to the left and right.
-static func _limb(way: Vector3) -> Basis:
+## A limb that hangs down its own -Y, its sides to the left and right. Where that is no way to
+## tell (it points to the side), it keeps the roll it had.
+func _limb(way: Vector3, which: float) -> Basis:
 	var y := -way.normalized()
-	var z := Vector3.RIGHT.cross(y).normalized()
-	return Basis(y.cross(z), y, z)
+	var was: Vector3 = _side_of.get(which, Vector3.RIGHT)
+	var x := ((was - y * was.dot(y)).normalized() * 6.0 + Vector3.RIGHT - y * y.x).normalized()
+	_side_of[which] = x
+	return Basis(x, y, x.cross(y))
 
 
 ## The lids over the reactor, the mortar, the light.
