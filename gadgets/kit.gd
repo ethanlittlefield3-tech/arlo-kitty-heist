@@ -14,24 +14,131 @@ static func gravity() -> float:
 	return _gravity
 
 
+# ------------------------------------------------------------ robots
+
+## A robot is many bodies held together by its own strength, so three things are asked here once:
+## whose part is it, which body carries the rest, and which bodies is it made of.
+
+## The living robot that a body is a part of, or null. A part that was torn off is a loose thing,
+## and so is one that says `for_itself`: the Landlord's supports come out without the Landlord.
+static func robot_of(n: Object) -> Node3D:
+	if not is_instance_valid(n) or n.get(&"loose") == true or n.get(&"for_itself") == true:
+		return null
+	var at := n as Node
+	while at:
+		if at.is_in_group(&"robots"):
+			return at as Node3D
+		at = at.get_parent()
+	return null
+
+
+## The one body to move when the whole thing has to move: a robot's core, else the body itself.
+static func heart(body: Node3D) -> Node3D:
+	var r := robot_of(body)
+	if r:
+		var core: Variant = r.get(&"core")
+		return core if is_instance_valid(core) and core is RigidBody3D else r
+	return body
+
+
+static func bodies(body: Node3D) -> Array[PhysicsBody3D]:
+	var out: Array[PhysicsBody3D] = []
+	var r := robot_of(body)
+	if r and r.get(&"parts") is Array:
+		for p: Variant in r.get(&"parts"):
+			if is_instance_valid(p) and p is PhysicsBody3D:
+				out.append(p)
+	elif body is PhysicsBody3D:
+		out.append(body)
+	return out
+
+
+## Changes the speed of the whole thing, whatever it weighs.
+static func shove(body: Node3D, dv: Vector3) -> void:
+	var h := heart(body)
+	if h is RigidBody3D and not (h as RigidBody3D).freeze:
+		Phys.push(h, dv * (h as RigidBody3D).mass, middle(h))
+	else:
+		Phys.push(h, dv * minf(Phys.mass(h), 1e6), h.global_position)
+
+
+## Wreck takes any sudden change of speed of a loose thing that touches something for a crash. This
+## one was ours: it is no crash.
+static func no_crash(rb: RigidBody3D, dv: Vector3) -> void:
+	if rb is Debris:
+		(rb as Debris).last_v += dv
+	else:
+		var seen: Dictionary = Wreck._seen_v
+		if seen.has(rb):
+			seen[rb][0] += dv
+
+
+## A robot is told that something has taken hold of it, so that it can struggle.
+## `kind` is grapple, tether, puck or palm.
+static func tell(body: Node3D, by: Node, kind: StringName, on: bool) -> void:
+	var r := robot_of(body)
+	if r and r.has_method(&"hooked") and r.has_method(&"unhooked"):
+		if on:
+			r.call(&"hooked", body, by, kind)
+		else:
+			r.call(&"unhooked", body, by, kind)
+
+
 # ------------------------------------------------------------ things
+
+## Loose pieces of a building are used again after they crumbled (Debris): the same body, another
+## piece. This number says which one it is.
+static func life(body: Object) -> float:
+	return (body as Debris).born if body is Debris else 0.0
+
 
 ## How big it is: the radius of a ball round its middle. Worked out once.
 static func radius(body: Node3D) -> float:
+	if body is Debris:
+		return maxf((body as Debris).reach, 0.2)
 	if body.has_meta(&"g_radius"):
 		return body.get_meta(&"g_radius")
 	var r := 0.0
-	var co := body as CollisionObject3D
-	if co:
+	var mid := middle(body)
+	for co in bodies(body):
 		for id in co.get_shape_owners():
-			var xf := co.shape_owner_get_transform(id)
+			var xf := co.global_transform * co.shape_owner_get_transform(id)
 			for i in co.shape_owner_get_shape_count(id):
-				r = maxf(r, xf.origin.length() + (xf.basis * _half(co.shape_owner_get_shape(id, i))).length())
+				r = maxf(r, xf.origin.distance_to(mid) + (xf.basis * _half(co.shape_owner_get_shape(id, i))).length())
 	if r <= 0.0:
 		var kg := Phys.mass(body)
 		r = clampf(pow((kg if kg < 1e6 else 300.0) / 600.0, 1.0 / 3.0) * 0.7, 0.2, 6.0)
 	body.set_meta(&"g_radius", r)
 	return r
+
+
+## Half its length along each of its own axes. Worked out once.
+static func half(body: Node3D) -> Vector3:
+	var box := AABB()
+	if body is Debris:
+		# Its axes are still those of the building it came from.
+		var d := body as Debris
+		if d.house == null:
+			return Vector3.ONE * 0.4
+		for p in d.parts:
+			box = d.house.box[p] if box.size == Vector3.ZERO else box.merge(d.house.box[p])
+		for e in d.bits:
+			var b: AABB = d.house._chunk_box(e >> 6, e & 63)
+			box = b if box.size == Vector3.ZERO else box.merge(b)
+		return box.size * 0.5
+	if body.has_meta(&"g_half"):
+		return body.get_meta(&"g_half")
+	var co := body as CollisionObject3D
+	if co:
+		for id in co.get_shape_owners():
+			var xf := co.shape_owner_get_transform(id)
+			for i in co.shape_owner_get_shape_count(id):
+				var h := _half(co.shape_owner_get_shape(id, i))
+				var b := xf * AABB(-h, h * 2.0)
+				box = b if box.size == Vector3.ZERO else box.merge(b)
+	var out := box.size * 0.5 if box.size != Vector3.ZERO else Vector3.ONE * radius(body) * 0.6
+	body.set_meta(&"g_half", out)
+	return out
 
 
 static func _half(s: Shape3D) -> Vector3:
@@ -44,10 +151,10 @@ static func _half(s: Shape3D) -> Vector3:
 	if s is CylinderShape3D:
 		return Vector3((s as CylinderShape3D).radius, (s as CylinderShape3D).height * 0.5, 0.0)
 	if s is ConvexPolygonShape3D:
-		var far := 0.0
+		var far := Vector3.ZERO
 		for p in (s as ConvexPolygonShape3D).points:
-			far = maxf(far, p.length())
-		return Vector3(far, 0.0, 0.0)
+			far = far.max(p.abs())
+		return far
 	return Vector3.ONE * 0.4
 
 
@@ -57,9 +164,9 @@ static func heft(kg: float) -> float:
 	return sqrt(clampf(inverse_lerp(150.0, SWING_MAX, kg), 0.0, 1.0))
 
 
-## Middle of a body, by the physics.
+## Middle of a thing, by the physics. For a part of a robot: of the robot.
 static func middle(body: Node3D) -> Vector3:
-	var rb := body as RigidBody3D
+	var rb := heart(body) as RigidBody3D
 	if rb and not rb.freeze:
 		var st := PhysicsServer3D.body_get_direct_state(rb.get_rid())
 		if st:
@@ -68,29 +175,50 @@ static func middle(body: Node3D) -> Vector3:
 
 
 static func speed(body: Node3D) -> Vector3:
-	var rb := body as RigidBody3D
+	var rb := heart(body) as RigidBody3D
 	if rb:
 		var st := PhysicsServer3D.body_get_direct_state(rb.get_rid())
 		return st.linear_velocity if st else rb.linear_velocity
 	return Phys.velocity_at(body, body.global_position)
 
 
-## Held, tied or steered things must not be cleaned up under our hands. Counts, so a car that is
-## held and tethered stays kept until both let go.
+## Held, tied or steered things must not be cleaned up under our hands. Wreck counts who holds.
 static func keep(body: Node3D, on: bool) -> void:
 	var rb := body as RigidBody3D
-	if rb == null or not is_instance_valid(rb):
-		return
-	var n: int = maxi(rb.get_meta(&"g_kept", 0) + (1 if on else -1), 0)
-	rb.set_meta(&"g_kept", n)
-	if rb.is_in_group(&"loose"):
-		Wreck.keep(rb, n > 0)
+	if rb and is_instance_valid(rb):
+		Wreck.keep(rb, on)
 
 
 ## The player moves this now: what it hits is the player's doing.
 static func mine(body: Node3D, exo: Node3D) -> void:
 	if is_instance_valid(body):
 		body.set_meta(&"by", exo)
+		var r := robot_of(body)
+		if r:
+			r.set_meta(&"by", exo)
+
+
+static var _ways := {}
+
+## In which way a thing is dangerous right now (flow/ways.gd counts the different ones), for so
+## many seconds. An unknown way is left out: the plain one still counts.
+static func way(body: Node3D, called: StringName, seconds := 2.0) -> void:
+	if is_instance_valid(body) and Ways.WAYS.has(called):
+		body.set_meta(&"way", called)
+		_ways[body.get_instance_id()] = Engine.get_physics_frames() + int(seconds * Engine.physics_ticks_per_second)
+
+
+## Called by the belt every step: takes the marks away again when their time is up.
+static func forget_ways() -> void:
+	if _ways.is_empty():
+		return
+	var now := Engine.get_physics_frames()
+	for id: int in _ways.keys():
+		if now >= int(_ways[id]):
+			_ways.erase(id)
+			var body := instance_from_id(id)
+			if body:
+				body.remove_meta(&"way")
 
 
 # ------------------------------------------------------------ aiming
@@ -156,18 +284,15 @@ static func far_point(exo: Node3D, reach := 160.0, skip: Array[RID] = []) -> Vec
 
 ## A loose thing or a robot, not a wall.
 static func moves(n: Object) -> bool:
-	if n is RigidBody3D:
-		return true
-	var who := Phys.receiver(n)
-	return who != null and who.is_in_group(&"robots")
+	return n is RigidBody3D or robot_of(n) != null
 
 
 ## The speed to throw with so that it lands at a point: the low arc, or as far as it goes.
-static func lob(from: Vector3, to: Vector3, fast: float) -> Vector3:
-	var g := gravity()
+## `g` is how fast it falls, when that is not the world's gravity.
+static func lob(from: Vector3, to: Vector3, fast: float, g := gravity()) -> Vector3:
 	var d := to - from
 	var x := Vector2(d.x, d.z).length()
-	if x < 0.5:
+	if x < 0.5 or g < 0.1:
 		return d.normalized() * fast
 	var v2 := fast * fast
 	var root := v2 * v2 - g * (g * x * x + 2.0 * d.y * v2)

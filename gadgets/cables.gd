@@ -68,7 +68,7 @@ func _physics_process(delta: float) -> void:
 	var weights := {}
 	var lines: Array[Line] = []
 	for c: Cable in list.duplicate():
-		if c.a == null or c.b == null:
+		if c.a == null or c.b == null or c.only_drawn:
 			continue
 		if not c.holds():
 			c.felt(0.0, delta)
@@ -122,6 +122,7 @@ func _physics_process(delta: float) -> void:
 			w.st.sleeping = false
 			w.st.linear_velocity = w.v
 			w.st.angular_velocity = w.w
+			GadgetKit.no_crash(w.grip.rb, w.v - w.v0)
 		elif w.im > 0.0:
 			w.grip.push((w.v - w.v0) * w.m)
 	for l in lines:
@@ -137,7 +138,7 @@ func _physics_process(delta: float) -> void:
 
 
 func _weight(weights: Dictionary, g: Grip) -> Weight:
-	var key: Object = g.body if g.is_rigid() or g.actor == null else g.actor
+	var key: Object = g.body
 	if weights.has(key):
 		return weights[key]
 	var w := Weight.new()

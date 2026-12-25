@@ -137,9 +137,15 @@ func _process(dt: float) -> void:
 	roll += clampf(turn_rate.x, -5.0, 5.0) * clampf(flat / 20.0, 0.0, 1.0) * 0.012
 	if exo.grapple.holding():
 		roll += exo.grapple.lean(right) * 0.16
+	var nose := clampf(-v.y * 0.0012, -0.02, 0.03)
+	if exo.grapple.hauling():
+		# The weight on the cable drags the head after it.
+		var to: Vector3 = exo.grapple.haul.get(&"swing_dir") * float(exo.grapple.haul.get(&"tension"))
+		roll += to.dot(right) * 0.05
+		nose -= maxf(0.0, to.dot(forward())) * 0.035
 	if exo.scrape and not exo.wall.is_empty():
 		roll += -exo.wall.normal.dot(right) * 0.10
-	lean.goal = Vector3(clampf(-v.y * 0.0012, -0.02, 0.03), 0.0, roll)
+	lean.goal = Vector3(nose, 0.0, roll)
 
 	# The gait: a slow sway with the stride; the thump itself is a knock on the springs.
 	var walking := exo.on_foot and not exo.skidding() and flat > 0.8

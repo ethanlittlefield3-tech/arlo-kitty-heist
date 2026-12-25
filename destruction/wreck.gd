@@ -123,13 +123,16 @@ func hit(at: Vector3, dir: Vector3, amount: float, radius := 0.0, kind := Hit.SL
 	return h.broke
 
 ## A big foot, a train, a falling crane: breaks everything of buildings inside a box. `amount` is
-## what each part in it takes. Answers how many pieces came off.
-func crush(box: AABB, xform: Transform3D, amount: float, vel: Vector3) -> int:
+## what each part in it takes. `but` is left alone (the house on a robot's own back).
+## Answers how many pieces came off.
+func crush(box: AABB, xform: Transform3D, amount: float, vel: Vector3, but: Breakable = null) -> int:
 	var n := 0
 	var at := xform * box.get_center()
 	var inv := xform.affine_inverse()
 	var r := box.size.length() * 0.5
 	for b: Breakable in houses.duplicate():
+		if b == but:
+			continue
 		var m := b._home()
 		n += b.crush_box(m.affine_inverse() * at, r, inv * m, box, amount, m.basis.inverse() * vel)
 	for d: Debris in live.duplicate():
@@ -190,6 +193,14 @@ func adopt(b: RigidBody3D, surface: StringName) -> void:
 	if not others.has(b):
 		others.append(b)
 		b.tree_exiting.connect(_forget.bind(b), CONNECT_ONE_SHOT)
+
+## Phys.push changed its speed by this much: that is no crash. Without it any sharp push on a thing
+## that touches something would count as a blow.
+func pushed(b: RigidBody3D, dv: Vector3) -> void:
+	if b is Debris:
+		(b as Debris).last_v += dv
+	elif _seen_v.has(b):
+		_seen_v[b][0] += dv
 
 func _forget(b: RigidBody3D) -> void:
 	others.erase(b)

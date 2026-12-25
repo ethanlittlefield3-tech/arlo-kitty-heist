@@ -749,6 +749,7 @@ func _after(lost: PackedInt32Array) -> void:
 			_loose_groups(p)
 		_judge(p)
 	_weigh_at = Wreck.now + 0.05
+	area = _home() * area
 	Wreck.wake(area.grow(1.5))
 	Wreck.changed.emit(area)
 

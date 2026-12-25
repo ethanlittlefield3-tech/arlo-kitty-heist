@@ -32,7 +32,9 @@ extends Resource
 @export var double_push := 4.5
 @export var air_jumps := 1
 @export var coyote := 0.13
-@export var buffer := 0.14
+## A press this long before it can happen still counts: jump, and everything else.
+@export var buffer := 0.15
+@export var early := 0.24
 
 @export_group("Walls")
 @export var kick_out := 9.5
@@ -52,7 +54,7 @@ extends Resource
 @export var charges := 3
 @export var refill_ground := 0.95
 @export var refill_air := 2.4
-@export var burst_gap := 0.24
+@export var burst_gap := 0.12
 
 @export_group("Grapple")
 @export var hook_range := 70.0
@@ -73,8 +75,14 @@ extends Resource
 @export var ram_low := 45.0
 @export var ram_high := 140.0
 @export var spike_drive := 260.0
+## A lunge counts as this much speed of its own; what the pilot brings along counts when it is more.
+@export var lunge_speed := 16.0
+## Out of the far side of a wall it broke, at least this fast.
+@export var through := 15.0
 
 @export_group("Plate")
 @export var plate_arc := 72.0
 @export var plate_full := 100.0
 @export var perfect := 0.2
+## A blow caught in the very moment loads the pile for this long: the next click is a full ram.
+@export var gift := 1.4

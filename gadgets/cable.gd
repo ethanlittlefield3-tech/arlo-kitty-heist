@@ -27,6 +27,8 @@ var strength := INF
 var thickness := 0.035
 ## Drawn from here instead of from the first Grip (the exo's hand).
 var muzzle: Node3D
+## Holds nothing: somebody else moves what hangs on it.
+var only_drawn := false
 
 ## What it feels like right now.
 var tension := 0.0           ## newtons, smoothed
@@ -34,7 +36,9 @@ var taut := false
 var sag := 0.0
 var coil := 0.0              ## loose turns while it flies out
 var shake := 0.0
-var flow := 0.0              ## a pulse of light that runs along it (the Resonator)
+var flow := 0.0              ## pulses of light that run along it (the Resonator, electricity)
+var flow_tint := GadgetModels.PUSH
+var fray := 0.0              ## 0..1: worn through in the middle
 
 var _view: MeshInstance3D
 var _raw := 0.0
@@ -67,6 +71,13 @@ func link(first: Grip, second: Grip, length := -1.0) -> void:
 	a = first
 	b = second
 	rest = length if length >= 0.0 else a.pos().distance_to(b.pos())
+
+
+## Takes it away at once: from this moment it holds nothing, not even for the rest of the tick.
+func cut() -> void:
+	a = null
+	b = null
+	queue_free()
 
 
 func holds() -> bool:
@@ -119,6 +130,9 @@ func show_between(from: Vector3, to: Vector3, slack := -1.0) -> void:
 	_view.set_instance_shader_parameter(&"coil", coil)
 	_view.set_instance_shader_parameter(&"heat", clampf(tension / 250000.0, 0.0, 1.0))
 	_view.set_instance_shader_parameter(&"flow", flow)
+	if flow > 0.0:
+		_view.set_instance_shader_parameter(&"flow_tint", flow_tint)
+	_view.set_instance_shader_parameter(&"fray", fray)
 	var box := AABB(from, Vector3.ZERO).expand(to).expand((from + to) * 0.5 + Vector3.DOWN * sag)
 	_view.custom_aabb = box.grow(0.6 + coil)
 
