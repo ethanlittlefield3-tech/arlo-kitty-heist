@@ -15,6 +15,7 @@ func _ready() -> void:
 	for p in CityPlans.all(): for b in p.insides: _inside(p, b)
 	Wreck.broke.connect(_broke); Wreck.landed.connect(_landed)
 	if Game.headless: return
+	add_child(CityLitter.new())
 	_air = Node3D.new(); _air.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF; add_child(_air); Fx.loop(&"city_air", _air)
 	for q in [[&"birds", Vector3(-17, 6, 101)], [&"birds", Vector3(17, 6, 101)], [&"birds", Vector3(-104, 6, -100)], [&"wires", Vector3(-60, 58, 34)], [&"wires", Vector3(-80, 72, -86)], [&"wires", Vector3(44, 9, 26)]]:
 		var n := Node3D.new(); n.position = q[1]; add_child(n); Fx.loop(q[0], n)
