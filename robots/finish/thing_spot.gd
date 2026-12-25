@@ -56,8 +56,14 @@ func pull_way() -> Vector3:
 	return _out if _loose != null else (on.global_basis * out).normalized()
 
 
+## Once the hand has closed it is the loose piece that counts, and that stands still in his grip,
+## wherever the car goes.
 func velocity() -> Vector3:
-	return Phys.velocity_at(on, grip()) if is_instance_valid(on) else Vector3.ZERO
+	return Phys.velocity_at(on, grip()) if _loose == null and is_instance_valid(on) else Vector3.ZERO
+
+
+func too_fast() -> bool:
+	return velocity().length() > 7.0
 
 
 func lay_hand(eye: Vector3) -> void:

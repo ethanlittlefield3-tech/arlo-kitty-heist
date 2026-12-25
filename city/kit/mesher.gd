@@ -21,7 +21,7 @@ class Buf:
 	var uv2 := PackedVector2Array()
 	var i := PackedInt32Array()
 
-var bufs := {}                      # &"solid" / &"glass" / &"foliage" -> Buf
+var bufs := {}                      # &"solid" / &"glass" / &"foliage" / &"screen" -> Buf
 var b: Buf
 var xf := Transform3D.IDENTITY
 var _stack: Array[Transform3D] = []
@@ -34,6 +34,7 @@ var lamps: Array[Array] = []        # what glows: [middle, size, color, surface,
 var _paint := Color(0, 0, 0, 0)     # what it looks like from afar, by area (a = the area so far)
 var shade: Array[Transform3D] = []  # the blocks a shadow shows: a unit cube, put in its place
 var hand: Array[Transform3D] = []   # the same, given by hand with `sun`: then only these count
+var panes := []                     # windows and railings: the sun sees one sheet of each with the bars cut out
 var odd := false                    # has cut-out or round shapes that must cast with the mesh itself
 var sun_thin := 0.16                # blocks thinner and smaller than this throw no shadow
 var sun_area := 0.35
@@ -137,6 +138,12 @@ func sun(c: Vector3, s: Vector3, turn := Basis.IDENTITY) -> CityMesher:
 func sun_bar(p0: Vector3, p1: Vector3, w: float) -> CityMesher:
 	var y := (p1 - p0).normalized(); var x := y.cross(Vector3.BACK if absf(y.z) < 0.9 else Vector3.RIGHT).normalized()
 	return sun((p0 + p1) * 0.5, Vector3(w, (p1 - p0).length(), w), Basis(x, y, x.cross(y)))
+
+## A window or a railing, for the sun: `nx` by `ny` panes with bars `wide` between them and round
+## them. `ny` below 0: one bar across, at that share of the height.
+func sun_bars(c: Vector3, w: float, h: float, nx: int, ny: float, wide: float) -> CityMesher:
+	panes.append([xf * Transform3D(Basis.from_scale(Vector3(w, h, 1.0)), c), Color(nx, ny, wide / w, wide / h)])
+	return self
 
 ## The sun sees the solid boxes.
 func sun_solid() -> CityMesher:
@@ -267,7 +274,7 @@ func plate(outline: PackedVector2Array, z0: float, z1: float, sides := true) -> 
 	if sides:
 		for k in pts.size():
 			var a := pts[k]; var c := pts[(k + 1) % pts.size()]
-			quad(Vector3(a.x, a.y, z1), Vector3(a.x, a.y, z0), Vector3(c.x, c.y, z0), Vector3(c.x, c.y, z1))
+			quad(Vector3(a.x, a.y, z1), Vector3(c.x, c.y, z1), Vector3(c.x, c.y, z0), Vector3(a.x, a.y, z0))
 	return self
 
 ## A straight bar between two points, square section.
@@ -282,13 +289,13 @@ func bar(p0: Vector3, p1: Vector3, w: float, d := -1.0, bevel := 0.0) -> CityMes
 
 func mesh() -> ArrayMesh:
 	var m := ArrayMesh.new(); var all := []
-	for key in [&"solid", &"foliage", &"glass"]:
+	for key in [&"solid", &"foliage", &"screen", &"glass"]:
 		var q: Buf = bufs.get(key)
 		if q == null or q.i.is_empty(): continue
 		var a := []; a.resize(Mesh.ARRAY_MAX)
 		a[Mesh.ARRAY_VERTEX] = q.v; a[Mesh.ARRAY_NORMAL] = q.n; a[Mesh.ARRAY_COLOR] = q.c; a[Mesh.ARRAY_TEX_UV] = q.uv; a[Mesh.ARRAY_TEX_UV2] = q.uv2; a[Mesh.ARRAY_INDEX] = q.i
 		m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a); all.append(a)
-		var mt: Material = CityMats.solid() if key == &"solid" else (CityMats.glass() if key == &"glass" else CityFoliage.mat())
+		var mt: Material = CityMats.solid() if key == &"solid" else (CityMats.glass() if key == &"glass" else (CityScreen.mat() if key == &"screen" else CityFoliage.mat()))
 		m.surface_set_material(m.get_surface_count() - 1, mt)
 	m.set_meta(&"surfaces", all)     # WreckPiece cuts these: reading them back would wait for the graphics card
 	return m
@@ -296,8 +303,7 @@ func mesh() -> ArrayMesh:
 func piece(id: StringName, stuff: StringName, mass: float, hp: float, cut := Vector3i.ONE, seen := 0.0, loose := false) -> CityPiece:
 	var p := CityPiece.new()
 	p.id = id; p.mesh = mesh(); p.stuff = stuff; p.mass = mass; p.hp = hp; p.cut = cut; p.seen = seen; p.loose = loose
-	p.box_xf = box_xf; p.box_size = box_size
-	p.lamps = lamps
+	p.box_xf = box_xf; p.box_size = box_size; p.panes = panes; p.lamps = lamps
 	if _paint.a > 0.0: p.paint = Color(_paint.r / _paint.a, _paint.g / _paint.a, _paint.b / _paint.a)
 	if not hand.is_empty(): p.shade = hand
 	elif stuff == &"glass": p.shadow = &"none"

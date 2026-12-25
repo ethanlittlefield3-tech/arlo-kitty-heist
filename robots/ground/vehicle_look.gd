@@ -31,17 +31,36 @@ func _init(model: String, skin: String) -> void:
 
 
 func has(id: StringName) -> bool:
-	return _mine.has(id)
+	return mesh(id) != null
 
 
+## Left and right may share one: `stack` is the mesh of `stack_l` and of `stack_r`.
 func mesh(id: StringName) -> Mesh:
-	return _mine.get(id)
+	return _mine.get(id, _mine.get(StringName(String(id).get_slice("_", 0))))
+
+
+## Many of one mesh in one draw: wheels, rollers, the shoes of a belt. The skin turns them, all by the
+## same `turn`. `numbered` gives each its place in the row, 0..1, for belt_skin.gdshader.
+func many(id: StringName, places: Array[Transform3D], numbered := false, skin: Material = null) -> MultiMeshInstance3D:
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_custom_data = numbered
+	mm.mesh = mesh(id)
+	mm.instance_count = places.size()
+	for i in places.size():
+		mm.set_instance_transform(i, places[i])
+		if numbered:
+			mm.set_instance_custom_data(i, Color(float(i) / places.size(), 0, 0, 0))
+	var out := MultiMeshInstance3D.new()
+	out.multimesh = mm
+	out.material_override = skin
+	return out
 
 
 ## What to hang on a part: its mesh, or plain shapes in that colour.
 func of(id: StringName, shapes: Array, color := DARK, lit := false) -> Array:
-	if _mine.has(id):
-		return [_mine[id]]
+	if has(id):
+		return [mesh(id)]
 	var out := []
 	for s: Array in shapes:
 		var m := MeshInstance3D.new()

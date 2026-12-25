@@ -26,7 +26,6 @@ var story: Story:
 	get: return game as Story
 var ways: Ways
 var scenes: Node
-var _cover: MenuCover
 var _title_cam: Camera3D
 var _turn := 0.0
 var _start := Transform3D(Basis.IDENTITY, Vector3(0, 0.1, 40))
@@ -38,6 +37,7 @@ func _ready() -> void:
 	_cover_up()
 	await _frames(2)
 	_build_city()
+	Menu.call(&"progress", 0.7)
 	await _frames(3)           # the buildings cut their pieces in the frames after they went up
 	if ResourceLoader.exists(SCENES):
 		scenes = (load(SCENES) as GDScript).new()
@@ -46,7 +46,9 @@ func _ready() -> void:
 	await Warm.up(self)                  # draws one of everything that comes later
 	if Fx.has_method(&"warm_up"):
 		await Fx.call(&"warm_up")
+	Menu.call(&"progress", 0.8)
 	await LightVolume.wait()             # the light in the streets and rooms is worked out
+	Menu.call(&"progress", 0.9)
 	await Quality.settle()               # picks how rich the picture is, only the first time
 	Menu.connect(&"start", _on_start)
 	Menu.connect(&"resume", _on_resume)
@@ -236,19 +238,31 @@ func _on_died() -> void:
 	else:
 		exo.global_transform = _safe_spot()
 
-## The start or the spawn spot that is furthest from every robot.
+const ROOM := 32.0             ## No robot nearer than this to where the next exo comes down.
+
+## Where the next exo comes down: as near to where the last one fell as can be with ROOM round it.
+## Nowhere like that: the spot furthest from every robot.
 func _safe_spot() -> Transform3D:
-	var best := _start
-	if not is_instance_valid(Game.city) or not Game.city.has_method(&"spawn_point"):
-		return best
-	var best_d := -1.0
-	for spot_name: StringName in [&"start", &"warmup_1", &"warmup_2", &"warmup_3", &"warmup_4"]:
-		var t: Transform3D = Game.city.call(&"spawn_point", spot_name)
-		var d := 999.0
-		for r in Game.robots():
-			d = minf(d, (r as Node3D).global_position.distance_to(t.origin))
-		if d > best_d:
-			best_d = d
+	var spots: Array[Transform3D] = [_start]
+	if is_instance_valid(Game.city) and Game.city.has_method(&"spawn_point"):
+		for spot_name: StringName in [&"warmup_1", &"warmup_2", &"warmup_3", &"warmup_4", &"ground_1",
+				&"ground_2", &"ground_3", &"ground_4", &"ground_5", &"ground_6"]:
+			spots.append(Game.city.call(&"spawn_point", spot_name))
+	var foes := PackedVector3Array()
+	for r in Game.robots():
+		foes.append((r as Node3D).global_position)
+	return back_in(spots, exo.global_position, foes)
+
+static func back_in(spots: Array[Transform3D], fell: Vector3, foes: PackedVector3Array) -> Transform3D:
+	var best := spots[0]
+	var best_score := -INF
+	for t in spots:
+		var room := 999.0
+		for f in foes:
+			room = minf(room, f.distance_to(t.origin))
+		var score := -fell.distance_to(t.origin) if room >= ROOM else room - 1000.0
+		if score > best_score:
+			best_score = score
 			best = t
 	return best
 
@@ -279,6 +293,8 @@ func _unhandled_input(e: InputEvent) -> void:
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and mode != &"title" and is_instance_valid(exo) and not get_tree().paused and not Game.args.has("quit"):
+		if Menu.has_method(&"is_open") and Menu.call(&"is_open"):
+			return                       # the end card is up: nothing runs that has to wait
 		_pause()
 
 func _pause() -> void:
@@ -317,13 +333,12 @@ func _physics_process(_dt: float) -> void:
 
 # ---------------------------------------------------------------- the cover while it builds
 
+## The title's wall: it stands there already when the game is started over (ui/menu/wall.gd).
 func _cover_up() -> void:
-	_cover = MenuCover.new("" if Game.next_mode == &"" else "Building the block again")
-	add_child(_cover)
+	Menu.call(&"loading", "" if Game.next_mode in [&"", &"title"] else "Building the block again")
 
 func _uncover() -> void:
 	Pace.cover_off()           # shaders made from here on stop the game (F3 counts them)
-	_cover.lift()
 
 func _frames(n: int) -> void:
 	for i in n:

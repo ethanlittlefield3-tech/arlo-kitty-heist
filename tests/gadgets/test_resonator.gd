@@ -4,6 +4,9 @@ extends GadgetBench
 func run() -> void:
 	await _wall()
 	await _robot()
+	await _big_part()
+	await _through_the_body()
+	await _round_armour()
 	await _hum()
 	await _along_a_cable()
 	await _with_the_puck()
@@ -40,6 +43,73 @@ func _robot() -> void:
 	check(r.shaken > 3.0, "On a robot it shakes the part it sits on, armour or not (%.1f s of it)" % r.shaken)
 	var stunned: bool = r.hits.any(func(h: Hit) -> bool: return h.kind == Hit.SHAKE and h.stun > 0.8 and h.by == exo)
 	check(stunned, "Then it bursts and stuns the robot")
+	await done()
+
+
+## A robot that stands there and keeps its hands off the fork.
+func _still(at: Vector3) -> Robot:
+	var r := robot(at)
+	r.react.arms = 0.0
+	r.max_hull = 900.0
+	r.hull = 900.0
+	return r
+
+
+## A track, a mould, a shield: three good blows' worth of steel.
+func _big_part() -> void:
+	await set_up()
+	var r := _still(Vector3(0, 0.1, -20))
+	var leg := r.part(&"leg1")
+	leg.max_hp = 300.0
+	leg.hp = 300.0
+	await ticks(20)
+	look(leg.global_transform * leg.center_of_mass)
+	await tap(&"resonator")
+	var t := 0
+	while not leg.loose and t < 330:
+		await ticks(1)
+		t += 1
+	check(leg.loose, "One fork shakes off a part that takes three good blows (%.1f s, %.0f left)" % [t / 60.0, leg.hp])
+	t = 0
+	while not belt.resonator.forks.is_empty() and t < 200:
+		await ticks(1)
+		t += 1
+	check(t < 90, "On the part that came off it hums on for a moment, then it bursts (%.1f s)" % (t / 60.0))
+	await done()
+
+
+## The body itself cannot come off: what hangs on it next to the fork does.
+func _through_the_body() -> void:
+	await set_up()
+	var r := _still(Vector3(0, 0.1, -20))
+	await ticks(20)
+	look(r.core.global_position + Vector3(0.6, -0.55, 0))
+	await tap(&"resonator")
+	await ticks(12)
+	var on: Node3D = belt.resonator.forks[0].grip.body if not belt.resonator.forks.is_empty() else null
+	check(on == r.core, "A fork sits on the body of a robot")
+	var t := 0
+	while r.has(&"leg1") and t < 330:
+		await ticks(1)
+		t += 1
+	check(not r.has(&"leg1"), "The shaking goes through it: the leg next to the fork falls off (%.1f s)" % (t / 60.0))
+	check(r.has(&"leg-1"), "The one on the other side does not")
+	await done()
+
+
+## The burst is a wave: it goes round armour that stops a fist.
+func _round_armour() -> void:
+	await set_up()
+	var r := _still(Vector3(0, 0.1, -20))
+	r.core.armor = 0.3
+	for p in r.parts:
+		p.hp = 5000.0
+		p.max_hp = 5000.0
+	await ticks(20)
+	look(r.core.global_position)
+	await tap(&"resonator")
+	await ticks(340)
+	check(belt.resonator.forks.is_empty() and r.hull < 870.0, "The burst goes round its armour (%.0f of 900 left)" % r.hull)
 	await done()
 
 

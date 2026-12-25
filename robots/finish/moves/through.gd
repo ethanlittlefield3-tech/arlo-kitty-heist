@@ -77,5 +77,5 @@ func _bend(_dt: float) -> void:
 
 func _throw_off() -> void:
 	kill(Seen.at(robot.core) * _chest, (-_to + Vector3.UP * 0.25).normalized(), 9000.0)
-	exo.velocity = _to * 4.5 + Vector3.UP * 2.5
+	leave(_to * 4.5 + Vector3.UP * 2.5)
 	exo.eye.push(Vector3(0, 0.1, 1.2), Vector3(0.6, 0.0, 0.2))
