@@ -33,6 +33,8 @@ var _empty := 0.0                        ## seconds the breech stays without a s
 var _shot := 9.0                         ## since a blow that is only drawn (strike)
 var _lit := [0.0, 0.0, 0.0]
 var _push := 0.0                         ## metres the whole arm is thrown forward
+var _gift := 0.0                         ## 1: a caught blow sits in the pile, the next one is a full ram
+var _pump := 9.0                         ## since it tried its hammer, for want of anything to do
 
 
 func _init(arms: ExoArms) -> void:
@@ -82,7 +84,9 @@ func think(dt: float) -> void:
 	_t += dt
 	_empty -= dt
 	_shot += dt
+	_pump += dt
 	var w := arm.want
+	_loaded(dt)
 	match s:
 		PileDriver.State.COCK:
 			a.quiet = 0.0
@@ -134,6 +138,27 @@ func think(dt: float) -> void:
 			w.thumb = 1.0
 			_recover(dt)
 	_blow(dt)
+
+
+## A blow was caught in the very moment: the hammer flies back by itself, all three lamps are lit
+## and the arm shakes with it, until it is let go or lost.
+func _loaded(dt: float) -> void:
+	var now := pile.gift > 0.0 and (pile.state == PileDriver.State.READY or pile.state == PileDriver.State.BACK)
+	if now and _gift <= 0.0:
+		_ram.v.x = 4.5
+		_needle.v.x += 16.0
+		arm.knock(Vector3(0.006, 0.030, 0.085), Vector3(0.10, -0.03, 0.12), Vector3(-0.15, 0.0, 0.0))
+	_gift = move_toward(_gift, 1.0 if now else 0.0, dt * (9.0 if now else 5.0))
+	if _gift <= 0.0:
+		return
+	a.quiet = 0.0
+	# It fades in the last moment: use it.
+	var k := _gift * (0.55 + 0.45 * smoothstep(0.0, 0.35, pile.gift))
+	arm.want.shift(Vector3(-0.045, 0.055, 0.055) * k, Vector3(0.02, 0.10, -0.14) * k)
+	arm.want.grip = 1.0
+	arm.want.thumb = 1.0
+	arm.hz = 7.5
+	arm.shiver = maxf(arm.shiver, 0.0042 * k)
 
 
 ## Out and back. The way out is two frames long; the picture then stands for as long as the game
@@ -227,9 +252,13 @@ func show(dt: float) -> void:
 		_ram.goal.x = 0.045 if c <= 0.0 else 0.05 * stage
 	elif pile.state == PileDriver.State.LUNGE or pile.state == PileDriver.State.SLAM:
 		_ram.goal.x = 0.15
+	elif _gift > 0.0:
+		_ram.goal.x = 0.15 * _gift
 	elif pile.state == PileDriver.State.BACK and _hard > 0.05:
 		var k := clampf(_t / _back, 0.0, 1.0)
 		_ram.goal.x = 0.13 * smoothstep(0.22, 0.40, k) * (1.0 - smoothstep(0.62, 0.70, k))
+	elif _pump < 0.75:
+		_ram.goal.x = 0.12 * smoothstep(0.0, 0.32, _pump) * (1.0 - smoothstep(0.50, 0.53, _pump))
 	else:
 		_ram.goal.x = 0.0
 	_ram.step(dt)
@@ -246,20 +275,26 @@ func show(dt: float) -> void:
 		# Its foot stays in the first length, its tip is where the blow lands.
 		var long := maxf((_out - 0.435) / TIP, 0.3)
 		inner.transform = Transform3D(Basis.from_scale(Vector3(0.78, 0.78, long)), Vector3(0, ABOVE, -TIP - _out + TIP * long))
+	c = maxf(c, _gift)
 	_needle.goal.x = c + (0.12 * sin(a._clock * 47.0) * c * c)
 	_needle.step(dt)
 	needle.transform = Transform3D(ExoParts.place(&"dial_needle").basis * Basis(Vector3.UP, 2.1 - 4.2 * clampf(_needle.x.x, -0.08, 1.12)), ExoParts.place(&"dial_needle").origin)
 	_heat = move_toward(_heat, 0.0, dt * 1.5)
 	for i in 3:
-		var on := 1.0 if stage > i else 0.0
+		var on := 1.0 if stage > i or _gift > 0.0 else 0.0
 		if pile.state == PileDriver.State.LUNGE or pile.state == PileDriver.State.SLAM:
 			on = 1.0
 		_lit[i] = maxf(on, move_toward(_lit[i], 0.0, dt * (5.0 - i)))
 		var flick := 1.0
-		if stage == 3:
+		if stage == 3 or _gift > 0.0:
 			flick = 0.72 + 0.28 * sin(a._clock * 38.0)
 		gauges[i].emission_energy_multiplier = 0.08 + 2.1 * float(_lit[i]) * flick
-		gauges[i].emission = ExoParts.GLOW.lerp(Color(1.0, 0.72, 0.36), 0.6 if stage == 3 else 0.0)
+		gauges[i].emission = ExoParts.GLOW.lerp(Color(1.0, 0.72, 0.36), 0.6 if stage == 3 or _gift > 0.0 else 0.0)
+
+
+## Tries its hammer, for want of anything to do.
+func pump() -> void:
+	_pump = 0.0
 
 
 ## The tip of the pile, in the arms' space.

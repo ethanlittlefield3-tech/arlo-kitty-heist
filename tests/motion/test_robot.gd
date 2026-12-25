@@ -9,6 +9,9 @@ func run() -> void:
 	await a_stunned_robot_sags_and_one_on_the_hook_hangs_like_a_rag()
 	await a_dead_walker_falls_over_before_it_comes_apart()
 	await a_dead_flyer_spins_out_of_the_sky()
+	await a_machine_on_tracks_holds_itself_on_its_springs()
+	await a_flap_turns_about_its_hinge_only()
+	await a_dead_machine_on_tracks_is_thrown_up_and_comes_down_on_its_belly()
 	await whatever_happens_nothing_flies_off_by_itself()
 	await it_costs_next_to_nothing()
 
@@ -165,6 +168,76 @@ func a_dead_flyer_spins_out_of_the_sky() -> void:
 		low = minf(low, r.core.global_position.y)
 	more(turned, TAU, "it goes round at least once on its way down, radians")
 	less(low, 2.0, "and breaks up on the ground, not in the air, metres")
+
+func cart() -> MotionCart:
+	await fresh()
+	home = yard(false)
+	var r := MotionCart.new()
+	home.add_child(r)
+	r.weigh()
+	await ticks(40)
+	return r
+
+func a_machine_on_tracks_holds_itself_on_its_springs() -> void:
+	var r := await cart()
+	var m := r.motion as VehicleMotion
+	var nose := func() -> float: return rad_to_deg(asin(clampf(-r.core.global_basis.z.y, -1.0, 1.0)))
+	less(absf(nose.call()), 0.6, "a machine that stands stands level (degrees)")
+	r.drive = 7.0
+	await ticks(45)
+	more(nose.call(), 1.5, "when it pulls away its nose comes up (degrees)")
+	r.drive = -7.0
+	await ticks(35)
+	less(nose.call(), -1.0, "when it brakes its nose goes down (degrees)")
+	r.drive = 0.0
+	r.core.linear_velocity = Vector3.ZERO
+	for i in 60:
+		m.poise(0.16)
+		await ticks(1)
+	more(nose.call(), 7.0, "asked to rear up it does (degrees)")
+	await ticks(90)
+	less(absf(nose.call()), 1.0, "and lets itself down when nobody asks any more (degrees)")
+
+func a_flap_turns_about_its_hinge_only() -> void:
+	var r := await cart()
+	var flap := r.part(&"flap")
+	flap.take_hit(Hit.make(Hit.PILE, 40.0, flap.global_transform * Vector3(0, 0.9, -0.7), Vector3(1, 0, 0.6), null, null, 900.0))
+	var j := r.motion.joint(&"flap")
+	var most := 0.0
+	var off := 0.0
+	for i in 40:
+		await ticks(1)
+		most = maxf(most, absf(j.r.z))
+		off = maxf(off, Vector2(j.r.x, j.r.y).length())
+	more(rad_to_deg(most), 3.0, "a struck flap claps about its hinge (degrees)")
+	less(rad_to_deg(off), 0.1, "and turns no other way (degrees)")
+
+func a_dead_machine_on_tracks_is_thrown_up_and_comes_down_on_its_belly() -> void:
+	var r := await cart()
+	r.open = 1.2
+	await ticks(30)
+	var flap := r.part(&"flap")
+	var tilt := func() -> float: return rad_to_deg((r.core.global_basis.inverse() * flap.global_basis).get_euler().z)
+	var was: float = tilt.call()
+	r.core.take_hit(Hit.make(Hit.PILE, 9999.0, r.center() + Vector3(0, 0, -1), Vector3(0, 0, 1), null, null, 4000.0))
+	check(r.dead, "a machine on tracks is dead at once too")
+	var high := 0.0
+	var over := 0.0
+	var took := 0
+	await ticks(2)
+	if not flap.loose:
+		less(absf(tilt.call() - was), 25.0, "what it held stays where it held it, and sinks from there (degrees)")
+	for i in 240:
+		await ticks(1)
+		if not is_instance_valid(r) or r.motion.fall == null or r.motion.fall.phase == RobotFall.Phase.DONE:
+			break
+		took = i
+		high = maxf(high, r.core.global_position.y - r.tall)
+		over = maxf(over, rad_to_deg(r.core.global_basis.y.angle_to(Vector3.UP)))
+	more(high, 0.35, "what bursts inside it throws it up (metres)")
+	less(high, 1.6, "but not into the sky (metres)")
+	less(over, 50.0, "it comes down on its belly, not on its head (degrees)")
+	check(took > 30 and took < 150, "and comes apart soon after (%.1f s)" % (took / 60.0))
 
 func whatever_happens_nothing_flies_off_by_itself() -> void:
 	await fresh()

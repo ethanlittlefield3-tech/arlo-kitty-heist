@@ -14,6 +14,7 @@ signal crashed(points: float, at: Vector3, other: Node3D)
 
 const SLOWEST := 2.5          ## m/s below which a touch is only a touch
 const AGAIN := 0.3            ## Seconds before the same two things count again
+const SHARP := 4.0            ## m/s in one tick: more than any steady pull gives, so it was thrown
 
 var parts: Array[BigPart] = []
 var standing := false
@@ -28,6 +29,7 @@ var _looks := {}              # BigPart -> MeshInstance3D
 var _whole: MeshInstance3D
 var _was_v := Vector3.ZERO    # speeds before the last step
 var _was_w := Vector3.ZERO
+var _given := Vector3.ZERO    # what pushes added to its speed since the last step
 var _touched := {}            # instance id -> tick
 var _todo: Array[Dictionary] = []
 var _groaned := 0
@@ -231,6 +233,7 @@ func push(impulse: Vector3, at: Vector3) -> void:
 		return
 	sleeping = false
 	apply_impulse(impulse, at - global_position)
+	_given += impulse / mass
 
 
 func push_mass() -> float:
@@ -472,12 +475,18 @@ func _groups(some: Array[BigPart]) -> Array:
 func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 	if standing:
 		return
+	# Thrown at what it leans on, it is stopped before anybody sees it move: what it was given
+	# counts as the speed it came with.
+	var thrown := _given.length_squared() > SHARP * SHARP
 	if not is_physics_processing():
 		# Woken by code (a tether, a puck, a hook): `sleeping_state_changed` never says that, and
 		# without this a parked car that is pulled into something would do no harm at all.
 		set_physics_process(true)
-		_was_v = state.linear_velocity
+		_was_v = _given if thrown else state.linear_velocity
 		_was_w = state.angular_velocity
+	elif thrown:
+		_was_v += _given
+	_given = Vector3.ZERO
 	var c := state.get_contact_count()
 	var now := Engine.get_physics_frames()
 	for i in c:
@@ -497,11 +506,11 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 			if along.length_squared() > SKID * SKID and _skids(normal, state.transform.basis):
 				_next_spark = now + 5
 				_skid = [at, along, normal]
-		if v < SLOWEST:
-			continue
+		if v < SLOWEST or (thrown and mine.dot(normal) > 0.0):
+			continue                       # Only a touch, or it was thrown away from it.
 		# A long thing lands bit by bit: each of its parts has a landing of its own.
 		var key := hash([other.get_instance_id(), _part_of_shape(state.get_contact_local_shape(i)).n if parts.size() > 1 else 0])
-		if now - int(_touched.get(key, -1000)) < AGAIN * 60.0:
+		if now - int(_touched.get(key, -1000)) < (1.0 if thrown else AGAIN * 60.0):
 			continue
 		_touched[key] = now
 		_todo.append({"other": other, "at": at, "own": own, "v": v, "dir": (mine - theirs).normalized(), "n": normal, "shape": state.get_contact_collider_shape(i), "mine": _part_of_shape(state.get_contact_local_shape(i))})

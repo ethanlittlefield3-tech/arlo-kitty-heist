@@ -7,7 +7,7 @@ The robot's own code says what it does; this lays on top how heavy it is while i
 - What hangs on it (arms, head, mast, barrels) swings after it. A struck part gives way, what holds it a little less, the rest rattles.
 - Lamps, chains, hoses and straps swing: any mesh on a part named `swing_...`, with its origin where it hangs and hanging down from there.
 - Stunned it sags and its head sinks. Swung on the grapple or thrown it hangs like a rag, its legs let go of the ground.
-- Dead it falls first and comes apart then (`RobotFall`): on legs the knees fold, it tips over the way it was hit and crushes what it lands on; in the air it spins out. `dead` and `died` are at once, nobody waits for it. A robot with its own `_die` is left alone; it can still ask for this with `motion.go_down(hit)`.
+- Dead it falls first and comes apart then (`RobotFall`): on legs the knees fold, it tips over the way it was hit and crushes what it lands on; one on tracks or wheels is thrown up by what bursts inside it and comes down on its belly; in the air it spins out. What a robot held up when it died sinks from there. `dead` and `died` are at once, nobody waits for it. A robot with its own `_die` is left alone; it can still ask for this with `motion.go_down(hit)`.
 
 Parts whose id has `leg`, `thigh`, `shin`, `foot`, `track`, `wheel`, `hip`, `knee`, `toe` or `ankle` in it are taken for what it stands on and stay exactly where `_pose` puts them. An id with `head` or `eye` on the core is what `look` turns.
 
@@ -23,7 +23,16 @@ Parts whose id has `leg`, `thigh`, `shin`, `foot`, `track`, `wheel`, `hip`, `kne
 | `carry`, `carry_turn` | Where the legs carry the body to (metres, radians). `Gait` writes it |
 | `legs` | A Callable that works out the legs without a step. Set it and the feet stay down while a dead robot folds. `Gait` sets it |
 
-**A kind of its own**: `motion/kinds/<class name in snake_case>.gd` extends `RobotMotion` and fills in `_setup()`: numbers for the body (`lean`, `slack`, `idle`, `gives`, `body_hz`, `body_damp`, `falls`, `moves_body`) and for each part, `joint(&"arm_r")`: `still`, `gives`, `swings`, `most`, `gaze`, `hangs`, `tune(hz, damping)`. Nothing in the robot's own file changes.
+**A kind of its own**: `motion/kinds/<class name in snake_case>.gd` extends `RobotMotion` and fills in `_setup()`: numbers for the body (`lean`, `slack`, `idle`, `gives`, `body_hz`, `body_damp`, `falls`, `moves_body`) and for each part, `joint(&"arm_r")`: `still`, `gives`, `swings`, `most`, `gaze`, `hangs`, `hinge` (a flap or a fork turns about this and nothing else), `tune(hz, damping)`. Nothing in the robot's own file changes. A kind without a file takes that of the class it extends.
+
+## Tracks and wheels: `motion/kinds/vehicle.gd` (class `VehicleMotion`)
+Such a machine stands on real springs, so its own code asks here how it holds itself on them and lets them carry it there. Everything that extends `Vehicle` gets this one, or its own that extends it (`paver.gd`).
+
+| Call | What it does |
+| --- | --- |
+| `stance(dt)` | Once a tick, in `_move`: radians its nose is up, metres it stands higher, radians its right side is up. By itself it squats when it pulls away, dives when it brakes, leans out of a bend, rides over the unevenness of the street and sits down when it is stunned |
+| `poise(nose, high, right, hz)` | Every tick for as long as it lasts: it holds itself like that. Rears up before a slam (`0.17`), puts its head down before a charge (`-0.075`) |
+| `rev(power)` | Every tick for as long as it lasts: the engine works hard, everything on it rattles and thin pipes whip. How fast it goes counts by itself |
 
 ## Legs: `Gait`
 ```gdscript
@@ -45,7 +54,9 @@ Somebody stands on that one, so its own code moves the deck and asks here how: `
 | `strike(reach, hard)` | The pile shoots out and comes back, only the picture of it |
 | `exo.hand_l`, `exo.palm_l`, `exo.hand_r` | Follow what is drawn: left wrist (the launcher's mouth while the hook is out), left palm, tip of the pile |
 
-`exo.pose_l(&"throw")` flicks the left arm, `&"palm"` holds the hand open.
+`exo.pose_l(name)` once, in the tick something leaves the left hand: `&"tether"` is shot over the fist with a kick, `&"puck"` goes out flat from the chest (pressed again: `&"stay"` shuts the hand round it from afar, `&"flip"` turns the fist over and opens it; for `&"puck"` the arm finds out by itself which it is), `&"resonator"` is thrown overhand, `&"throw"` and any other name is the palm's throw across. `&"palm"` holds the hand open for as long as it is set.
+
+By themselves the arms also: snap the hammer back and light all three lamps while a caught blow is loaded (`pile.gift`), shudder when a dash is asked for and none is left (`thrust_refused`), draw in at a wall, drop and spark now and then when the hull is under 45 %, and do something with their hands after about eight quiet seconds. Any move ends that.
 
 ## The eye: `exo.eye` (class `ExoCamera`)
 `push(metres a second, radians a second)`, `knock(dir, power)`, `land(speed)`, `burst`, `mantle` throw the head about; the aim (`yaw`, `pitch`, `eye_now()`, `forward()`) never moves with it. `steer(dir, weight)` turns the view softly toward a direction while it is called, 2 radians a second at most, and the player's own hand wins. All of it shrinks with the setting `shake`; at 0 the eye holds still.

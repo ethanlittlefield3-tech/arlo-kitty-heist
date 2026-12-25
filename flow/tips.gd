@@ -14,21 +14,37 @@ const ROBOTS := {
 	&"landlord": ["THE LANDLORD", "Climb it. Pull out its supports."],
 }
 
+## Who comes, wave by wave: only robots that are really built (a check holds that), the newest ones
+## first, so whoever starts a new version meets them at once.
 const FIGHTS := {
 	&"fight1": {
 		"title": "Clear the street",
 		"waves": [
-			[[&"bulwark", "ground"]],
-			[[&"kites", "air"]],
-			[[&"hive_truck", "ground"], [&"balloonist", "air"]],
+			[[&"paver", "ground"]],
+			[[&"hornet", "air"]],
+			[[&"hive_truck", "ground"], [&"kites", "air"]],
 		],
 	},
 	&"fight2": {
 		"title": "They brought more",
 		"waves": [
-			[[&"paver", "ground"], [&"hornet", "air"]],
-			[[&"magpie", "air"], [&"bulwark", "ground"]],
-			[[&"hornet", "air"], [&"hive_truck", "ground"], [&"kites", "air"]],
+			[[&"balloonist", "air"], [&"paver", "ground"]],
+			[[&"magpie", "air"], [&"hornet", "air"]],
+			[[&"hive_truck", "ground"], [&"kites", "air"], [&"hornet", "air"]],
 		],
 	},
+}
+
+## The whole plan, for when all eight are built. FIGHTS becomes this, robot by robot.
+const PLAN := {
+	&"fight1": [
+		[[&"bulwark", "ground"]],
+		[[&"kites", "air"]],
+		[[&"hive_truck", "ground"], [&"balloonist", "air"]],
+	],
+	&"fight2": [
+		[[&"paver", "ground"], [&"hornet", "air"]],
+		[[&"magpie", "air"], [&"bulwark", "ground"]],
+		[[&"hornet", "air"], [&"hive_truck", "ground"], [&"kites", "air"]],
+	],
 }

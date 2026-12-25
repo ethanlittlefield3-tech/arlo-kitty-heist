@@ -98,10 +98,15 @@ var _strain := {}                           # part -> seconds of too much weight
 var _fuse := {}                             # part -> when it bursts
 var _press := {}                            # part -> [when, times too much] from a loose block that lies on it
 var _going := {}                            # storeys that gave way: what still stands there is weak
+var _over := {}                             # storey -> what lies against something below its floor
+var _under := {}                            # storey -> and what that is (both as in Debris.lost)
 var _doubt := {}                            # part -> when to ask whether it still stands
 var _weigh_at := -1.0
 var _line := false
-var _roomy := false
+var _full: Array[AABB] = []                 # per drawing: where its parts stand
+var _met: Array[AABB] = []                  # per drawing: where its loose parts are (Wreck's census)
+var _met_any := PackedByteArray()
+var _wide := PackedByteArray()              # per drawing: 1 = some of its parts are loose
 var _haste := 1.0
 
 # ================================================================ building
@@ -160,6 +165,7 @@ func _make() -> void:
 	_find_touch()
 	for i in count:
 		_join(i)
+	_find_seams()
 	_find_bearing()
 	Wreck.houses.append(self)
 	Wreck.fresh = true
@@ -211,7 +217,7 @@ func _draw_all(per_kind: Dictionary) -> void:
 		mi.multimesh = mm
 		mi.top_level = true
 		mi.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
-		mi.custom_aabb = full.grow(0.5)
+		mi.custom_aabb = ChunkShade.EVERYWHERE if frame else full.grow(0.5)
 		if k.seen > 0.0:
 			mi.visibility_range_end = k.seen + full.size.length() * 0.5
 		if k.stuff == &"glass" or not k.casts:
@@ -221,14 +227,21 @@ func _draw_all(per_kind: Dictionary) -> void:
 		_mm_buf.append(buf)
 		_mm_new.append(0)
 		_mi.append(mi)
+		_full.append(full)
 	var blocks: Array = []
+	var panes := []
 	var area := AABB()
 	for i in count:
 		blocks.append(kind[i].shade)
+		panes.append(kind[i].panes)
 		area = box[i] if i == 0 else area.merge(box[i])
-	_shade = CityShade.of(rest, blocks, home_slot, area.grow(0.5))
+	_shade = CityShade.of(rest, blocks, home_slot, ChunkShade.EVERYWHERE if frame else area.grow(0.5), panes)
 	add_child(_shade)
 	_mi.append(_shade)
+	_full.append(area)
+	_met.resize(_mi.size())
+	_met_any.resize(_mi.size())
+	_wide.resize(_mi.size())
 
 func _solid_all() -> void:
 	for i in count:
@@ -367,6 +380,24 @@ func near(at: Vector3, r: float) -> PackedInt32Array:
 						if at.distance_squared_to(at.clamp(b.position, b.end)) <= r2:
 							out.append(i)
 	return out
+
+## Does something that carries, in the loose body `s`, come within `r` of a point in rest space?
+func carries_near(at: Vector3, r: float, s: int) -> bool:
+	var a0 := Vector3i(((at - Vector3.ONE * r) / GRID).floor())
+	var a1 := Vector3i(((at + Vector3.ONE * r) / GRID).floor())
+	var r2 := r * r
+	for x in range(a0.x, a1.x + 1):
+		for y in range(a0.y, a1.y + 1):
+			for z in range(a0.z, a1.z + 1):
+				var l: Variant = _grid.get(Vector3i(x, y, z))
+				if l == null:
+					continue
+				for i: int in l as PackedInt32Array:
+					if slot[i] == s and state[i] == LOOSE and _structural(i):
+						var b := box[i]
+						if at.distance_squared_to(at.clamp(b.position, b.end)) <= r2:
+							return true
+	return false
 
 # ================================================================ blows
 
@@ -614,12 +645,57 @@ func hand_over() -> void:
 			_mm[m].buffer = _mm_buf[m]
 	_shade.hand_over()
 
-func _roam() -> void:
-	if _roomy:
+## Parts that come loose now: their drawings reach further from here on.
+func _roam(whole: PackedInt32Array) -> void:
+	if frame or whole.is_empty():
 		return
-	_roomy = true
-	for mi in _mi:
-		mi.custom_aabb = AABB(Vector3(-400, -60, -400), Vector3(800, 400, 800))
+	for p in whole:
+		if _mm_of[p] >= 0:
+			_widen(_mm_of[p])
+	_widen(_mi.size() - 1)
+
+func _widen(m: int) -> void:
+	if _wide[m] == 0:
+		_wide[m] = 1
+		_mi[m].custom_aabb = _full[m].grow(Wreck.LEEWAY)
+
+## Wreck's census came by a loose body: everything in it is somewhere in `area`.
+func meet(d: Debris, area: AABB, at_once := false) -> void:
+	var was: WreckPiece = null
+	for e in d.bits:
+		var k := kind[e >> 6]
+		if k != was:
+			was = k
+			var s: Wreck.CutSet = Wreck._cut_sets[k]
+			if at_once: s.take_in(area)
+			else: s.meet(area)
+	if d.parts.is_empty() or frame:
+		return
+	var last := -1
+	for p in d.parts:
+		var m := _mm_of[p]
+		if m != last and m >= 0:
+			last = m
+			_meet(m, area, at_once)
+	_meet(_mi.size() - 1, area, at_once)
+
+func _meet(m: int, area: AABB, at_once: bool) -> void:
+	_met[m] = _met[m].merge(area) if _met_any[m] else area
+	_met_any[m] = 1
+	if at_once and not _mi[m].custom_aabb.encloses(area):
+		_mi[m].custom_aabb = _mi[m].custom_aabb.merge(area)
+
+## The end of a round: how far the parts of each drawing lie, for the camera and the sun.
+func fit() -> void:
+	if frame:
+		return
+	for m in _mi.size():
+		if _wide[m] == 0:
+			continue
+		var area := (_full[m].merge(_met[m]) if _met_any[m] else _full[m]).grow(Wreck.LEEWAY)
+		_met_any[m] = 0
+		if area != _mi[m].custom_aabb:
+			_mi[m].custom_aabb = area
 
 # ================================================================ cutting up
 
@@ -634,7 +710,7 @@ func _cut(p: int) -> Bits:
 	var b := Bits.new()
 	b.p = p
 	b.base = base
-	b.row = Wreck.add_cut(k, rest[p], tint[p], base)
+	b.row = Wreck.add_cut(k, rest[p], tint[p], base, home_slot > 0)
 	var s := slot[p]
 	b.where.resize(k.n); b.where.fill(s)
 	b.hurt.resize(k.n)
@@ -658,6 +734,7 @@ func _cut(p: int) -> Bits:
 			for c in k.n:
 				d.add(k.hull_rid[c], d.rest_inv * rest[p], p * 64 + c + 1)
 			d.close()
+			(Wreck._cut_sets[k] as Wreck.CutSet).take_in(Wreck.reach_of(d))
 		b.solid = false
 	else:
 		b.held = k.n
@@ -1074,7 +1151,7 @@ func _drop_set(fall: Dictionary, peel := false) -> Array[Debris]:
 
 ## Standing parts and chunks become one loose body.
 func _let_go(whole: PackedInt32Array, loose: PackedInt32Array, v: Vector3, w: Vector3) -> Debris:
-	_roam()
+	_roam(whole)
 	var by_level := {}
 	var weight := 0.0
 	for p in whole:
@@ -1501,27 +1578,50 @@ func _burn() -> void:
 
 # ================================================================ loose bodies
 
-## After something came off a loose body: whatever no longer hangs together goes its own way.
-func _come_apart(d: Debris, at_once := false) -> void:
+## After something came off a loose body: whatever no longer hangs together goes its own way. A
+## small one is gone through at once. A big one is looked at when what is going to break off has
+## done so, a little at a time (Wreck asks for it).
+func _come_apart(d: Debris) -> void:
 	if d.house != self:
 		return
 	if d.count() == 0:
 		Wreck.retire(d)
-		return
-	if d.count() > 30 and not at_once:
-		if d.torn == 0.0:
-			d.torn = Wreck.now + 0.12
-		return
+	elif d.count() <= SMALL:
+		d.lost = d.take_lost()
+		look_on(d, 1 << 30)
+	elif d.torn == 0.0:
+		d.torn = Wreck.now + (0.12 if d.count() < 200 else 0.25)
+
+const SMALL := 30
+
+## Goes on with the search for what no longer hangs on to a loose block, at most `looks` pieces
+## further, and lets that go when it is through. Answers how many pieces it took.
+func look_on(d: Debris, looks: int) -> int:
 	var from := Time.get_ticks_usec()
-	var off := _apart(d)
+	if d.hang == null:
+		d.torn = 0.0
+		d.hang = Hang.new(self, d)
+	var n := d.hang.go(looks)
+	var off := Hang.NONE
+	var through := d.hang.done
+	if through:
+		off = d.hang.came_off()
+		d.hang = null
 	Freezes.took("hangs together?", from)
-	d.lost.clear()
-	d.sure = true
-	var m := d.at_rest()
-	var v := d.linear_velocity
-	var w := d.angular_velocity
-	var com := d.global_position
+	if through:
+		let_off(d, off)
+	return n
+
+## Lets go of the groups [parts, chunks] that hang on to nothing any more.
+func let_off(d: Debris, off: Array[Array]) -> void:
 	if not off.is_empty():
+		var since := d.lost                  # went while the search was on: the next one starts there
+		var again: Array[Debris] = []
+		var m := d.at_rest()
+		var v := d.linear_velocity
+		var w := d.angular_velocity
+		var com := d.global_position
+		d.lost = PackedInt32Array()
 		d.open()
 		for g in off:
 			var whole: PackedInt32Array = g[0]
@@ -1531,8 +1631,13 @@ func _come_apart(d: Debris, at_once := false) -> void:
 			var o := Wreck.loosen(self, whole, loose, m, v + w.cross(c - com), w)
 			if o:
 				o.sure = true
+				if not since.is_empty():
+					o.lost = since.duplicate()
+					again.append(o)
 		d.close()
-		d.lost.clear()
+		d.lost = since
+		for o in again:
+			_come_apart(o)
 	Wreck.reweigh(d)
 
 func _take_out(d: Debris, whole: PackedInt32Array, loose: PackedInt32Array) -> void:
@@ -1556,86 +1661,7 @@ func _split_off(d: Debris, whole: PackedInt32Array, loose: PackedInt32Array, ext
 	_take_out(d, whole, loose)
 	Wreck.loosen(self, whole, loose, m, v + m.basis * extra, d.angular_velocity)
 
-static var looked := 0          ## How many pieces the last search had to look at (for the tests).
-const NONE: Array[Array] = []
 static var _nobody := PackedInt32Array()
-
-## The pieces of a loose body that no longer hang on to the rest of it, as [parts, chunks] each.
-## The heaviest group stays, so it is not in the answer.
-##
-## A big block loses something many times a second, and hardly ever does a piece come off with it.
-## So the search starts at what lay against the lost pieces, from all of them at once, and stops as
-## soon as they have found each other: the block still hangs together. A search that runs out of
-## pieces before that has found a group of its own. Only a body nobody has looked at yet is gone
-## through from end to end.
-func _apart(d: Debris) -> Array[Array]:
-	var s := d.slot
-	var found := {}                      # element -> the search that found it
-	var queue := PackedInt32Array()
-	if d.sure:
-		for e in d.lost:
-			var round_it := _beside(e, s)
-			if (e & 63) == 0 and state[e >> 6] == CUT:
-				# Only cut up: its chunks are still there. But something may have leaned on the
-				# opening between them.
-				var b: Bits = bits[e >> 6]
-				for c in b.where.size():
-					if b.where[c] == s:
-						round_it.append(e + c + 1)
-			for x in round_it:
-				if not found.has(x):
-					found[x] = queue.size()
-					queue.append(x)
-	else:
-		for p in d.parts:
-			found[p * 64] = queue.size()
-			queue.append(p * 64)
-		for e in d.bits:
-			found[e + 1] = queue.size()
-			queue.append(e + 1)
-	var n := queue.size()
-	looked = n
-	if n < 2:
-		return NONE
-	var lead := PackedInt32Array()       # searches that met go on as one: who speaks for whom
-	var left := PackedInt32Array()       # pieces each of them still has to look at
-	lead.resize(n)
-	left.resize(n)
-	left.fill(1)
-	for i in n:
-		lead[i] = i
-	var going := n
-	var ended := PackedInt32Array()
-	var at := 0
-	while going > 1:
-		var e := queue[at]
-		at += 1
-		var g: int = found[e]
-		while lead[g] != g:
-			lead[g] = lead[lead[g]]
-			g = lead[g]
-		for x in _beside(e, s):
-			var o: int = found.get(x, -1)
-			if o < 0:
-				found[x] = g
-				queue.append(x)
-				left[g] += 1
-				continue
-			while lead[o] != o:
-				lead[o] = lead[lead[o]]
-				o = lead[o]
-			if o != g:
-				lead[o] = g
-				left[g] += left[o]
-				going -= 1
-		left[g] -= 1
-		if left[g] == 0:
-			ended.append(g)
-			going -= 1
-	looked = queue.size()
-	if ended.is_empty():
-		return NONE
-	return _off_it(d, queue, found, lead, ended)
 
 ## A block that was put together from parts that touch: only where chunks are missing from it can it
 ## be in two, so the first look at it need not go through all of it either.
@@ -1650,53 +1676,36 @@ func _known(d: Debris, cut_ones: PackedInt32Array) -> void:
 			if b.where[c] != d.slot:
 				d.lost.append(p * 64 + c + 1)
 
-## Sorts what the searches found into groups; what they did not get to belongs to the last one.
-func _off_it(d: Debris, queue: PackedInt32Array, found: Dictionary, lead: PackedInt32Array, ended: PackedInt32Array) -> Array[Array]:
-	var no := {}
-	var wholes: Array[PackedInt32Array] = []
-	var chunks: Array[PackedInt32Array] = []
-	for g in ended:
-		no[g] = wholes.size()
-		wholes.append(PackedInt32Array())
-		chunks.append(PackedInt32Array())
-	var is_off := {}
-	for e in queue:
-		var g: int = found[e]
-		while lead[g] != g:
-			g = lead[g]
-		var i: int = no.get(g, -1)
-		if i >= 0:
-			is_off[e] = true
-			if (e & 63) == 0:
-				wholes[i].append(e >> 6)
-			else:
-				chunks[i].append(e - 1)
-	var out: Array[Array] = []
-	for i in wholes.size():
-		out.append([wholes[i], chunks[i]])
-	var rest_kg := weight_of(d.parts, d.bits)
-	var top := 0.0
-	var best := -1
-	for i in out.size():
-		var w := weight_of(out[i][0], out[i][1])
-		rest_kg -= w
-		if w > top:
-			top = w
-			best = i
-	if top <= rest_kg:
-		return out
-	# The heaviest one ended first: it stays, and the rest goes.
-	var whole := PackedInt32Array()
-	var loose := PackedInt32Array()
-	for p in d.parts:
-		if not is_off.has(p * 64):
-			whole.append(p)
-	for e in d.bits:
-		if not is_off.has(e + 1):
-			loose.append(e)
-	out[best] = [whole, loose]
-	return out
+## A loose block was cut in two between two storeys, `o` is what lay above. Both halves hung
+## together with the other one, so each has to be looked at only where the other lay against it.
+## `lost` and `sure`: what was known of the block before the cut.
+func _halved(d: Debris, o: Debris, storey: int, lost: PackedInt32Array, sure: bool) -> void:
+	d.sure = sure
+	d.lost = lost + (_under.get(storey, _nobody) as PackedInt32Array)
+	if o:
+		o.sure = sure
+		o.lost = lost + (_over.get(storey, _nobody) as PackedInt32Array)
 
+## For each storey: what lies against each other across its floor, from above and from below.
+## Below zero, because these were not lost themselves: something they lay against was.
+func _find_seams() -> void:
+	var over := {}
+	var under := {}
+	for p in count:
+		for q in touch[p] + hung[p]:
+			var up := q if level[q] > level[p] else p
+			var low := p if up == q else q
+			for l in range(level[low] + 1, level[up] + 1):
+				if not over.has(l):
+					over[l] = {}
+					under[l] = {}
+				over[l][-64 * (up + 1)] = true
+				under[l][-64 * (low + 1)] = true
+	for l: int in over:
+		_over[l] = PackedInt32Array(over[l].keys())
+		_under[l] = PackedInt32Array(under[l].keys())
+
+## Sorts what the searches found into groups; what they did not get to belongs to the last one.
 ## The pieces of body `s` that lie against a piece. The piece itself may have left it already.
 func _beside(e: int, s: int) -> PackedInt32Array:
 	var out := PackedInt32Array()
@@ -2203,9 +2212,12 @@ func _snap(d: Debris, _at: Vector3) -> void:
 		return
 	var m := d.at_rest()
 	var c := m * _middle(whole, loose)
+	var lost := d.take_lost()
+	var sure := d.sure
 	_take_out(d, whole, loose)
 	var v := d.last_v + d.last_w.cross(c - d.global_position)
 	var o := Wreck.loosen(self, whole, loose, m, v, d.last_w)
+	_halved(d, o, cut_at, lost, sure)
 	Fx.play(&"building_groan", c, 4.0)
 	if o:
 		o.struck = Wreck.now + 0.1
