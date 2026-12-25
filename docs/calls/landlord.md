@@ -5,10 +5,10 @@ Folder `robots/landlord/`, `Game.spawn(&"landlord", at)`, class `Landlord extend
 ## How it is beaten
 | Way | What happens |
 | --- | --- |
-| **Its supports** | Each slides out by any hard pull or blow and stays where it got to (three notches): grapple 1.3 s, a full ram about half, a driven spike nearly all, tether to a wall while it walks off, Resonator. Out, it is a loose steel column of 1.4 t to swing. Two out: its heart stays open and it gets wild. Three out: it strains, and the house comes down in 8 s, or at once when the last one is pulled. Meta `way` = `supports` |
+| **Its supports** | Each slides out by any hard pull or blow and stays where it got to (three notches): grapple 2.4 to 3.5 s, a full ram about half, a driven spike nearly all, tether to a wall while it walks off, Resonator. Out, it is a loose steel column of 1.4 t to swing. For 7 s after that it braces the others (a pull does a fifth, a blow about a third) and its heart is open. Two out: its heart stays open and it gets wild. Three out: it strains, and the house comes down in 8 s, or at once when the last one is pulled. Meta `way` = `supports` |
 | **Its legs** | A tight tether across its path, or from one leg to another, brings it to its knees for 7.5 s (then 14 s without). A knee breaks at 420 points: it limps; two broken and it lies down for good |
 | **Its heart** | 1.8 times the points while open: when it kneels, throws shells, staggers, or has lost two supports |
-| **Heavy things** | Crush, blast and rebound get 55% through its plates, small tools 25%. One of 150 points staggers it |
+| **Heavy things** | Crush, blast and rebound get 55% through its plates, small tools 25%, a spike 80% (40% in the deck or the frame under the house). One of 150 points staggers it |
 | **Its own shells** | `catchable`; thrown back 190 points. The two chimneys break at 170 points |
 
 ## What it does
@@ -28,3 +28,6 @@ Walks at the player through the streets (it hears the goods train and gets off t
 - Somebody on a roof beside it: the mortars at once, and after 5 s it walks through the house they stand on.
 
 `Wreck.crush(box, xform, amount, vel, but)` leaves the house `but` alone: a robot with a house on its back passes its own.
+
+## How hard it is (tests/play, the bot that does not dodge, 8 fights each)
+Gadgets win in 47 to 115 s, half of them within 66 s. Fists, spikes and the hook alone win in 35 to 173 s, half of them within 124 s. An aimed stomp takes 26 points, a walking step 14, a slam about 24.

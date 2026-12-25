@@ -128,20 +128,34 @@ static func _look() -> Mesh:
 	return _mesh
 
 
+## Its keg and its ring, hidden (see LandlordWave.ready_made).
+static func ready_made() -> Array[MeshInstance3D]:
+	var keg := MeshInstance3D.new()
+	keg.mesh = _look()
+	var ring := MeshInstance3D.new()
+	ring.mesh = _ring_look()
+	ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return [keg, ring]
+
+
+static func _ring_look() -> Mesh:
+	if _ring_mesh == null:
+		var t := PlaneMesh.new()
+		t.size = Vector2(2, 2)
+		var mat := ShaderMaterial.new()
+		mat.shader = preload("res://robots/landlord/aim.gdshader")
+		t.material = mat
+		_ring_mesh = t
+	return _ring_mesh
+
+
 ## A ring in the street where it will land.
 func _mark(to: Vector3) -> void:
 	var down := Phys.ray(mine as Node3D, to + Vector3.UP * 3.0, to + Vector3.DOWN * 40.0, Layers.WORLD)
 	if down.is_empty():
 		return
-	if _ring_mesh == null:
-		var t := PlaneMesh.new()
-		t.size = Vector2(2, 2)
-		var mat := ShaderMaterial.new()
-		mat.shader = load("res://robots/landlord/aim.gdshader")
-		t.material = mat
-		_ring_mesh = t
 	_ring = MeshInstance3D.new()
-	_ring.mesh = _ring_mesh
+	_ring.mesh = _ring_look()
 	_ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_ring.top_level = true
 	_ring.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
