@@ -14,6 +14,9 @@ const RADIUS := 4.5
 const AMOUNT := 22.0      ## at the player
 const THROWN_AMOUNT := 95.0  ## at a robot it is thrown back at
 const THROWN_SPEED := 36.0
+## Thrown back it still finds a robot that is this near its line, and bends this fast.
+const THROWN_CONE := deg_to_rad(24.0)
+const THROWN_TURN := 1.5
 
 var target: Node3D
 var by: Node
@@ -94,21 +97,30 @@ func _physics_process(dt: float) -> void:
 	var v := linear_velocity
 	var want := v
 	if owner_now:
+		if is_instance_valid(target) and target.get(&"dead") != true:
+			_bend(target.global_position, THROWN_TURN * dt)
 		want = _aim * THROWN_SPEED
 	else:
 		if _age > 0.35 and is_instance_valid(target):
-			var to := (target.global_position + Vector3.UP * 1.2 - global_position).normalized()
-			var angle := _aim.angle_to(to)
-			if angle > 0.001:
-				_aim = _aim.slerp(to, minf(1.0, TURN * dt / angle)) if angle < 3.1 else (_aim + to.cross(Vector3.UP) * 0.05).normalized()
-			# Close by and past it: it has lost, it does not circle for ever.
-			if angle > 1.9 and _left > 1.2:
+			# Past it: it has lost, it does not circle for ever.
+			if _bend(target.global_position + Vector3.UP * 1.2, TURN * dt) > 1.9 and _left > 1.2:
 				_left = 1.2
 		want = _aim * move_toward(v.length(), SPEED, PUSH * dt)
 	apply_central_force((want - v).limit_length(PUSH * dt) * mass / dt)
 	if v.length_squared() > 4.0:
 		angular_velocity = (-global_basis.z).cross(v.normalized()) * 9.0
 	_flame.scale = Vector3.ONE * randf_range(0.8, 1.15)
+
+
+## Turns its nose toward a place, `most` radians at the most. Returns how far off it was.
+func _bend(place: Vector3, most: float) -> float:
+	var to := (place - global_position).normalized()
+	var angle := _aim.angle_to(to)
+	if angle > 3.1:
+		_aim = (_aim + to.cross(Vector3.UP) * 0.05).normalized()
+	elif angle > 0.001:
+		_aim = _aim.slerp(to, minf(1.0, most / angle)).normalized()
+	return angle
 
 
 func _touched(other: Node) -> void:
@@ -155,7 +167,6 @@ func caught(_who: Node) -> void:
 func thrown(who: Node, velocity: Vector3) -> void:
 	held = false
 	owner_now = who
-	target = null
 	set_meta(&"by", who)
 	_left = 4.0
 	_age = 0.0
@@ -167,8 +178,22 @@ func thrown(who: Node, velocity: Vector3) -> void:
 	if who is PhysicsBody3D:
 		add_collision_exception_with(who)
 	_aim = velocity.normalized() if velocity.length_squared() > 1.0 else -global_basis.z
+	target = _nearest_ahead()
 	linear_velocity = _aim * maxf(velocity.length(), 22.0)
 	global_basis = Basis.looking_at(_aim, Vector3.UP if absf(_aim.y) < 0.98 else Vector3.FORWARD)
+
+
+## The robot closest to its line of flight, if there is one.
+func _nearest_ahead() -> Node3D:
+	var best: Node3D = null
+	var least := THROWN_CONE
+	for r in Game.robots():
+		var to: Vector3 = r.global_position - global_position
+		var off := _aim.angle_to(to)
+		if off < least and to.length() < 90.0:
+			least = off
+			best = r
+	return best
 
 
 ## Struck by the piledriver or the plate's shockwave it flies back; anything else sets it off.

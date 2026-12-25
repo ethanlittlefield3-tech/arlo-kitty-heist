@@ -36,12 +36,15 @@ const ROUND_GAP := 0.075
 const ROUND_SPEED := 75.0
 const ROUND_AMOUNT := 4.0
 const YAW_MASS := 1500.0      ## newton metres of turning force, all four rotors together
+const DASH_PUSH := 34.0       ## m/s2 for a fifth of a second
 const TILT := deg_to_rad(35.0)
 const TILT_HARD := deg_to_rad(52.0)
 ## The turret's reach, in the body's frame.
 const PITCH_LOW := deg_to_rad(-80.0)
 const PITCH_HIGH := deg_to_rad(12.0)
 
+## It hovers where it is, looks at the player and does not attack (tests, the title picture).
+var calm := false
 var doing := Do.CIRCLE
 var since := 0.0
 ## Rounds and rockets it fired, for tests.
@@ -86,6 +89,7 @@ var _hum: Variant
 var _burning: Variant
 var _fall := 0.0
 var _was_v := Vector3.ZERO
+var _tied := 0             # cables on it
 
 
 func _init() -> void:
@@ -207,13 +211,30 @@ func rotors_left() -> int:
 	return n
 
 
+func _runs(i: int) -> bool:
+	return has(POD_IDS[i]) and _jam[i] <= 0.0
+
+
+## A rotor with rubble in it stands still for a while: it counts as lost until it runs again.
+func rotors_running() -> int:
+	var n := 0
+	for i in 4:
+		if _runs(i):
+			n += 1
+	return n
+
+
 func limping() -> bool:
-	return rotors_left() == 3
+	return rotors_running() == 3
 
 
 ## Two rotors gone: nothing holds it up any more.
 func falling() -> bool:
 	return rotors_left() < 3
+
+
+func tied() -> bool:
+	return _tied > 0 or is_hauled or is_hooked()
 
 
 # --- thinking ------------------------------------------------------------------------------
@@ -228,13 +249,18 @@ func _brain(dt: float) -> void:
 	if falling() or target == null:
 		return
 	_watch(dt)
+	if calm and doing == Do.CIRCLE:
+		brake()
+		face(aim_point() - core.global_position)
+		_aim_turret(dt, 1.6, 0.0)
+		return
 	match doing:
 		Do.CIRCLE:
 			_circle(dt)
 			if limping():
 				if _rest <= 0.0 and sight:
 					_begin(Do.BURST)
-			elif _rest <= 0.0 and sight and has(&"Turret") and not is_hooked() and _in_reach() and may_attack():
+			elif _rest <= 0.0 and sight and has(&"Turret") and not is_hauled and _in_reach() and may_attack():
 				_attacks += 1
 				_begin(Do.AIM)
 			elif _rest <= 0.0 and sight and not has(&"Turret") and may_attack():
@@ -369,7 +395,7 @@ func _watch(dt: float) -> void:
 	var exo := target
 	var on := core.global_transform.affine_inverse() * (exo.global_position + Vector3.UP * 0.6)
 	var near := absf(on.x) < 2.6 and absf(on.z) < 2.4 and on.y > 0.2 and on.y < 3.4
-	_ridden = _ridden + dt if near or is_hooked() else maxf(_ridden - dt * 2.0, 0.0)
+	_ridden = _ridden + dt if near else maxf(_ridden - dt * 2.0, 0.0)
 	if _ridden > 1.5 and _shake_wait <= 0.0 and doing != Do.SHAKE and not limping():
 		if doing in [Do.AIM, Do.BURST, Do.ROCKETS]:
 			attack_over()
@@ -379,7 +405,7 @@ func _watch(dt: float) -> void:
 	if _look_out > 0.0:
 		return
 	_look_out = 0.1
-	if _dodge_wait > 0.0 or not doing in [Do.CIRCLE, Do.HIDE] or limping() or is_hooked() or is_hauled:
+	if _dodge_wait > 0.0 or not doing in [Do.CIRCLE, Do.HIDE] or limping() or tied():
 		return
 	var me := core.global_position
 	for n in Phys.around(self, me, 14.0, Layers.LOOSE | Layers.SHOTS, 24):
@@ -427,6 +453,13 @@ func _shake_off() -> void:
 func _hooked(_part: RobotPart, _by: Node, _kind: StringName) -> void:
 	if doing == Do.AIM:
 		_begin(Do.CIRCLE, 1.5)
+
+
+## A cable on it: it goes on fighting on its leash, but the shock spoils its aim.
+func _tethered(_part: RobotPart, count: int) -> void:
+	if count > _tied and doing == Do.AIM:
+		_begin(Do.CIRCLE, 1.2)
+	_tied = count
 
 
 func hauled(on: bool) -> void:
@@ -544,7 +577,7 @@ func _thrust(accel: Vector3, dt: float) -> void:
 	var g := _gravity()
 	var up := core.global_basis.y
 	var most := TILT_HARD if doing in [Do.DODGE, Do.SHAKE] else TILT
-	var live := rotors_left()
+	var live := rotors_running()
 	if live < 4:
 		accel.x *= 0.4
 		accel.z *= 0.4
@@ -584,7 +617,7 @@ func _thrust(accel: Vector3, dt: float) -> void:
 	var top := weight * ROTOR_PUSH * power
 	var yaw_grip := 0.0
 	for i in 4:
-		var on := has(POD_IDS[i]) and _jam[i] <= 0.0
+		var on := _runs(i)
 		_jam[i] = maxf(_jam[i] - dt, 0.0)
 		var r := POD_AT[i] - com
 		var f := 0.0
@@ -592,7 +625,7 @@ func _thrust(accel: Vector3, dt: float) -> void:
 			var share := 0.25
 			if live == 3:
 				# The one across from the lost rotor eases off, the other two carry.
-				share = 0.08 if not has(POD_IDS[OPPOSITE[i]]) else 0.46
+				share = 0.08 if not _runs(OPPOSITE[i]) else 0.46
 			elif live < 3:
 				share = 0.12
 			f = clampf(total * share - torque.x * r.z / zz + torque.z * r.x / xx, 0.0, top)
@@ -623,6 +656,9 @@ func _thrust(accel: Vector3, dt: float) -> void:
 		else:
 			yaw_want = -w.dot(up)
 	core.apply_torque((inertia * up * yaw_want * 6.0).limit_length(YAW_MASS * maxf(yaw_grip, 0.0) * 1.6))
+	# A lean takes too long to get out of the way: jets on its sides do the first bit.
+	if doing == Do.DODGE and since < 0.2 and live == 4:
+		core.apply_central_force(_dash.normalized() * core.mass * DASH_PUSH * power)
 	# Air on a body this size.
 	core.apply_central_force(-core.linear_velocity * core.mass * 0.12)
 
@@ -685,34 +721,50 @@ func _gravity() -> float:
 # --- being hurt ----------------------------------------------------------------------------
 
 
-func _part_hurt(part: RobotPart, amount: float, kind: StringName, at: Vector3, dir: Vector3, by: Node) -> float:
-	var i := POD_IDS.find(part.id)
-	if i >= 0:
+func _part_hurt(part: RobotPart, hit: Hit) -> float:
+	var amount := hit.amount
+	if POD_IDS.has(part.id):
 		# A rotor takes only what it has: losing it is worse than the hull it costs.
-		var left := part.hp
-		var lost := super(part, minf(amount, maxf(left, 1.0)), kind, at, dir, by)
-		return lost
-	if part == _battery and part.weak:
+		hit.amount = minf(amount, maxf(part.hp, 1.0))
+	elif part == _battery and part.weak:
 		# The best blow there is leaves it burning and barely in the air.
-		amount = minf(amount, max_hull * 0.86 / part.weak_scale)
-	return super(part, amount, kind, at, dir, by)
+		hit.amount = minf(amount, max_hull * 0.86 / part.weak_scale)
+	var lost := super(part, hit)
+	hit.amount = amount
+	return lost
 
 
-## Hard knocks: rubble in a rotor stops it, a wall at speed breaks it.
-func _part_hit(part: RobotPart, other: Node3D, impulse: float, at: Vector3, kind: StringName) -> void:
-	super(part, other, impulse, at, kind)
-	if dead or part.loose:
+## Hard knocks: rubble in a rotor stops it or breaks it off, a wall at speed hurts whatever
+## part met it. (What rubble does to the rest of it comes from `Wreck`.)
+func _part_hit(part: RobotPart, other: Node3D, impulse: float, at: Vector3, speed: float) -> void:
+	if dead or part.loose or other.is_in_group(&"player"):
 		return
-	var speed := impulse / maxf(mass_total, 1.0)
 	var i := POD_IDS.find(part.id)
-	if other is RigidBody3D and not other.freeze:
+	var dir := (part.global_position - at).normalized()
+	if other.is_in_group(&"loose"):
 		if i >= 0 and impulse > 900.0:
 			_jam_rotor(i, 3.0, at)
-	elif speed > 4.0:
-		var amount := (speed - 4.0) * 8.5
-		part.hurt(amount, Hit.CRUSH, at, (part.global_position - at).normalized(), null)
-		if not dead and i >= 0 and has(part.id) and speed > 6.0:
-			_jam_rotor(i, 1.2, at)
+			# Blades that run into concrete chew themselves up.
+			var points := Hit.crush_points(minf(Phys.mass(other), 600.0), speed) * 5.0
+			if points > 6.0:
+				var by: Node = other.get_meta(&"by") if other.has_meta(&"by") else null
+				_part_hurt(part, Hit.make(Hit.CRUSH, points, at, dir, by if is_instance_valid(by) else null, other))
+		return
+	if other is RobotPart:
+		super(part, other, impulse, at, speed)
+		return
+	if speed < 4.0:
+		return
+	var by: Node = get_meta(&"by") if flung and has_meta(&"by") else null
+	if not is_instance_valid(by):
+		by = null
+	var h := Hit.make(Hit.CRUSH, (speed - 4.0) * 8.5, at, dir, by, other)
+	h.speed = speed
+	_part_hurt(part, h)
+	if speed > 7.0:
+		Hit.deal(other, Hit.make(Hit.CRUSH, Hit.crush_points(mass_total, speed) * 1.5, at, -dir, by if by else self, self, impulse))
+	if not dead and i >= 0 and has(part.id) and speed > 6.0:
+		_jam_rotor(i, 1.2, at)
 
 
 func _jam_rotor(i: int, seconds: float, at: Vector3) -> void:
@@ -740,13 +792,13 @@ func _lost(p: RobotPart) -> void:
 		_beam.off()
 
 
-func _die() -> void:
+func _die(hit: Hit) -> void:
 	_beam.off()
 	if _hum:
 		_hum.stop()
 	if _burning:
 		_burning.stop()
-	super()
+	super(hit)
 
 
 ## Only what is open to a blow now: the rotors always, the battery while it cools.

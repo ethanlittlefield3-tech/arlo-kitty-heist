@@ -6,9 +6,6 @@ var yard_here: Node3D
 
 
 func run() -> void:
-	# The same steps, six times as many a second: the test is over sooner.
-	Engine.physics_ticks_per_second = 360
-	Engine.time_scale = 6.0
 	seed(11)
 	yard_here = field()
 	await it_fights()
@@ -18,11 +15,9 @@ func run() -> void:
 	await battery()
 	await rockets()
 	await flies_well()
-	Engine.physics_ticks_per_second = 60
-	Engine.time_scale = 1.0
 
 
-## A new Hornet in an empty yard. `calm`: it does not attack.
+## A new Hornet in an empty yard. `calm`: it only hovers.
 func fresh(at := Vector3(0, 14, -24), calm := false) -> void:
 	if is_instance_valid(h):
 		h.queue_free()
@@ -32,9 +27,21 @@ func fresh(at := Vector3(0, 14, -24), calm := false) -> void:
 	Game.exo.velocity = Vector3.ZERO
 	await ticks(2)
 	h = put(&"hornet", at)
-	if calm:
-		h._rest = 9999.0
+	h.calm = calm
 	await ticks(3)
+
+
+## A place level with a rotor, on its own side of the robot.
+func outside(p: RobotPart, far: float) -> Vector3:
+	var out := p.global_position - h.core.global_position
+	out.y = 0.0
+	return p.global_position + out.normalized() * far + Vector3.DOWN
+
+
+## Where to throw from `from` to meet `p`, with its way and the drop worked in.
+func meet(p: RobotPart, from: Vector3, speed: float) -> Vector3:
+	var t := from.distance_to(p.global_position) / speed
+	return p.global_position + h.core.linear_velocity * t + Vector3.UP * 6.0 * t * t
 
 
 func alive() -> bool:
@@ -104,27 +111,45 @@ func it_shoots_fairly() -> void:
 func rotors() -> void:
 	await fresh(Vector3(0, 14, -24), true)
 	var pod := h.part(&"PodFR")
-	var from := pod.global_position + Vector3(9, 0.4, 0)
 	h._dodge_wait = 9.0
-	throw(300.0, from, pod.global_position + h.core.linear_velocity * 0.5, 18.0)
+	var from := outside(pod, 9.0)
+	throw(300.0, from, meet(pod, from, 18.0), 18.0)
 	await until(func() -> bool: return not h.has(&"PodFR"), 1.5)
 	check(not h.has(&"PodFR"), "300 kg of rubble at 18 m/s in a rotor breaks it off")
 	check(alive() and h.hull > 90.0, "One lost rotor does not kill it (hull %d of 260)" % h.hull)
 	var low := 99.0
+	var spin := 0.0
 	for i in 60 * 6:
 		await ticks(1)
+		if not alive():
+			break
 		low = minf(low, h.core.global_position.y)
+		spin = maxf(spin, absf(h.core.angular_velocity.y))
 	check(alive() and low > 2.0, "With three rotors it limps on for 6 seconds and more (lowest %.1f m)" % low)
-	check(alive() and absf(h.core.angular_velocity.y) > 1.0, "With three rotors it spins (%.1f rad/s)" % h.core.angular_velocity.y)
-	h.part(&"PodBL").break_off(Vector3.UP * 100.0)
+	check(spin > 1.0 and spin < 6.0, "With three rotors it spins (%.1f rad/s)" % spin)
+	if alive() and h.has(&"PodBL"):
+		h.part(&"PodBL").break_off(Vector3.UP * 100.0)
 	await until(func() -> bool: return not alive(), 9.0)
 	check(not alive(), "With two rotors gone it comes down and is done for")
+
+	await fresh(Vector3(0, 14, -24), true)
+	h._dodge_wait = 9.0
+	pod = h.part(&"PodBL")
+	from = outside(pod, 8.0)
+	throw(110.0, from, meet(pod, from, 13.0), 13.0)
+	var jammed := await until(func() -> bool: return h.rotors_running() == 3, 1.5)
+	check(jammed and h.has(&"PodBL"), "A smaller lump of rubble only jams a rotor")
+	low = 99.0
+	await until(func() -> bool:
+		low = minf(low, h.core.global_position.y if alive() else 0.0)
+		return not alive() or h.rotors_running() == 4, 5.0)
+	check(alive() and h.rotors_running() == 4 and low > 2.0, "A jammed rotor runs again after 3 seconds, and it is still in the air (lowest %.1f m)" % low)
 
 	await fresh(Vector3(0, 14, -24), true)
 	h._dodge_wait = 0.0
 	h._look_out = 0.0
 	var x := h.core.global_position
-	var rock := throw(300.0, x + Vector3(0, 0, 13.0), x, 16.0)
+	var rock := throw(300.0, x + Vector3(0, 0, 13.0), x + Vector3.UP * 3.0, 16.0)
 	var closest := 99.0
 	for i in 70:
 		await ticks(1)
@@ -157,6 +182,8 @@ func pulled_about() -> void:
 		var off := at - post
 		if off.length() > 16.0:
 			Phys.pull(h.core, -off.normalized() * minf((off.length() - 16.0) * 30000.0, 45000.0), at, 1.0 / 60.0)
+		h.calm = false
+		h._rest = 9.0
 		h._spot = Vector3(45, 20, 0)
 		h._spot_age = 0.0
 		most = maxf(most, off.length())
