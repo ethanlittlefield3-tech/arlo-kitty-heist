@@ -1,0 +1,1252 @@
+class_name Kites
+extends Flyer
+## Seven small armoured kites on one steel cable. The first finds the way and the others fly its
+## trail, like a dragon kite. Every kite is a body of its own, held up by its own thrust, and the
+## cables are real: pull one and the rest come after it, hang enough dead weight on the chain and
+## it comes down.
+##
+## It fights in three ways, picked by the place: a RING that tightens round the player, a TRAWL
+## that sweeps the street, and a DART in which the last kite dives and sticks in what it hits.
+## A red cable is hot: it hurts whoever it touches. If the Rebound Plate takes it, the jolt runs
+## back through the whole line.
+
+enum Mode { SOAR, RING, TRAWL, DART, STRAIN, TANGLED, LOOSE }
+
+const COUNT := 7
+## Metres of cable between two kites, and of trail from one kite's middle to the next: a little less
+## than the cable can give, so it hangs loose while nothing pulls.
+const LINK := 6.0
+const STEP := 7.0
+const LEADER := 1.35  ## how much bigger the first one is
+const NOSE := Vector3(0, -0.04, -0.93)  ## its tow ring
+const TAIL := Vector3(0, -0.005, 0.90)  ## its cable reel
+const G := 12.0
+
+const HP := 40.0
+const POWER := 2.05  ## thrust of a kite in its own weights. Three can carry four dead ones no longer.
+const CRUISE := 14.0
+const HEAT_UP := 0.8  ## seconds a cable glows before it hurts
+const TOUCH := 14.0  ## points for touching a hot cable
+const TOUCH_WAIT := 0.6
+const JOLT := 25.0  ## points for every kite when the plate sends it back
+const SPARK := 12.0  ## points for the neighbours of one that dies
+const DART_SPEED := 28.0
+const DART_HURT := 18.0
+const STUCK := 2.6
+const TRAIL_GAP := 0.5
+const TRAIL_KEEP := 140
+
+
+## One of the seven.
+class Kite extends RobotPart:
+	var swarm: Kites
+	var place := 0
+	var alive := true
+	var grown := 1.0
+	## Seconds it only drifts.
+	var daze := 0.0
+	## The player's grapple has it, other people's cables are on it, the puck pulls it.
+	var on_hook := false
+	var ropes := 0
+	var in_puck := false
+	## Seconds it still sits in the ground or the wall after a dart that missed.
+	var stuck := 0.0
+	## A rail spike holds it there for good.
+	var pinned := false
+	var to := Vector3.ZERO  ## where it wants to be
+	var to_v := Vector3.ZERO  ## and how fast it should be going there
+	var push01 := 1.0  ## share of its thrust it may use now
+	var hurry := 5.0  ## how hard it corrects its speed, 1/s
+	var looks := Vector3.ZERO  ## which way it faces; zero: where it flies
+	var lean := Vector3.ZERO
+	var flap_l: MeshInstance3D
+	var flap_r: MeshInstance3D
+	var shine := 1.0
+	var phase := 0.0
+
+	func get_push_mass() -> float:
+		return mass
+
+	func push_mass() -> float:
+		return INF if freeze else mass
+
+	func held() -> bool:
+		return on_hook or ropes > 0 or in_puck
+
+	func hauled(on: bool) -> void:
+		on_hook = on
+		if alive and is_instance_valid(swarm):
+			swarm._held(self, on)
+
+	func tethered(count: int) -> void:
+		var more := count > ropes
+		ropes = count
+		if alive and is_instance_valid(swarm):
+			swarm._held(self, more)
+
+	func caught_by_puck(on: bool) -> void:
+		in_puck = on
+		if alive and is_instance_valid(swarm):
+			swarm._held(self, on)
+
+	func stun(seconds: float) -> void:
+		daze = maxf(daze, seconds)
+
+
+var kites: Array[Kite] = []
+## cables[i] joins kites[i] and kites[i + 1]; null once it is cut.
+var cables: Array[AirCable] = []
+var mode := Mode.SOAR
+## Seconds since the last change of mode, and of the step within it.
+var mode_time := 0.0
+var step := 0
+var step_time := 0.0
+## How often a kite scraped something hard enough to feel it. For the tests.
+var brushes := 0
+
+var _live: Array[Kite] = []
+var _heat := 0.0
+var _heat_to := 0.0
+var _touch_wait := 0.0
+var _robot_wait := 0.0
+var _rest := 2.5
+var _last := Mode.SOAR
+var _attacking := false
+var _trail := PackedVector3Array()
+var _head := 0
+var _way := Vector3.INF
+var _way_time := 0.0
+var _round := 1.0
+var _swung := 0.0
+var _tangle_wait := 0.0
+var _tangle_time := 0.0
+var _clock := 0.0
+# Ring
+var _mid := Vector3.ZERO
+var _angle := 0.0
+var _spin := 1.0
+var _radius := 9.0
+# Trawl
+var _line_from := Vector3.ZERO
+var _line_dir := Vector3.FORWARD
+var _line_left := 0.0
+var _line_right := 0.0
+var _line_flip := 1.0
+var _line_run := 0.0
+var _line_far := 0.0
+# Dart
+var _dart: Kite
+var _dart_dir := Vector3.FORWARD
+var _dart_at := Vector3.ZERO
+var _dart_hit := false
+var _hum: Array = []
+
+
+func _init() -> void:
+	super()
+	hud_name = "KITES"
+	size = 0.7
+	max_hull = HP * (COUNT + 0.5)
+	lift = POWER
+	agility = 15.0
+	climb = 9.0
+	reach = 2.0
+	lowest = 5.0
+
+
+# --- making them -----------------------------------------------------------------------------
+
+
+func _build() -> void:
+	for i in COUNT:
+		_add_kite(i)
+
+
+func _add_kite(i: int) -> void:
+	var k := Kite.new()
+	k.swarm = self
+	k.robot = self
+	k.place = i
+	k.name = "Kite%d" % (i + 1)
+	k.id = StringName(String(k.name))
+	k.grown = LEADER if i == 0 else 1.0
+	k.mass = 120.0 if i == 0 else 80.0
+	k.max_hp = HP * (1.5 if i == 0 else 1.0)
+	k.hp = k.max_hp
+	k.phase = i * 0.9
+	k.weak = true
+	k.weak_scale = 1.0
+	k.armor = 1.0
+	k.breaks = false
+	k.touch_min = 1800.0
+	k.hold = RobotPart.Hold.FREE
+	k.rest = Transform3D(Basis.IDENTITY, Vector3(sin(i * 1.3) * 1.4, i * 0.8, 0.6 + i * 1.6 if i > 0 else 0.0))
+	k.set_meta(&"surface", &"robot")
+	var looks := AirModel.pieces(&"kite")
+	for piece: StringName in looks:
+		var m: MeshInstance3D = looks[piece]
+		if piece == &"Crest" and i > 0:
+			m.free()
+			continue
+		m.transform = AirModel.at(&"kite", piece).scaled(Vector3.ONE * k.grown)
+		if piece == &"Flap_L":
+			k.flap_l = m
+		elif piece == &"Flap_R":
+			k.flap_r = m
+		if piece != &"Body":
+			m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		k.add_child(m)
+	for s: Array in [[Vector3(0.78, 0.46, 1.66), Vector3(0, 0, 0)], [Vector3(2.3, 0.16, 0.86), Vector3(0, 0, 0.05)]]:
+		var c := CollisionShape3D.new()
+		var b := BoxShape3D.new()
+		b.size = s[0] * k.grown
+		c.shape = b
+		c.position = s[1] * k.grown
+		k.add_child(c)
+	k.center_of_mass_mode = RigidBody3D.CENTER_OF_MASS_MODE_CUSTOM
+	k.center_of_mass = Vector3.ZERO
+	var sq := Vector3(2.0, 0.5, 1.6) * k.grown
+	k.inertia = Vector3(sq.y * sq.y + sq.z * sq.z, sq.x * sq.x + sq.z * sq.z, sq.x * sq.x + sq.y * sq.y) * k.mass / 12.0
+	for other in parts:
+		k.add_collision_exception_with(other)
+	parts.append(k)
+	_by_id[k.id] = k
+	mass_total += k.mass
+	kites.append(k)
+	_live.append(k)
+	if i == 0:
+		core = k
+	add_child(k)
+	k.contact_monitor = true
+	k.max_contacts_reported = 3
+
+
+func _ready_robot() -> void:
+	super()
+	for i in COUNT - 1:
+		var c := AirCable.link(kites[i], kites[i + 1], LINK, TAIL * kites[i].grown, NOSE * kites[i + 1].grown)
+		for k in kites:
+			c.ignore.append(k.get_rid())
+		cables.append(c)
+	_trail.resize(TRAIL_KEEP)
+	_refill_trail()
+	_way = core.global_position
+	_round = 1.0 if randf() < 0.5 else -1.0
+	_hum = [Fx.loop(&"kite_loop", kites[0]), Fx.loop(&"kite_loop", kites[COUNT / 2])]
+
+
+# --- thinking --------------------------------------------------------------------------------
+
+
+func _brain(dt: float) -> void:
+	_clock += dt
+	mode_time += dt
+	step_time += dt
+	_touch_wait -= dt
+	_robot_wait -= dt
+	_swung = maxf(_swung - dt, 0.0)
+	if _live.is_empty():
+		return
+	_lay_trail()
+	_watch_tangles(dt)
+	var hold := _someone_held()
+	if hold and mode != Mode.TANGLED and mode != Mode.LOOSE:
+		if mode != Mode.STRAIN:
+			_go(Mode.STRAIN)
+	match mode:
+		Mode.SOAR: _soar(dt)
+		Mode.RING: _ring(dt)
+		Mode.TRAWL: _trawl(dt)
+		Mode.DART: _dive(dt)
+		Mode.STRAIN: _strain(dt, hold)
+		Mode.TANGLED: _tangled(dt)
+		Mode.LOOSE: _loose(dt)
+	_heat = move_toward(_heat, _heat_to, dt * (1.4 if _heat_to > _heat else 3.0))
+	for c in cables:
+		if c:
+			c.heat = _heat
+	if _heat > 0.6:
+		_burn_what_touches()
+
+
+func _go(to: Mode) -> void:
+	if _attacking and (to == Mode.SOAR or to == Mode.STRAIN or to == Mode.TANGLED):
+		_attacking = false
+		attack_over()
+		_rest = randf_range(3.0, 4.6)
+	if to == Mode.SOAR and mode != Mode.SOAR:
+		_refill_trail()
+		_way_time = 0.0
+	if mode == Mode.DART and is_instance_valid(_dart) and _dart.stuck > 0.0 and not _dart.pinned and to != Mode.STRAIN:
+		_pull_out(_dart)
+	mode = to
+	mode_time = 0.0
+	step = 0
+	step_time = 0.0
+	_heat_to = 0.0
+	for k in _live:
+		k.push01 = 1.0
+		k.hurry = 5.0
+		k.looks = Vector3.ZERO
+
+
+func _next() -> void:
+	step += 1
+	step_time = 0.0
+
+
+func _leader() -> Kite:
+	return core as Kite
+
+
+## Round the player, high enough to be out of reach, until it is its turn.
+func _soar(dt: float) -> void:
+	var lead_kite := _leader()
+	_way_time -= dt
+	if _way_time <= 0.0 or lead_kite.global_position.distance_to(_way) < 5.0:
+		_pick_way()
+	fly_to(_way, CRUISE, 3.0)
+	_follow_trail(CRUISE)
+	if sight:
+		alert = true
+	_rest -= dt
+	if _rest <= 0.0 and target and alert and lead_kite.global_position.distance_to(aim_point()) < 60.0:
+		if may_attack():
+			_attacking = true
+			_choose()
+		else:
+			_rest = 0.6
+
+
+func _pick_way() -> void:
+	_way_time = 4.0
+	var mid := aim_point() if target else _mid
+	var from := core.global_position
+	var flat := from - mid
+	flat.y = 0.0
+	var a := atan2(flat.z, flat.x)
+	var up := maxf(mid.y, ground_at(mid) + 1.0)
+	for i in 5:
+		var b := a + _round * randf_range(0.7, 1.2) * (1.0 - i * 0.12)
+		var r := randf_range(15.0, 25.0)
+		var p := mid + Vector3(cos(b) * r, 0.0, sin(b) * r)
+		p.y = up + randf_range(9.0, 15.0) + i * 4.0
+		_way = p
+		if clear(from, p):
+			return
+		if i == 2:
+			_round = -_round
+
+
+## Looks at the room there is and picks what fits.
+func _choose() -> void:
+	var here := aim_point()
+	var floor_y := ground_at(here)
+	var low := here.y - floor_y < 5.0
+	var room := PackedFloat32Array()
+	var least := 99.0
+	for i in 8:
+		var d := Vector3(cos(i * TAU / 8.0), 0.0, sin(i * TAU / 8.0))
+		var hit := Phys.ray(self, here, here + d * 45.0, Layers.WORLD | Layers.FIELD)
+		var far: float = here.distance_to(hit.position) if hit else 45.0
+		room.append(far)
+		least = minf(least, far)
+	var can: Array[Mode] = []
+	if _live.size() >= 4 and low:
+		if least >= 9.5:
+			can.append_array([Mode.RING, Mode.RING])
+		if _find_street(here, floor_y, room):
+			can.append_array([Mode.TRAWL, Mode.TRAWL])
+	can.append(Mode.DART)
+	var others := can.filter(func(m: Mode) -> bool: return m != _last)
+	var pick: Mode = (others if others else can).pick_random()
+	attack(pick)
+
+
+## Starts an attack. The tests and free play use it too.
+func attack(what: Mode) -> void:
+	_last = what
+	_go(what)
+	var here := aim_point()
+	if what == Mode.RING:
+		_mid = Vector3(here.x, ground_at(here), here.z)
+		_radius = 9.0
+	elif what == Mode.TRAWL and _line_far <= 0.0:
+		var room := PackedFloat32Array()
+		for i in 8:
+			var d := Vector3(cos(i * TAU / 8.0), 0.0, sin(i * TAU / 8.0))
+			var hit := Phys.ray(self, here, here + d * 45.0, Layers.WORLD | Layers.FIELD)
+			room.append(here.distance_to(hit.position) if hit else 45.0)
+		if not _find_street(here, ground_at(here), room):
+			_go(Mode.SOAR)
+	elif what == Mode.DART:
+		_dart = _live[-1]
+		_dart_hit = false
+
+
+func _someone_held() -> bool:
+	for k in _live:
+		if k.held():
+			return true
+	return false
+
+
+func _held(k: Kite, on: bool) -> void:
+	if on:
+		_swung = 3.0
+		_heat_to = 0.0
+		if k.stuck > 0.0 and not k.pinned:
+			_pull_out(k)
+
+
+# --- ring ------------------------------------------------------------------------------------
+
+
+func _ring(dt: float) -> void:
+	var lead_kite := _leader()
+	var n := _live.size()
+	var here := aim_point()
+	var feet := Vector3(here.x, maxf(ground_at(here), here.y - 1.4), here.z)
+	if step <= 1:
+		_mid = _mid.lerp(feet, 1.0 - exp(-4.0 * dt))
+	elif step == 2:
+		_mid += (feet - _mid).limit_length(2.5 * dt)
+	match step:
+		0:
+			var out := lead_kite.global_position - _mid
+			out.y = 0.0
+			fly_to(_mid + out.normalized() * 11.0 + Vector3.UP * 3.0, 16.0, 3.0)
+			_follow_trail(16.0)
+			if out.length() < 15.0 or step_time > 4.0:
+				if not clear(lead_kite.global_position, _mid + Vector3.UP * 1.5):
+					_go(Mode.SOAR)
+					return
+				_angle = atan2(out.z, out.x)
+				_spin = 1.0 if Vector3.UP.cross(out).dot(lead_kite.linear_velocity) < 0.0 else -1.0
+				_radius = 9.0
+				_next()
+			return
+		1:
+			if (step_time > 1.0 and _ready01(3.5) > 0.7) or step_time > 2.6:
+				_next()
+				_heat_to = 1.0
+				Fx.play(&"kite_zap", _mid + Vector3.UP * 1.5, 0.4)
+		2:
+			# The wire has to glow for a while before anything closes.
+			if step_time > HEAT_UP:
+				_radius = lerpf(9.0, 3.2, smoothstep(0.0, 1.0, (step_time - HEAT_UP) / 1.6))
+			if step_time > HEAT_UP + 1.6:
+				_next()
+				Fx.play(&"kite_dive", _mid + Vector3.UP * 1.5, 0.8)
+		3:
+			# It shuts: every kite flies through to the other side.
+			_radius = lerpf(3.2, -5.0, step_time / 0.55)
+			if step_time > 0.55:
+				_next()
+				_heat_to = 0.0
+		4:
+			# In its own way for a moment.
+			for i in n:
+				var k := _live[i]
+				k.push01 = 0.62
+				k.to = k.global_position + Vector3(sin(_clock * 2.0 + k.phase), 1.2 + sin(_clock * 3.0 + k.phase * 2.0), cos(_clock * 1.7 + k.phase))
+				k.to_v = Vector3.ZERO
+				k.hurry = 2.0
+			if step_time > 2.0:
+				_go(Mode.SOAR)
+			return
+	var r := absf(_radius)
+	var w := minf(16.0 / maxf(r, 1.0), sqrt(20.0 / maxf(r, 1.5)))
+	if step < 3:
+		_angle += _spin * w * dt
+	var part_angle := minf(2.0 * asin(minf(STEP * 0.97 / (2.0 * maxf(r, 0.5)), 1.0)), 2.2)
+	for i in n:
+		var k := _live[i]
+		var a := _angle - _spin * part_angle * (k.place - lead_kite.place)
+		var out := Vector3(cos(a), 0.0, sin(a))
+		k.to = _mid + out * _radius + Vector3.UP * (1.25 + 0.10 * i)
+		k.to_v = Vector3(-out.z, 0.0, out.x) * (_spin * w * _radius if step < 3 else 0.0)
+		if step == 3:
+			k.to_v = out * -14.0
+		k.hurry = 9.0
+		k.push01 = 1.5
+		k.looks = Vector3.ZERO
+
+
+## Share of the living kites that are where they should be.
+func _ready01(slack: float) -> float:
+	var n := 0
+	for k in _live:
+		if k.global_position.distance_to(k.to) < slack:
+			n += 1
+	return float(n) / maxf(_live.size(), 1)
+
+
+# --- trawl -----------------------------------------------------------------------------------
+
+
+## A long clear way toward the player with walls (or space) on both sides.
+func _find_street(here: Vector3, floor_y: float, room: PackedFloat32Array) -> bool:
+	var best := 0.0
+	var me := core.global_position - here
+	me.y = 0.0
+	for i in 8:
+		var back := (i + 4) % 8
+		if room[i] < 24.0 or room[back] < 9.0:
+			continue
+		var d := Vector3(cos(i * TAU / 8.0), 0.0, sin(i * TAU / 8.0))
+		var score := minf(room[i], 34.0) + 8.0 * me.normalized().dot(d)
+		if score <= best:
+			continue
+		var far := minf(room[i] - 3.0, 30.0)
+		var side := Vector3(-d.z, 0.0, d.x)
+		var left := 19.0
+		var right := 19.0
+		for t: float in [0.0, 0.5, 1.0]:
+			var p := here + d * far * t
+			for s: float in [-1.0, 1.0]:
+				var hit := Phys.ray(self, p, p + side * s * 19.0, Layers.WORLD | Layers.FIELD)
+				var w: float = p.distance_to(hit.position) if hit else 19.0
+				if s < 0.0:
+					left = minf(left, w)
+				else:
+					right = minf(right, w)
+		left -= 1.8
+		right -= 1.8
+		if left + right < 9.0 or minf(left, right) < 2.0:
+			continue
+		best = score
+		_line_from = Vector3(here.x, floor_y, here.z) + d * far
+		_line_dir = -d
+		_line_left = left
+		_line_right = right
+		_line_far = far
+		_line_run = far + minf(room[back] - 3.0, 13.0)
+	return best > 0.0
+
+
+func _trawl(_dt: float) -> void:
+	var lead_kite := _leader()
+	var side := Vector3(-_line_dir.z, 0.0, _line_dir.x)
+	var gone := 0.0
+	match step:
+		0:
+			fly_to(_line_from + Vector3.UP * 7.0, 17.0, 3.0)
+			_follow_trail(17.0)
+			var off := lead_kite.global_position - _line_from
+			off.y = 0.0
+			if off.length() < 9.0 or step_time > 4.5:
+				if off.length() > 20.0:
+					_line_far = 0.0
+					_go(Mode.SOAR)
+					return
+				# The end the leader is nearer to is its end.
+				_line_flip = 1.0 if off.dot(side) > 0.0 else -1.0
+				_next()
+			return
+		1:
+			if (step_time > 1.2 and _ready01(2.5) > 0.8) or step_time > 2.6:
+				_next()
+				_heat_to = 1.0
+				Fx.play(&"kite_zap", _line_from + Vector3.UP * 2.0, 0.5)
+		2:
+			if step_time > HEAT_UP:
+				_next()
+				Fx.play(&"kite_dive", _line_from + Vector3.UP * 2.0, 1.0, _line_dir)
+		3:
+			gone = 18.0 * step_time
+			if gone > _line_run:
+				_next()
+				_heat_to = 0.0
+		4:
+			gone = _line_run
+			if step_time > 1.5:
+				_line_far = 0.0
+				_go(Mode.SOAR)
+				return
+	var n := _live.size()
+	var wide := minf(_line_left + _line_right, STEP * 0.93 * (n - 1))
+	var centre := clampf(0.0, -_line_left + wide * 0.5, _line_right - wide * 0.5)
+	var gap := wide / maxf(n - 1, 1)
+	var rise := clampf(sqrt(maxf(LINK * LINK * 0.92 - gap * gap, 0.0)), 0.0, 2.2)
+	for i in n:
+		var k := _live[i]
+		var x := centre + _line_flip * (wide * 0.5 - gap * i)
+		# Low, high, low: over it in the low places, under it in the high ones.
+		var y := 1.25 + (rise if (i + n / 2) % 2 == 1 else 0.0)
+		if step == 1:
+			y += 1.5
+		elif step == 4:
+			y += 11.0 * step_time
+		k.to = _line_from + side * x + _line_dir * gone + Vector3.UP * y
+		k.to_v = _line_dir * (18.0 if step == 3 else 0.0)
+		k.hurry = 9.0
+		k.push01 = 1.6 if step == 3 else 1.25
+		k.looks = _line_dir
+
+
+# --- dart ------------------------------------------------------------------------------------
+
+
+func _dive(dt: float) -> void:
+	if not is_instance_valid(_dart) or not _dart.alive:
+		_go(Mode.SOAR)
+		return
+	var lead_kite := _leader()
+	var here := aim_point()
+	match step:
+		0:
+			var out := lead_kite.global_position - here
+			out.y = 0.0
+			fly_to(here + out.normalized() * 15.0 + Vector3.UP * 9.0, 16.0, 3.0)
+			_follow_trail(16.0)
+			var far := _dart.global_position.distance_to(here)
+			if far > 8.0 and far < 26.0 and _dart.global_position.y > here.y + 2.0 and clear(_dart.global_position, here):
+				_next()
+				Fx.play(&"kite_dive", _dart.global_position, 0.6)
+				_dart_at = lead(_dart.global_position, DART_SPEED * 0.8)
+				_dart_at.y = ground_at(_dart_at)
+				DangerRing.show_at(_dart_at, 2.2, 0.7 + _dart.global_position.distance_to(_dart_at) / DART_SPEED)
+			elif step_time > 5.0:
+				_go(Mode.SOAR)
+			return
+		1:
+			_dart.shine = 2.5
+			var back := (_dart.global_position - _dart_at).normalized()
+			_dart.to = _dart.global_position + back * 2.0
+			_dart.to_v = Vector3.ZERO
+			_dart.looks = -back
+			_dart.hurry = 4.0
+			_behind_dart(-back, 3.0)
+			if step_time > 0.7:
+				_dart_dir = (_dart_at + Vector3.UP * 0.6 - _dart.global_position).normalized()
+				_next()
+				Fx.play(&"kite_dive", _dart.global_position, 1.0, _dart_dir)
+		2:
+			_dart.to = _dart.global_position + _dart_dir * 6.0
+			_dart.to_v = _dart_dir * DART_SPEED
+			_dart.looks = _dart_dir
+			_dart.hurry = 10.0
+			_dart.push01 = 4.0
+			_behind_dart(_dart_dir, DART_SPEED * 0.92)
+			_dart_flies(dt)
+			if step == 2 and step_time > 1.7:
+				_next()
+		3:
+			# Stuck, or on its way up again.
+			if _dart.stuck > 0.0:
+				_dart.stuck -= dt if not _dart.pinned else 0.0
+				var i := 1
+				for j in range(_live.size() - 1, -1, -1):
+					var k := _live[j]
+					if k == _dart:
+						continue
+					k.to = _dart.global_position + Vector3(sin(_clock * 1.3 + k.phase) * 1.6, STEP * 0.9 * i, cos(_clock * 1.1 + k.phase) * 1.6)
+					k.to_v = Vector3.ZERO
+					k.hurry = 3.0
+					k.push01 = 1.0
+					i += 1
+				if _dart.pinned:
+					# It is held for good: the others fly on, on their leash.
+					_go(Mode.SOAR)
+				elif _dart.stuck <= 0.0:
+					_pull_out(_dart)
+					_go(Mode.SOAR)
+			else:
+				_go(Mode.SOAR)
+
+
+## The others fall in behind the one that dives.
+func _behind_dart(dir: Vector3, speed: float) -> void:
+	var i := 1
+	for j in range(_live.size() - 1, -1, -1):
+		var k := _live[j]
+		if k == _dart:
+			continue
+		k.to = _dart.global_position - dir * STEP * 0.92 * i + Vector3.UP * 0.9 * i
+		k.to_v = dir * speed
+		k.hurry = 7.0
+		k.push01 = 2.6
+		k.looks = dir
+		i += 1
+
+
+## One tick of a dive: does it hit the player, or stick in the ground or a wall?
+func _dart_flies(dt: float) -> void:
+	var from := _dart.global_position
+	var v := _dart.linear_velocity
+	if target and not _dart_hit:
+		var here := aim_point()
+		var near := Geometry3D.get_closest_points_between_segments(from, from + v * dt, here + Vector3.DOWN * 0.8, here + Vector3.UP * 0.6)
+		if near[0].distance_to(near[1]) < 1.35:
+			_dart_hit = true
+			var got := hurt_target(DART_HURT, Hit.SLAM, near[1], v, _dart.mass * v.length() * 0.5)
+			Fx.play(&"robot_hit", near[1], 1.0, -_dart_dir)
+			_dart.apply_central_impulse((-_dart_dir * 14.0 + Vector3.UP * 8.0) * _dart.mass)
+			if got <= 0.0:
+				_dart.stun(1.2)
+				_part_hurt(_dart, JOLT, Hit.REBOUND, near[1], -_dart_dir, target)
+			_next()
+			return
+	if v.length() < 9.0 and step_time < 0.35:
+		return
+	var way := _dart_dir * (v.length() * dt + 1.2)
+	var hit := Phys.ray(self, from - _dart_dir * 0.4, from + way, Layers.WORLD | Layers.LOOSE, _own())
+	if hit:
+		var body := hit.collider as Node3D
+		if body is RigidBody3D and Phys.mass(body) < 1500.0:
+			return
+		_stick(_dart, hit.position, _dart_dir, hit.normal, body)
+		_next()
+
+
+func _own() -> Array[RID]:
+	var out: Array[RID] = []
+	for k in kites:
+		if is_instance_valid(k):
+			out.append(k.get_rid())
+	return out
+
+
+func _stick(k: Kite, at: Vector3, dir: Vector3, normal: Vector3, into: Node3D) -> void:
+	k.stuck = STUCK
+	k.shine = 2.4
+	k.linear_velocity = Vector3.ZERO
+	k.angular_velocity = Vector3.ZERO
+	k.freeze_mode = RigidBody3D.FREEZE_MODE_STATIC
+	k.freeze = true
+	var up := Vector3.UP if absf(dir.y) < 0.95 else core.global_basis.y
+	k.global_transform = Transform3D(Basis.looking_at(dir, up), at - dir * 0.62 * k.grown)
+	Fx.play(&"kite_snag", at, 1.0, normal)
+	Fx.hit(at, normal, 1.0, into)
+
+
+func _pull_out(k: Kite) -> void:
+	k.stuck = 0.0
+	k.shine = 1.0
+	if k.pinned or not k.freeze:
+		return
+	k.freeze = false
+	k.sleeping = false
+	k.apply_central_impulse((k.global_basis.z * 6.0 + Vector3.UP * 4.0) * k.mass)
+
+
+# --- held, tangled, alone --------------------------------------------------------------------
+
+
+## The player has one of them: the wire goes cold and the others pull away.
+func _strain(_dt: float, hold: bool) -> void:
+	if hold:
+		step_time = 0.0
+	elif step_time > 1.0:
+		_go(Mode.SOAR)
+		return
+	var from := aim_point() if target else center() + Vector3.DOWN * 10.0
+	var only_rope := true
+	for k in _live:
+		if k.on_hook or k.in_puck:
+			only_rope = false
+	if only_rope and hold and mode_time > 3.0:
+		# A cable is something to live with: it goes on as well as the leash lets it.
+		if _live.size() > 2:
+			_soar(_dt)
+			if mode != Mode.STRAIN:
+				return
+			for k in _live:
+				if k.ropes > 0:
+					k.push01 = 0.8
+			return
+	for k in _live:
+		var away := k.global_position - from
+		away.y = maxf(away.y, 3.0)
+		k.to = k.global_position + away.normalized() * 3.0
+		var jerk := 0.65 + 0.35 * sin(_clock * 9.0 + k.phase * 2.1)
+		k.to_v = away.normalized() * 5.0 * jerk
+		k.hurry = 1.6
+		k.push01 = 0.35 if k.held() else 0.62
+		k.looks = away
+
+
+## Three or more on one spot, in the puck or just swung about: the cables short out.
+func _watch_tangles(dt: float) -> void:
+	_tangle_wait -= dt
+	if _tangle_wait > 0.0:
+		return
+	_tangle_wait = 0.2
+	var puck := false
+	for k in _live:
+		puck = puck or k.in_puck
+	if not puck and _swung <= 0.0 and mode != Mode.TANGLED:
+		return
+	var knot: Array[Kite] = []
+	for k in _live:
+		var near := 0
+		for o in _live:
+			if o != k and o.global_position.distance_squared_to(k.global_position) < 3.5 * 3.5:
+				near += 1
+		if near >= 2:
+			knot.append(k)
+	if knot.size() < 3:
+		if mode == Mode.TANGLED and mode_time > 0.6:
+			_go(Mode.STRAIN if _someone_held() else Mode.SOAR)
+		return
+	if mode != Mode.TANGLED and mode != Mode.LOOSE:
+		_go(Mode.TANGLED)
+	_tangle_time += 0.2
+	Fx.play(&"kite_zap", knot.pick_random().global_position, 0.6)
+	for k in knot.duplicate():
+		k.daze = maxf(k.daze, 0.35)
+		if k.alive:
+			_part_hurt(k, 3.0, Hit.SHOCK, k.global_position, Vector3.ZERO, self)
+
+
+func _tangled(_dt: float) -> void:
+	_heat = 0.35 + 0.35 * absf(sin(_clock * 23.0)) * absf(sin(_clock * 7.0))
+	_heat_to = 0.0
+	for k in _live:
+		k.to = k.global_position + Vector3.UP
+		k.to_v = Vector3.ZERO
+		k.push01 = 0.5
+	if mode_time > 4.0 and not _someone_held():
+		for k in _live:
+			k.apply_central_impulse((k.global_position - center()).normalized() * k.mass * 6.0)
+		_swung = 0.0
+		_go(Mode.SOAR)
+
+
+## The last two let go of the cable and dive by themselves, one after the other.
+func _loose(dt: float) -> void:
+	var here := aim_point()
+	if step == 0:
+		_dart = _live[int(_clock * 0.37) % _live.size()]
+	var i := 0
+	for k in _live:
+		k.push01 = 1.3
+		k.hurry = 3.5
+		if k.stuck > 0.0 and not k.pinned:
+			k.stuck -= dt
+			if k.stuck <= 0.0:
+				_pull_out(k)
+		if k != _dart or step == 0 or step == 3:
+			var a := _clock * 0.75 * _round + i * PI
+			k.to = here + Vector3(cos(a) * 15.0, 9.0 + i * 1.5, sin(a) * 15.0)
+			k.to_v = Vector3(-sin(a), 0.0, cos(a)) * 11.0 * _round
+			k.looks = Vector3.ZERO
+			if k == core:
+				fly_to(k.to, 15.0, 1.0)
+		i += 1
+	if not is_instance_valid(_dart) or not _dart.alive:
+		step = 0
+		return
+	match step:
+		0:
+			if step_time > 1.6 and _dart.stuck <= 0.0 and not _dart.held() and _dart.global_position.distance_to(here) < 28.0 \
+					and clear(_dart.global_position, here) and may_attack():
+				_attacking = true
+				_dart_hit = false
+				_dart_at = lead(_dart.global_position, DART_SPEED * 0.8)
+				_dart_at.y = ground_at(_dart_at)
+				DangerRing.show_at(_dart_at, 2.2, 0.7 + _dart.global_position.distance_to(_dart_at) / DART_SPEED)
+				Fx.play(&"kite_dive", _dart.global_position, 0.6)
+				_next()
+		1:
+			_dart.shine = 2.5
+			var back := (_dart.global_position - _dart_at).normalized()
+			_dart.to = _dart.global_position + back * 2.0
+			_dart.to_v = Vector3.ZERO
+			_dart.looks = -back
+			if step_time > 0.7:
+				_dart_dir = (_dart_at + Vector3.UP * 0.6 - _dart.global_position).normalized()
+				_next()
+		2:
+			_dart.to = _dart.global_position + _dart_dir * 6.0
+			_dart.to_v = _dart_dir * DART_SPEED
+			_dart.looks = _dart_dir
+			_dart.hurry = 10.0
+			_dart.push01 = 4.0
+			_dart_flies(dt)
+			if step == 2 and step_time > 1.7:
+				_next()
+		3:
+			_dart.shine = 2.2 if _dart.stuck > 0.0 else 1.0
+			if _dart.stuck <= 0.0 or _dart.pinned:
+				_attacking = false
+				attack_over()
+				step = 0
+				step_time = 0.0
+
+
+# --- the trail -------------------------------------------------------------------------------
+
+
+func _lay_trail() -> void:
+	var p := core.global_position
+	var last := _trail[_head]
+	var d := p - last
+	var far := d.length()
+	if far > 14.0:
+		_refill_trail()
+		return
+	d = d / maxf(far, 0.001) * TRAIL_GAP
+	while far >= TRAIL_GAP:
+		far -= TRAIL_GAP
+		last += d
+		_head = (_head + 1) % TRAIL_KEEP
+		_trail[_head] = last
+
+
+## The place `metres` back along the way the leader came.
+func _behind(metres: float) -> Vector3:
+	var f := maxf(metres - _trail[_head].distance_to(core.global_position), 0.0) / TRAIL_GAP
+	var i := int(f)
+	if i >= TRAIL_KEEP - 2:
+		return _trail[(_head + 1) % TRAIL_KEEP]
+	return _trail[posmod(_head - i, TRAIL_KEEP)].lerp(_trail[posmod(_head - i - 1, TRAIL_KEEP)], f - i)
+
+
+## Lays the trail anew through where the kites are now.
+func _refill_trail() -> void:
+	var way := PackedVector3Array()
+	for k in kites:
+		if is_instance_valid(k) and k.place >= _leader().place:
+			way.append(k.global_position)
+	if way.size() < 2:
+		way.append(way[0] - core.global_basis.z * -20.0)
+	way.append(way[-1] + (way[-1] - way[-2]).normalized() * 40.0)
+	_head = TRAIL_KEEP - 1
+	var seg := 0
+	var at := way[0]
+	for i in TRAIL_KEEP:
+		_trail[_head - i] = at
+		var left := TRAIL_GAP
+		while seg < way.size() - 1:
+			var to_next := way[seg + 1] - at
+			var l := to_next.length()
+			if l > left:
+				at += to_next / l * left
+				break
+			left -= l
+			at = way[seg + 1]
+			seg += 1
+
+
+func _follow_trail(speed: float) -> void:
+	var lead_kite := _leader()
+	var v := maxf(lead_kite.linear_velocity.length(), 4.0)
+	for k in _live:
+		if k == lead_kite or k.stuck > 0.0:
+			continue
+		var back := STEP * (k.place - lead_kite.place)
+		var p := _behind(back)
+		var ahead := _behind(back - 1.0)
+		var way := (ahead - p).normalized()
+		var side := way.cross(Vector3.UP)
+		k.to = p + side * sin(_clock * 1.7 + k.phase * 1.6) * 0.55 + Vector3.UP * cos(_clock * 1.3 + k.phase * 1.3) * 0.4
+		k.to_v = way * minf(v, speed * 1.2)
+		k.hurry = 4.0
+		k.push01 = 1.0
+		k.looks = Vector3.ZERO
+
+
+# --- flying ----------------------------------------------------------------------------------
+
+
+func _move(dt: float) -> void:
+	if _live.is_empty():
+		return
+	var lead_kite := _leader()
+	# While it soars or comes closer the base finds the leader's way round the buildings.
+	var free_way := (mode == Mode.SOAR or mode == Mode.LOOSE or (mode == Mode.STRAIN and mode_time > 3.0 and not lead_kite.held())
+			or (step == 0 and (mode == Mode.RING or mode == Mode.TRAWL or mode == Mode.DART)))
+	if mode == Mode.LOOSE and lead_kite == _dart and step in [1, 2]:
+		free_way = false
+	if free_way and lead_kite.stuck <= 0.0 and not lead_kite.pinned:
+		super(dt)
+	else:
+		_push_to_goal(lead_kite, dt)
+	for k in _live:
+		if k != lead_kite:
+			_push_to_goal(k, dt)
+
+
+## What the base wants the leader to do.
+func _thrust(accel: Vector3, dt: float) -> void:
+	_drive(_leader(), accel, dt)
+
+
+func _turn(_dt: float) -> void:
+	pass
+
+
+func _push_to_goal(k: Kite, dt: float) -> void:
+	var off := k.to - k.global_position
+	var want := k.to_v + (off * 2.6).limit_length(14.0)
+	_drive(k, (want - k.linear_velocity) * k.hurry, dt)
+
+
+## Thrust, as much as it has, and the lean that goes with it.
+func _drive(k: Kite, accel: Vector3, dt: float) -> void:
+	if k.freeze:
+		return
+	var power := POWER * G * k.push01
+	if k.daze > 0.0:
+		k.daze -= dt
+		power *= 0.25
+	var thrust := (accel + Vector3.UP * G).limit_length(power)
+	k.apply_central_impulse((thrust + Vector3.DOWN * G) * (k.mass * dt))
+	k.lean = k.lean.lerp(thrust, minf(dt * 9.0, 1.0))
+	var f := k.looks
+	var v := k.linear_velocity
+	if f == Vector3.ZERO:
+		f = v if v.length_squared() > 6.0 else -k.global_basis.z
+	f = f.normalized()
+	var up := (Vector3.UP * G * 0.8 + k.lean * 0.9).normalized()
+	if absf(f.dot(up)) > 0.97:
+		up = k.global_basis.y if absf(f.dot(k.global_basis.y)) < 0.97 else Vector3.RIGHT
+	var now := k.global_basis
+	var q := (Basis.looking_at(f, up).get_rotation_quaternion() * now.get_rotation_quaternion().inverse())
+	if q.w < 0.0:
+		q = -q
+	var spin := Vector3(q.x, q.y, q.z) * 2.0 * 7.0  # near enough the angle, for a kite
+	var grip := 34.0 if k.daze <= 0.0 else 3.0
+	var dw := (spin.limit_length(9.0) - k.angular_velocity).limit_length(grip * dt * 2.0)
+	k.apply_torque_impulse(now * (k.inertia * (dw * now)))
+
+
+func _pose(_dt: float) -> void:
+	for k in _live:
+		var local := k.lean * k.global_basis
+		var flutter := sin(_clock * 21.0 + k.phase * 3.0) * (0.05 if k.daze <= 0.0 else 0.35)
+		var pitch := clampf(-local.z * 0.022 + 0.06, -0.5, 0.5)
+		var roll := clampf(local.x * 0.03, -0.45, 0.45)
+		k.flap_l.rotation.x = pitch + roll + flutter
+		k.flap_r.rotation.x = pitch - roll - flutter
+		var shine := k.shine if k.daze <= 0.0 else 0.35 + 0.5 * absf(sin(_clock * 31.0 + k.phase))
+		k.set_glow(shine * glow)
+	if _hum:
+		for h: Variant in _hum:
+			if h:
+				h.level = clampf(core.linear_velocity.length() / 22.0, 0.15, 1.0)
+
+
+# --- what it does to others ------------------------------------------------------------------
+
+
+func _burn_what_touches() -> void:
+	if target and _touch_wait <= 0.0:
+		var here := aim_point()
+		for c in cables:
+			if not c:
+				continue
+			if c.a.global_position.distance_squared_to(here) > 100.0:
+				continue
+			var near := c.closest(here + Vector3.DOWN * 1.0, here + Vector3.UP * 0.7)
+			if near.distance < 0.66:
+				_touch_wait = TOUCH_WAIT
+				var way: Vector3 = here - near.at
+				way.y = 0.0
+				if way.length() < 0.1:
+					way = c.a.linear_velocity
+				Fx.play(&"kite_zap", near.at, 1.0, way.normalized())
+				if hurt_target(TOUCH, Hit.SHOCK, near.at, way.normalized() + Vector3.UP * 0.35, 1900.0) <= 0.0:
+					_jolt_back()
+				break
+	if _robot_wait <= 0.0:
+		_robot_wait = 0.25
+		for r in Game.robots():
+			if r == self or not r is Node3D:
+				continue
+			var at: Vector3 = r.center() if r.has_method(&"center") else r.global_position
+			if at.distance_squared_to(core.global_position) > 2500.0:
+				continue
+			for c in cables:
+				if c and c.closest(at + Vector3.DOWN, at + Vector3.UP).distance < 1.6:
+					Fx.play(&"kite_zap", at, 0.8)
+					Hit.deal(r, Hit.make(Hit.SHOCK, 9.0, at, Vector3.UP, self))
+					_robot_wait = 0.6
+					break
+
+
+## The Rebound Plate took it: the jolt runs back down the line.
+func _jolt_back() -> void:
+	_heat = 0.0
+	Fx.play(&"kite_snag", core.global_position, 1.5)
+	for k in _live.duplicate():
+		k.stun(1.5)
+		Fx.play(&"kite_zap", k.global_position, 0.8)
+		_part_hurt(k, JOLT, Hit.REBOUND, k.global_position, Vector3.UP, target)
+	if not _live.is_empty() and mode != Mode.LOOSE:
+		_go(Mode.SOAR)
+		_rest = 4.5
+
+
+# --- what is done to it ----------------------------------------------------------------------
+
+
+## A kite that flies into something hard is hurt by its speed.
+func _part_hit(part_: RobotPart, other: Node3D, impulse: float, at: Vector3, _kind: StringName) -> void:
+	var k := part_ as Kite
+	if k == null or not k.alive or other == target or k.freeze:
+		return
+	var heavy := INF
+	var body := other as RigidBody3D
+	if body and not body.freeze:
+		heavy = Phys.mass(body)
+		if body.is_in_group(&"loose") and body.linear_velocity.length() > k.linear_velocity.length():
+			return  # it was hit, and what hit it does the hurting
+		if heavy < 60.0:
+			return
+	var m := mass_total
+	var speed := impulse / (m if heavy == INF else m * heavy / (m + heavy))
+	if speed > 3.0:
+		brushes += 1
+	var slam := pow(maxf(speed - 7.0, 0.0), 2.0) * 0.36
+	if slam < 1.0:
+		return
+	if heavy < INF:
+		slam *= clampf(heavy / 400.0, 0.2, 1.0)
+		if speed > 8.0:
+			Hit.deal(other, Hit.make(Hit.CRUSH, Hit.crush_points(k.mass, speed) * 3.0, at, k.linear_velocity, self, k))
+	_part_hurt(k, slam, Hit.CRUSH, at, (k.global_position - at).normalized(), other)
+
+
+func _part_hurt(part_: RobotPart, amount: float, kind: StringName, at: Vector3, dir: Vector3, by: Node) -> float:
+	var k := part_ as Kite
+	if dead or k == null or not k.alive or amount <= 0.0:
+		return 0.0
+	if k.stuck > 0.0 and (kind == Hit.SPIKE or kind == Hit.PILE):
+		# Driven into what it sits in: from now on it is a peg, and the others hang on it.
+		k.pinned = true
+		Fx.play(&"kite_snag", at, 1.4, -dir)
+	var lost := minf(amount, k.hp)
+	k.hp -= amount
+	hull = maxf(hull - lost, 0.0)
+	k.set_scorch(clampf(1.0 - k.hp / k.max_hp, 0.0, 1.0) * 0.7)
+	Fx.play(&"robot_weak_hit", at, clampf(amount / 60.0, 0.3, 2.0), -dir)
+	hurt_taken.emit(lost, kind, at)
+	if k.hp <= 0.0:
+		_kite_dies(k, kind, at, dir)
+	return lost
+
+
+## It goes dark and hangs on the cable; a spark runs to its neighbours.
+func _kite_dies(k: Kite, kind: StringName, at: Vector3, dir: Vector3) -> void:
+	var fast := k.linear_velocity.length()
+	k.alive = false
+	_live.erase(k)
+	Fx.play(&"robot_die_small", k.global_position, 1.0, dir)
+	Fx.play(&"kite_zap", k.global_position, 1.0)
+	k.set_scorch(0.85)
+	k.set_glow(0.0)
+	var was_leader := k == core
+	if was_leader and not _live.is_empty():
+		core = _live[0]
+	if k.pinned:
+		# It stays where the spike holds it, and the chain with it.
+		part_broken.emit(k)
+		parts.erase(k)
+		mass_total = maxf(mass_total - k.mass, 1.0)
+		k.collision_layer = Layers.WORLD
+	else:
+		if k.freeze:
+			k.freeze = false
+		k.stuck = 0.0
+		k.break_off()
+		Wreck.adopt(k, &"metal")
+		Wreck.keep(k)
+	if kind == Hit.CRUSH and fast > 10.0:
+		Wreck.blast(at, 3.0, 22.0, 700.0, self)
+	for i: int in [k.place - 1, k.place + 1]:
+		if i < 0 or i >= COUNT or not is_instance_valid(kites[i]) or not kites[i].alive:
+			continue
+		if cables[mini(i, k.place)] == null:
+			continue
+		var n := kites[i]
+		n.stun(0.4)
+		Fx.play(&"kite_zap", n.global_position, 0.5)
+		_part_hurt(n, SPARK, Hit.SHOCK, n.global_position, Vector3.ZERO, self)
+	if dead:
+		return
+	if _live.is_empty():
+		die()
+		return
+	if was_leader:
+		if _hum and _hum[0]:
+			_hum[0].stop()
+			_hum[0] = Fx.loop(&"kite_loop", core)
+		_refill_trail()
+		_way_time = 0.0
+	if _live.size() <= 2 and mode != Mode.LOOSE:
+		_cut_loose()
+
+
+func _cut_loose() -> void:
+	for i in cables.size():
+		if cables[i] and (kites[i].alive or kites[i + 1].alive):
+			Fx.play(&"kite_snag", cables[i].end_a(), 0.7)
+			cables[i].cut()
+			cables[i] = null
+	for k in _live:
+		if k.pinned:
+			k.hp = 0.0
+			_kite_dies(k, Hit.SPIKE, k.global_position, Vector3.UP)
+			if dead:
+				return
+	_go(Mode.LOOSE)
+
+
+func _die() -> void:
+	if _attacking:
+		_attacking = false
+		attack_over()
+	for h: Variant in _hum:
+		if h:
+			h.stop()
+	_hum.clear()
+	for c in cables:
+		if c:
+			c.wraps = false
+			c.heat = 0.0
+	# Kept by the base for the clean-up.
+	parts.clear()
+	for k in kites:
+		if is_instance_valid(k):
+			Wreck.keep(k, false)
+			parts.append(k)
+
+
+func _part_torn(_part: RobotPart) -> void:
+	pass
+
+
+# --- for the display -------------------------------------------------------------------------
+
+
+func hull01() -> float:
+	var left := 0.0
+	var all := 0.0
+	for k in kites:
+		if is_instance_valid(k):
+			all += k.max_hp
+			left += maxf(k.hp, 0.0) if k.alive else 0.0
+	return left / maxf(all, 1.0)
+
+
+func weak_points() -> Array[Vector3]:
+	var out: Array[Vector3] = []
+	for k in _live:
+		out.append(k.global_position)
+	return out
+
+
+func living() -> Array[Kite]:
+	return _live
+
+
+func center() -> Vector3:
+	return core.global_position if is_instance_valid(core) else global_position
+
+
+func stun(seconds: float) -> void:
+	for k in _live:
+		k.stun(seconds)
