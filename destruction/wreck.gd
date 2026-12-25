@@ -14,8 +14,9 @@ signal blasted(at: Vector3, radius: float, amount: float, push: float, by: Node)
 
 const MOST := 520              ## Loose bodies in all.
 const ROOM := 420              ## From here on new small pieces are dust and old ones are swept up.
-const MOST_AWAKE := 240        ## Of those, moving at once.
-const NEW_PER_TICK := 26       ## More than this many small pieces at once turn to dust.
+## The same by quality (low, medium, high): loose pieces, how many of them move at once, how many
+## small ones may come off in one tick. The others are dust.
+const LIMITS := [[230, 90, 10], [330, 160, 18], [ROOM, 240, 26]]
 const SLOTS := 2048            ## Rows for moving bodies (0 is "stands still", 1 holds the clock).
 const CHUNK_ROWS := 176        ## 256 chunks a row.
 const FADE := 0.65             ## Seconds a piece takes to shrink away.
@@ -26,7 +27,15 @@ var live: Array[Debris] = []
 var moving: Array[Debris] = []           ## Those of them that are awake.
 var bedded: Array[Debris] = []           ## Heavy blocks that lie still: not simulated.
 var others: Array[RigidBody3D] = []      ## Taken in with `adopt`.
-var quality := 1               ## 0 low, 1 medium, 2 high: how many pieces fly.
+var quality := 1:              ## 0 low, 1 medium, 2 high: how many pieces fly.
+	set(q):
+		quality = clampi(q, 0, 2)
+		room = LIMITS[quality][0]
+		most_awake = LIMITS[quality][1]
+		new_per_tick = LIMITS[quality][2]
+var room: int = LIMITS[1][0]
+var most_awake: int = LIMITS[1][1]
+var new_per_tick: int = LIMITS[1][2]
 
 var _pool: Array[Debris] = []
 var _kept := {}
@@ -44,6 +53,7 @@ var _chunk_top := 0
 var _chunk_free := {}          # size -> first rows
 var _pieces := {}
 var _cut_sets := {}            # WreckPiece -> CutSet
+var _shade := ChunkShade.new()
 var _dying: Array[Array] = []  # [when, slot, rows to give back]
 var _made := 0
 var _seen_v := {}              # adopted body -> [speed, spin] of the last tick
@@ -64,6 +74,7 @@ func _enter_tree() -> void:
 func _ready() -> void:
 	process_physics_priority = 50
 	process_priority = 900
+	_shade.make(256 * CHUNK_ROWS, self)
 
 func _exit_tree() -> void:
 	for t in _work:
@@ -372,6 +383,22 @@ class CutSet extends RefCounted:
 	var spare := PackedInt32Array()
 	var dirty := false
 	var new := 8                 # pictures in which it is drawn although it is empty
+	var stands := AABB()         # where they were cut up
+	var met := AABB()            # where the loose ones are, as far as this round has come
+	var met_any := false
+	var roams := false           # on a house that walks: nobody knows where it is
+
+	func meet(area: AABB) -> void:
+		met = met.merge(area) if met_any else area
+		met_any = true
+
+	## Tells the engine where they are, so that it draws none that the camera does not see.
+	func fit() -> void:
+		var area := stands.merge(met) if met_any else stands
+		met_any = false
+		area = ChunkShade.EVERYWHERE if roams else area.grow(LEEWAY)
+		if area != node.custom_aabb:
+			node.custom_aabb = area
 
 func _set_of(k: WreckPiece) -> CutSet:
 	if _cut_sets.has(k):
@@ -383,7 +410,7 @@ func _set_of(k: WreckPiece) -> CutSet:
 	s.mm.use_colors = true
 	s.mm.mesh = k.chunk_mesh
 	s.mm.instance_count = 48
-	s.mm.custom_aabb = AABB(Vector3(-400, -60, -400), Vector3(800, 400, 800))
+	s.mm.custom_aabb = ChunkShade.EVERYWHERE
 	s.mm.physics_interpolation_quality = MultiMesh.INTERP_QUALITY_FAST
 	s.buf.resize(48 * 20)
 	for i in 48:
@@ -393,13 +420,21 @@ func _set_of(k: WreckPiece) -> CutSet:
 	s.node.multimesh = s.mm
 	s.node.top_level = true
 	s.node.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
-	s.node.custom_aabb = AABB(Vector3(-400, -60, -400), Vector3(800, 400, 800))
+	s.node.custom_aabb = ChunkShade.EVERYWHERE
+	s.node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF       # ChunkShade does that
 	add_child(s.node)
 	_cut_sets[k] = s
 	return s
 
-func add_cut(k: WreckPiece, t: Transform3D, c: Color, base: int) -> int:
+func add_cut(k: WreckPiece, t: Transform3D, c: Color, base: int, roams := false) -> int:
 	var s := _set_of(k)
+	s.stands = t * k.bounds if s.used == s.spare.size() else s.stands.merge(t * k.bounds)
+	s.roams = s.roams or roams
+	s.met = s.stands
+	s.met_any = true
+	if not s.node.custom_aabb.encloses(s.stands):
+		s.node.custom_aabb = s.node.custom_aabb.merge(s.stands.grow(LEEWAY))
+	_shade.put(k, t, base)
 	var row := s.used
 	if not s.spare.is_empty():
 		row = s.spare[-1]
@@ -464,7 +499,7 @@ func loosen(h: Breakable, whole: PackedInt32Array, bits: PackedInt32Array, m: Tr
 		small = h.weight_of(whole, bits) < 1800.0
 	if small and not must:
 		_made += 1
-		if _made > NEW_PER_TICK or _awake + _made > MOST_AWAKE or live.size() > ROOM:
+		if _made > new_per_tick or _awake + _made > most_awake or live.size() > room:
 			_to_dust(h, bits, m)
 			for p in whole:
 				h._vanish(p, _made < 40)
@@ -535,6 +570,7 @@ func loosen(h: Breakable, whole: PackedInt32Array, bits: PackedInt32Array, m: Tr
 		_pool.append(d)
 		return null
 	d.reach = box.size.length() * 0.5
+	d.far = (box.end - mid).max(mid - box.position).length()
 	d.kg = kg
 	d.mass = clampf(kg, 5.0, 4.0e5)
 	d.max_contacts_reported = 96 if kg > HEAVY else (16 if d.count() > 6 else 4)
@@ -689,7 +725,7 @@ func _blows(dt: float) -> void:
 		if not live[i].in_moving and not live[i].sleeping:
 			rouse(live[i])
 	var tick := Engine.get_physics_frames()
-	var crowd := moving.size() > MOST_AWAKE * 0.7
+	var crowd := moving.size() > most_awake * 0.7
 	for d: Debris in moving.duplicate():
 		if d.house == null:
 			continue
@@ -1090,9 +1126,9 @@ var _broom := 0
 ## Too many pieces: old small ones go, but never one that carries another, or the heap would start
 ## to move again. Big ones stay as cover and as ammunition.
 func _sweep() -> void:
-	var tired := _awake > MOST_AWAKE
+	var tired := _awake > most_awake
 	var full := live.size() > MOST - 20
-	if not full and ((live.size() <= ROOM and not tired) or Engine.get_physics_frames() % 5 != 0):
+	if not full and ((live.size() <= room and not tired) or Engine.get_physics_frames() % 5 != 0):
 		return
 	var gone := 0
 	for look in mini(live.size(), 40):
@@ -1102,7 +1138,7 @@ func _sweep() -> void:
 		var d := live[_broom]
 		if d.house == null or d.settled or d.topple or d.mass > (2500.0 if full else 900.0) or now - d.born < 2.5 or is_kept(d):
 			continue
-		if tired and live.size() <= ROOM and (d.sleeping or d.linear_velocity.length_squared() > 2.0):
+		if tired and live.size() <= room and (d.sleeping or d.linear_velocity.length_squared() > 2.0):
 			continue
 		if not full and _carries(d):
 			continue
@@ -1134,6 +1170,8 @@ func _process(_dt: float) -> void:
 		if is_instance_valid(h):
 			h.hand_over()
 	redraw.clear()
+	_shade.hand_over()
+	_census()
 	# An empty set is drawn in its first pictures, behind the loading cover: whatever the card
 	# has to build for it is built there. After that it costs nothing until something is cut.
 	for s: CutSet in _cut_sets.values():
@@ -1148,6 +1186,32 @@ func _process(_dt: float) -> void:
 		elif s.new > 0:
 			s.new -= 1
 			s.node.visible = s.used > 0 or s.new > 0
+
+const ROUND := 16              ## Pictures it takes to look at every loose body once.
+const LEEWAY := 9.0            ## Metres round everything: a piece flies on until it is looked at again.
+
+var _to_meet: Array[Debris] = []
+var _each := 1
+
+## Goes through the loose bodies again and again, a few in each picture, and tells every drawing how
+## far its pieces lie. What the camera and the sun do not see is not drawn then: a house that is
+## shot to pieces behind your back costs nothing.
+func _census() -> void:
+	if _to_meet.is_empty():
+		for s: CutSet in _cut_sets.values():
+			if s.used > 0:
+				s.fit()
+		for h in houses:
+			h.fit()
+		_to_meet = live.duplicate()
+		_each = maxi(ceili(_to_meet.size() / float(ROUND - 1)), 8)
+		return
+	for i in mini(_each, _to_meet.size()):
+		var d: Debris = _to_meet.pop_back()
+		if d.house == null:
+			continue
+		var r := d.far + 0.5 + d.linear_velocity.length() * 0.6
+		d.house.meet(d, AABB(d.global_position - Vector3.ONE * r, Vector3.ONE * r * 2.0))
 
 func dt_since_tick() -> float:
 	return Engine.get_physics_interpolation_fraction() / Engine.physics_ticks_per_second

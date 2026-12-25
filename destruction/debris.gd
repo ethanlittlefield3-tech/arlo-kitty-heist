@@ -14,6 +14,7 @@ var bits := PackedInt32Array()        ## Single chunks in it: part * 64 + chunk.
 var el := PackedInt32Array()          ## Per shape, as in BreakBody.
 var shape_no := {}                    ## Element to its first shape.
 var reach := 1.0                      ## Rough radius.
+var far := 1.0                        ## From its middle to the furthest corner of it.
 var kg := 0.0                         ## What it really weighs (`mass` has a ceiling, for the physics).
 var born := 0.0
 var last_v := Vector3.ZERO

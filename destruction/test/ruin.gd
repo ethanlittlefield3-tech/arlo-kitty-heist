@@ -12,6 +12,7 @@ var rng := RandomNumberGenerator.new()
 func _ready() -> void:
 	var a: Dictionary = Game.args
 	Game.arena = self
+	RenderingServer.render_loop_enabled = false
 	rng.seed = int(a.get("seed", "5"))
 	seed(5)
 	add_child((load("res://city/city.tscn") as PackedScene).instantiate())
@@ -34,6 +35,8 @@ func _ready() -> void:
 			await get_tree().physics_frame
 	await _wait(60 * 9)
 	await _rest("shot to pieces")
+	if a.has("shots"):
+		await _picture(str(a.shots), str(a.get("at", "40,16,24")).split_floats(","), str(a.get("look", "0,11,-24")).split_floats(","))
 	await _more(int(a.get("more", "40")))
 	get_tree().quit()
 
@@ -89,6 +92,33 @@ func _rest(what: String) -> void:
 			tris += s.used * k.chunk_mesh.surface_get_array_len(i) / 3e6
 	print("REST %-15s scripts %4.1f (worst %4.1f), physics %4.1f (worst %4.1f) ms | %d parts cut, %d chunks stand, shapes %d (one storey %d) | loose %d, awake %d | cut sets %d, rows %d, %.2f M corners/3" % [
 		what, _mean(clock.scripts), _most(clock.scripts), _mean(clock.physics), _most(clock.physics), cut, chunks, shapes, most, Wreck.live.size(), Wreck._awake, sets, rows, tris])
+
+## One picture of it, and what the card had to draw for it: looking at it, and looking away.
+func _picture(file: String, at: PackedFloat64Array, look: PackedFloat64Array) -> void:
+	var cam := Camera3D.new()
+	cam.fov = 75.0
+	cam.far = 1200.0
+	cam.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+	add_child(cam)
+	cam.global_position = Vector3(at[0], at[1], at[2])
+	cam.make_current()
+	for away in 2:
+		cam.look_at(Vector3(look[0], look[1], look[2]))
+		if away == 1:
+			cam.rotate_y(PI)
+		for i in 40:
+			await get_tree().process_frame
+		RenderingServer.render_loop_enabled = true
+		for i in 3:
+			await get_tree().process_frame
+		await RenderingServer.frame_post_draw
+		get_viewport().get_texture().get_image().save_jpg("%s_%d.jpg" % [file, away], 0.9)
+		var n := []
+		for kind in [RenderingServer.VIEWPORT_RENDER_INFO_TYPE_VISIBLE, RenderingServer.VIEWPORT_RENDER_INFO_TYPE_SHADOW]:
+			n.append(RenderingServer.viewport_get_render_info(get_viewport().get_viewport_rid(), kind, RenderingServer.VIEWPORT_RENDER_INFO_DRAW_CALLS_IN_FRAME))
+			n.append(RenderingServer.viewport_get_render_info(get_viewport().get_viewport_rid(), kind, RenderingServer.VIEWPORT_RENDER_INFO_PRIMITIVES_IN_FRAME) / 1e6)
+		RenderingServer.render_loop_enabled = false
+		print("CARD %s: %d draws, %.2f M triangles | shadows %d draws, %.2f M" % ([["looking at it", "looking away"][away]] + n))
 
 func _more(n: int) -> void:
 	var blow := PackedFloat32Array()

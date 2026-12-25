@@ -101,7 +101,10 @@ var _going := {}                            # storeys that gave way: what still 
 var _doubt := {}                            # part -> when to ask whether it still stands
 var _weigh_at := -1.0
 var _line := false
-var _roomy := false
+var _full: Array[AABB] = []                 # per drawing: where its parts stand
+var _met: Array[AABB] = []                  # per drawing: where its loose parts are (Wreck's census)
+var _met_any := PackedByteArray()
+var _wide := PackedByteArray()              # per drawing: 1 = some of its parts are loose
 var _haste := 1.0
 
 # ================================================================ building
@@ -211,7 +214,7 @@ func _draw_all(per_kind: Dictionary) -> void:
 		mi.multimesh = mm
 		mi.top_level = true
 		mi.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
-		mi.custom_aabb = full.grow(0.5)
+		mi.custom_aabb = ChunkShade.EVERYWHERE if frame else full.grow(0.5)
 		if k.seen > 0.0:
 			mi.visibility_range_end = k.seen + full.size.length() * 0.5
 		if k.stuff == &"glass" or not k.casts:
@@ -221,14 +224,19 @@ func _draw_all(per_kind: Dictionary) -> void:
 		_mm_buf.append(buf)
 		_mm_new.append(0)
 		_mi.append(mi)
+		_full.append(full)
 	var blocks: Array = []
 	var area := AABB()
 	for i in count:
 		blocks.append(kind[i].shade)
 		area = box[i] if i == 0 else area.merge(box[i])
-	_shade = CityShade.of(rest, blocks, home_slot, area.grow(0.5))
+	_shade = CityShade.of(rest, blocks, home_slot, ChunkShade.EVERYWHERE if frame else area.grow(0.5))
 	add_child(_shade)
 	_mi.append(_shade)
+	_full.append(area)
+	_met.resize(_mi.size())
+	_met_any.resize(_mi.size())
+	_wide.resize(_mi.size())
 
 func _solid_all() -> void:
 	for i in count:
@@ -632,12 +640,53 @@ func hand_over() -> void:
 			_mm[m].buffer = _mm_buf[m]
 	_shade.hand_over()
 
-func _roam() -> void:
-	if _roomy:
+## Parts that come loose now: their drawings reach further from here on.
+func _roam(whole: PackedInt32Array) -> void:
+	if frame or whole.is_empty():
 		return
-	_roomy = true
-	for mi in _mi:
-		mi.custom_aabb = AABB(Vector3(-400, -60, -400), Vector3(800, 400, 800))
+	for p in whole:
+		if _mm_of[p] >= 0:
+			_widen(_mm_of[p])
+	_widen(_mi.size() - 1)
+
+func _widen(m: int) -> void:
+	if _wide[m] == 0:
+		_wide[m] = 1
+		_mi[m].custom_aabb = _full[m].grow(Wreck.LEEWAY)
+
+## Wreck's census came by a loose body: everything in it is somewhere in `area`.
+func meet(d: Debris, area: AABB) -> void:
+	var was: WreckPiece = null
+	for e in d.bits:
+		var k := kind[e >> 6]
+		if k != was:
+			was = k
+			(Wreck._cut_sets[k] as Wreck.CutSet).meet(area)
+	if d.parts.is_empty() or frame:
+		return
+	var last := -1
+	for p in d.parts:
+		var m := _mm_of[p]
+		if m != last and m >= 0:
+			last = m
+			_meet(m, area)
+	_meet(_mi.size() - 1, area)
+
+func _meet(m: int, area: AABB) -> void:
+	_met[m] = _met[m].merge(area) if _met_any[m] else area
+	_met_any[m] = 1
+
+## The end of a round: how far the parts of each drawing lie, for the camera and the sun.
+func fit() -> void:
+	if frame:
+		return
+	for m in _mi.size():
+		if _wide[m] == 0:
+			continue
+		var area := (_full[m].merge(_met[m]) if _met_any[m] else _full[m]).grow(Wreck.LEEWAY)
+		_met_any[m] = 0
+		if area != _mi[m].custom_aabb:
+			_mi[m].custom_aabb = area
 
 # ================================================================ cutting up
 
@@ -652,7 +701,7 @@ func _cut(p: int) -> Bits:
 	var b := Bits.new()
 	b.p = p
 	b.base = base
-	b.row = Wreck.add_cut(k, rest[p], tint[p], base)
+	b.row = Wreck.add_cut(k, rest[p], tint[p], base, home_slot > 0)
 	var s := slot[p]
 	b.where.resize(k.n); b.where.fill(s)
 	b.hurt.resize(k.n)
@@ -1092,7 +1141,7 @@ func _drop_set(fall: Dictionary, peel := false) -> Array[Debris]:
 
 ## Standing parts and chunks become one loose body.
 func _let_go(whole: PackedInt32Array, loose: PackedInt32Array, v: Vector3, w: Vector3) -> Debris:
-	_roam()
+	_roam(whole)
 	var by_level := {}
 	var weight := 0.0
 	for p in whole:
