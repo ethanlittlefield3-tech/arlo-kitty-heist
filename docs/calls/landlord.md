@@ -1,0 +1,20 @@
+# The Landlord
+
+Folder `robots/landlord/`, `Game.spawn(&"landlord", at)`, class `Landlord extends Robot`. A deck 11 m up on four legs, a tenement on four glowing supports over it, the heart under the house. 27 m tall, its feet stand 11 x 14 m apart, its deck passes over the railway (10.2 m).
+
+## How it is beaten
+| Way | What happens |
+| --- | --- |
+| **Its supports** | Each slides out by any hard pull or blow and stays where it got to (three notches): grapple 1.3 s, a full ram about half, a driven spike nearly all, tether to a wall while it walks off, Resonator. Out, it is a loose steel column of 1.4 t to swing. Two out: its heart stays open and it gets wild. Three out: it strains, and the house comes down in 8 s, or at once when the last one is pulled. Meta `way` = `supports` |
+| **Its legs** | A tight tether across its path, or from one leg to another, brings it to its knees for 7.5 s (then 14 s without). A knee breaks at 420 points: it limps; two broken and it lies down for good |
+| **Its heart** | 1.8 times the points while open: when it kneels, throws shells, staggers, or has lost two supports |
+| **Heavy things** | Crush, blast and rebound get 55% through its plates, small tools 25%. One of 150 points staggers it |
+| **Its own shells** | `catchable`; thrown back 190 points. The two chimneys break at 170 points |
+
+## What it does
+Walks at the player through the streets (`LandlordPath`: a cost map of the block, brought up to date by `Wreck.changed`), and to and fro when the player is on its back. `STOMP` one foot at the player; `SLAM` a wave 36 m through the street, jump over it; `VOLLEY` 4 to 6 shells with a ring where each lands; `SHAKE` after 7 s aboard: who is not on the grapple is thrown; `CALL` crawlers out of its door when wild.
+
+## For others
+- `act_name()`, signals `acted(what)`, `support_out(which, left)`; `supports_left()`, `legs_left()`, `heart_open` (0 to 1), `has_aboard(node)`.
+- It breaks what it steps on with `Wreck.crush(box, xform, amount, velocity)`; loose things do not push it (its parts collide only with robots, everything else collides with them), cables and hits do.
+- `tests/landlord/film.tscn` takes several pictures in one run: `-- --out=/tmp/x --do=slam|stomp|volley|shake|kneel|strain|die --times=1,2 --at=x,y,z --look=x,y,z`.
