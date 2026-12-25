@@ -2,8 +2,8 @@
 
 importer="2d_array_texture"
 type="CompressedTexture2DArray"
-uid="uid://c1jcejhhbvx3"
-path.s3tc="res://.godot/imported/arch_nrm.png-8bee9742526d7f7cd2ee2dd6dc536e78.s3tc.ctexarray"
+uid="uid://c6e75mhv1md8t"
+path.s3tc="res://.godot/imported/arch_nrm.webp-a0da085efe82ed7dc9679c0021cc0ce9.s3tc.ctexarray"
 metadata={
 "imported_formats": ["s3tc_bptc"],
 "vram_texture": true
@@ -11,8 +11,8 @@ metadata={
 
 [deps]
 
-source_file="res://city/textures/arch_nrm.png"
-dest_files=["res://.godot/imported/arch_nrm.png-8bee9742526d7f7cd2ee2dd6dc536e78.s3tc.ctexarray"]
+source_file="res://city/textures/arch_nrm.webp"
+dest_files=["res://.godot/imported/arch_nrm.webp-a0da085efe82ed7dc9679c0021cc0ce9.s3tc.ctexarray"]
 
 [params]
 
