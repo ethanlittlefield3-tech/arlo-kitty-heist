@@ -3,7 +3,10 @@
 Every piece has its origin at its hinge. Weak spots (the only glow): the collar round each shoulder, and the cell
 in the chest that shows when the belly doors open.
 """
+import json
 import math
+import os
+import struct
 import sys
 
 import kit
@@ -378,6 +381,21 @@ def build(preview_only=False):
         part(name + "_L", [m], at, parent)
 
 
+def paint_first(path):
+    """Blender 5.3 writes a white COLOR_0 and puts the painted colours second. Godot reads only the first: swap."""
+    d = open(path, "rb").read()
+    n = struct.unpack("<I", d[12:16])[0]
+    j = json.loads(d[20:20 + n])
+    for m in j["meshes"]:
+        for p in m["primitives"]:
+            if "COLOR_1" in p["attributes"]:
+                p["attributes"]["COLOR_0"] = p["attributes"].pop("COLOR_1")
+    t = json.dumps(j, separators=(",", ":")).encode()
+    t += b" " * (-len(t) % 4)
+    rest = d[20 + n:]
+    open(path, "wb").write(d[:8] + struct.pack("<II", 20 + len(t) + len(rest), len(t)) + b"JSON" + t + rest)
+
+
 if __name__ == "__main__":
     a = sys.argv[1:]
     build()
@@ -395,3 +413,4 @@ if __name__ == "__main__":
                     target=(0, 1.0, 0.1) if v == "close" else None)
     else:
         finish("magpie", samples=24, ao=0.5, edge=0.02)
+        paint_first(os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "magpie.glb")))
