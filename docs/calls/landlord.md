@@ -30,4 +30,4 @@ Walks at the player through the streets (it hears the goods train and gets off t
 `Wreck.crush(box, xform, amount, vel, but)` leaves the house `but` alone: a robot with a house on its back passes its own.
 
 ## How hard it is (tests/play, the bot that does not dodge, 8 fights each)
-Gadgets win in 47 to 115 s, half of them within 66 s. Fists, spikes and the hook alone win in 35 to 173 s, half of them within 124 s. An aimed stomp takes 26 points, a walking step 14, a slam about 24.
+Gadgets win in 35 to 115 s, about 70 s as a rule. Fists, spikes and the hook alone win in 34 to 173 s, about two minutes when the player has to work for it. Its blows out of the 100 points: a slam 42 near it, an aimed foot 38, a shell that lands on you 42, all shown at least 0.7 s ahead; a second one within 1.5 s takes 18 (`blow()`). A walking step 15, a shell beside you up to 24, the ring round a stomp 16. While the player is down it starts nothing, and it keeps its damage when he gets up.
