@@ -23,9 +23,10 @@ func start(at := Vector3.ZERO, yaw := 0.0) -> void:
 	await ticks(10)
 
 ## A box robot 3.4 m tall that looks at +Z: at an exo that stands in front of it and looks at -Z.
-func brute(at := Vector3.ZERO) -> TestBrute:
+func brute(at := Vector3.ZERO, yaw := PI) -> TestBrute:
 	var r := TestBrute.new()
 	r.position = at
+	r.rotation.y = yaw
 	place.add_child(r)
 	return r
 

@@ -1,5 +1,6 @@
 """Slow stains: R blotches, G streaks that run down, B fine specks."""
-import numpy as np, sys
+import numpy as np, os, sys
+os.environ['N'] = '1024'
 from PIL import Image
 sys.argv = [sys.argv[0], sys.argv[1]]
 import textures as T

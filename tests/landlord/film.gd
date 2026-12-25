@@ -21,6 +21,9 @@ func _ready() -> void:
 	if a.has("when"):
 		while not is_instance_valid(s.get(&"r")) or s.r.act_name() != StringName(str(a.when)):
 			await get_tree().physics_frame
+	# The pilot's own arms are drawn in front of every camera.
+	for arms in s.find_children("Arms", "Node3D", true, false):
+		(arms as Node3D).visible = false
 	var t := 0
 	var n := 0
 	for when: String in str(a.get("times", "2")).split(","):
