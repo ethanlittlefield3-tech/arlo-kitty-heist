@@ -328,22 +328,27 @@ func _cistern_broken(p: BigPart, hit: Hit, b: BigBody) -> bool:
 	b.cutter = Callable()
 	p.hp = 5000.0
 	p.max_hp = 5000.0
-	var by := hit.by
+	_cistern_goes_up(p, hit.by, b)
+	return true
+
+
+## A moment of fire, then the bang.
+func _cistern_goes_up(p: BigPart, by: Variant, b: BigBody) -> void:
 	var fire: Object = Fx.loop(&"fire", b, Vector3(0, 3.6, 0))
 	await get_tree().create_timer(0.9, false, true).timeout
 	fire.call(&"stop")
 	if not is_instance_valid(b) or p.body() != b:
-		return true
+		return
+	var who: Node = by if is_instance_valid(by) else null
 	var c := b.global_transform * (p.xf * Vector3(0, 2.5, 0))
 	Fx.play(&"blast", c, 3.5)
 	Fx.play(&"car_blast", c, 2.2)
-	Wreck.blast(c, 13.0, 420.0, 14000.0, by)
+	Wreck.blast(c, 13.0, 420.0, 14000.0, who)
 	b._draw_parts()
 	for q: BigPart in b._looks:
 		b._looks[q].set_instance_shader_parameter(&"scorch", 1.0)
 	if running and not broken:
 		_derail()
-	return true
 
 
 ## Old wrecks go, the furthest first, once nobody looks at them.
