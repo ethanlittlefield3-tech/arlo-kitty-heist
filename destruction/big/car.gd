@@ -65,11 +65,10 @@ static var _whole_meshes := {}
 ## Body and wheels as one mesh: a parked car is one draw call.
 static func with_wheels(a_kind: StringName, look: Dictionary) -> Mesh:
 	if not _whole_meshes.has(a_kind):
-		var all: Array[BigPart] = [BigPart.make(0, &"", look.body, Transform3D.IDENTITY, 1.0, 1.0)]
+		var all := MeshCut.arrays(look.body)
 		for w: Vector3 in look.wheels:
-			all.append(BigPart.make(1, &"", look.wheel, Transform3D(Basis.IDENTITY, w), 1.0, 1.0))
-		_whole_meshes[a_kind] = BigShape.merged(all)
-		MeshCut.arrays(_whole_meshes[a_kind])
+			MeshCut.add(all, MeshCut.arrays(look.wheel), w)
+		_whole_meshes[a_kind] = MeshCut.mesh(all, BigShape.car())
 	return _whole_meshes[a_kind]
 
 
@@ -164,7 +163,7 @@ func _press_in() -> bool:
 	if _fresh.is_empty() or _whole == null:
 		return false
 	var a := _bent_arrays()
-	_whole.mesh = MeshCut.mesh(a, BigShape.material())
+	_whole.mesh = MeshCut.mesh(a, BigShape.car())
 	return true
 
 
@@ -185,13 +184,14 @@ func _bent_arrays() -> Array:
 func rip_spots() -> Array[Dictionary]:
 	if state == BURNING or _flat >= 0.0:
 		return []
-	return CarParts.spots(_look).filter(func(d: Dictionary) -> bool: return not _gone.has(d.id))
+	# A rim that welded itself to its axle stays.
+	return CarParts.spots(_look).filter(func(d: Dictionary) -> bool: return not _gone.has(d.id) and not (state == BURNT and String(d.id).begins_with("wheel")))
 
 
 ## Tears it off. Answers the loose piece, exactly where it was (or null when it is gone already).
 ## Its meta `rip_way` says what it is: cardoor, hood, wheel.
 func rip_off(id: StringName, by: Node = null) -> RigidBody3D:
-	if _gone.has(id) or _whole == null or _flat >= 0.0:
+	if _gone.has(id) or _whole == null or _flat >= 0.0 or state == BURNT and String(id).begins_with("wheel"):
 		return null
 	var spot: Dictionary = {}
 	for d in CarParts.spots(_look):
@@ -260,7 +260,7 @@ func _panel_off(id: StringName, kg: float) -> BigBody:
 		got = CarParts.cut(car, kind, id, not _gone.has(room), _dents)
 	_gone[room] = true
 	_own_shadow()                # plain boxes would let the sun shine on the floor inside
-	var mat := BigShape.material()
+	var mat := BigShape.car()
 	_whole.mesh = MeshCut.mesh(got.car, mat)
 	mass = maxf(mass - kg, 200.0)
 	return _loose(MeshCut.mesh(got.piece, mat), boxes, kg, id)
@@ -273,7 +273,7 @@ func _loose(m: ArrayMesh, boxes: Array, kg: float, id: StringName) -> BigBody:
 		mid.y += 0.12
 	var a := MeshCut.arrays(m)
 	a[Mesh.ARRAY_VERTEX] = Transform3D(Basis.IDENTITY, -mid) * (a[Mesh.ARRAY_VERTEX] as PackedVector3Array)
-	var p := BigPart.make(0, id, MeshCut.mesh(a, BigShape.material()), Transform3D.IDENTITY, kg, 500.0)
+	var p := BigPart.make(0, id, MeshCut.mesh(a, BigShape.car()), Transform3D.IDENTITY, kg, 500.0)
 	for b: Array in boxes:
 		p.box(b[0], b[1] - mid, b[2])
 	var one: Array[BigPart] = [p]
@@ -288,9 +288,18 @@ func _wheel_off(i: int, kg: float) -> BigBody:
 	var each: int = MeshCut.points(_look.wheel)
 	var car := _bent_arrays()
 	MeshCut.without(car, from + i * each, from + (i + 1) * each)
-	_whole.mesh = MeshCut.mesh(car, BigShape.material())
+	_whole.mesh = MeshCut.mesh(car, BigShape.car())
 	mass = maxf(mass - kg, 200.0)
-	# That corner has nothing to stand on any more: its axle's block shrinks to the other side.
+	_corner_drops(i)
+	sleeping = false
+	var b := _wheel_body(kg)
+	b.transform = global_transform * Transform3D(Basis.IDENTITY, _look.wheels[i])
+	return b
+
+
+## Without wheel `i` that corner has nothing to stand on any more: its axle's block shrinks to the
+## other side.
+func _corner_drops(i: int) -> void:
 	var owner_id: int = get_shape_owners()[_look.boxes.size() + i / 2]
 	var other := i ^ 1
 	if _gone.has(StringName("wheel_%d" % other)):
@@ -302,10 +311,6 @@ func _wheel_off(i: int, kg: float) -> BigBody:
 		t.origin.x = x * s.size.x * 0.375
 		s.size.x *= 0.25
 		shape_owner_set_transform(owner_id, t)
-	sleeping = false
-	var b := _wheel_body(kg)
-	b.transform = global_transform * Transform3D(Basis.IDENTITY, _look.wheels[i])
-	return b
 
 
 func _wheel_body(kg: float) -> BigBody:
@@ -464,14 +469,15 @@ func _bang() -> void:
 	Fx.play(&"car_blast", at, big)
 	Wreck.blast(at, BANG * big, BANG_POINTS, 8000.0, by)
 	_fresh.append([_look.fuel, Vector3.UP, 0.3, 1.6])
-	_whole.mesh = _with_wheels_off()
+	var off := _thrown_wheels()
+	_whole.mesh = _on_its_rims(off)
 	_whole.set_instance_shader_parameter(&"scorch", 1.0)
 	_whole.set_instance_shader_parameter(&"lights", 0.0)
 	mass *= 0.75
 	apply_impulse(Vector3(randf_range(-1.0, 1.0), 6.5, randf_range(-1.0, 1.0)) * mass, global_basis * Vector3(randf_range(-0.4, 0.4), 0, signf(_look.fuel.z) * 0.7))
 	var smoke: Object = Fx.loop(&"smoke", self, Vector3(0, 0.8, 0))
 	get_tree().create_timer(14.0, false).timeout.connect(func() -> void: smoke.call(&"stop"))
-	_throw_wheels()
+	_throw_wheels(off)
 
 
 ## The dents and holes it has, without the wheels: they have their own stretch of the mesh.
@@ -480,13 +486,49 @@ func _with_wheels_off() -> Mesh:
 	var each: int = MeshCut.points(_look.wheel)
 	var a := _bent_arrays()
 	MeshCut.without(a, from, from + each * _look.wheels.size())
-	return MeshCut.mesh(a, BigShape.material())
+	return MeshCut.mesh(a, BigShape.car())
 
 
-func _throw_wheels() -> void:
+## Which wheels the bang tears off: one or two of those it still has.
+func _thrown_wheels() -> Array[int]:
+	var on: Array[int] = []
 	for i in _look.wheels.size():
-		if _gone.has(StringName("wheel_%d" % i)):
-			continue
+		if not _gone.has(StringName("wheel_%d" % i)):
+			on.append(i)
+	on.shuffle()
+	return on.slice(0, randi_range(1, 2))
+
+
+## The skin with its dents, the wheels in `off` gone and the tyres burnt from the others: it comes
+## down on its rims.
+func _on_its_rims(off: Array[int]) -> Mesh:
+	var from: int = MeshCut.points(_look.body)
+	var each: int = MeshCut.points(_look.wheel)
+	var a := _bent_arrays()
+	for i in off:
+		MeshCut.without(a, from + i * each, from + (i + 1) * each)
+	var u: PackedVector2Array = a[Mesh.ARRAY_TEX_UV2]
+	# A wheel starts with its tyre (`CarLook._wheel`).
+	var tyre := 0
+	while int(u[from + tyre].x + 0.5) == BigShape.RUBBER:
+		tyre += 1
+	for i in _look.wheels.size():
+		MeshCut.without(a, from + i * each, from + i * each + tyre)
+	var r: float = _look.wheel_r
+	for i in range(0, _look.wheels.size(), 2):
+		var id: int = get_shape_owners()[_look.boxes.size() + i / 2]
+		var s := shape_owner_get_shape(id, 0) as BoxShape3D
+		var t := shape_owner_get_transform(id)
+		s.size.y -= r * (1.0 - CarLook.RIM)
+		t.origin.y += r * (1.0 - CarLook.RIM) * 0.5
+		shape_owner_set_transform(id, t)
+	for i in off:
+		_corner_drops(i)
+	return MeshCut.mesh(a, BigShape.car())
+
+
+func _throw_wheels(off: Array[int]) -> void:
+	for i in off:
 		_gone[StringName("wheel_%d" % i)] = true
 		var side := signf((_look.wheels[i] as Vector3).x)
 		var w := _wheel_body(60.0)
