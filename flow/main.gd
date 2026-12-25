@@ -26,7 +26,6 @@ var story: Story:
 	get: return game as Story
 var ways: Ways
 var scenes: Node
-var _cover: MenuCover
 var _title_cam: Camera3D
 var _turn := 0.0
 var _start := Transform3D(Basis.IDENTITY, Vector3(0, 0.1, 40))
@@ -38,6 +37,7 @@ func _ready() -> void:
 	_cover_up()
 	await _frames(2)
 	_build_city()
+	Menu.call(&"progress", 0.7)
 	await _frames(3)           # the buildings cut their pieces in the frames after they went up
 	if ResourceLoader.exists(SCENES):
 		scenes = (load(SCENES) as GDScript).new()
@@ -46,6 +46,7 @@ func _ready() -> void:
 	await Warm.up(self)                  # draws one of everything that comes later
 	if Fx.has_method(&"warm_up"):
 		await Fx.call(&"warm_up")
+	Menu.call(&"progress", 0.9)
 	await Quality.settle()               # picks how rich the picture is, only the first time
 	Menu.connect(&"start", _on_start)
 	Menu.connect(&"resume", _on_resume)
@@ -315,13 +316,12 @@ func _physics_process(_dt: float) -> void:
 
 # ---------------------------------------------------------------- the cover while it builds
 
+## The title's wall: it stands there already when the game is started over (ui/menu/wall.gd).
 func _cover_up() -> void:
-	_cover = MenuCover.new("" if Game.next_mode == &"" else "Building the block again")
-	add_child(_cover)
+	Menu.call(&"loading", "" if Game.next_mode in [&"", &"title"] else "Building the block again")
 
 func _uncover() -> void:
 	Pace.cover_off()           # shaders made from here on stop the game (F3 counts them)
-	_cover.lift()
 
 func _frames(n: int) -> void:
 	for i in n:
