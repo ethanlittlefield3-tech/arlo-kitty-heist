@@ -45,7 +45,7 @@ void fragment() {
 		// The air eats holes and tongues out of it from above.
 		float eat = cloud(vec2(x * 1.6 + own, y * 1.9 - t * 1.3)) * 0.75 + noise(vec2(x * 4.5 + own, y * 4.6 - t * 2.9)) * 0.25;
 		float heat = body - eat * mix(0.35, 1.45, y) + 0.12;
-	XX
+		a = smoothstep(0.0, 0.22, heat) * smoothstep(0.12, 0.34, y) * strong;
 		float hot = heat * (1.15 - 0.75 * y);
 		col = mix(vec3(0.52, 0.05, 0.004), vec3(1.0, 0.25, 0.018), smoothstep(0.02, 0.28, hot));
 		col = mix(col, vec3(1.0, 0.60, 0.13), smoothstep(0.26, 0.62, hot)) * mix(0.9, 1.45, smoothstep(0.1, 0.7, hot));

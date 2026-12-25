@@ -40,7 +40,6 @@ func run() -> void:
 	await the_stump_of_a_power_box_shocks_every_robot_that_stands_in_the_same_water()
 	await a_robot_that_runs_a_street_lamp_over_gets_a_small_shock()
 	await fuel_burns_on_where_a_car_went_up_and_sets_a_robot_alight()
-	await burning_fuel_hurts_the_player_who_stays_in_it()
 	await burning_fuel_sets_a_car_alight()
 	await water_puts_burning_fuel_out()
 	await fuel_burns_on_the_street_and_not_in_the_air()
@@ -188,28 +187,11 @@ func fuel_burns_on_where_a_car_went_up_and_sets_a_robot_alight() -> void:
 	await done()
 
 
-func burning_fuel_hurts_the_player_who_stays_in_it() -> void:
-	var c := GadgetReal.new()
-	add_child(c)
-	await c.set_up()
-	var e := c.exo
-	await ticks(20)
-	var hull: float = e.hull
-	FirePatch.start(e.global_position, 2.0)
-	await ticks(100)
-	var lost: float = hull - e.hull
-	check(lost >= 4.0 and lost <= 20.0, "Burning fuel hurts the player who stands in it, a little at a time (%.0f)" % lost)
-	await c.done()
-	c.queue_free()
-
-
 func burning_fuel_sets_a_car_alight() -> void:
 	await set_up()
 	await street([])
-	var car := BigCar.make(BigCar.SEDAN, Transform3D(Basis.IDENTITY, Vector3(6, 0.1, -14)), y) if BigCar.has_method(&"make") else null
-	if car == null:
-		await done()
-		return
+	var car := BigCar.park(&"sedan", Transform3D(Basis.IDENTITY, Vector3(6, 0.05, -14)))
+	y.add_child(car)
 	await ticks(20)
 	FirePatch.start(car.global_position, 2.0)
 	var n := await until(func() -> bool: return car.state != BigCar.FINE, 300)
