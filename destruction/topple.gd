@@ -221,12 +221,16 @@ func tick(dt: float) -> void:
 		if d.house == null:
 			done = true
 			return
-	if beat % 4 == 0:
-		_what_is_in_the_way()
+	_what_is_in_the_way()
 	if _piece or (_stop == INF and theta > BREAK_AT):
 		_break_up()
 	elif _stop < INF and (theta >= _stop * 0.97 or (theta > _stop * 0.8 and omega < 0.02)):
-		_settle()
+		if not _last:
+			_last = true
+			_last_parts = d.parts.duplicate()
+			_last_bits = d.bits.duplicate()
+		if _clear_ahead(_last_parts, _last_bits):
+			_settle()
 	elif _t > MOST_SECS:
 		# Wedged between things that hold: the physics takes over.
 		_clear_ground(d.parts, d.bits)
@@ -322,47 +326,50 @@ func _throw_out(p: int) -> void:
 		if o:
 			Wreck.shy(o, 0.8)
 
-## Other buildings, cars, robots, the exo.
+## Other buildings, cars, robots, the exo: a quarter of all parts, and an eighth of the loose things,
+## in each tick.
 func _what_is_in_the_way() -> void:
+	if not _asked:
+		_who_is_near()
 	var m := d.at_rest()
 	var inv := m.affine_inverse()
 	var world_box := (m * _bounds).grow(1.0)
 	var room := _bounds.grow(0.5)
+	_turn += 1
 	# Buildings: whatever stands inside the block bursts, and that slows it.
-	if not _asked:
-		_asked = true
-		_who_is_near()
 	for x: Array in _near:
 		if not is_instance_valid(x[0]):
 			continue
 		var o: Breakable = x[0]
 		var theirs: PackedInt32Array = x[1]
 		var list := PackedInt32Array()
-		for p in theirs:
+		for i in range(_turn & 3, theirs.size(), 4):
+			var p := theirs[i]
 			if o.state[p] > Breakable.CUT or not world_box.has_point(o.middle[p]) or o._fuse.has(p):
 				continue
 			var q := inv * o.middle[p]
 			if room.has_point(q) and _solid_near(q):
 				list.append(p)
-				if list.size() >= 9:
+				if list.size() >= 3:
 					break
 		if not list.is_empty():
 			o.burst_all(list)
 			omega *= 1.0 - 0.006 * list.size()
-	# Loose things on the ground under it, half of them at a time.
-	_half = 1 - _half
+	# Loose things on the ground under it.
 	var flat: Array[Debris] = []
-	for i in range(_half, Wreck.live.size(), 2):
+	for i in range(_turn & 7, Wreck.live.size(), 8):
 		var b := Wreck.live[i]
 		if b.kg > 20000.0 or b.topple or b.house == null or b == d or Wreck.now - b.born < 1.0:
 			continue
 		var at := b.global_position
 		if at.y < ground + 2.5 and world_box.has_point(at) and not Wreck.is_kept(b) and _solid_near(inv * at):
 			flat.append(b)
-			if flat.size() > 5:
+			if flat.size() > 1:
 				break
 	for b in flat:
 		Wreck.retire(b)
+	if _turn & 3 != 0:
+		return
 	for b: RigidBody3D in Wreck.others.duplicate():
 		if is_instance_valid(b) and b.is_inside_tree() and world_box.has_point(b.global_position):
 			_hurt(b, inv)
@@ -370,29 +377,47 @@ func _what_is_in_the_way() -> void:
 		if r is Node3D and world_box.has_point((r as Node3D).global_position):
 			_hurt(r as Node3D, inv)
 
-var _asked := false
-var _half := 0
+var _asked := false             # everybody was asked who stands near
+var _ask := 0                   # which building, and which of its parts, is next
+var _ask_part := 0
+var _area := AABB()
+var _turn := 0
 var _near: Array[Array] = []    # [building, those of its parts that the block can come to]
 
-## Everything standing that lies where the block goes through on its way over: worked out once.
+## Everything standing that lies where the block goes through on its way over: worked out once, some
+## parts in each tick. It needs a second until it is over them.
 func _who_is_near() -> void:
-	var far := sqrt(_wide * _wide + _tall * _tall) + 2.0
-	var side := _side * _half_side
-	var area := AABB(_foot, Vector3.ZERO)
-	for at: Vector3 in [_foot + side - way, _foot - side - way, _foot + side + way * far, _foot - side + way * far]:
-		area = area.expand(at + Vector3.DOWN * (_gap + 1.0)).expand(at + Vector3.UP * far)
-	for o: Breakable in Wreck.houses:
-		if o.frame != null or not area.intersects(o.span):
-			continue
-		var list := PackedInt32Array()
-		for p in o.count:
-			if o.state[p] > Breakable.CUT or not area.has_point(o.middle[p]):
+	if _ask == 0 and _ask_part == 0:
+		var far := sqrt(_wide * _wide + _tall * _tall) + 2.0
+		var side := _side * _half_side
+		_area = AABB(_foot, Vector3.ZERO)
+		for at: Vector3 in [_foot + side - way, _foot - side - way, _foot + side + way * far, _foot - side + way * far]:
+			_area = _area.expand(at + Vector3.DOWN * (_gap + 1.0)).expand(at + Vector3.UP * far)
+	var left := 250
+	while left > 0:
+		if _ask >= Wreck.houses.size():
+			_asked = true
+			return
+		var o := Wreck.houses[_ask]
+		var stop := mini(_ask_part + left, o.count)
+		if o.frame != null or not _area.intersects(o.span):
+			stop = _ask_part
+		elif _near.is_empty() or _near.back()[0] != o:
+			_near.append([o, PackedInt32Array()])
+		var list: PackedInt32Array = _near.back()[1] if stop > _ask_part else PackedInt32Array()
+		for p in range(_ask_part, stop):
+			if o.state[p] > Breakable.CUT or not _area.has_point(o.middle[p]):
 				continue
 			if o == h and (o.box[p].end.y <= ground + 0.1 or o.middle[p].dot(_way0) < _lo + 1.2):
 				continue                     # What it stood on, and what it leans away from.
 			list.append(p)
-		if not list.is_empty():
-			_near.append([o, list])
+		if stop > _ask_part:
+			_near.back()[1] = list
+			left -= stop - _ask_part
+			_ask_part = stop
+		if stop == o.count or left > 0:
+			_ask += 1
+			_ask_part = 0
 
 func _solid_near(q: Vector3) -> bool:
 	return h.carries_near(q, 1.6, d.slot)
@@ -413,10 +438,21 @@ func _hurt(b: Node3D, inv: Transform3D) -> void:
 	Hit.deal(b, hit)
 
 ## A tall block lets go of its top storeys first, three at a time, each with the speed it has. Each
-## of them is made ready while the block goes on falling.
+## of them is made ready while the block goes on falling, and freed of what is deep in the ground.
 func _break_up() -> void:
 	if _piece and _piece.d:
+		_clear_ahead(_piece.whole, _piece.loose)
 		return
+	if _last:
+		if not _clear_ahead(_last_parts, _last_bits):
+			return
+		_clear_ground(d.parts, d.bits)
+		if d.house == null:
+			done = true
+		else:
+			_free()
+		return
+	_looked_at = 0
 	var lo := 9999
 	var hi := -9999
 	for p in d.parts:
@@ -438,11 +474,46 @@ func _break_up() -> void:
 			_piece.then = _breaks_off
 			_piece.at = Engine.get_physics_frames() + 5
 			return
-	_clear_ground(d.parts, d.bits)
-	if d.house == null:
-		done = true
-	else:
-		_free()
+	_last = true
+	_last_parts = d.parts.duplicate()
+	_last_bits = d.bits.duplicate()
+
+var _last := false              # nothing breaks off any more: what is left becomes a free block
+var _last_parts := PackedInt32Array()
+var _last_bits := PackedInt32Array()
+var _looked_at := 0
+
+## Some of `_clear_ground` ahead of time: 200 pieces are looked at, 24 crushed. True when it is through.
+func _clear_ahead(parts: PackedInt32Array, bits: PackedInt32Array) -> bool:
+	var all := parts.size() + bits.size()
+	if _looked_at >= all:
+		return true
+	var m := d.at_rest()
+	var row := Vector3(m.basis.x.y, m.basis.y.y, m.basis.z.y)
+	var up := row.abs() * 0.5
+	var least := ground - 0.45 - m.origin.y
+	var stop := mini(_looked_at + 200, all)
+	var under := PackedInt32Array()
+	var found := 0
+	while _looked_at < stop and found < 24:
+		var i := _looked_at
+		_looked_at += 1
+		if i < parts.size():
+			var p := parts[i]
+			if row.dot(h.middle[p]) - up.dot(h.box[p].size) < least and h.state[p] == Breakable.LOOSE and h.slot[p] == d.slot:
+				_eat.append(p)
+				found += 1
+		else:
+			var e := bits[i - parts.size()]
+			var bx := h._chunk_box(e >> 6, e & 63)
+			if row.dot(bx.get_center()) - up.dot(bx.size) < least and h.state[e >> 6] == Breakable.CUT and (h.bits[e >> 6] as Breakable.Bits).where[e & 63] == d.slot:
+				under.append(e)
+				found += 1
+	if not under.is_empty():
+		h._take_out(d, PackedInt32Array(), under)
+		for e in under:
+			h.chunk_gone(e, Wreck.now)
+	return _looked_at >= all
 
 var _from := 0
 

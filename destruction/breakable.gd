@@ -53,6 +53,7 @@ var span := AABB()                  ## The whole of it, as built.
 var ground_y := 0.0                 ## The street under it.
 var _spent := 0.0
 var down := false
+var came_down := -INF               ## When the last heavy block of it let go (Wreck.now).
 
 var kind: Array[WreckPiece] = []
 var rest: Array[Transform3D] = []
@@ -1202,11 +1203,17 @@ func _change_over(b: NewBlock) -> PackedInt32Array:
 ## So much weight has left the building.
 func _gone_from_here(weight: float, at: Vector3) -> void:
 	stands_kg -= weight
+	if weight > Wreck.HEAVY:
+		came_down = Wreck.now
 	if weight > 1500.0:
 		Wreck.let_go.emit(self, at, weight)
 	if not down and stands_kg < full_kg * 0.35:
 		down = true
 		Wreck.building_down.emit(self)
+
+## 0 while it comes down, 1 from five seconds after the last heavy block of it let go.
+func fallen_for() -> float:
+	return clampf((Wreck.now - came_down - 3.0) * 0.5, 0.0, 1.0)
 
 ## Nothing of what was about to come down does so by itself any more.
 func stop_falls(gone := false) -> void:
@@ -1694,11 +1701,11 @@ func _come_apart(d: Debris) -> void:
 		return
 	if d.count() == 0:
 		Wreck.retire(d)
-	elif d.count() <= SMALL:
+	elif d.count() <= SMALL and Wreck.may():
 		d.lost = d.take_lost()
 		look_on(d, 1 << 30)
 	elif d.torn == 0.0:
-		d.torn = Wreck.now + (0.12 if d.count() < 200 else 0.25)
+		d.torn = Wreck.now + (0.01 if d.count() <= SMALL else 0.12 if d.count() < 200 else 0.25)
 
 const SMALL := 30
 
