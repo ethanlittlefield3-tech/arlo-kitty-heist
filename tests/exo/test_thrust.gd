@@ -1,6 +1,6 @@
 extends ExoCase
-## Thrust: a tap is a dash, holding goes on burning. Three quick ones, then each has a short timer
-## of its own, and in free flight none comes back.
+## Thrust: one press is one dash and costs one of three, however long it is held; held on, that dash
+## is a little longer. Each comes back on a short timer of its own, and in free flight none does.
 
 func run() -> void:
 	await _a_tap()
@@ -23,39 +23,41 @@ func _a_tap() -> void:
 
 func _holding() -> void:
 	await start()
+	exo.put(Transform3D(Basis.IDENTITY, Vector3(0, 60, 0)))
+	await ticks(2)
 	want.thrust = true
-	await ticks(30)
-	check(exo.burning, "holding thrust goes on burning after the burst")
+	await ticks(20)
+	check(exo.burning, "holding thrust stretches the dash: the thrusters go on burning")
 	var slowest := 99.0
-	var ticks_burning := 0
-	while exo.burning and ticks_burning < 200:
-		ticks_burning += 1
+	var fell := exo.global_position.y
+	var burned := 0
+	while exo.burning and burned < 200:
+		burned += 1
 		slowest = minf(slowest, flat_speed())
 		await ticks(1)
-	check(slowest > 14.5, "and never falls back to running speed meanwhile (%.1f m/s)" % slowest)
-	var all := 30 + ticks_burning
-	check(all > 60 and all < 110, "a full tank lasts one to two seconds (%.2f s)" % (all / 60.0))
-	check(exo.charges < 0.05, "then the tank is empty (%.2f)" % exo.charges)
+	check(slowest > 14.5, "and it never falls back to running speed meanwhile (%.1f m/s)" % slowest)
+	check(fell - exo.global_position.y < 0.6, "nor out of the air (%.2f m)" % (fell - exo.global_position.y))
+	var all := 20 + burned
+	check(all > 34 and all < 48, "for two thirds of a second in all, then it ends by itself (%.2f s)" % (all / 60.0))
+	near(exo.charges, 2.0, 0.001, "one press is one dash, however long it is held")
 	await ticks(60)
-	check(not exo.burning and exo.bursting <= 0.0, "it does not start again by itself while the button stays down")
-	check(exo.charges > 0.5, "and the tank fills again")
+	check(not exo.burning and exo.bursting <= 0.0 and exo.charges == 2.0, "and nothing starts again while the button stays down")
 	want.thrust = false
 
 	await start()
 	want.thrust = true
-	await ticks(30)
+	await ticks(24)
 	want.thrust = false
 	await ticks(1)
 	check(not exo.burning, "letting go ends it at once")
-	check(exo.charges > 1.4, "and it cost only the time it burned (%.2f left)" % exo.charges)
 
 func _steering() -> void:
 	await start()
 	want.thrust = true
 	want.move = Vector2(0, 1)
-	await ticks(24)
+	await ticks(18)
 	want.move = Vector2(1, 0)
-	await ticks(24)
+	await ticks(21)
 	check(exo.velocity.x > 12.0 and absf(exo.velocity.z) < 6.0, "while it burns the stick steers it (%.0f, %.0f)" % [exo.velocity.x, exo.velocity.z])
 	want.thrust = false
 	want.move = Vector2.ZERO
@@ -78,7 +80,7 @@ func _up() -> void:
 		await ticks(1)
 		top = maxf(top, exo.global_position.y)
 	want.thrust = false
-	check(top > 13.0 and top < 24.0, "looking up and holding it climbs four floors, not a tower (%.1f m)" % top)
+	check(top > 7.0 and top < 13.0, "looking up and holding it climbs two floors for one dash, not a tower (%.1f m)" % top)
 
 ## Somebody hammers the button, ten presses a second. How many dashes come of it?
 func _hammer(seconds: float) -> int:
