@@ -83,10 +83,20 @@ func standing() -> bool:
 			return true
 		# The warm-up behind the cover has an exo of its own for a moment.
 		if is_instance_valid(Game.exo) and Game.exo.is_inside_tree() and (s == null or not &"exo" in s or s.get(&"exo") == Game.exo):
+			if Game.headless:
+				_cut_ahead()
 			draw(Game.headless)                  # only pictures are drawn: see shot()
 			await ticks(20)
 			return true
 	return false
+
+## The warm-up shows a Landlord behind the cover, so the pieces of his house are cut long before he
+## comes. A run without a window has no warm-up: without this it would find a freeze nobody has.
+func _cut_ahead() -> void:
+	var plan := LandlordTenement.make()
+	for p in plan.parts:
+		Wreck.piece(p.piece, plan)
+	Wreck.prepare()
 
 func finish() -> void:
 	if _done:
