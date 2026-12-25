@@ -67,4 +67,5 @@ func _run_down(part: RobotPart, speed: float, _stomp: bool) -> void:
 	for p: RobotPart in [robot.core, part]:
 		p.push(into * speed * DENT * p.mass)
 	_call(&"_strike", [part.global_transform.affine_inverse() * exo.global_position, clampf(speed / 24.0, 0.2, 0.7)])
-	Fx.hit(exo.global_position, -into, clampf(speed / 24.0, 0.2, 0.8), &"cloth")
+	# Heard, not seen: chips and a dent in the air, where the cloth was a moment ago, would be wrong.
+	Sfx.strike(exo.global_position, clampf(speed / 24.0, 0.2, 0.8), &"cloth")

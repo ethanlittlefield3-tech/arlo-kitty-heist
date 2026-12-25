@@ -25,6 +25,7 @@ var signs := {}               ## what a robot said about it
 
 func _ready() -> void:
 	Fx.set_script(LOG)
+	Fx._ready()              # another script has none of what that one made
 	run()
 
 
@@ -90,6 +91,11 @@ func _put(what: StringName, far: float) -> void:
 		if Game.args.has("why"):
 			r.hurt_taken.connect(func(h: Hit) -> void: print("   hit %s %.0f at %s, stun %.1f push %.0f by %s, hull %.0f" % [h.kind, h.amount, h.at, h.stun, h.push, h.by, r.hull]))
 		r.tripped.connect(func(_a: Vector3, _d: Vector3, _p: float) -> void: signs["tripped"] = true)
+		r.opened.connect(func(why: StringName, _s: float) -> void: signs["open: %s" % why] = true)
+		r.part_broken.connect(func(p: RobotPart) -> void:
+			signs["lost %s" % p.id] = true
+			if Game.args.has("why"):
+				print("   lost %s: hp %.0f of %.0f, pulled with %.0f of %.0f N" % [p.id, p.hp, p.max_hp, p.pull.length(), p.tear_force]))
 	_aim(what)
 
 
@@ -236,8 +242,10 @@ func one(what: StringName, move: StringName) -> String:
 			look(Vector3(11.5, 3, -9))
 			await click(&"tether")
 		&"puck", &"flip":
+			# Before it, not in it.
+			var out := (node as Robot).react.reach() + 0.8 if node is Robot and (node as Robot).react else 2.0
 			for i in 4:
-				crate(_now() + Vector3(2.5 - i * 1.6, 0.6, 2.0), 90.0)
+				crate(_now() + Vector3(2.5 - i * 1.6, 0.6, maxf(out, 2.0)), 90.0)
 			await click(&"puck")
 			await ticks(100)
 			if move == &"flip":

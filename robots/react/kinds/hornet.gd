@@ -118,7 +118,8 @@ func _own_way(what: StringName, seconds: float, dt: float) -> bool:
 
 
 func _part_of_fork() -> Node3D:
-	for f in _belt().resonator.forks:
+	var belt := _belt()
+	for f in belt.resonator.forks if belt and belt.resonator else []:
 		if f.sits and f.grip and f.grip.robot == robot:
 			return f.grip.body
 	return null

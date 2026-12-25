@@ -41,6 +41,8 @@ var carries := 0.5
 var smash := 150.0
 ## Radians to each side of straight ahead in which it can lay hands on its own body. 0: no hands.
 var arms := 1.7
+## rad/s it whirls round with after something on its back.
+var whirl := 3.4
 ## Closer than this (m) the player matters more than any cable.
 var temper := 6.0
 ## Heaviest thing (kg) it can lift and throw. 0: it throws nothing.
@@ -463,7 +465,7 @@ func _swat(what: StringName, at: Vector3, seconds: float, wait: float, dt: float
 	if fmod(seconds - wait, 4.5) > 2.6:
 		return false
 	var l := robot.core.global_transform.affine_inverse() * at
-	_spin = 3.4 * (-1.0 if l.x > 0.0 else 1.0)
+	_spin = whirl * (-1.0 if l.x > 0.0 else 1.0)
 	pace = 0.2
 	return true
 
@@ -560,11 +562,11 @@ func _throw_puck(at: Vector3) -> void:
 ## Too heavy to come along, but not to feel it: the magnet drags at its arms and its barrels, and
 ## it has to lean away from it.
 func _lean_from_palm(_dt: float) -> bool:
-	var palm := _belt().palm
-	var hand: Vector3 = palm.call(&"_palm")
+	var belt := _belt()
 	aim_off = maxf(aim_off, 0.24)
 	pace = minf(pace, 0.7)
-	_motion(&"strain", [hand, 0.55])
+	if belt and belt.palm:
+		_motion(&"strain", [belt.palm.call(&"_palm") as Vector3, 0.55])
 	return false
 
 
