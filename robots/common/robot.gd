@@ -12,6 +12,8 @@ signal hurt_taken(hit: Hit)
 ## Just before a part lets go.
 signal part_broken(part: RobotPart)
 signal stunned(seconds: float)
+## A taut cable caught its legs, or it fell over something.
+signal tripped(at: Vector3, dir: Vector3, power: float)
 signal died(hit: Hit)
 
 @export var hud_name := "ROBOT"
@@ -36,6 +38,8 @@ var flung := false
 var mass_total := 0.0
 ## 0..1, what the weak spots shine with. `_glow_extra` is added for warnings.
 var glow := 1.0
+## What it does about what is done to it: cables, rubble, walls in its way (robots/react).
+var react: RobotReact
 
 var _by_id: Dictionary[StringName, RobotPart] = {}
 var _hooks: Dictionary[RobotPart, Array] = {}
@@ -54,6 +58,8 @@ func _ready() -> void:
 	for p in parts:
 		p.snap(global_transform * _rest_of(p))
 	_ready_robot()
+	react = RobotReact.of(self)
+	add_child(react)
 
 
 # --- to fill in ----------------------------------------------------------------------------
@@ -253,6 +259,12 @@ func take_hit(hit: Hit) -> float:
 	return part_near(hit.at).take_hit(hit) if not dead and is_instance_valid(core) else 0.0
 
 
+## It has its wits about it and nothing that keeps it busy: it can do what it wants. Ask this in
+## `_move` too, not `stun_left` alone.
+func can_act() -> bool:
+	return stun_left <= 0.0 and not (react and react.busy)
+
+
 ## Out of action for a moment.
 func stun(seconds: float) -> void:
 	if dead or seconds <= 0.0:
@@ -283,7 +295,8 @@ func shake(at: Vector3, power: float, delta: float) -> void:
 
 
 ## A taut cable caught its legs. `power` 0..1.
-func trip(_at: Vector3, _dir: Vector3, power: float) -> void:
+func trip(at: Vector3, dir: Vector3, power: float) -> void:
+	tripped.emit(at, dir, power)
 	stun(power * 1.5)
 
 
@@ -396,11 +409,15 @@ func _physics_process(dt: float) -> void:
 	if target != null and not is_instance_valid(target):
 		target = null
 	stun_left = maxf(stun_left - dt, 0.0)
-	if stun_left <= 0.0:
+	react.tick(dt)
+	if dead:
+		return
+	if can_act():
 		_brain(dt)
 	_move(dt)
 	if dead:
 		return
+	react.drive(dt)
 	_feel(dt)
 	var next := _core_next(dt)
 	for p in parts:
