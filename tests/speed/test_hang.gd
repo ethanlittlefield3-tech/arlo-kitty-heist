@@ -108,9 +108,58 @@ func lose(n: int) -> void:
 func run() -> void:
 	for id: StringName in [&"tower", &"halden"]:
 		await house(id)
+		await halves(id)
 
-func house(id: StringName) -> void:
-	rng.seed = 7
+## A block that breaks its back is two blocks that nobody has looked at yet. Each needs a look only
+## along the break, and again that has to find what looking at everything finds.
+func halves(id: StringName) -> void:
+	rng.seed = 11
+	var y := await up(id)
+	var same := true
+	var cuts := 0
+	var most := 0
+	var us := 0
+	var pieces := 0
+	while cuts < 16 and d.count() > 60:
+		for i in 3:
+			lose(1 + rng.randi() % 20)
+		var before := Wreck.live.duplicate()
+		var had := d.count()
+		b._snap(d, Vector3.ZERO)
+		if d.count() == had:
+			break
+		cuts += 1
+		var both: Array[Debris] = [d]
+		for o: Debris in Wreck.live:
+			if o.house == b and not before.has(o) and o.count() > 30:
+				both.append(o)
+		var next := d
+		for o in both:
+			d = o
+			d.freeze = true
+			pieces += d.count()
+			var groups := slowly()
+			var t := Time.get_ticks_usec()
+			var off := b._apart(d)
+			t = Time.get_ticks_usec() - t
+			us = maxi(us, t)
+			most = maxi(most, Breakable.looked)
+			same = same and d.sure and off.size() == groups.size() - 1
+			for g: Array in off:
+				same = same and groups.has(named(g[0], g[1]))
+			b._come_apart(d, true)
+			d.torn = 0.0
+			if d.house and d.count() > next.count():
+				next = d
+		d = next
+	print("%s: %d breaks between two storeys, %d pieces in the halves together, looked at %d at most, %.1f ms at most" % [id, cuts, pieces, most, us / 1000.0])
+	check(cuts > 2, "%s: its back was broken often enough (%d times)" % [id, cuts])
+	check(same, "%s: looking along the break finds every piece that no longer hangs on" % id)
+	y.queue_free()
+	await ticks(2)
+
+## The whole building as one loose block in the air, with holes in it.
+func up(id: StringName) -> Node3D:
 	d = null
 	var y := yard(false)
 	Game.arena = y
@@ -131,6 +180,11 @@ func house(id: StringName) -> void:
 		if o.house == b and (d == null or o.count() > d.count()):
 			d = o
 	d.freeze = true
+	return y
+
+func house(id: StringName) -> void:
+	rng.seed = 7
+	var y := await up(id)
 	var all := d.count()
 	check(all > 400, "%s: the whole building is one loose block (%d pieces)" % [id, all])
 
