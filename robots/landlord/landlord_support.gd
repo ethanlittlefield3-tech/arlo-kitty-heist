@@ -9,6 +9,8 @@ extends RobotPart
 const TRAVEL := 1.35           ## metres it slides before it is free
 const NOTCHES := 3.0           ## it never slides back past one of these
 
+## The gadgets take it for a thing of its own (GadgetKit.robot_of), not for the whole robot.
+var own_grip := true
 ## 0 = seated, 1 = free.
 var slid := 0.0
 ## The way out, in the deck's space.
