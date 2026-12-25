@@ -38,6 +38,9 @@ func _ready() -> void:
 		var q := str(a.touch).split_floats(","); city.field.touch(Vector3(q[0], q[1], q[2]), 1.6)
 		for i in 3: await get_tree().process_frame
 	if a.has("open"): city.field.open(float(a.open))
+	if a.has("scare"):                                       # --scare=1.5: the birds go up, the pictures begin after so many seconds
+		for f in (city.find_child("Life", true, false) as CityLife).flocks: f.scare(f._mid, 60.0)
+		await get_tree().create_timer(float(a.scare)).timeout
 	var no := str(a.get("no", "")).split(",", false)         # --no=shadow,Cars,Things,street: what to leave out, for counting
 	for x in no:
 		if x == "shadow":

@@ -89,6 +89,9 @@ func begin(g: Grip) -> void:
 ## The button was let go: throw it, or when it is still on its way, just drop it. An open palm
 ## takes it over instead: from the hook into the hand.
 func release() -> void:
+	if is_active() and not grip.alive():
+		drop()
+		return
 	if state != Is.FREE and hand.is_valid() and grip.alive() and hand.call(grip.body):
 		drop()
 		return
@@ -262,6 +265,7 @@ func _physics_process(delta: float) -> void:
 	tension = lerpf(tension, clampf(pull / 220000.0 + (0.5 if state == Is.YANK else 0.0), 0.0, 1.0), 1.0 - exp(-10.0 * delta))
 	pull_on_exo = (u * pull * 0.026).limit_length(6500.0)
 	cable.tension = pull
+	cable.bow_most = lerpf(0.15, 0.0, clampf(tension / 0.3, 0.0, 1.0))
 	if _loop:
 		_loop.level = clampf(speed / 34.0, 0.0, 1.0)
 

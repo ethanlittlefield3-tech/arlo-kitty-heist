@@ -77,6 +77,7 @@ func _ready() -> void:
 	_pace()
 	level = _wanted()
 	apply()
+	add_child(Freezes.new())
 	if Game.args.has("measure") and EngineDebugger.is_active():     # tests/speed/profile.py listens
 		EngineDebugger.profiler_enable(&"servers", true, [96, true])
 
@@ -241,6 +242,7 @@ func _go(step: int) -> void:
 	_under = 0.0
 	gpu_ms = 0.0
 	_scale()
+	Freezes.note("picture now drawn at %d percent" % roundi(scale * 100.0))
 
 ## Behind the loading cover, with the city standing: draws it from a few places and picks the best
 ## level that leaves the card room. Half a second or so; nothing to do when the player chose.

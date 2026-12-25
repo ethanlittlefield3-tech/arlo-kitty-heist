@@ -6,9 +6,12 @@ extends TestCase
 var y: Node3D
 var exo: CharacterBody3D
 var belt: GadgetBelt
+var caught := PlayCatch.new()
 
 
 func set_up() -> void:
+	caught = PlayCatch.new()
+	OS.add_logger(caught)
 	y = yard()
 	exo = y.get(&"exo")
 	belt = (load("res://gadgets/belt.tscn") as PackedScene).instantiate()
@@ -115,3 +118,12 @@ func done() -> void:
 		Input.action_release(a)
 	y.queue_free()
 	await ticks(2)
+	quiet(caught)
+
+
+## A script error on the way fails a test, whatever its checks say.
+func quiet(c: PlayCatch) -> void:
+	OS.remove_logger(c)
+	for e: Dictionary in c.list():
+		if e.kind != "warning":
+			check(false, "No error: %s (%s) %d times" % [e.text, e.where, e.count])

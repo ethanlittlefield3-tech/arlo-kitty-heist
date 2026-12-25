@@ -14,7 +14,7 @@ extends Control
 ## Beside a sign stands its button, until the player has used it a few times (`user://hands.cfg`).
 ## The display adds one of these and is done; everything is read from `exo.hands`.
 
-const INK := Color(0.09, 0.075, 0.06, 0.6)
+const INK := Color(0.09, 0.075, 0.06, 0.72)   ## under every shape: half of this city is light concrete in the sun
 const PAPER := Color(0.957, 0.937, 0.894)
 const HOT := Color(1.0, 0.478, 0.141)      ## only for "now"
 const ENOUGH := 3              ## uses until a button is known
@@ -125,11 +125,15 @@ func _process(dt: float) -> void:
 	var hands: Hands = _exo.get(&"hands")
 	var m := hands.mark
 	var hook_out: bool = _exo.get(&"grapple").out()
-	if not hook_out and m.hook != &"":
-		on[m.hook] = true
-	# What the palm would take is what the hook would bring, mostly: one pair of corners will do.
-	if m.left == Hands.TEAR or (m.left == &"take" and (m.hook != &"bring" or hook_out)):
-		on[m.left] = true
+	# One thing, one sign: a claw on a door needs no corners round its car, and what the palm would
+	# take is mostly what the hook would bring.
+	if m.left == Hands.TEAR:
+		on[Hands.TEAR] = true
+	if m.hook == &"go" or (m.hook == &"bring" and m.left != Hands.TEAR):
+		if not hook_out:
+			on[m.hook] = true
+	if m.left == &"take" and (m.hook != &"bring" or hook_out):
+		on[&"take"] = true
 	if m.right != &"":
 		on[m.right] = true
 	for k: StringName in [&"go", &"bring", &"take", Hands.TEAR, Hands.THROW, Hands.FINISH, Hands.HIT, &"ram"]:
@@ -191,8 +195,8 @@ func _draw() -> void:
 		return
 	var c := size * 0.5
 	var u := scale_by * size.y / 1080.0
-	draw_circle(c, 3.8 * u, INK, true, -1.0, true)
-	draw_circle(c, 2.3 * u, PAPER, true, -1.0, true)
+	draw_circle(c, 4.2 * u, INK, true, -1.0, true)
+	draw_circle(c, 2.4 * u, PAPER, true, -1.0, true)
 
 	var a := _much(&"go")
 	if a > 0.0:
@@ -259,8 +263,8 @@ func _buttons(c: Vector2, u: float) -> void:
 # Each shape is drawn twice: a dark one a little bigger first, so it can be seen against the sky.
 
 func _ring(c: Vector2, r: float, a: float, u: float) -> void:
-	draw_arc(c, r, 0.0, TAU, 40, Color(INK, INK.a * a), 4.4 * u, true)
-	draw_arc(c, r, 0.0, TAU, 40, Color(PAPER, a), 2.0 * u, true)
+	draw_arc(c, r, 0.0, TAU, 40, Color(INK, INK.a * a), 5.6 * u, true)
+	draw_arc(c, r, 0.0, TAU, 40, Color(PAPER, a), 2.4 * u, true)
 
 
 func _corners(c: Vector2, r: float, a: float, u: float) -> void:
@@ -269,17 +273,17 @@ func _corners(c: Vector2, r: float, a: float, u: float) -> void:
 		var d := Vector2(1 if i % 2 == 0 else -1, 1 if i < 2 else -1)
 		var p := c + d * r
 		var l := PackedVector2Array([p - Vector2(d.x * leg, 0), p, p - Vector2(0, d.y * leg)])
-		draw_polyline(l, Color(INK, INK.a * a), 5.0 * u, true)
-		draw_polyline(l, Color(PAPER, a), 2.4 * u, true)
+		draw_polyline(l, Color(INK, INK.a * a), 6.0 * u, true)
+		draw_polyline(l, Color(PAPER, a), 2.8 * u, true)
 
 
 func _wedge(tip: Vector2, way: Vector2, r: float, tint: Color, a: float, solid: bool, u: float) -> void:
 	var n := way.orthogonal()
 	var p := PackedVector2Array([tip, tip - way * r * 1.35 + n * r * 0.72, tip - way * r * 1.05, tip - way * r * 1.35 - n * r * 0.72, tip])
-	draw_polyline(p, Color(INK, INK.a * a), 4.4 * u, true)
+	draw_polyline(p, Color(INK, INK.a * a), 5.4 * u, true)
 	if solid:
 		draw_colored_polygon(p.slice(0, 4), Color(tint, a))
-	draw_polyline(p, Color(tint, a), 1.8 * u, true)
+	draw_polyline(p, Color(tint, a), 2.0 * u, true)
 
 
 func _arrow(c: Vector2, r: float, tint: Color, a: float, u: float) -> void:
