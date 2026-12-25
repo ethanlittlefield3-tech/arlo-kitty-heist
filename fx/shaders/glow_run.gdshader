@@ -3,7 +3,7 @@ render_mode keep_data;
 // Flashes, rings and discs of light that open and are gone.
 
 void start() {
-	USERDATA1 = vec4(TRANSFORM[0].xyz, 0.0);    // size at first, size at last, seconds | age
+	USERDATA1 = vec4(TRANSFORM[0].xyz, -CUSTOM.y);    // size at first, size at last, seconds | age
 	USERDATA2 = vec4(TRANSFORM[1].xyz, 0.0);    // the way it faces; nothing: it faces the eye
 	USERDATA3 = vec4(TRANSFORM[2].xyz, CUSTOM.x); // picture, angle, brightness | how it dies
 	USERDATA4 = COLOR;

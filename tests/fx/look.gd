@@ -6,6 +6,7 @@ extends Node3D
 const SETS := {
 	"hit": [Vector3(0, 1.7, 5.0), Vector3(0, 1.4, 0)], "thud": [Vector3(-3, 1.8, 13), Vector3(0, 1.2, 0)],
 	"collapse": [Vector3(-10, 2.2, 42), Vector3(0, 5, 0)], "landlord_slam": [Vector3(-8, 2.2, 30), Vector3(0, 4, 0)],
+	"blow": [Vector3(0.5, 1.9, -2.3), Vector3(0, 1.6, -5)],
 	"blast": [Vector3(-4, 2.0, 24), Vector3(0, 3.0, 0)], "car_blast": [Vector3(-4, 2.0, 24), Vector3(0, 3.0, 0)],
 }
 var cam := Camera3D.new()
@@ -82,6 +83,9 @@ func _go() -> void:
 			for of: StringName in [&"concrete", &"brick", &"metal", &"glass"]:
 				Fx.hit(Vector3(-2.4 + 1.6 * k, 1.5, 0), Vector3.BACK, p, of)
 				k += 1
+		elif what == "blow":                    # the piledriver on a wall, from where the player stands
+			Fx.play(&"driver_hit", Vector3(0, 1.6, -4.98), p, Vector3.BACK)
+			Fx.hit(Vector3(0, 1.6, -4.98), Vector3.BACK, p, &"concrete")
 		elif what == "thud":
 			Fx.thud(Vector3(-4, 0, 0), 300.0, 8.0)
 			Fx.thud(Vector3(1, 0, 0), 4000.0 * p, 11.0)
