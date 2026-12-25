@@ -308,25 +308,53 @@ func piece(id: Variant, plan: Object = null) -> WreckPiece:
 	var w := WreckPiece.from_kit(src)
 	_pieces[id] = w
 	WreckLook.layer(&"rubble")          # Read the list of layers here, not on the worker.
+	WreckShelf.open()
 	w.read()
-	_work.append(WorkerThreadPool.add_task(w.cut_up, false, "cut %s" % id))
+	_work.append(WorkerThreadPool.add_task(w.make, true, "cut %s" % id))
 	w.task = _work[-1]
 	return w
 
-var fresh := false             ## Something was built since the last `prepare`.
+## Something was built, and not all of it is ready yet for being hit. That goes by itself, a little
+## in each picture; `await settle()` behind the loading cover waits for the end of it. A hit that
+## comes earlier waits for its own pieces only.
+var fresh := false
+const A_PICTURE := 6000        ## Microseconds of each picture that go into it.
 
-## Waits for the cutting and warms the graphics card up, so nothing stutters at the first hit.
-## Runs by itself in the frame after a building went up: build behind the loading picture.
+## Waits for all of it at once, for a test or a scene without a loading picture.
 func prepare() -> void:
-	fresh = false
+	while not _get_ready(1 << 60, true):
+		pass
+
+## Goes on drawing until nothing is left to do at the first hit: the pieces are cut and handed to
+## the graphics card, and it has drawn each kind once.
+func settle() -> void:
+	while fresh or _cut_sets.values().any(func(s: CutSet) -> bool: return s.new > 0):
+		await get_tree().process_frame
+
+## True when everything is done. What the workers still cut is waited for, or left for a later picture.
+func _get_ready(us: int, wait := false) -> bool:
+	var until := Time.get_ticks_usec() + us
+	var left := false
 	for k: WreckPiece in _pieces.values():
+		if k.ready and (k.n == 1 or _cut_sets.has(k)):
+			continue
+		if not wait and k.task >= 0 and not WorkerThreadPool.is_task_completed(k.task):
+			left = true
+			continue
 		_finish(k)
 		if k.n > 1:
 			_set_of(k)
-	# Everything a collapse needs is made here, behind the loading cover: nothing in play.
-	_grow_pool(ROOM + 60)
+		if Time.get_ticks_usec() > until:
+			return false
+	# Everything a collapse needs is made here: nothing in play.
+	while _pool.size() < ROOM + 60:
+		_grow_pool(mini(_pool.size() + 24, ROOM + 60))
+		if Time.get_ticks_usec() > until:
+			return false
 	if _flood == null and ResourceLoader.exists(FLOOD):
 		_flood = load(FLOOD)
+	fresh = left
+	return not left
 
 func _finish(k: WreckPiece) -> void:
 	if k.ready:
@@ -524,11 +552,15 @@ func new_body() -> Debris:
 	PhysicsServer3D.body_clear_shapes(d.get_rid())
 	return d
 
-## It was not needed after all.
-func put_back(d: Debris) -> void:
+## It was not needed after all. `gone`: because its scene goes, which nothing can be taken out of any
+## more. Then it goes too.
+func put_back(d: Debris, gone := false) -> void:
 	_free_slots.append(d.slot)
 	d.house = null
 	if d.get_parent():
+		if gone:
+			d.queue_free()
+			return
 		d.get_parent().remove_child(d)
 	d.freeze = true
 	_pool.append(d)
@@ -1394,7 +1426,7 @@ func _carries(d: Debris) -> bool:
 
 func _process(_dt: float) -> void:
 	if fresh:
-		prepare()
+		_get_ready(A_PICTURE)
 	# What hardly moves (less than 3 mm in a picture) is told to the card in every fourth picture.
 	var beat := Engine.get_process_frames()
 	for d in moving:

@@ -18,6 +18,8 @@ const MODES := {
 }
 const SCENES := "res://flow/scenes/scenes.gd"
 const YARD := "res://flow/training/yard.gd"
+## What the city loads by name while it is built.
+const ROOMS := ["res://city/inside/walls.gd", "res://city/inside/inside.gd"]
 
 var mode: StringName = &"title"
 var exo: Node3D
@@ -35,20 +37,25 @@ func _ready() -> void:
 	Game.arena = _play_node()
 	add_child(Pace.new())
 	_cover_up()
+	var first := [CITY] + _textures() + ROOMS + [YARD]
+	Loading.ask(first)                   # other threads read this now, and the rest while the city is built
+	Loading.ask([SCENES] + Warm.paths())
 	await _frames(2)
+	Menu.call(&"progress", 0.6)          # the saw goes on to there meanwhile
+	for p: String in first:
+		await Loading.have(p)
 	_build_city()
-	Menu.call(&"progress", 0.7)
-	await _frames(3)           # the buildings cut their pieces in the frames after they went up
+	Menu.call(&"progress", 0.8)
 	if ResourceLoader.exists(SCENES):
-		scenes = (load(SCENES) as GDScript).new()
+		scenes = (await Loading.have(SCENES) as GDScript).new()
 		scenes.set(&"main", self)
 		add_child(scenes)
 	await Warm.up(self)                  # draws one of everything that comes later
 	if Fx.has_method(&"warm_up"):
 		await Fx.call(&"warm_up")
-	Menu.call(&"progress", 0.8)
-	await LightVolume.wait()             # the light in the streets and rooms is worked out
+	await Wreck.settle()                 # the pieces of the buildings are ready to break
 	Menu.call(&"progress", 0.9)
+	await LightVolume.wait()             # the light in the streets and rooms is worked out
 	await Quality.settle()               # picks how rich the picture is, only the first time
 	Menu.connect(&"start", _on_start)
 	Menu.connect(&"resume", _on_resume)
@@ -87,6 +94,11 @@ func _play_node() -> Node3D:
 	n.process_mode = Node.PROCESS_MODE_PAUSABLE
 	add_child(n)
 	return n
+
+## What the city's materials are made of, so that it finds them read.
+func _textures() -> Array:
+	var from := "res://city/textures"
+	return Array(ResourceLoader.list_directory(from)).map(func(f: String) -> String: return from.path_join(f))
 
 func _build_city() -> void:
 	if ResourceLoader.exists(CITY):
@@ -336,8 +348,10 @@ func _physics_process(_dt: float) -> void:
 ## The title's wall: it stands there already when the game is started over (ui/menu/wall.gd).
 func _cover_up() -> void:
 	Menu.call(&"loading", "" if Game.next_mode in [&"", &"title"] else "Building the block again")
+	Loading.begin(Callable(Menu.get(&"wall"), &"_process"))
 
 func _uncover() -> void:
+	Loading.end()
 	Pace.cover_off()           # shaders made from here on stop the game (F3 counts them)
 
 func _frames(n: int) -> void:
