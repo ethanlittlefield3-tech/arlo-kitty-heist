@@ -25,8 +25,9 @@ const CAR := 42.0                          ## and what is as heavy as a car
 const CLAWS := 18.0                        ## points its claws rake with
 const BEAK := 8.0                          ## and its beak pecks with, when it can't fly any more
 const HEAD := 2.4                          ## metres over the street where the player's head is
-const OPEN_MOST := 0.6                     ## what one heavy blow in an opening takes of its hull, at most
-const CRASH_MOST := 0.4                    ## and what being thrown at a wall takes, with one wing at most
+const OPEN_MOST := 0.5                     ## what one heavy blow in an opening takes of its hull, at most
+const TOWS := 3.0                          ## seconds somebody may hang on its cable
+const CRASH_MOST := 0.35                   ## and what being thrown at a wall takes, with one wing at most
 const TEAR := 9000.0                       ## newtons on the claws that tear the cargo out of them
 const STUBBORN := 2.5                      ## seconds it will not let go of what is held back
 const WARN := 0.9                          ## seconds the ring shows before it lets go
@@ -117,6 +118,7 @@ var _blast_most := 0.0
 var _lost_tick := -10             # when its cargo blew up in its claws
 var _wing_side := 0.0             # which wing is left when one is gone: 1 right, -1 left
 var _spared := 0                  # until this physics frame that one stays on
+var _tow := 0.0
 var _belt: GadgetBelt             # the player's gadgets
 var _in_puck := false
 var _thrown := 0.0                # seconds it only tumbles after a hook, a hand or the puck let go
@@ -241,6 +243,7 @@ func _gets_nowhere(d: float) -> bool:
 func _brain(dt: float) -> void:
 	since += dt
 	_sated -= dt
+	_towed(dt)
 	if cargo != null and (not is_instance_valid(cargo) or not cargo.is_inside_tree()):
 		_blown_up()
 	if is_hauled:
@@ -261,6 +264,31 @@ func _brain(dt: float) -> void:
 		Mind.RAKE: _rake()
 		Mind.AWAY: _away()
 		Mind.SNATCH: _snatch()
+
+
+## In step the hook does not swing it, it only holds: the bird flies on with him on the cable, off its
+## perch too, and after a while it rolls over and is rid of him.
+func _towed(dt: float) -> void:
+	var hook := _his_hook() if not is_open() else null
+	_tow = _tow + dt if hook else 0.0
+	if hook == null:
+		return
+	if mind == Mind.PERCH or mind == Mind.TO_PERCH:
+		go(Mind.AWAY)
+	if _tow < TOWS:
+		return
+	_tow = 0.0
+	hook.call(&"let_go", &"lost")
+	call_out(1.2)
+	core.angular_velocity += core.global_basis.z * (9.0 if randf() < 0.5 else -9.0)
+
+
+## The player's grapple while it holds on to this.
+func _his_hook() -> Node:
+	var g: Variant = target.get(&"grapple") if is_instance_valid(target) else null
+	if not g is ExoGrapple or (g as ExoGrapple).state != ExoGrapple.State.HELD or (g as ExoGrapple).grip == null:
+		return null
+	return g if g.grip.get(&"robot") == self else null
 
 
 ## Something shiny catches its eye, whatever it is doing: a bomb that lies about, or the player's

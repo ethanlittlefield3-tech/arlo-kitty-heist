@@ -39,8 +39,19 @@ Each kite is a `Kites.Kite`, a `RobotPart` with its own body: `alive hp place st
 - Four dead ones are too heavy to carry: the rest comes down. The last two cut themselves loose and dive alone, for 30 s.
 - Metas: `no_finish`. A kite in the palm goes off after 2.8 s.
 
-## Balloonist and Magpie
-See their thread's notes in robots/air/balloonist.gd and magpie.gd.
+## Balloonist (890 kg with four bombs, hull 240)
+Parts: `cab` (core), `bag` (cloth on a pin: most of a blow is lost in it), `fan_l fan_r` (45 hp). The bombs are bodies of their own (`AirBomb`): `bombs` (four places, null = gone), `bomb_count()`. `mode` (`DRIFT AIM AFTER`), `gas gas_cap holes runaway grounded`, signal `dropped(bomb, spot)`.
+- Hangs 16 to 20 m over the player and drops a bomb every 4.5 s, 35 points in the middle of its ring, 0.95 s of the hand and about 1.7 s of falling ahead. On somebody as high as itself or far off it throws one.
+- One hole in the bag: it sinks into reach, and after 6 s a hand has patched it. Two: it comes down for good and goes off there.
+- A blast, or a throw into a wall, takes 55 % or 30 % of its hull at most, with everything that goes off on the rack in that moment; the second blast on the rack ends it. Shaken or jerked it loses two bombs. All four cut loose by hand: it shoots up and bursts on the ceiling.
+- Opens: a bomb of its own caught or struck back (1.7 s), its rack going off (2.4 s), and what opens any robot (docs/calls/react.md). A heavy blow then takes 40 % at most.
+- He can land on the bag and stand there (a stamp under 16 m/s only dents it); it sinks under him.
+- `AirBomb.put(at)`, `let_go(v, who)`, `set_off(seconds, who)`, `caught(who)`, `thrown(who, v)`; states `RACK AIR LYING HELD`. On the rack it carries the meta `no_palm` until the robot stands open.
+
+## Magpie (250 kg, hull 240)
+Parts: `body` (core), `wing_l wing_r`, claws. `mind` (`Magpie.Mind`), `go(mind)`, `cargo`, `call_out(seconds)`, `wings`.
+- Steals what is loose (60 to 1,500 kg, a car too), drops it flat on its ring (up to 27 points, a car 42), then two dives with its claws (18), and a rest on a perch 12 to 38 m away.
+- Opens: its load tied down (2.5 s), hit with its claws full (1.6 s), hit on its perch (1.3 s). A heavy blow then takes 50 % at most, a throw into a wall 35 % and one wing.
 
 ## Drawing
 `AirModel.pieces(id)` makes every piece of a model, `AirModel.one(id, piece)` a single one (rockets, bombs: use this for whatever is made in a fight), `AirModel.at(id, piece)` its place, `AirModel.material(id)` the one material of a kind. The models come out of `robots/air/models/src/*.py` (Blender).
