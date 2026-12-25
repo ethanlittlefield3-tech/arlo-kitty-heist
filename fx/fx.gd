@@ -19,6 +19,7 @@ enum {BURST, SMOKE, BALL, WALL, SPLASH, FLAME}
 const ROUND := 10                ## Added to a sheet: its pictures go round and round.
 
 const Sunlight := preload("res://fx/sunlight.gd")
+const Marks := preload("res://fx/marks.gd")
 const PUFFS := 900               ## At most, on the best level. `Quality.fx` takes its part.
 const CHIPS := 1200
 const SPARKS := 1400
@@ -37,6 +38,11 @@ const CHIP := {
 	&"asphalt": Color(0.055, 0.055, 0.06), &"dirt": Color(0.16, 0.11, 0.07), &"wood": Color(0.36, 0.22, 0.11),
 	&"metal": Color(0.30, 0.30, 0.31), &"glass": Color(0.55, 0.68, 0.70),
 }
+## What a crater, drawn in concrete, is tinted with on something else.
+const MARK := {
+	&"brick": Color(1.0, 0.62, 0.50), &"asphalt": Color(0.42, 0.42, 0.44), &"dirt": Color(0.62, 0.48, 0.34), &"wood": Color(0.8, 0.6, 0.42),
+	&"plaster": Color(1.15, 1.12, 1.05),
+}
 const WATER := Color(0.62, 0.70, 0.76)
 const SOOT := Color(0.045, 0.040, 0.036)
 const FIRE := Color(1.0, 0.52, 0.18)
@@ -50,6 +56,18 @@ const SHAKES := {
 	&"rocket_blast": [0.24, 40.0], &"tank_burst": [0.10, 50.0], &"crane_fall": [0.16, 90.0], &"crash": [0.12, 40.0], &"robot_step": [0.06, 25.0],
 	&"landlord_step": [0.13, 60.0], &"landlord_slam": [0.20, 80.0], &"landlord_fall": [0.16, 120.0], &"landlord_mortar": [0.12, 40.0],
 	&"floor_break": [0.05, 20.0], &"robot_die_big": [0.14, 50.0], &"truck_burst": [0.30, 60.0], &"truck_ram": [0.14, 35.0],
+}
+
+## A falling tower makes five hundred calls a second. Who gets room: small things may fill half of a system,
+## middling ones three quarters. And two of the same rank in one place at one moment are drawn once.
+enum {SMALL, MID, BIG, OWN}
+const LIMIT: Array[float] = [0.45, 0.72, 0.97, 1.0]
+const PLACE: Array[float] = [2.5, 3.5, 6.0, 1.0]        # metres
+const PAUSE: Array[float] = [0.16, 0.20, 0.30, 0.0]     # seconds
+const RANK := {
+	&"crack": SMALL, &"trim_break": SMALL, &"dust_fall": SMALL, &"building_groan": SMALL, &"metal_groan": SMALL, &"debris_break": SMALL,
+	&"wall_break": MID, &"floor_break": MID, &"column_break": MID, &"glass_break": MID, &"crash": MID, &"car_crush": MID, &"robot_step": MID, &"splash": MID, &"bullet_hit": SMALL,
+	&"collapse": BIG, &"crush_ring": BIG, &"building_down": BIG, &"blast": BIG, &"car_blast": BIG, &"tank_burst": BIG, &"crane_fall": BIG,
 }
 
 ## Something that goes on: fire, smoke, a jet of water. Set `level` (0..1) and `aim` whenever you like.
@@ -87,8 +105,8 @@ class Pool:
 			_now += 1
 			alive -= _ends[_now & 63]
 			_ends[_now & 63] = 0
-	func share() -> float:       ## 1 while there is room, less when it fills up.
-		return clampf((1.0 - float(alive) / maxi(most, 1)) * 2.5, 0.0, 1.0)
+	func share(limit: float) -> float:       ## 1 while there is room, less when it fills up to `limit`.
+		return clampf((limit - float(alive) / maxi(most, 1)) * 5.0, 0.0, 1.0)
 
 var puffs := Pool.new()
 var chips := Pool.new()
@@ -111,16 +129,22 @@ var _rng := RandomNumberGenerator.new()
 var _eye := Vector3.ZERO
 var _look := Vector3.FORWARD
 var _now := 0.0
+var _mote_debt := 0.0
 var _missed := 0.0               # seconds in which nothing was drawn (tests)
 var _trauma := 0.0
 var _sun: DirectionalLight3D
 var sunlight: Sunlight           ## where the sun reaches: sunlight.at(place)
+var marks: Marks                 ## craters, cracks and soot on walls and streets
 var _sun_look := 0.0
 var _picture := true             # false without a screen: only the counting is done
+var _tell := false               # --fx-tell: every call is printed
+var _rank := OWN
+var _spots := {}                 # place and rank -> when something was last drawn there
 var _k := 1.0                    # how much of everything this call gets
 
 func _ready() -> void:
 	_picture = DisplayServer.get_name() != "headless"
+	_tell = Game.args.has("fx-tell")
 	_ray.collision_mask = Layers.WORLD
 	_make_systems()
 	_make_lights()
@@ -130,6 +154,8 @@ func _ready() -> void:
 		add_child(sunlight)
 		_puff_look.set_shader_parameter(&"shade_map", sunlight.shade)
 		_puff_look.set_shader_parameter(&"shade_box", sunlight.box)
+		marks = Marks.new()
+		add_child(marks)
 	Quality.connect(&"changed", func(_l: int) -> void: _fit())
 	_fit()
 
@@ -137,16 +163,19 @@ func _ready() -> void:
 
 func play(cue: StringName, at: Vector3, power := 1.0, dir := Vector3.UP) -> void:
 	Sfx.cue(cue, at, power)
+	if _tell:
+		print("fx %.2f %s %.2f at %s" % [_now, cue, power, at.snappedf(0.1)])
 	var s: Variant = SHAKES.get(cue)
 	if s != null:
 		shake(s[0] * power, at, s[1])
 	var f: Variant = _does.get(cue)
-	if f != null:
+	if f != null and _fresh(at, RANK.get(cue, OWN)):
 		_k = _amount(at)
 		(f as Callable).call(at, power, dir.normalized() if dir.length_squared() > 0.0001 else Vector3.UP)
 
 func hit(at: Vector3, normal: Vector3, power := 1.0, surface: Variant = &"concrete") -> void:
 	Sfx.strike(at, power, surface)
+	_rank = OWN
 	_k = _amount(at)
 	var of: StringName = Sfx.surface_of(surface)
 	var p := clampf(power, 0.15, 4.0)
@@ -166,16 +195,30 @@ func hit(at: Vector3, normal: Vector3, power := 1.0, surface: Variant = &"concre
 			_throw(at, normal, 7.0 * p, 0.05 * s, 3.5, 1.0, CHIP.glass)
 		_:
 			var dust: Color = DUST.get(of, DUST.concrete)
-			_burst(at, normal, 0.95 * s, 1.0 + p, 2.4 * s, dust, 1.1 + 0.4 * s, 0.85)
-			_throw(at, normal, 5.0 * p, 0.05 * s, 4.0 + 1.5 * s, 0.0, CHIP.get(of, CHIP.concrete))
+			_burst(at, normal, 0.80 * s, 1.0 + p, 2.8 * s, dust, 1.0 + 0.4 * s, clampf(0.5 + 0.2 * p, 0.5, 0.9))
+			_throw(at, normal, 8.0 * p, 0.055 * s, 4.0 + 1.5 * s, 0.0, CHIP.get(of, CHIP.concrete))
+			if p > 0.9:
+				_fan(at, normal, 0.7 * s, 2.0 + 2.5 * p, 3.0 + 2.0 * p, dust, 1.3, 0.6)
 			if p > 1.6:
 				_haze(at + normal * 0.5, 1.6 * s, 1.0, dust, 3.0, 0.25)
+			if marks:
+				var tint: Color = MARK.get(of, Color.WHITE)
+				if p < 0.75:
+					marks.put(&"chip", at, normal, 0.45 + 0.9 * p, surface, tint)
+				else:
+					marks.put(&"crater", at, normal, 1.0 + 0.85 * p, surface, tint)
+				if p > 1.8:
+					marks.put(&"crack", at, normal, 2.2 + 1.1 * p, surface, tint)
 
 func thud(at: Vector3, kg: float, speed: float, surface: Variant = &"concrete") -> void:
 	Sfx.thud(at, kg, speed, surface)
-	_k = _amount(at)
+	if _tell:
+		print("fx %.2f thud %.0f kg %.1f m/s at %s" % [_now, kg, speed, at.snappedf(0.1)])
 	var of: StringName = Sfx.surface_of(surface)
 	var s := clampf(pow(0.5 * kg * speed * speed / 40000.0, 0.3), 0.2, 3.2)
+	if s < 0.012 * at.distance_to(_eye) or not _fresh(at, SMALL if s < 0.8 else (MID if s < 1.6 else BIG)):
+		return
+	_k = _amount(at)
 	var metal := of == &"metal" or of == &"steel" or of == &"robot" or of == &"car"
 	if of == &"glass":
 		_throw(at, Vector3.UP, 8.0 * s, 0.05, 2.5 + s, 1.0, CHIP.glass)
@@ -190,6 +233,7 @@ func thud(at: Vector3, kg: float, speed: float, surface: Variant = &"concrete") 
 	if s > 1.0:
 		_haze(at + Vector3.UP * s * 0.4, 2.2 * s, s, dust, 3.5 + s, 0.3)
 		shake(0.10 * s, at, 14.0 * s)
+		_crack_street(at, 1.6 + 1.3 * s)
 
 func loop(cue: StringName, on: Node3D, offset := Vector3.ZERO) -> Loop:
 	var l := Loop.new()
@@ -291,6 +335,34 @@ func _skirt(at: Vector3, radius: float, size: float, n: float, speed: float, dus
 		_puff(Vector3(at.x, y + s * 0.24, at.z) + way * radius, v, s, s * 1.8, seconds * _rng.randf_range(0.8, 1.3), BURST,
 			_tone(dust, thick), 1.7, 0.05, 0.0, 0.2, low, 0.0, 62.0, _rng.randf_range(-PI, PI), _rng.randf_range(-0.3, 0.3))
 
+## Dust that runs along a wall away from where it was struck.
+func _fan(at: Vector3, normal: Vector3, size: float, n: float, speed: float, dust: Color, seconds: float, thick := 0.7) -> void:
+	var x := normal.cross(Vector3.UP if absf(normal.y) < 0.8 else Vector3.RIGHT).normalized()
+	var y := normal.cross(x)
+	var many := _many(n, puffs)
+	var turn := _rng.randf() * TAU
+	for i in many:
+		var a := turn + TAU * (i + _rng.randf_range(-0.3, 0.3)) / many
+		var way := x * cos(a) + y * sin(a)
+		var s := size * _rng.randf_range(0.7, 1.2)
+		_puff(at + way * size * 0.5 + normal * s * 0.2, way * speed * _rng.randf_range(0.6, 1.2) + normal * speed * 0.15, s, s * 1.8, seconds * _rng.randf_range(0.8, 1.25), BURST,
+			_tone(dust, thick), 3.0, -0.2, 0.0, 0.12, -1000.0, _rng.randf_range(0, 5), 62.0, _rng.randf_range(-PI, PI), _rng.randf_range(-0.3, 0.3))
+
+## Cracks in the ground under a heavy landing.
+func _crack_street(at: Vector3, size: float) -> void:
+	if marks == null:
+		return
+	var h := _cast(at + Vector3.UP * 0.5, at + Vector3.DOWN * 1.5)
+	if not h.is_empty() and (h.normal as Vector3).y > 0.6:
+		marks.put(&"crack", h.position, h.normal, size, null, MARK.get(Sfx.surface_of(h.collider), Color.WHITE))
+
+func _soot(at: Vector3, size: float) -> void:
+	if marks == null:
+		return
+	var h := _cast(at + Vector3.UP * 0.5, at + Vector3.DOWN * size)
+	if not h.is_empty() and (h.normal as Vector3).y > 0.6:
+		marks.put(&"soot", h.position, h.normal, size, null, Color.WHITE, 0.9)
+
 ## What is left in the air afterwards: thin, slow, carried by the wind.
 func _haze(at: Vector3, size: float, n: float, dust: Color, seconds: float, thick := 0.28) -> void:
 	var low := _ground(at)
@@ -321,6 +393,7 @@ func _flash(at: Vector3, size: float, seconds: float, bright: float, tint: Color
 ## Fire that opens, turns black and rises. `size` in metres when it is widest.
 func _fireball(at: Vector3, size: float, n: float, dir := Vector3.UP) -> void:
 	var low := _ground(at)
+	_soot(at, size * 1.5)
 	_glow(at, size * 1.3, size * 1.9, 0.09, _rng.randi_range(0, 3), 26.0, HOT)
 	_glow(at, size * 1.2, size * 2.6, 0.22, 5, 5.0, FIRE)
 	_light(at + dir * size * 0.25, FIRE, 30.0 + size * 4.0, 8.0 + size * 3.0, 0.55)
@@ -377,11 +450,13 @@ func _learn() -> void:
 		_glow(at + d * 0.12, 0.6, 2.2 + 1.5 * p, 0.28, 4, 3.0, HOT, d, 1.8)
 		_spray(at, d, 10.0 * p, 7.0 + 3.0 * p, 0.6)
 		_light(at + d * 0.6, HOT, 8.0 + 6.0 * p, 7.0 + 2.0 * p, 0.16)
-		if p > 1.4:
-			_skirt(at, 0.5, 0.9 + 0.5 * p, 3.0 + 2.0 * p, 3.0 + 2.0 * p, DUST.concrete, 1.4, 0.6)
+		_glow(at + d * 0.2, 0.5 + 0.4 * p, 1.4 + 0.9 * p, 0.14, 5, 5.0, FIRE)
 	_does[&"spike_set"] = func(at: Vector3, p: float, d: Vector3) -> void:
 		_spray(at, d, 14.0 * p, 6.0, 0.45)
 		_flash(at + d * 0.05, 0.8, 0.07, 9.0, HOT)
+		_burst(at, d, 0.6, 2.0, 2.2, DUST.concrete, 1.0, 0.55)
+		if marks:
+			marks.put(&"hole", at, d, 0.8)
 	_does[&"spike_blast"] = func(at: Vector3, p: float, d: Vector3) -> void:
 		_fireball(at + d * 0.3, 1.6 + 0.8 * p, 2.0 + p, d)
 		_glow(at + d * 0.2, 0.8, 4.0 + 2.0 * p, 0.3, 4, 4.0, HOT, d, 1.8)
@@ -399,6 +474,7 @@ func _learn() -> void:
 			_skirt(at, 0.4, 0.6 + 0.6 * p, 3.0 + 3.0 * p, 1.6 + 1.6 * p, DUST.asphalt.lerp(DUST.concrete, 0.5), 0.9 + 0.4 * p, 0.45 + 0.12 * p)
 		if p > 1.0:
 			_throw(at, Vector3.UP, 5.0 * p, 0.05, 2.5 + p, 0.0, CHIP.concrete)
+			_crack_street(at, 0.8 + 1.0 * p)
 	_does[&"step"] = func(at: Vector3, p: float, _d: Vector3) -> void:
 		_skirt(at, 0.1, 0.45, 1.0 + p, 0.8, DUST.asphalt * 1.5, 0.7, 0.28)
 	_does[&"step_heavy"] = func(at: Vector3, p: float, _d: Vector3) -> void:
@@ -513,6 +589,7 @@ func _learn() -> void:
 		_skirt(at, 1.7, 1.9 + 0.7 * p, 8.0 + 5.0 * p, 3.0 + 1.8 * p, DUST.concrete, 2.0 + 0.6 * p, 0.8)
 		_throw(at, Vector3.UP, 12.0 * p, 0.09, 4.0 + p, 0.0, CHIP.asphalt, 1.3)
 		_haze(at + Vector3.UP, 4.0 + p, p, DUST.concrete, 5.0, 0.25)
+		_crack_street(at, 4.0 + p)
 	_does[&"landlord_slam"] = func(at: Vector3, p: float, _d: Vector3) -> void:
 		_glow(at + Vector3.UP * 0.4, 3.0, 12.0 + 3.0 * p, 0.4, 6, 1.6, HOT, Vector3.UP, 1.8)
 		_plume(at, 2.5 + p, DUST.concrete)
@@ -558,8 +635,9 @@ func _learn() -> void:
 		_burst(at, d, 0.7 + p, 1.0 + p, 1.6, DUST.plaster, 1.3, 0.7)
 		_throw(at, d, 5.0 * p + 2.0, 0.05, 3.0, 0.0, CHIP.plaster)
 	_does[&"crack"] = func(at: Vector3, p: float, d: Vector3) -> void:
-		_burst(at, d, 0.5 + 0.7 * p, 1.0 + p, 1.2, DUST.concrete, 1.2, 0.6)
-		_throw(at, d, 4.0 * p, 0.04, 2.0, 0.0, CHIP.concrete)
+		_burst(at, d, 0.7 + 0.9 * p, 1.5 + 1.5 * p, 1.4, DUST.concrete, 1.6, 0.65)
+		_throw(at, d, 7.0 * p, 0.05, 2.0, 0.0, CHIP.concrete)
+		_haze(at + d * 0.4, 1.4 + 1.2 * p, 0.5 + p, DUST.concrete, 4.0, 0.22)
 	_does[&"glass_break"] = func(at: Vector3, p: float, d: Vector3) -> void:
 		_throw(at, d, 26.0 * p, 0.10, 3.0 + p, 1.0, CHIP.glass, 1.0)
 		_throw(at, d, 18.0 * p, 0.04, 4.5, 1.0, CHIP.glass, 1.2)
@@ -579,16 +657,16 @@ func _learn() -> void:
 		_plume(at, 1.6 + 0.75 * p, DUST.concrete)
 		_throw(at, Vector3.UP, 12.0 + 6.0 * p, 0.12, 5.0 + p, 0.0, CHIP.concrete, 1.4)
 	_does[&"crush_ring"] = func(at: Vector3, p: float, d: Vector3) -> void:
-		var s := 2.0 + 0.7 * p
-		var many := _many(5.0 + 2.5 * p, puffs, 2)
+		var s := 2.6 + 0.8 * p
+		var many := _many(5.0 + 2.0 * p, puffs, 2)
 		var side := d.cross(Vector3.UP).normalized() if absf(d.y) < 0.9 else Vector3.RIGHT
 		for i in many:
 			var a := _rng.randf() * TAU
 			var way := Vector3(cos(a), _rng.randf_range(-0.12, 0.06), sin(a))
 			if absf(d.y) < 0.9 and way.dot(d) < -0.2:
 				way = -way
-			_puff(at + side * _rng.randf_range(-1.0, 1.0) * p + way * 0.8, way * _rng.randf_range(5.0, 10.0) * (0.7 + 0.12 * p), s * 0.9, s * 1.9, _rng.randf_range(1.8, 3.4), BURST,
-				_tone(DUST.concrete, 0.85), 2.1, -0.25, 0.0, 0.25, -1000.0, 0.0, 62.0, _rng.randf_range(-PI, PI))
+			_puff(at + side * _rng.randf_range(-1.0, 1.0) * p + way * 0.8, way * _rng.randf_range(5.0, 10.0) * (0.7 + 0.12 * p), s * 0.9, s * 1.9, _rng.randf_range(2.6, 4.6), BURST,
+				_tone(DUST.concrete, 0.88), 2.1, -0.25, 0.0, 0.25, -1000.0, 0.0, 62.0, _rng.randf_range(-PI, PI))
 		_throw(at, d, 10.0 * p, 0.10, 6.0, 0.0, CHIP.concrete, 1.3)
 	_does[&"blast"] = func(at: Vector3, p: float, d: Vector3) -> void:
 		_fireball(at, 3.0 + 2.2 * p, 3.0 + 2.0 * p, d)
@@ -637,6 +715,60 @@ func _learn() -> void:
 		_spray(at, Vector3.UP, 10.0 * p, 2.0, 0.8, WEAK, 0.4, 1.4)
 	_does[&"ring_pass"] = func(at: Vector3, _p: float, d: Vector3) -> void:
 		_glow(at, 2.0, 7.0, 0.4, 4, 3.0, HOT, d, 1.6)
+	_does[&"column_break"] = func(at: Vector3, p: float, d: Vector3) -> void:
+		_wall(at, p * 1.25, d, &"concrete")
+		_fan(at, Vector3.UP, 1.4 + 0.6 * p, 3.0 + 2.0 * p, 2.5 + p, DUST.concrete, 2.4, 0.7)
+	_does[&"building_down"] = func(at: Vector3, p: float, _d: Vector3) -> void:
+		_plume(at, 2.5 + 0.8 * p, DUST.concrete)
+	_does[&"bullet_shot"] = func(at: Vector3, p: float, d: Vector3) -> void:
+		_flash(at + d * 0.3, 0.7 * p, 0.05, 11.0, HOT)
+	_does[&"hornet_shot"] = _does[&"bullet_shot"]
+	_does[&"bullet_hit"] = func(at: Vector3, p: float, d: Vector3) -> void:
+		_burst(at, d, 0.5, 1.0 + p, 2.2, DUST.concrete, 0.8, 0.55)
+		_spray(at, d, 4.0 * p, 5.0, 0.3)
+		_throw(at, d, 3.0 * p, 0.03, 3.5, 0.0, CHIP.concrete)
+	_does[&"bulwark_slam"] = func(at: Vector3, p: float, _d: Vector3) -> void:
+		_skirt(at, 0.9, 1.5 + 0.5 * p, 7.0 + 4.0 * p, 4.0 + 2.0 * p, DUST.concrete, 1.9, 0.8)
+		_throw(at, Vector3.UP, 14.0 * p, 0.08, 5.0, 0.0, CHIP.asphalt, 1.1)
+		_glow(at + Vector3.UP * 0.2, 1.0, 5.0 + 2.0 * p, 0.3, 6, 1.4, HOT, Vector3.UP, 1.8)
+		_crack_street(at, 3.0 + p)
+	_does[&"bulwark_trip"] = func(at: Vector3, p: float, d: Vector3) -> void:
+		_skirt(at, 0.8, 1.4, 7.0 * p, 3.0, DUST.concrete, 1.8, 0.7, d)
+		_spray(at, d, 12.0 * p, 5.0, 0.6, Color.WHITE, 0.0, 1.2)
+	_does[&"bulwark_charge"] = func(at: Vector3, p: float, d: Vector3) -> void:
+		_skirt(at, 0.6, 1.1, 5.0 * p, 2.5, DUST.asphalt.lerp(DUST.concrete, 0.4), 1.4, 0.6, -d)
+	_does[&"crawler_bite"] = _does[&"spark"]
+	_does[&"crawler_die"] = _does[&"robot_die_small"]
+	_does[&"hornet_crash"] = _does[&"car_blast"]
+	_does[&"kite_snag"] = _does[&"spark"]
+	_does[&"grapple_fire"] = func(at: Vector3, _p: float, d: Vector3) -> void:
+		_flash(at + d * 0.5, 0.35, 0.05, 5.0, HOT)
+		_puff(at + d * 0.6, d * 3.0, 0.25, 0.8, 0.5, BURST, Color(0.7, 0.7, 0.7, 0.25), 3.0, 0.2)
+	_does[&"tether_fire"] = _does[&"grapple_fire"]
+	_does[&"puck_throw"] = _does[&"grapple_fire"]
+	_does[&"magnet_drop"] = func(at: Vector3, p: float, _d: Vector3) -> void:
+		_spray(at, Vector3.DOWN, 3.0 * p, 1.5, 0.3)
+	_does[&"magpie_grab"] = _does[&"magnet_catch"]
+	_does[&"balloon_pop"] = func(at: Vector3, p: float, _d: Vector3) -> void:
+		_flash(at, 2.0 * p, 0.07, 8.0, HOT)
+		_glow(at, 1.0, 6.0 * p, 0.3, 4, 1.6, HOT, Vector3.ZERO, 1.6)
+		_burst(at, Vector3.UP, 2.0 * p, 4.0, 4.0, Color(0.8, 0.8, 0.8), 1.4, 0.45)
+	_does[&"balloon_cut"] = _does[&"metal_snap"]
+	_does[&"paver_lay"] = func(at: Vector3, p: float, _d: Vector3) -> void:
+		_does[&"steam"].call(at, 0.8 * p, Vector3.UP)
+		_skirt(at, 0.8, 1.0, 3.0 * p, 1.5, DUST.asphalt * 1.3, 1.5, 0.5)
+	_does[&"slide_start"] = func(at: Vector3, p: float, d: Vector3) -> void:
+		_skirt(at, 0.2, 0.7, 3.0 * p, 1.6, DUST.asphalt * 1.5, 0.9, 0.4)
+		_spray(at, d + Vector3.UP * 0.4, 9.0 * p, 5.0, 0.45)
+	_does[&"death"] = func(at: Vector3, p: float, _d: Vector3) -> void:
+		_fireball(at, 1.6, 2.0 * p, Vector3.UP)
+	_does[&"respawn"] = func(at: Vector3, _p: float, _d: Vector3) -> void:
+		_glow(at, 3.0, 0.6, 0.35, 6, 1.4, HOT, Vector3.ZERO, 0.8)
+	_does[&"truck_jam"] = _does[&"metal_snap"]
+	_does[&"train_brake"] = func(at: Vector3, p: float, d: Vector3) -> void:
+		_spray(at, d, 30.0 * p, 8.0, 0.9, Color.WHITE, 0.0, 0.8)
+	_does[&"landlord_call"] = func(_at: Vector3, _p: float, _d: Vector3) -> void:
+		pass
 	_does[&"paver_jam"] = _does[&"metal_snap"]
 	_does[&"paver_burst"] = _does[&"car_blast"]
 	_does[&"paver_wall_up"] = func(at: Vector3, p: float, _d: Vector3) -> void:
@@ -651,21 +783,22 @@ func _learn() -> void:
 func _wall(at: Vector3, p: float, d: Vector3, of: StringName) -> void:
 	var s := 0.9 + 0.8 * p
 	var dust: Color = DUST[of]
-	_burst(at, d, 1.5 * s, 2.0 + 2.0 * p, 3.0 + 1.5 * p, dust, 1.6 + 0.5 * p, 0.85)
-	_throw(at, d, 9.0 * p + 3.0, 0.08, 4.0 + 2.0 * p, 0.0, CHIP[of], 1.0)
-	_haze(at + d * 0.6, 2.6 * s, 0.6 + 0.7 * p, dust, 4.0 + p, 0.26)
+	_burst(at, d, 1.6 * s, 2.0 + 2.2 * p, 3.0 + 1.5 * p, dust, 2.0 + 0.6 * p, 0.88)
+	_burst(at, Vector3.DOWN, 1.3 * s, 1.0 + 1.2 * p, 1.6, dust, 3.0 + 0.6 * p, 0.6)
+	_throw(at, d, 12.0 * p + 4.0, 0.085, 4.0 + 2.0 * p, 0.0, CHIP[of], 1.0)
+	_haze(at + d * 0.6, 2.8 * s, 1.0 + 1.0 * p, dust, 6.0 + p, 0.32)
 
 ## The fat, slow cloud of something big coming down: up in the middle, rolling out over the street.
 func _plume(at: Vector3, s: float, dust: Color) -> void:
 	var low := _ground(at)
 	var y := maxf(at.y, low)
 	var foot := Vector3(at.x, y, at.z)
-	_skirt(foot, s * 0.7, s * 1.9, 6.0 + 2.2 * s, 3.0 + 1.5 * s, dust, 2.6 + 0.55 * s, 0.9)
+	_skirt(foot, s * 0.7, s * 2.0, 6.0 + 1.6 * s, 3.5 + 1.7 * s, dust, 4.0 + 0.7 * s, 0.92)
 	for i in _many(2.0 + s, puffs, 2):
-		var a := s * _rng.randf_range(2.0, 2.9)
-		_puff(foot + _about() * s * 0.6 + Vector3.UP * s * _rng.randf_range(0.5, 1.2), Vector3.UP * _rng.randf_range(1.0, 2.6) * sqrt(s) + _about() * s * 0.5, a, a * 1.6, 3.4 + 0.6 * s * _rng.randf_range(0.8, 1.2), BURST,
-			_tone(dust, 0.92), 1.1, -0.1, 0.0, 0.35, low, 0.0, 62.0, _rng.randf_range(-PI, PI), _rng.randf_range(-0.12, 0.12))
-	_haze(foot + Vector3.UP * s, s * 2.6, 2.0 + s * 0.6, dust, 7.0 + s * 0.5, 0.34)
+		var a := s * _rng.randf_range(2.1, 3.0)
+		_puff(foot + _about() * s * 0.6 + Vector3.UP * s * _rng.randf_range(0.5, 1.2), Vector3.UP * _rng.randf_range(1.0, 2.6) * sqrt(s) + _about() * s * 0.5, a, a * 1.7, (4.5 + 0.8 * s) * _rng.randf_range(0.8, 1.2), BURST,
+			_tone(dust, 0.94), 1.1, -0.1, 0.0, 0.35, low, 0.0, 62.0, _rng.randf_range(-PI, PI), _rng.randf_range(-0.12, 0.12))
+	_haze(foot + Vector3.UP * s, s * 2.8, 2.0 + s * 0.5, dust, 9.0 + s * 0.5, 0.40)
 
 ## The jets of the suit: a short hot cone, and the street blown clean under it.
 func _jet(at: Vector3, d: Vector3, p: float) -> void:
@@ -703,10 +836,11 @@ func _run_loops(dt: float) -> void:
 		if is_instance_valid(l.sound):
 			l.sound.set(&"level", l.level)
 		if l.level > 0.01:
-			_go_on(l, l.on.global_transform * l.offset, dt)
+			_go_on(l, l.on.get_global_transform_interpolated() * l.offset, dt)
 
 func _go_on(l: Loop, at: Vector3, dt: float) -> void:
 	_k = _amount(at)
+	_rank = MID
 	var was := l.was if l.was != Vector3.INF else at
 	l.was = at
 	var v := (at - was) / maxf(dt, 0.001)
@@ -734,6 +868,42 @@ func _go_on(l: Loop, at: Vector3, dt: float) -> void:
 			for i in _due(l, 16.0 * _k * l.level, dt):
 				var s := _rng.randf_range(0.6, 1.1)
 				_puff(at + _about() * 0.3, out * 3.0 + _about() * 1.2, s, s * 2.2, _rng.randf_range(0.9, 1.5), BURST, _tone(WATER, 0.5), 0.3, -8.0, 0.0, 0.05, -1000.0, 4.0, 50.0, _rng.randf_range(-PI, PI))
+		&"wind":
+			# Streaks in the air: they stand still, the player flies past them.
+			var sp := v.length()
+			if sp < 8.0:
+				return
+			var to := v / sp
+			for i in _due(l, 90.0 * l.level * Quality.fx, dt):
+				var off := _about()
+				off = (off - to * off.dot(to)).normalized() * _rng.randf_range(1.3, 7.0)
+				_spark(at + to * (sp * 0.25 + _rng.randf_range(2.0, 22.0)) + off, to * 0.5, 0.45, -1000.0, 0.35 + 0.5 * l.level, Color(1.0, 0.95, 0.88), 0.95, 0.005, 0.0, sp * _rng.randf_range(0.02, 0.05))
+		&"slide", &"debris_slide":
+			var low := at.y if l.cue == &"slide" else _ground(at)
+			var foot := Vector3(at.x, low + 0.05, at.z)
+			for i in _due(l, 16.0 * _k * l.level, dt):
+				var s := _rng.randf_range(0.5, 0.8)
+				_puff(foot + Vector3.UP * s * 0.2, _about() * 0.6 + v * 0.25, s, s * 2.0, _rng.randf_range(0.7, 1.2), BURST, _tone(DUST.asphalt * 1.5, 0.35), 2.0, 0.1, 0.0, 0.2, low, 2.0, 60.0, _rng.randf_range(-PI, PI))
+				_spark(foot, v * 0.5 + _about() * 2.0 + Vector3.UP, _rng.randf_range(0.2, 0.5), low, 11.0)
+		&"haul":
+			if v.length() > 3.0:
+				var low := _ground(at)
+				if at.y - low < 2.2:
+					for i in _due(l, 14.0 * _k, dt):
+						var s := _rng.randf_range(0.9, 1.5)
+						_puff(Vector3(at.x, low + s * 0.24, at.z) + _about() * 0.6, v * 0.2 + _about(), s, s * 2.0, _rng.randf_range(1.0, 1.8), BURST, _tone(DUST.asphalt.lerp(DUST.concrete, 0.5), 0.5), 2.0, 0.1, 0.0, 0.2, low, 0.0, 62.0, _rng.randf_range(-PI, PI))
+						_spark(Vector3(at.x, low + 0.05, at.z), v * 0.4 + _about() * 2.0 + Vector3.UP, 0.5, low, 11.0)
+		&"hornet_loop":
+			var low := _ground(at)
+			if at.y - low < 9.0:
+				var a := _rng.randf() * TAU
+				var way := Vector3(cos(a), 0, sin(a))
+				for i in _due(l, 9.0 * _k * (1.0 - (at.y - low) / 9.0), dt):
+					var s := _rng.randf_range(1.2, 1.9)
+					_puff(Vector3(at.x, low + s * 0.24, at.z) + way * 1.6, way * 6.0, s, s * 1.9, _rng.randf_range(1.0, 1.6), BURST, _tone(DUST.asphalt.lerp(DUST.concrete, 0.5), 0.38), 2.2, 0.1, 0.0, 0.2, low, 0.0, 62.0, _rng.randf_range(-PI, PI))
+		&"train_brake":
+			for i in _due(l, 60.0 * _k * l.level, dt):
+				_spark(at + _about(), _about() * 3.0 + v * 0.4 + Vector3.UP * 2.0, _rng.randf_range(0.5, 1.1), at.y - 1.0)
 		&"live_wire":
 			for i in _due(l, 5.0 * _k * l.level, dt):
 				_flash(at, _rng.randf_range(0.5, 1.1), 0.06, 14.0, SHOCK)
@@ -747,10 +917,19 @@ func _go_on(l: Loop, at: Vector3, dt: float) -> void:
 			_glow(at, 1.3, 1.1, 0.05, 5, 9.0, FIRE)
 			_spark(at, _about() * 2.0 - v * 0.1, 0.4, -1000.0, 10.0)
 		&"thrust":
-			var d := l.aim if l.aim.length_squared() > 0.01 else Vector3.DOWN
+			var d := l.aim if l.aim.length_squared() > 0.01 else (Vector3.DOWN - v.limit_length(20.0) * 0.12).normalized()
 			for i in _due(l, 26.0 * _k * l.level, dt):
 				var s := _rng.randf_range(0.35, 0.55)
 				_puff(at + d * 0.5, d * _rng.randf_range(7.0, 12.0) + v * 0.6, s, s * 3.0, _rng.randf_range(0.35, 0.6), BURST, _tone(Color(0.6, 0.58, 0.55), 0.3 * l.level), 3.0, 0.3, 0.0, 0.1, -1000.0, 0.0, 62.0, _rng.randf_range(-PI, PI))
+
+## Dust that always hangs in the air of this block and lights up where the low sun comes in.
+func _motes(dt: float) -> void:
+	_mote_debt += dt * 16.0 * Quality.fx
+	while _mote_debt >= 1.0:
+		_mote_debt -= 1.0
+		var at := _eye + _look * 5.0 + Vector3(_rng.randf_range(-7, 7), _rng.randf_range(-3, 4), _rng.randf_range(-7, 7))
+		if sunlight.at(at) > 0.6:
+			_spark(at, Vector3(0.12, _rng.randf_range(-0.05, 0.08), -0.08) + _about() * 0.1, _rng.randf_range(3.0, 5.0), -1000.0, _rng.randf_range(0.7, 2.0), Color(1.0, 0.80, 0.55), 0.95, 0.0035, 0.0, 0.01)
 
 ## How many are due this picture at so many a second.
 func _due(l: Loop, each_second: float, dt: float) -> int:
@@ -769,8 +948,22 @@ func _amount(at: Vector3) -> float:
 		k *= 0.5
 	return k
 
+## Nothing like it was drawn right here just now.
+func _fresh(at: Vector3, rank: int) -> bool:
+	_rank = rank
+	if rank == OWN:
+		return true
+	var c := PLACE[rank]
+	var here := Vector4i(floori(at.x / c), floori(at.y / c), floori(at.z / c), rank)
+	if _now - float(_spots.get(here, -9.0)) < PAUSE[rank]:
+		return false
+	if _spots.size() > 600:
+		_spots.clear()
+	_spots[here] = _now
+	return true
+
 func _many(n: float, from: Pool, at_least := 0) -> int:
-	n *= _k * from.share()
+	n *= _k * from.share(LIMIT[_rank])
 	return maxi(int(n) + (1 if _rng.randf() < fposmod(n, 1.0) else 0), at_least)
 
 func _about() -> Vector3:
@@ -805,6 +998,8 @@ func _process(dt: float) -> void:
 		_eye = cam.global_position
 		_look = -cam.global_basis.z
 	_run_loops(dt)
+	if _picture and cam:
+		_motes(dt)
 	if _picture:
 		_dim(dt)
 		_sun_look -= dt
@@ -827,6 +1022,8 @@ func clear() -> void:
 	for p: Pool in [puffs, chips, sparks, glows]:
 		p.node.amount = 1
 	_fit()
+	if marks:
+		marks.clear()
 
 func _dim(dt: float) -> void:
 	if not _lit:
