@@ -222,7 +222,10 @@ func _stop_roll() -> void:
 ## Looks at the rail and at what stands on it, just before the nose.
 func _ahead() -> void:
 	var k := int((at + 1.0) / STEP)
-	if _rail_ok.get(k, false) and not _rail_at(at + 1.0) and not _rail_at(at + 1.8):
+	# Rail at both ends of this stretch when the city was whole: the last one, where the line
+	# leaves the block, has only one, and the train goes on there as if there were more.
+	var had: bool = _rail_ok.get(k, false) and _rail_ok.get(k + 1, false)
+	if had and not _rail_at(at + 1.0) and not _rail_at(at + 1.8):
 		_derail()
 		return
 	var mask := Layers.LOOSE | Layers.ROBOTS | Layers.PLAYER
@@ -291,7 +294,12 @@ func _let_go(w: BigBody, side: float) -> void:
 	w.let_go(v, Vector3(0, side * 0.35, 0))
 	w.apply_central_impulse(w.global_basis.x * -side * w.mass * 1.6)
 	w.angular_damp = 0.4
-	w.linear_damp = 0.12
+	w.linear_damp = 0.0
+	w.crash_scale = 2.0
+	# It ploughs on instead of stopping where it lands.
+	var slick := PhysicsMaterial.new()
+	slick.friction = 0.28
+	w.physics_material_override = slick
 
 
 ## Every wagon leaves the line where the first one did, or where it stops.
@@ -320,22 +328,27 @@ func _cistern_broken(p: BigPart, hit: Hit, b: BigBody) -> bool:
 	b.cutter = Callable()
 	p.hp = 5000.0
 	p.max_hp = 5000.0
-	var by := hit.by
+	_cistern_goes_up(p, hit.by, b)
+	return true
+
+
+## A moment of fire, then the bang.
+func _cistern_goes_up(p: BigPart, by: Variant, b: BigBody) -> void:
 	var fire: Object = Fx.loop(&"fire", b, Vector3(0, 3.6, 0))
 	await get_tree().create_timer(0.9, false, true).timeout
 	fire.call(&"stop")
 	if not is_instance_valid(b) or p.body() != b:
-		return true
+		return
+	var who: Node = by if is_instance_valid(by) else null
 	var c := b.global_transform * (p.xf * Vector3(0, 2.5, 0))
 	Fx.play(&"blast", c, 3.5)
 	Fx.play(&"car_blast", c, 2.2)
-	Wreck.blast(c, 13.0, 420.0, 14000.0, by)
+	Wreck.blast(c, 13.0, 420.0, 14000.0, who)
 	b._draw_parts()
 	for q: BigPart in b._looks:
 		b._looks[q].set_instance_shader_parameter(&"scorch", 1.0)
 	if running and not broken:
 		_derail()
-	return true
 
 
 ## Old wrecks go, the furthest first, once nobody looks at them.

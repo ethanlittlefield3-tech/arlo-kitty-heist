@@ -120,7 +120,7 @@ func _mark(to: Vector3) -> void:
 	_ring.top_level = true
 	_ring.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	add_child(_ring)
-	_ring.global_position = down.position + down.normal * 0.06
+	_ring.position = down.position + down.normal * 0.06
 	_ring.scale = Vector3(RADIUS, 0.35, RADIUS)
 
 

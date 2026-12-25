@@ -175,6 +175,14 @@ func _send_back(at: Vector3, f: Vector3, reach: float) -> void:
 		if b.is_in_group(&"catchable") and b.has_method(&"thrown") and (b.global_position - at).normalized().dot(f) > 0.4:
 			b.call(&"thrown", exo, f * 45.0)
 
+## Everything it has kept, for the fist: answers how full it was.
+func spend() -> float:
+	var p := level()
+	if stored > 0.0:
+		stored = 0.0
+		exo.plate_stored.emit(0.0)
+	return p
+
 ## Down without giving anything back: the left hand is needed for something else (core/hands.gd).
 ## What it has stored waits for the next time.
 func fold() -> void:
