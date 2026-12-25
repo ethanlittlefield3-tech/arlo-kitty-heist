@@ -359,6 +359,13 @@ func _new_piece(g: Array[BigPart], v: Vector3, w: Vector3, clear := 0.5) -> BigB
 	for q in g:
 		q.xf.origin -= mid
 		q.grounded = false
+	if g.all(func(q: BigPart) -> bool: return q.box_xf.is_empty()) and g[0].mesh:
+		# Wires and braces on their own: without a shape they would fall through the ground.
+		var size := g[0].mesh.get_aabb().size
+		var long := size.max_axis_index()
+		var thin := Vector3.ONE * 0.3
+		thin[long] = size[long] * 0.9
+		g[0].box(thin, g[0].mesh.get_aabb().get_center())
 	var b := BigBody.new()
 	b.way = way
 	b.crash_radius = crash_radius if kg > 4000.0 else 0.0
@@ -469,6 +476,11 @@ func _physics_process(_dt: float) -> void:
 		for c in now:
 			if is_instance_valid(c.other):
 				_crash(c)
+	if global_position.y < -30.0 and (global_transform * center_of_mass).y < -30.0:
+		if Game.args.has("crashes"):
+			print("%d %s %s fell out of the world" % [Engine.get_physics_frames(), name, parts.map(func(p: BigPart) -> StringName: return p.tag)])
+		queue_free()
+		return
 	_was_v = linear_velocity
 	_was_w = angular_velocity
 
