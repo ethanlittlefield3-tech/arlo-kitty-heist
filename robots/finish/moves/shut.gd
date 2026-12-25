@@ -9,7 +9,7 @@ const TALL := 2.33                   ## metres from its hinge to its free edge
 const FACE := 0.15                   ## and from there to its outer side
 const HEAVE := 0.3                   ## seconds from the hand closing to the door in its frame
 const NAIL := 0.2                    ## and from there to the pile
-const SWELL := 0.55                  ## seconds it holds then
+const SWELL := 0.48                  ## seconds it holds then
 
 var slam_at := 0.0
 var nail_at := 0.0
@@ -64,8 +64,13 @@ func _heave_keys() -> void:
 	# Its free edge lies on the street: the hand goes under it, and further down on its outer side as
 	# soon as it stands.
 	var edge := func(off: float) -> Transform3D:
-		var d := Seen.at(_door)
-		return Seen.hand(d * Vector3(-0.25, TALL - 0.06 + off, FACE + 0.02), -d.basis.y, d.basis.z)
+		var d := _swung()
+		var place := Vector3(-0.25, TALL - 0.06 + off, FACE + 0.02)
+		# Where the truck has sagged, the edge has sunk into the street: he takes it that much higher up.
+		var sunk := space(robot).origin.y + 0.26 - (d * place).y
+		if sunk > 0.0 and d.basis.y.y < -0.3:
+			place.y += sunk / d.basis.y.y
+		return Seen.hand(d * place, -d.basis.y, d.basis.z)
 	key(&"left", 0.0, edge.bind(0.5))
 	key(&"left", _go, edge.bind(0.0))
 	key(&"left", _go + HEAVE * 0.5, edge.bind(0.0))
@@ -104,8 +109,22 @@ func _on_door(x: float, high: float) -> Callable:
 
 ## The flat hand on it, fingers up.
 func _palm(place: Vector3) -> Transform3D:
-	var d := Seen.at(_door)
+	var d := _swung()
 	return Seen.hand(d * place, d.basis.y, d.basis.z)
+
+
+## The door in the picture in which his hand gets there. It swings too fast to be looked up.
+func _swung() -> Transform3D:
+	return Seen.at(_door.holder) * _hung(ahead)
+
+
+## How it hangs on the box at that second.
+func _hung(when: float) -> Transform3D:
+	var open := _was * (1.0 - pow(clampf((when - _go) / HEAVE, 0.0, 1.0), 1.7))
+	if when > slam_at:
+		# They throw themselves against it from inside.
+		open = 0.09 * _bump(when - slam_at - 0.05) + 0.06 * _bump(when - slam_at - 0.13) + 0.03 * _bump(when - nail_at - 0.03)
+	return Transform3D(Basis(Vector3.RIGHT, open), _door.rest.origin)
 
 
 # --- what happens --------------------------------------------------------------------------
@@ -144,7 +163,7 @@ func _leave() -> void:
 	seal()
 	(robot as HiveTruck).shut_in(exo, SWELL)
 	exo._leave_floor()
-	leave(space(robot).basis * Vector3(-0.6, 0, 13.0) + Vector3.UP * 3.6)
+	leave(space(robot).basis * Vector3(-0.5, 0, 10.0) + Vector3.UP * 3.4)
 	exo.eye.push(Vector3(0, -0.2, 0.9), Vector3(0.4, 0.0, 0.1))
 	key(&"look", t, at(0, 2.5, 3.0))
 
@@ -160,17 +179,12 @@ func _trail(_dt: float) -> void:
 
 func _bend(dt: float) -> void:
 	super(dt)
-	var k := clampf((t - _go) / HEAVE, 0.0, 1.0)
-	var open := _was * (1.0 - pow(k, 1.7))
-	if t > slam_at:
-		# They throw themselves against it from inside.
-		open = 0.09 * _bump(slam_at + 0.05) + 0.06 * _bump(slam_at + 0.13) + 0.03 * _bump(nail_at + 0.03)
-	puppet.pose(_door, Transform3D(Basis(Vector3.RIGHT, open), _door.rest.origin))
+	puppet.pose(_door, _hung(t))
 	var nod := -0.03 * knock(slam_at, 9.0) - 0.02 * knock(nail_at, 9.0)
 	puppet.lean = Transform3D(Basis(Vector3.RIGHT, nod), Vector3(0, -0.05 * knock(slam_at, 9.0), -0.12 * knock(slam_at, 7.0)))
 	glow(1.0 + 1.6 * rise(_go, slam_at) * (0.7 + 0.3 * sin(t * 61.0)))
 
 
 ## Up and back again within a tenth of a second.
-func _bump(when: float) -> float:
-	return sin(clampf((t - when) / 0.09, 0.0, 1.0) * PI)
+static func _bump(since: float) -> float:
+	return sin(clampf(since / 0.09, 0.0, 1.0) * PI)

@@ -60,24 +60,31 @@ func the_open_door() -> void:
 	var off := INF
 	var near := INF
 	var fell := 0.0
-	var low := INF
+	var from := 0.0
 	while moves.busy() and moves.move.t < shut_at - 0.12:
 		await ticks(1)
+		if absf(_angle() - lay) < 1.0:
+			from = exo.palm_l.global_position.y
 		if off > 0.12:
 			fell = maxf(fell, absf(_angle() - lay))
-			low = minf(low, exo.palm_l.global_position.y)
 		off = minf(off, TestGrips.gap(door, exo.palm_l.global_position))
 		near = minf(near, _room([&"door"]))
-	check(off < 0.12 and low < 0.5, "His left hand takes the door off the street (%.2f m, %.1f m up)" % [off, low])
+	check(off < 0.12 and from < 0.7, "His left hand takes the door off the street (%.2f m, from %.1f m up)" % [off, from])
+	check(from > 0.02, "and stays out of the street itself (%.2f m)" % from)
 	check(fell < 12.0, "and it lies still until then (%.0f degrees)" % fell)
+	var on := [0.0]
+	var eyes := every_picture(func() -> void:
+		if moves.busy() and moves.move.t > shut_at - 0.05 and moves.move.t < float(moves.move.get(&"nail_at")):
+			on[0] = maxf(on[0], gap_seen(door, exo.palm_l.global_position)))
 	await until(func() -> bool: return moves.move.t > shut_at + 0.02, 30)
 	check(absf(_angle()) < 9.0, "and slams it shut (%.0f degrees)" % _angle())
-	check(TestGrips.gap(door, exo.palm_l.global_position) < 0.2, "It stays shut under his flat hand (%.2f m)" % TestGrips.gap(door, exo.palm_l.global_position))
 	var n := 0
 	while moves.busy() and n < 60:
 		n += 1
 		near = minf(near, _room([&"door"]))
 		await ticks(1)
+	eyes.queue_free()
+	check(on[0] < 0.2, "It stays shut under his flat hand (%.2f m)" % on[0])
 	check(door.find_children("*", "RailSpike", false, false).size() > 0 and not r.dead, "He nails it to its frame, and it still stands")
 	check(near > 0.3, "His eye never goes through the truck (%.2f m)" % near)
 	var took := await until(func() -> bool: return r.dead, 90)

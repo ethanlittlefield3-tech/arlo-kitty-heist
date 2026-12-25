@@ -13,6 +13,7 @@ var puppet: RobotPuppet
 var t := 0.0
 var long := 0.8                    ## seconds until the hands are free
 var tail := 0.0                    ## seconds its last beats still go on after that, by themselves
+var ahead := 0.0                   ## the same clock for his hands: they are moved a picture after they are told
 var over := false
 var sealed := false                ## as good as dead, by his hand: also when it dies a moment later
 var strings := true                ## the robot hangs on the puppet's strings meanwhile; else it does as it likes
@@ -261,6 +262,7 @@ func lead_hands() -> void:
 	if over or not is_instance_valid(robot):
 		return
 	var clock := t - (1.0 - Engine.get_physics_interpolation_fraction()) / Engine.physics_ticks_per_second
+	ahead = clock + exo.get_process_delta_time()
 	var grip: Variant = now(&"grip", clock)
 	var l: Variant = now(&"left", clock)
 	if l != null:
