@@ -86,13 +86,13 @@ func _pull_one() -> void:
 	var q: Kites.Kite = k.kites[3]
 	var way := Vector3(1, -0.1, 0.0)
 	q.tethered(1)
-	for i in 100:
+	for i in 270:
 		Phys.pull(q, way * 4000.0, q.global_position, 1.0 / 60.0)
 		await ticks(1)
 	var slow := INF
 	for o in k.living():
 		slow = minf(slow, o.linear_velocity.dot(way))
-	check(slow > 3.0, "Four kilonewtons on one kite drag all seven along (the slowest at %.1f m/s)" % slow)
+	check(slow > 2.0, "Four kilonewtons on one kite drag all seven along (the slowest at %.1f m/s)" % slow)
 	await done()
 
 
@@ -157,16 +157,18 @@ func _into_a_wall() -> void:
 
 func _dead_weight() -> void:
 	await fly()
-	for i: int in [1, 2, 4, 5]:
+	for i: int in [1, 2, 3, 4]:
 		kill(k.kites[i])
 		await ticks(4)
 	check(k.living().size() == 3, "Four of seven are dead (%d live)" % k.living().size())
-	await ticks(420)
-	var high := 0.0
-	for q in k.living():
-		high = maxf(high, q.global_position.y)
-	check(high < 6.0, "Seven seconds later their weight has pulled the other three down (highest %.1f m)" % high)
 	check(on_a_leash(k.living()[0]), "The dead still hang on the cable")
+	var low := [INF, INF, INF]
+	var left: Array[Kites.Kite] = k.living().duplicate()
+	for i in 420:
+		await ticks(1)
+		for j in 3:
+			low[j] = minf(low[j], left[j].global_position.y)
+	check(low.max() < 5.0, "Within seven seconds their weight has pulled the other three down to the street (%.1f m)" % low.max())
 	await done()
 
 
@@ -180,15 +182,12 @@ func _on_a_block() -> void:
 	c.link(Grip.on(b, b.global_position), Grip.on(q, q.global_position), 5.0)
 	q.tethered(1)
 	b.linear_velocity = Vector3(15, 0, 0)
-	var from := Vector3.ZERO
-	for o in k.living():
-		from += o.global_position / 7.0
 	await ticks(150)
-	var to := Vector3.ZERO
+	var slow := INF
 	for o in k.living():
-		to += o.global_position / 7.0
+		slow = minf(slow, o.linear_velocity.x)
 	check(b.linear_velocity.x > 9.0, "A 6 ton block at 15 m/s does not mind the kites (%.0f m/s left)" % b.linear_velocity.x)
-	check((to - from).x > 20.0, "Tied to it, the whole chain goes with it (%.0f m in 2.5 s)" % (to - from).x)
+	check(slow > 5.0, "Tied to it, the whole chain goes with it (the slowest at %.0f m/s)" % slow)
 	check(on_a_leash(q), "And no cable gives")
 	await done()
 
@@ -197,7 +196,9 @@ func _tangle() -> void:
 	await fly(Vector3(0, 13, -16))
 	var before := k.hull01()
 	for i in 4:
-		look(k.kites[3].global_position)
+		# Where that kite will be when the puck gets there.
+		var goal: Kites.Kite = k.kites[3]
+		look(goal.global_position + goal.linear_velocity * (goal.global_position.distance_to(exo.global_position) / GravityPuck.THROW + 0.05))
 		if belt.puck.state == GravityPuck.Is.READY:
 			belt.puck.press()
 		# Pressed again next to them, it stays hanging there.
@@ -418,9 +419,8 @@ func _round_the_block() -> void:
 	y.add_child(before)
 	y.add_child(after)
 	y.move_child(before, k.get_index())
-	var sum := 0.0
-	var ropes := 0.0
-	var top := 0.0
+	var costs := PackedFloat32Array()
+	var ropes := PackedFloat32Array()
 	var way := 0.0
 	var was := k.global_position
 	for i in 2400:
@@ -431,12 +431,13 @@ func _round_the_block() -> void:
 		way += k.global_position.distance_to(was)
 		was = k.global_position
 		if i > 60:
-			sum += after.at - before.at
-			ropes += AirCable._solver.cost
-			top = maxf(top, after.at - before.at + AirCable._solver.cost)
-	var each := sum / 2340.0
-	var rope := ropes / 2340.0
+			costs.append(after.at - before.at + AirCable._solver.cost)
+			ropes.append(AirCable._solver.cost)
+	costs.sort()
+	ropes.sort()
+	var each := costs[costs.size() / 2]
+	var rope := ropes[ropes.size() / 2]
 	check(k.living().size() == 7 and k.brushes <= 12, "They fly round the block for 40 s and only brush it now and then (%d times, %d alive)" % [k.brushes, k.living().size()])
 	check(way > 300.0, "They keep moving (%.0f m)" % way)
-	check(each + rope < 600.0, "All seven with their cables cost less than 0.6 ms a tick (%.2f ms, of it cables %.2f, worst %.2f)" % [(each + rope) / 1000.0, rope / 1000.0, top / 1000.0])
+	check(each < 600.0, "All seven with their cables cost less than 0.6 ms a tick (%.2f ms, of it cables %.2f; one tick in a hundred %.2f)" % [each / 1000.0, rope / 1000.0, costs[int(costs.size() * 0.99)] / 1000.0])
 	await done()

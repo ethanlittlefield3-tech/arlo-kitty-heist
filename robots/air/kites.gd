@@ -51,6 +51,9 @@ class Kite extends RobotPart:
 	var on_hook := false
 	var ropes := 0
 	var in_puck := false
+	## Newtons somebody pulls it with, smoothed; `tug` collects the N s of this tick.
+	var pulled := 0.0
+	var tug := 0.0
 	## Seconds it still sits in the ground or the wall after a dart that missed.
 	var stuck := 0.0
 	## A rail spike holds it there for good.
@@ -78,6 +81,10 @@ class Kite extends RobotPart:
 
 	func held() -> bool:
 		return on_hook or ropes > 0 or in_puck
+
+	func push(impulse: Vector3, at := Vector3.INF) -> void:
+		super(impulse, at)
+		tug += impulse.length()
 
 	func tethered(count: int) -> void:
 		var more := count > ropes
@@ -129,6 +136,7 @@ var _way := Vector3.INF
 var _way_time := 0.0
 var _round := 1.0
 var _swung := 0.0
+var _tied := 0.0
 var _tangle_wait := 0.0
 var _tangle_time := 0.0
 var _clock := 0.0
@@ -261,6 +269,7 @@ func _brain(dt: float) -> void:
 	_touch_wait -= dt
 	_robot_wait -= dt
 	_swung = maxf(_swung - dt, 0.0)
+	_tied = maxf(_tied - dt, 0.0)
 	if _live.is_empty():
 		return
 	_lay_trail()
@@ -276,7 +285,7 @@ func _brain(dt: float) -> void:
 		Mode.RING: _ring(dt)
 		Mode.TRAWL: _trawl(dt)
 		Mode.DART: _dive(dt)
-		Mode.STRAIN: _strain(dt, hold)
+		Mode.STRAIN: _strain(hold)
 		Mode.TANGLED: _tangled(dt)
 		Mode.DOWN: _down()
 		Mode.LOOSE: _loose(dt)
@@ -423,16 +432,22 @@ func attack(what: Mode) -> void:
 		_dart_hit = false
 
 
+## The grapple or the puck has one, or a cable that somebody tied to it pulls hard. A cable that
+## hangs slack is something to live with: they attack as far as the leash lets them.
 func _someone_held() -> bool:
 	for k in _live:
-		if k.held():
+		if k.on_hook or k.in_puck:
 			return true
-	return false
+		if k.ropes > 0 and k.pulled > 1200.0:
+			_tied = maxf(_tied, 0.7)
+	return _tied > 0.0
 
 
 func _held(k: Kite, on: bool) -> void:
 	if on:
 		_swung = 3.0
+		if k.ropes > 0:
+			_tied = 2.5
 		_heat_to = 0.0
 		if k.stuck > 0.0 and not k.pinned:
 			_pull_out(k)
@@ -457,9 +472,17 @@ func _unhooked(p: RobotPart, _by: Node, kind: StringName) -> void:
 	if k and kind != &"tether" and kind != &"puck":
 		k.on_hook = false
 		_flung = k
-		_flung_time = 1.0
+		_flung_time = 1.2
 		if is_instance_valid(_first):
 			core = _first
+		var v: Vector3 = PhysicsServer3D.body_get_state(k.get_rid(), PhysicsServer3D.BODY_STATE_LINEAR_VELOCITY)
+		if v.length() > 14.0:
+			# Thrown: the chain goes after it, and nobody steers.
+			for o: Variant in kites:
+				if is_instance_valid(o) and not o.freeze:
+					o.daze = maxf(o.daze, 1.1)
+					if o != k:
+						o.push((v - o.linear_velocity) * o.mass * pow(0.93, absi(o.place - k.place)))
 
 
 ## It flew into a cable that somebody strung across its way.
@@ -709,9 +732,10 @@ func _dive(dt: float) -> void:
 	var here := aim_point()
 	match step:
 		0:
+			# Round the player, so that the tail comes by too.
 			var out := lead_kite.global_position - here
 			out.y = 0.0
-			fly_to(here + out.normalized() * 15.0 + Vector3.UP * 9.0, 16.0, 3.0)
+			fly_to(here + out.normalized().rotated(Vector3.UP, 0.9 * _round) * 15.0 + Vector3.UP * 9.0, 16.0, 1.0)
 			_follow_trail(16.0)
 			var far := _dart.global_position.distance_to(here)
 			if far > 8.0 and far < 26.0 and _dart.global_position.y > here.y + 2.0 and clear(_dart.global_position, here):
@@ -858,27 +882,13 @@ func _pull_out(k: Kite) -> void:
 
 
 ## The player has one of them: the wire goes cold and the others pull away.
-func _strain(_dt: float, hold: bool) -> void:
+func _strain(hold: bool) -> void:
 	if hold:
 		step_time = 0.0
 	elif step_time > 1.0:
 		_go(Mode.SOAR)
 		return
 	var from := aim_point() if target else center() + Vector3.DOWN * 10.0
-	var only_rope := true
-	for k in _live:
-		if k.on_hook or k.in_puck:
-			only_rope = false
-	if only_rope and hold and mode_time > 3.0:
-		# A cable is something to live with: it goes on as well as the leash lets it.
-		if _live.size() > 2:
-			_soar(_dt)
-			if mode != Mode.STRAIN:
-				return
-			for k in _live:
-				if k.ropes > 0:
-					k.push01 = 0.8
-			return
 	for k in _live:
 		var away := k.global_position - from
 		away.y = maxf(away.y, 3.0)
@@ -886,7 +896,7 @@ func _strain(_dt: float, hold: bool) -> void:
 		var jerk := 0.65 + 0.35 * sin(_clock * 9.0 + k.phase * 2.1)
 		k.to_v = away.normalized() * 5.0 * jerk
 		k.hurry = 1.6
-		k.push01 = 0.35 if k.held() else 0.62
+		k.push01 = 0.35 if k.held() else 0.52
 		k.looks = away
 
 
@@ -1101,8 +1111,7 @@ func _move(dt: float) -> void:
 			_flung_time = 0.0
 	var lead_kite := _leader()
 	# While it soars or comes closer the base finds the leader's way round the buildings.
-	var free_way := (mode == Mode.SOAR or mode == Mode.LOOSE or (mode == Mode.STRAIN and mode_time > 3.0 and not lead_kite.held())
-			or (step == 0 and (mode == Mode.RING or mode == Mode.TRAWL or mode == Mode.DART)))
+	var free_way := (mode == Mode.SOAR or mode == Mode.LOOSE or (step == 0 and (mode == Mode.RING or mode == Mode.TRAWL or mode == Mode.DART)))
 	if mode == Mode.LOOSE and lead_kite == _dart and step in [1, 2]:
 		free_way = false
 	if free_way and lead_kite.stuck <= 0.0 and not lead_kite.pinned:
@@ -1112,6 +1121,8 @@ func _move(dt: float) -> void:
 	for k: Variant in kites:
 		# Air: a whirled chain would crack its tail like a whip.
 		if is_instance_valid(k) and not k.freeze:
+			k.pulled += (k.tug / dt - k.pulled) * 0.08
+			k.tug = 0.0
 			var v: Vector3 = k.linear_velocity
 			var fast := v.length()
 			if fast > FASTEST:
@@ -1288,9 +1299,11 @@ func _part_hit(part_: RobotPart, other: Node3D, impulse: float, at: Vector3, spe
 	var slam := pow(maxf(speed - 7.0, 0.0), 2.0) * 0.4
 	if slam < 1.0:
 		return
+	# The whole chain is the player's doing while it is swung or has just been thrown.
 	var by: Node = null
-	if k.has_meta(&"by") and is_instance_valid(k.get_meta(&"by")):
-		by = k.get_meta(&"by")
+	for n: Node in [k, self]:
+		if by == null and n.has_meta(&"by") and is_instance_valid(n.get_meta(&"by")) and (n == k or is_hauled or _flung_time > 0.0):
+			by = n.get_meta(&"by")
 	var dir := (k.global_position - at).normalized()
 	if speed > 8.0:
 		var back := Hit.make(Hit.CRUSH, Hit.crush_points(k.mass, speed) * 3.0, at, -dir, by if by else self, k, impulse)
