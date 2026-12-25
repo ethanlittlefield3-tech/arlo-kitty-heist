@@ -36,6 +36,8 @@ signal plate_ate(amount: float, at: Vector3, perfect: bool)
 signal plate_stored(level: float)
 signal plate_let_go(at: Vector3, dir: Vector3, power: float)
 
+const BELT := "res://gadgets/belt.tscn"
+
 ## What the feet, hands and hook can touch.
 const SOLID := Layers.WORLD | Layers.LOOSE | Layers.ROBOTS
 
@@ -52,6 +54,7 @@ var arms: ExoArms
 var grapple: ExoGrapple
 var pile: PileDriver
 var plate: ReboundPlate
+var belt: Node3D                 ## the gadgets: tether, puck, resonator, palm, and the wrecking ball
 var hand_l: Marker3D
 var hand_r: Marker3D
 var palm_l: Marker3D
@@ -144,6 +147,10 @@ func _ready() -> void:
 	plate.name = "Plate"
 	plate.exo = self
 	add_child(plate)
+	if ResourceLoader.exists(BELT):
+		belt = (load(BELT) as PackedScene).instantiate() as Node3D
+		add_child(belt)
+		grapple.haul = belt.get(&"haul")
 	arms = ExoArms.new()
 	arms.name = "Arms"
 	arms.exo = self
@@ -267,6 +274,8 @@ func hud_state() -> Dictionary:
 	return {
 		hull = hull / tune.hull, speed = velocity.length(), thrust = charges, thrust_max = tune.charges,
 		jumps = air_jumps, grapple = grapple.hud_state(), plate = plate.hud_state(), driver = pile.hud_state(),
+		gadgets = belt.call(&"hud_state") if belt != null else [],
+		aim = belt.call(&"aim_state") if belt != null else {},
 	}
 
 # --- one tick ---------------------------------------------------------------

@@ -25,3 +25,23 @@ func run() -> void:
 				bad += 1
 				if bad < 6: print("   hangs in the air: ", p.piece, " level ", p.level, " at ", p.xf.origin)
 		check(bad == 0, "%s: every part above the ground rests on another part (%d parts, %d boxes)" % [plan.title, plan.parts.size(), boxes])
+	# loose things and cars: in place, asleep, and they lie still when something wakes them
+	CityThings.place(city); city._cars()
+	await ticks(3)
+	var loose := get_tree().get_nodes_in_group(&"loose").filter(func(n: Node) -> bool: return city.is_ancestor_of(n))
+	var cars := get_tree().get_nodes_in_group(&"car").size()
+	check(cars >= 20, "there are at least 20 cars (%d)" % cars)
+	check(loose.size() - cars >= 60, "there are at least 60 heavy loose things (%d)" % (loose.size() - cars))
+	var was := {}
+	for n: RigidBody3D in loose: was[n] = n.global_position; n.sleeping = false
+	await ticks(100)
+	var moved := 0
+	for n: RigidBody3D in loose:
+		var d := n.global_position - (was[n] as Vector3)
+		if Vector2(d.x, d.z).length() > 0.5 or absf(d.y) > 0.45: moved += 1; print("   moved: ", n.name, " from ", was[n], " by ", d)
+	check(moved == 0, "nothing loose was put inside something else: all lie still when woken")
+	var close := 0
+	for n: Node3D in loose:
+		for s: StringName in City.SPAWNS:
+			if (was[n] as Vector3).distance_to(City.SPAWNS[s][0]) < 3.2: close += 1; print("   too close to ", s, ": ", n.name)
+	check(close == 0, "no loose thing stands on a spawn point")

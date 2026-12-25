@@ -33,7 +33,7 @@ for r in reports:
     for x in r["results"]:
         more = {k: v for k, v in x.items() if k not in ("ok", "what")}
         bad += not x["ok"]
-        print(("PASS  " if x["ok"] else "FAIL  ") + x["what"] + "  " + json.dumps(more)[:420])
+        print(("PASS  " if x["ok"] else "FAIL  ") + x["what"] + "  " + json.dumps(more)[:560])
 print("\n=== TIMES (ms on this machine: usual / one in a hundred / worst)")
 for r in reports:
     c = r["clock"]

@@ -1,21 +1,18 @@
 class_name Story
-extends Node
+extends Mode
 ## The ten minutes: warm-up, two fights, the Landlord. Free play is the same block without them.
 ## One long function that reads like the story; `alive` ends it when the player leaves.
-
-signal over(won: bool)
 
 const REST := 7.0              ## Seconds between two waves.
 const STALE := 75.0            ## After this long the next wave may come while one robot is left.
 
-var ways: Ways
-var alive := true
-var deaths := 0
 var began := 0
 var skip := false
 var _met := {}
 
-func start(from: StringName = &"warmup") -> void:
+func start(from: StringName) -> void:
+	if from == &"":
+		from = &"warmup"
 	began = Time.get_ticks_msec()
 	if from == &"warmup":
 		Game.stage = &"warmup"
@@ -36,13 +33,22 @@ func start(from: StringName = &"warmup") -> void:
 		Game.stage = &"won"
 		over.emit(true)
 
-func stop() -> void:
-	alive = false
+## Skips the warm-up.
+func panel() -> void:
+	skip = true
 
 # ---------------------------------------------------------------- the warm-up
 
+const TRAINING := "res://flow/training/training.gd"
+
 func _warm_up() -> void:
 	skip = false
+	if ResourceLoader.exists(TRAINING):
+		var t := load(TRAINING) as GDScript
+		for m in t.get_script_method_list():
+			if m.name == "warm_up":
+				await t.call(&"warm_up", self)
+				return
 	await _wait(1.2)
 	Hud.say("Warm-up. %s skips it." % Controls.key(&"sandbox"), 5.0)
 	var exo := Game.exo
@@ -135,6 +141,7 @@ func _landlord() -> void:
 	Sfx.music(&"boss")
 	Sfx.ui(&"boss_start")
 	var boss := _bring(&"landlord", "boss")
+	await main.scene(&"landlord_arrives", [boss])
 	Hud.boss(boss)
 	Hud.task("Bring down the Landlord", boss)
 	while alive and is_instance_valid(boss) and not (boss.get(&"dead") == true):
@@ -142,9 +149,10 @@ func _landlord() -> void:
 	Hud.boss(null)
 	Hud.task("")
 	if alive:
-		Game.slowmo(0.25, 2.5)
 		Sfx.music(&"win")
-		await _wait(6.0)
+		if not await main.scene(&"landlord_falls", [boss]):
+			Game.slowmo(0.25, 2.5)
+			await _wait(6.0)
 
 ## Puts a robot in at the spot of its kind that suits best: not on top of the player, not in view
 ## of them when it can be helped.

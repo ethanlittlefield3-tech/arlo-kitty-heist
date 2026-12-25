@@ -1,0 +1,85 @@
+class_name Debris
+extends RigidBody3D
+## A loose piece: one chunk, a whole wall, a floor with everything on it, or half a building. It
+## is made of elements of the building it came from (whole parts and single chunks) and can break
+## further. `Wreck` keeps a pool of these: never free one yourself, never keep one after `gone`.
+
+signal gone            ## It crumbled or was cleaned up. Let go of it.
+
+var house: Breakable
+var slot := 0                         ## Its row in the table of moving bodies on the graphics card.
+var rest_inv := Transform3D.IDENTITY  ## From the building as built to this body: at = global_transform * rest_inv.
+var parts := PackedInt32Array()       ## Whole parts in it.
+var bits := PackedInt32Array()        ## Single chunks in it: part * 64 + chunk.
+var el := PackedInt32Array()          ## Per shape, as in BreakBody.
+var shape_no := {}                    ## Element to its first shape.
+var reach := 1.0                      ## Rough radius.
+var born := 0.0
+var last_v := Vector3.ZERO
+var last_w := Vector3.ZERO
+var quiet := 0.0                      ## Seconds without a blow given or taken.
+var fading := false
+var struck := 0.0                     ## No new blow dealt before this moment.
+
+func _exit_tree() -> void:
+	if house and not fading:
+		Wreck.lost(self)
+
+func at_rest() -> Transform3D:
+	return global_transform * rest_inv
+
+func count() -> int:
+	return parts.size() + bits.size()
+
+func take_hit(h: Hit) -> float:
+	return house.take_hit(h, self) if house else 0.0
+
+func shake(at: Vector3, power: float, delta: float) -> void:
+	if house:
+		house.shake_at(at, power, delta, self)
+
+## A loose piece that is already in one chunk just comes along whole.
+func rip(at: Vector3, toward: Vector3) -> RigidBody3D:
+	if house == null or count() == 1:
+		return self
+	return house.rip_at(at, toward, self)
+
+func has_part(shape: int) -> bool:
+	return house != null and shape >= 0 and shape < el.size() and house.still_there(el[shape], self)
+
+func part_info(shape: int) -> Dictionary:
+	return house.info(el[shape]) if house and shape >= 0 and shape < el.size() else {}
+
+var _space := RID()
+var _deep := 0
+
+func open() -> void:
+	_deep += 1
+	if _deep == 1 and is_inside_tree():
+		_space = get_world_3d().space
+		PhysicsServer3D.body_set_space(get_rid(), RID())
+
+func close() -> void:
+	_deep -= 1
+	if _deep == 0 and _space.is_valid():
+		PhysicsServer3D.body_set_space(get_rid(), _space)
+		_space = RID()
+		sleeping = false
+
+func add(rid: RID, xf: Transform3D, element: int) -> int:
+	PhysicsServer3D.body_add_shape(get_rid(), rid, xf)
+	el.append(element)
+	if not shape_no.has(element):
+		shape_no[element] = el.size() - 1
+	return el.size() - 1
+
+func off(shape: int) -> void:
+	PhysicsServer3D.body_set_shape_disabled(get_rid(), shape, true)
+
+## Takes an element's shapes out (its first shape and the ones right behind it).
+func drop(element: int) -> void:
+	var s: int = shape_no.get(element, -1)
+	while s >= 0 and s < el.size() and el[s] == element:
+		off(s)
+		s += 1
+	shape_no.erase(element)
