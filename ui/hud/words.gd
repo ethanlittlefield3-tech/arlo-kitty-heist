@@ -61,7 +61,7 @@ func prompt(action: StringName, text: String) -> void:
 	_action = action
 	_ask.text = text
 	_ask_in = 0.0
-	_how = KeyIcon.HOLD if text.begins_with("Hold") else KeyIcon.TAP
+	_how = KeyIcon.for_words(action, text)
 	_fresh_icon()
 
 func prompt_done() -> void:
