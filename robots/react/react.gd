@@ -87,6 +87,14 @@ var feet: RobotFeet
 
 const ORDER: Array[StringName] = [&"rubble", &"cable", &"fork", &"puck", &"spike", &"palm"]
 
+## What leaves it open for one heavy blow (`Robot.open_up`): for how long, and the word for it.
+const BARE := {
+	&"cable": [1.7, &"tied"], &"rubble": [1.8, &"down"], &"fork": [1.4, &"jam"], &"spike": [1.4, &"jam"], &"puck": [1.4, &"jam"],
+	&"fire": [1.3, &"blind"], &"water": [1.4, &"jam"], &"stomp": [1.4, &"trip"], &"check": [1.2, &"trip"], &"fright": [1.5, &"blind"],
+}
+## Seconds from one of these openings to the next.
+const SHUT_FOR := 4.0
+
 var _since := {}               # what holds it -> seconds
 var _beat := 0.0               # seconds into the heave under way
 var _spin := 0.0               # rad/s it turns with, after something on its back
@@ -101,6 +109,7 @@ var _water := Vector3.INF      # where it runs to when it burns
 var _smoke: RefCounted
 var _clings := 0.0             # kg that a puck on it has gathered
 var _checked := -9.0           # when the player last ran into it
+var _bared := -9.0             # when it last stood open because of what is here
 var _phase := float(get_instance_id() % 628) * 0.01   # not all of them limp in step
 
 
@@ -136,6 +145,7 @@ func _notice(_what: StringName) -> void:
 
 
 func _caught_fire() -> void:
+	_bare(&"fire")
 	noticed.emit(&"fire")
 	_notice(&"fire")
 
@@ -245,6 +255,8 @@ func tick(dt: float) -> void:
 	busy = with != &""
 	if with != was:
 		_beat = 0.0
+	elif busy and with in ORDER and (_beat > 0.0 or _spin != 0.0):
+		_bare(with)
 	if looks_at.is_finite():
 		_motion(&"look", [looks_at, 1.0])
 	if walks and smash > 0.0 and not robot.flung and _n % 2 == 0:
@@ -339,6 +351,16 @@ func _gather(dt: float, every: float, lean: Vector3) -> bool:
 		return false
 	_beat -= every
 	return before < every
+
+
+## Busy with its own body it cannot guard itself: one heavy blow goes through now. That is what every
+## gadget is good for, also where it does no harm by itself. Not all the time: each such opening is
+## followed by a few seconds in which it only heaves.
+func _bare(what: StringName) -> void:
+	if not BARE.has(what) or _t - _bared < SHUT_FOR:
+		return
+	_bared = _t
+	robot.open_up(BARE[what][0], BARE[what][1])
 
 
 func _motion(call: StringName, args: Array) -> void:
@@ -586,6 +608,8 @@ func bumped(by: Node3D, part: RobotPart, v: Vector3, at: Vector3, into: Vector3)
 			feet.throw_off()
 	if stomp and by.has_method(&"bounce") and not _carries_him(part):
 		by.call(&"bounce")
+	if stomp or kg < 2500.0:
+		_bare(&"stomp" if stomp else &"check")
 	_run_down(part, speed, stomp)
 	run_down.emit(at, speed, stomp)
 

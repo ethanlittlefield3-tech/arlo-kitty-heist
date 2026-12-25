@@ -62,6 +62,7 @@ func _run_down(_part: RobotPart, _speed: float, _stomp: bool) -> void:
 func _fright() -> void:
 	if robot.dead:
 		return
+	_bare(&"fright")
 	_call(&"call_out", [1.5])
 	if robot.get(&"cargo") != null:
 		_call(&"_drop", [Vector3.ZERO])

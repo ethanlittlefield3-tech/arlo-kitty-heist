@@ -26,6 +26,7 @@ func _more(dt: float) -> void:
 func soak(seconds := WETS) -> void:
 	if wet <= 0.0:
 		_dark = RELIGHTS
+		_bare(&"water")
 	super(seconds)
 
 

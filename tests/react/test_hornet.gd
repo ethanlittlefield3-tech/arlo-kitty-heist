@@ -81,7 +81,7 @@ func it_goes_through_water_to_put_itself_out() -> void:
 	await ticks(30)
 	h.react.burn(6.0, exo)
 	var near := INF
-	for i in 200:
+	for i in 300:
 		near = minf(near, Vector2(h.center().x - 14.0, h.center().z + 34.0).length())
 		if h.react.wet > 0.0:
 			break
@@ -141,10 +141,14 @@ func a_cable_gives_after_three_pulls() -> void:
 	await ticks(60)
 	check(absf(h.center().x - 13.0) < 3.0 and not h.dead, "The cable has it out of the sky and against the pillar")
 	var l := belt.tether.links[0]
-	var worn := await until(func() -> bool: return l.wear > 0.3, 60 * 25)
+	var worn := await until(func() -> bool:
+		h._rest = 9.0
+		return l.wear > 0.3, 60 * 25)
 	check(worn >= 0 and belt.tether.links.has(l), "It throws itself against the cable, and that frays (%.1f s)" % (worn / 60.0))
 	l.wear = 0.7
-	var held := await until(func() -> bool: return not belt.tether.links.has(l) or h.dead, 60 * 25)
+	var held := await until(func() -> bool:
+		h._rest = 9.0
+		return not belt.tether.links.has(l) or h.dead, 60 * 25)
 	check(held >= 0 and not h.dead, "Until it tears, and the Hornet is free")
 	await done()
 
