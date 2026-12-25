@@ -444,6 +444,12 @@ func _groups(some: Array[BigPart]) -> Array:
 func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 	if standing:
 		return
+	if not is_physics_processing():
+		# Woken by code (a tether, a puck, a hook): `sleeping_state_changed` never says that, and
+		# without this a parked car that is pulled into something would do no harm at all.
+		set_physics_process(true)
+		_was_v = state.linear_velocity
+		_was_w = state.angular_velocity
 	var c := state.get_contact_count()
 	var now := Engine.get_physics_frames()
 	for i in c:

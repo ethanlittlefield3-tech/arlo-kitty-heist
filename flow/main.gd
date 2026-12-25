@@ -17,6 +17,7 @@ const MODES := {
 	&"challenge": "res://flow/challenges/challenges.gd",
 }
 const SCENES := "res://flow/scenes/scenes.gd"
+const YARD := "res://flow/training/yard.gd"
 
 var mode: StringName = &"title"
 var exo: Node3D
@@ -86,6 +87,8 @@ func _play_node() -> Node3D:
 func _build_city() -> void:
 	if ResourceLoader.exists(CITY):
 		Game.arena.add_child((load(CITY) as PackedScene).instantiate())
+		if ResourceLoader.exists(YARD):      # the scrap yard on the bare lot, in every way to play
+			Game.arena.add_child((load(YARD) as GDScript).new())
 		if is_instance_valid(Game.city) and Game.city.has_method(&"spawn_point"):
 			_start = Game.city.call(&"spawn_point", &"start")
 		if get_tree().get_nodes_in_group(&"field").is_empty():
