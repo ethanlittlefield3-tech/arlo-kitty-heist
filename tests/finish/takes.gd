@@ -141,6 +141,8 @@ func take_chimney(f: Node) -> void:
 		c.hp = c.max_hp * 0.4
 		f.exo.global_position = r.core.global_transform * Vector3(3.4, 1.15, 3.2)
 		f.exo.velocity = Vector3.ZERO)
+	var foe := f.brute(Vector3(30, 0, 3), -PI * 0.5) as TestBrute
 	f.at(-0.1, func() -> void: f.look(r.chimneys[1].global_transform * Vector3(0, 1.6, 0)))
 	f.press(&"plate", 0.0, 0.05)
-	f.press(&"pile", 1.75, 0.05)
+	f.at(1.3, func() -> void: f.look(foe.center()))
+	f.press(&"pile", 1.75, 1.8)

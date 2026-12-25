@@ -5,6 +5,7 @@ extends Node
 ## little wider than the piece, so a throw that looks good is good.
 
 const LAST := 2.5                  ## seconds; after that it is only something that rolls about
+const DROPS := 1.2                 ## seconds after its blow in which it hurts nobody again
 const BLAST_WIDE := 5.0            ## metres a hot piece reaches when it bursts (its meta `rip_blast`)
 
 var body: RigidBody3D
@@ -102,8 +103,9 @@ func _land(hit: Dictionary, v: Vector3) -> void:
 	h.speed = speed
 	h.shape = hit.shape
 	h.radius = 0.6
-	# Said here, so the crash of the two bodies in the coming step is not counted once more.
-	body.set_meta(&"struck", Wreck.now + 0.4)
+	# Said here, so the crash of the two bodies in the coming step is not counted once more, nor
+	# what it does as it drops down in front of what it hit.
+	body.set_meta(&"struck", Wreck.now + DROPS)
 	body.set_meta(&"way", kind)
 	if Phys.receiver(on) != null:
 		Hit.deal(on, h)
