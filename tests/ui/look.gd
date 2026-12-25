@@ -74,6 +74,18 @@ func _hud() -> void:
 	Hud.prompt(&"grapple", "Hook a car")
 	await _frames(40)
 
+func _shout() -> void:
+	Hud.begin(suit, suit.cam)
+	await _frames(10)
+	Hud.shout("Dropped a building on it", "7 of 30", 1.0)
+	for f: int in [2, 5, 40, 26, 14, 14]:
+		await _frames(f)
+		_seen += 1
+		await RenderingServer.frame_post_draw
+		get_viewport().get_texture().get_image().save_jpg("%s/shout_%d.jpg" % [str(Game.args.get("out", "/tmp/ui")), _seen], 0.9)
+
+var _seen := 0
+
 func _hurt() -> void:
 	Hud.begin(suit, suit.cam)
 	_robots()
@@ -109,7 +121,12 @@ func _pause() -> void:
 
 func _settings() -> void:
 	Menu.title()
-	Menu.go(func() -> MenuPage: return MenuSettings.new())
+	Menu.go(func() -> MenuPage: return MenuSettings.new(int(Game.args.get("group", "-1"))))
+	await _frames(50)
+
+func _manual() -> void:
+	Menu.title()
+	Menu.go(func() -> MenuPage: return MenuManual.new())
 	await _frames(50)
 
 func _challenges() -> void:

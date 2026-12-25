@@ -20,6 +20,7 @@ var _repeat := 0.0
 var _dir := Vector2i.ZERO
 var _words_from := 0.0           ## the lines come in this many seconds after the page
 var _jolt := 0.0
+var _held: MenuItem              ## the line the mouse was pressed on
 
 func _init() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -31,6 +32,10 @@ func build() -> void:
 ## How far the dark edge reaches over the picture, 0 to 1.
 func shade() -> float:
 	return 0.52
+
+## And how dark it is at the edge.
+func deep() -> float:
+	return 0.86
 
 func add(i: MenuItem) -> MenuItem:
 	items.append(i)
@@ -136,17 +141,22 @@ func _input(e: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 		press()
 	elif e is InputEventMouseMotion:
-		var m := _under((make_input_local(e) as InputEventMouseMotion).position)
+		var p := (make_input_local(e) as InputEventMouseMotion).position
+		if not e.button_mask & MOUSE_BUTTON_MASK_LEFT:
+			_held = null
+		if _held:
+			_held.drag(p.x, self)            # a slider keeps the mouse until it is let go
+			return
+		var m := _under(p)
 		if m >= 0 and m != at and e.relative.length() > 0.0:
 			at = m
 			Sfx.ui(&"move")
-		if e.button_mask & MOUSE_BUTTON_MASK_LEFT and m >= 0:
-			items[m].drag((make_input_local(e) as InputEventMouseMotion).position.x, self)
 	elif e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT:
 		var p := (make_input_local(e) as InputEventMouseButton).position
 		var m := _under(p)
 		if m >= 0:
 			at = m
+			_held = items[m]
 			get_viewport().set_input_as_handled()
 			items[m].click(p.x, self)
 
@@ -166,11 +176,14 @@ func _draw() -> void:
 	_draw_spike()
 	ink.put(self)
 	if heading != "":
-		Look.write(self, heading, Vector2(X, top - 74.0), 64, Look.INK, 0.0, true)
+		Look.write(self, heading, Vector2(X, _heading_y()), 64, Look.INK, 0.0, true)
 	for i in items.size():
 		var into := 1.0 - pow(1.0 - clampf((_t - _words_from - i * 0.025) / 0.22, 0.0, 1.0), 3.0)
 		items[i].draw(self, Vector2(X - (1.0 - into) * 40.0, _line_y(i)), into)
 	_over_words()
+
+func _heading_y() -> float:
+	return top - 74.0
 
 ## More shapes under and over the list.
 func _under_words() -> void:

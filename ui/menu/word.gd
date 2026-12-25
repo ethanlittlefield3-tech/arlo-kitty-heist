@@ -206,7 +206,7 @@ static func _make() -> Array[Bit]:
 			var r := PackedVector2Array()
 			for k in range(0, ring.size(), 2):
 				r.append((Vector2(ring[k], ring[k + 1]) - d.at) * K)
-			_strip(r, 0.0, 5.0, 11.0, Color(Look.SOOT, 0.60), sp, sc, si, Vector2(1.5, 3.0))
+			_strip(r, 0.0, 3.0, 10.0, Color(Look.SOOT, 0.46), sp, sc, si, Vector2(1.5, 3.0))
 			_strip(r, -0.6, -0.5, 0.5, Color.WHITE, p, c, i, Vector2.ZERO, d.at.y)
 		var n := sp.size()
 		for k in range(0, d.corners.size(), 2):

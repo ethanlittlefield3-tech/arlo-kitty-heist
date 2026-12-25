@@ -26,7 +26,7 @@ var story: Story:
 	get: return game as Story
 var ways: Ways
 var scenes: Node
-var _cover: CanvasLayer
+var _cover: MenuCover
 var _title_cam: Camera3D
 var _turn := 0.0
 var _start := Transform3D(Basis.IDENTITY, Vector3(0, 0.1, 40))
@@ -179,7 +179,7 @@ func _play(m: StringName) -> void:
 	ways = Ways.new()
 	add_child(ways)
 	ways.found.connect(func(_id: StringName, title: String) -> void:
-		Hud.say(title, 3.0)
+		Hud.shout(title, "%d of %d ways" % [ways.used.size(), Ways.WAYS.size()])
 		Sfx.ui(&"task_done"))
 	var word := String(m).get_slice("/", 0)
 	var arg := String(m).get_slice("/", 1) if "/" in String(m) else ""
@@ -315,26 +315,11 @@ func _physics_process(_dt: float) -> void:
 # ---------------------------------------------------------------- the cover while it builds
 
 func _cover_up() -> void:
-	_cover = CanvasLayer.new()
-	_cover.layer = 90
-	var c := ColorRect.new()
-	c.color = Color(0.07, 0.075, 0.085)
-	c.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_cover.add_child(c)
-	var l := Label.new()
-	l.text = "BREACH"
-	l.add_theme_font_size_override(&"font_size", 72)
-	l.set_anchors_preset(Control.PRESET_CENTER)
-	l.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	l.grow_vertical = Control.GROW_DIRECTION_BOTH
-	c.add_child(l)
+	_cover = MenuCover.new("" if Game.next_mode == &"" else "Building the block again")
 	add_child(_cover)
 
 func _uncover() -> void:
-	var c := _cover.get_child(0) as ColorRect
-	var t := create_tween()
-	t.tween_property(c, "modulate:a", 0.0, 0.6)
-	t.tween_callback(_cover.queue_free)
+	_cover.lift()
 
 func _frames(n: int) -> void:
 	for i in n:

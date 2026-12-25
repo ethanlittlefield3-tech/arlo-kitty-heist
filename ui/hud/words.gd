@@ -105,7 +105,7 @@ func tick(dt: float, _s: Dictionary) -> void:
 		_task_t += dt
 	_task_bar = Look.ease_to(_task_bar, 1.0 if _task_t >= 0.0 and _task.text != "" else 0.0, 10.0, dt)
 	_task.modulate.a = _task_bar * w
-	_task.position = Vector2(64.0 - (1.0 - _task_bar) * 60.0, 44.0)
+	_task.position = Vector2(108.0 - (1.0 - _task_bar) * 60.0, 46.0)
 	# the line
 	_say_left -= dt
 	_say_in = minf(_say_in + dt / 0.22, 1.0)
@@ -147,5 +147,5 @@ func _key_width() -> float:
 func _draw() -> void:
 	ink.clear()
 	if _task_bar > 0.01:
-		ink.box(Rect2(48.0 - (1.0 - _task_bar) * 60.0, 48.0, 6.0, 30.0), 2.0, Color(Look.HOT, _task.modulate.a), 2.0)
+		ink.box(Rect2(92.0 - (1.0 - _task_bar) * 60.0, 48.0, 6.0, 30.0), 2.0, Color(Look.HOT, _task.modulate.a), 2.0)
 	ink.put(self)

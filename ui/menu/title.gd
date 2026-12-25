@@ -3,7 +3,8 @@ extends MenuPage
 ## The first thing one sees: the name, and what there is to play. The spike that shows the picked
 ## line comes in once with full force: into the name.
 
-const HIT := 0.42                ## seconds until the spike is in the name
+const WORD := Vector2(118.0, 312.0)
+const HIT := 0.80                ## seconds until the spike is in the name: the loading picture is gone by then
 const OUT := 0.30                ## how long it stays there
 
 static var _seen := false
@@ -28,7 +29,7 @@ func build() -> void:
 func _ready() -> void:
 	super()
 	word = MenuWord.new()
-	word.at = Vector2(X, 312.0)
+	word.at = WORD
 	add_child(word)
 	if _seen:
 		_struck = true
@@ -38,7 +39,10 @@ func _ready() -> void:
 		modulate.a = 1.0
 
 func shade() -> float:
-	return 0.46
+	return 0.42
+
+func deep() -> float:
+	return 0.66
 
 func leave(done := false) -> void:
 	super(done)
