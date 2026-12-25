@@ -1,0 +1,122 @@
+extends GadgetBench
+
+
+func run() -> void:
+	await _yank_and_hold()
+	await _wind_and_throw()
+	await _heavy_and_robot()
+
+
+func _yank_and_hold() -> void:
+	await set_up()
+	var c := car(Vector3(4, 0.5, -34))
+	await ticks(20)
+	look(c.global_position)
+	var g := Grip.from_hit(exo.aim())
+	check(g != null and g.is_haulable(), "A car can be swung on the cable")
+	belt.haul.begin(g)
+	var touched := false
+	var t := 0
+	while belt.haul.state == Haul.Is.YANK and t < 300:
+		await ticks(1)
+		t += 1
+		touched = touched or GadgetKit.middle(c).distance_to(exo.global_position + Vector3.UP * 1.2) < 2.0
+	check(t < 150, "A car 34 m away is at the end of the cable within 2.5 seconds (%.2f s)" % (t / 60.0))
+	check(not touched, "It stops in front of the exo, not in its face")
+	await ticks(60)
+	var hang: float = GadgetKit.middle(c).distance_to(belt.haul.global_position)
+	near(hang, belt.haul.length, 1.2, "It hangs at the length of the cable")
+	check(c.global_position.y - 0.4 > 0.05, "It is carried clear of the street")
+	check(not Grip.on(post(Vector3(0, 2, 30), Vector3.ONE), Vector3(0, 2, 30)).is_haulable(), "A wall cannot be swung")
+	# Turn right round.
+	look(Vector3(0, 2, 40))
+	var close := INF
+	for i in 80:
+		await ticks(1)
+		close = minf(close, GadgetKit.middle(c).distance_to(belt.haul.global_position))
+	var to: Vector3 = (GadgetKit.middle(c) - belt.haul.global_position).normalized()
+	check(to.dot(Vector3(0, 0, 1)) > 0.85, "It follows when you turn round")
+	check(close > 2.6, "It goes round the exo, never through it (closest %.1f m)" % close)
+	belt.haul.release()
+	await ticks(2)
+	check(not belt.haul.is_active(), "Letting go lets go")
+	await done()
+
+
+func _wind_and_throw() -> void:
+	await set_up()
+	var c := car(Vector3(0, 0.5, -16))
+	var target := box(Vector3(14, 2.0, -44), Vector3(4, 4, 4), 3000.0)
+	target.freeze = true
+	await ticks(10)
+	look(c.global_position)
+	belt.haul.begin(Grip.from_hit(exo.aim()))
+	await ticks(70)
+	look(Vector3(0, 2.2, -40))
+	Input.action_press(&"pile")
+	var top := 0.0
+	var laps := 0.0
+	var was: Vector3 = (GadgetKit.middle(c) - belt.haul.global_position)
+	for i in 170:
+		await ticks(1)
+		var now: Vector3 = (GadgetKit.middle(c) - belt.haul.global_position)
+		laps += absf(Vector2(was.x, was.z).angle_to(Vector2(now.x, now.z)))
+		was = now
+		top = maxf(top, belt.haul.speed)
+	check(top > 24.0, "Held down, the pile button winds a car up past 24 m/s (%.1f)" % top)
+	check(laps > TAU * 1.5, "It goes round and round (%.1f turns in 2.8 s)" % (laps / TAU))
+	near(was.length(), belt.haul.length, 1.5, "The cable holds it on its circle")
+	look(target.global_position)
+	var got := [false, 0.0]
+	belt.haul.threw.connect(func(_b: Node3D, v: float) -> void: got[1] = v)
+	belt.haul.release()
+	Input.action_release(&"pile")
+	var near_miss := INF
+	for i in 200:
+		await ticks(1)
+		near_miss = minf(near_miss, GadgetKit.middle(c).distance_to(target.global_position))
+	check(got[1] > 30.0, "Let go, it flies (%.0f m/s)" % got[1])
+	check(near_miss < 4.6, "It hits what you look at, 46 m away (came within %.1f m of its middle)" % near_miss)
+	check(c.get_meta(&"by", null) == exo, "What it breaks is the player's doing")
+	await done()
+
+
+func _heavy_and_robot() -> void:
+	await set_up()
+	var slab := box(Vector3(0, 0.4, -22), Vector3(6, 0.5, 5), 6200.0)
+	await ticks(10)
+	look(slab.global_position)
+	belt.haul.begin(Grip.from_hit(exo.aim()))
+	await ticks(200)
+	check(belt.haul.is_active() and slab.global_position.y > 0.6, "A 6 ton slab can be lifted off the ground")
+	look(Vector3(0, 3, -40))
+	Input.action_press(&"pile")
+	await ticks(240)
+	check(belt.haul.speed > 15.0, "And wound up, slower than a car (%.1f m/s)" % belt.haul.speed)
+	Input.action_release(&"pile")
+	belt.haul.release()
+	await ticks(120)
+	var r := robot(Vector3(-8, 0.1, -24))
+	r.walk = Vector3(0, 0, 3)
+	await ticks(20)
+	look(r.center())
+	var g := Grip.from_hit(exo.aim())
+	check(g != null and g.is_haulable() and g.is_robot(), "A robot of 3 tons can be hooked and swung")
+	belt.haul.begin(g)
+	check(r.limp, "It is told that it hangs on the cable")
+	await ticks(140)
+	check(r.center().distance_to(exo.global_position) < 14.0, "It is pulled in like anything else")
+	belt.haul.release()
+	await ticks(3)
+	check(not r.limp, "And told when it is let go")
+	r.queue_free()
+	await ticks(2)
+	var c := car(Vector3(0, 0.5, -14))
+	await ticks(5)
+	look(c.global_position)
+	belt.haul.begin(Grip.from_hit(exo.aim()))
+	await ticks(30)
+	c.queue_free()
+	await ticks(5)
+	check(not belt.haul.is_active(), "When the thing on the cable is gone, the cable lets go by itself")
+	await done()

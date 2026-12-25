@@ -1,0 +1,155 @@
+class_name Grip
+extends RefCounted
+## A place on something that a cable, a puck, a resonator or a hand holds on to: a body and a
+## point on it. A wall, a car, a chunk of rubble, a robot and the exo all answer the same few
+## questions, so every gadget works on all of them.
+
+var body: Node3D
+var rb: RigidBody3D          ## the same body, when physics moves it
+var actor: Node              ## who answers for it: the nearest one that can take a hit
+var robot: Node3D            ## the robot it is a part of, when it is
+var shape := 0
+var local := Vector3.ZERO    ## the point, in the body's own space
+var local_normal := Vector3.UP
+var last := Vector3.ZERO     ## where it was when somebody last asked
+
+var _in_parts := false
+var _rider: Node3D           ## set when this rides on the exo
+var _torn := 0.0
+
+
+## From what a ray or a shape found: {collider, position, normal, shape}. Null for nothing.
+static func from_hit(hit: Dictionary) -> Grip:
+	if hit.is_empty() or not (hit.get("collider") is Node3D):
+		return null
+	return Grip.on(hit.collider, hit.position, hit.get("normal", Vector3.UP), hit.get("shape", 0))
+
+
+static func on(node: Node3D, point: Vector3, normal := Vector3.UP, shape_index := 0) -> Grip:
+	var g := Grip.new()
+	g.body = node
+	g.rb = node as RigidBody3D
+	g.actor = Phys.owner_of(node)
+	g.robot = GadgetKit.robot_of(node)
+	g.shape = shape_index
+	g.last = point
+	g._in_parts = node.has_method(&"has_part")
+	var inv := node.global_transform.affine_inverse()
+	g.local = inv * point
+	g.local_normal = (inv.basis * normal).normalized()
+	return g
+
+
+## Rides on the exo: follows a node, moves as fast as the exo, and nothing pulls it away (the
+## exo feels its share through Haul.pull_on_exo).
+static func on_exo(node: Node3D, exo: Node3D) -> Grip:
+	var g := Grip.new()
+	g.body = node
+	g._rider = exo
+	return g
+
+
+func alive() -> bool:
+	if not is_instance_valid(body) or not body.is_inside_tree() or body.is_queued_for_deletion():
+		return false
+	# One body can hold many parts of a building: is ours still standing?
+	return not _in_parts or body.has_part(shape)
+
+
+## Where it is now, by the physics. For drawing use seen().
+func pos() -> Vector3:
+	last = body.global_transform * local
+	return last
+
+
+## Where it is on this drawn frame, between two physics steps.
+func seen() -> Vector3:
+	return body.get_global_transform_interpolated() * local
+
+
+func normal() -> Vector3:
+	return (body.global_transform.basis * local_normal).normalized()
+
+
+func seen_normal() -> Vector3:
+	return (body.get_global_transform_interpolated().basis * local_normal).normalized()
+
+
+func vel() -> Vector3:
+	if _rider:
+		return _rider.get(&"velocity")
+	if is_rigid():
+		var st := PhysicsServer3D.body_get_direct_state(rb.get_rid())
+		if st:
+			return st.get_velocity_at_local_position(pos() - rb.global_position)
+	if body is AnimatableBody3D:
+		return PhysicsServer3D.body_get_state((body as AnimatableBody3D).get_rid(), PhysicsServer3D.BODY_STATE_LINEAR_VELOCITY)
+	return Phys.velocity_at(body, pos())
+
+
+func mass() -> float:
+	return INF if _rider else Phys.mass(body)
+
+
+## Physics moves it, and nothing else has a say: a part of a robot only once it is off.
+func is_rigid() -> bool:
+	return rb != null and not rb.freeze and (not rb.has_method(&"push") or rb.get(&"loose") == true)
+
+
+## Nothing we do moves it: a wall, the ground, a robot too big to care.
+func is_fixed() -> bool:
+	return _rider != null or not Phys.movable(body)
+
+
+## Light and loose enough to be pulled to the exo and swung on the cable.
+func is_haulable() -> bool:
+	return alive() and not is_fixed() and mass() <= GadgetKit.SWING_MAX
+
+
+func is_robot() -> bool:
+	return is_instance_valid(robot) and robot.is_in_group(&"robots") and body.get(&"loose") != true
+
+
+func push(impulse: Vector3) -> void:
+	Phys.push(body, impulse, pos())
+
+
+## A taut cable pulls here with this force (newtons) for this long. Something that stands still
+## feels it as a tearing blow: a cracked wall comes loose, and much pull takes a sound one too.
+func strain(force: Vector3, delta: float, by: Node = null) -> void:
+	if not is_fixed() or _rider:
+		return
+	_torn += maxf(force.length() - 20000.0, 0.0) * delta
+	if _torn > 9000.0:
+		var h := Hit.make(Hit.TEAR, _torn / 850.0, pos(), force, by)
+		h.shape = shape
+		_torn = 0.0
+		Hit.deal(body, h)
+
+
+## The wall it held on to is gone: hold on to the piece that came loose there instead.
+## Null when there is none close by.
+func again(from: Node3D, reach := 1.8) -> Grip:
+	var best: Node3D = null
+	var near := INF
+	for thing in Phys.around(from, last, reach, Layers.LOOSE):
+		if thing == body or thing.is_queued_for_deletion():
+			continue
+		var away := maxf(GadgetKit.middle(thing).distance_to(last) - GadgetKit.radius(thing), 0.0)
+		if away < near:
+			near = away
+			best = thing
+	if best == null:
+		return null
+	var mid := GadgetKit.middle(best)
+	var out := last - mid
+	return Grip.on(best, mid + out.limit_length(GadgetKit.radius(best) * 0.8), out.normalized() if out.length() > 0.01 else Vector3.UP)
+
+
+## Tear a cracked piece out of what it holds on to. Null when that is still sound.
+func rip(toward: Vector3) -> Grip:
+	if not alive() or not body.has_method(&"rip"):
+		return null
+	var at := pos()
+	var chunk: RigidBody3D = body.rip(at, toward)
+	return Grip.on(chunk, at, normal()) if chunk else null

@@ -1,0 +1,256 @@
+class_name GadgetKit
+## Small questions every gadget asks: what am I looking at, how big and how heavy is it, how fast
+## must I throw it to land there.
+
+## Heavier than this does not come to you: you go to it.
+const SWING_MAX := 6500.0
+
+static var _gravity := -1.0
+
+
+static func gravity() -> float:
+	if _gravity < 0.0:
+		_gravity = ProjectSettings.get_setting("physics/3d/default_gravity", 12.0)
+	return _gravity
+
+
+# ------------------------------------------------------------ robots
+
+## A robot is many bodies held together by its own strength, so three things are asked here once:
+## whose part is it, which body carries the rest, and which bodies is it made of.
+
+## The living robot that a body is a part of, or null. A part that was torn off is a loose thing.
+static func robot_of(n: Object) -> Node3D:
+	if not is_instance_valid(n) or n.get(&"loose") == true:
+		return null
+	var at := n as Node
+	while at:
+		if at.is_in_group(&"robots"):
+			return at as Node3D
+		at = at.get_parent()
+	return null
+
+
+## The one body to move when the whole thing has to move: a robot's core, else the body itself.
+static func heart(body: Node3D) -> Node3D:
+	var r := robot_of(body)
+	if r:
+		var core: Variant = r.get(&"core")
+		return core if is_instance_valid(core) and core is RigidBody3D else r
+	return body
+
+
+static func bodies(body: Node3D) -> Array[PhysicsBody3D]:
+	var out: Array[PhysicsBody3D] = []
+	var r := robot_of(body)
+	if r and r.get(&"parts") is Array:
+		for p: Variant in r.get(&"parts"):
+			if is_instance_valid(p) and p is PhysicsBody3D:
+				out.append(p)
+	elif body is PhysicsBody3D:
+		out.append(body)
+	return out
+
+
+## Changes the speed of the whole thing, whatever it weighs.
+static func shove(body: Node3D, dv: Vector3) -> void:
+	var h := heart(body)
+	if h is RigidBody3D and not (h as RigidBody3D).freeze:
+		Phys.push(h, dv * (h as RigidBody3D).mass, middle(h))
+	else:
+		Phys.push(h, dv * minf(Phys.mass(h), 1e6), h.global_position)
+
+
+## A robot is told that something has taken hold of it, so that it can struggle.
+## `kind` is grapple, tether, puck or palm.
+static func tell(body: Node3D, by: Node, kind: StringName, on: bool) -> void:
+	var r := robot_of(body)
+	if r and r.has_method(&"hooked") and r.has_method(&"unhooked"):
+		if on:
+			r.call(&"hooked", body, by, kind)
+		else:
+			r.call(&"unhooked", body, by, kind)
+
+
+# ------------------------------------------------------------ things
+
+## How big it is: the radius of a ball round its middle. Worked out once.
+static func radius(body: Node3D) -> float:
+	if body.has_meta(&"g_radius"):
+		return body.get_meta(&"g_radius")
+	var r := 0.0
+	var mid := middle(body)
+	for co in bodies(body):
+		for id in co.get_shape_owners():
+			var xf := co.global_transform * co.shape_owner_get_transform(id)
+			for i in co.shape_owner_get_shape_count(id):
+				r = maxf(r, xf.origin.distance_to(mid) + (xf.basis * _half(co.shape_owner_get_shape(id, i))).length())
+	if r <= 0.0:
+		var kg := Phys.mass(body)
+		r = clampf(pow((kg if kg < 1e6 else 300.0) / 600.0, 1.0 / 3.0) * 0.7, 0.2, 6.0)
+	body.set_meta(&"g_radius", r)
+	return r
+
+
+static func _half(s: Shape3D) -> Vector3:
+	if s is BoxShape3D:
+		return (s as BoxShape3D).size * 0.5
+	if s is SphereShape3D:
+		return Vector3.ONE * (s as SphereShape3D).radius * 0.58
+	if s is CapsuleShape3D:
+		return Vector3((s as CapsuleShape3D).radius, (s as CapsuleShape3D).height * 0.5, 0.0)
+	if s is CylinderShape3D:
+		return Vector3((s as CylinderShape3D).radius, (s as CylinderShape3D).height * 0.5, 0.0)
+	if s is ConvexPolygonShape3D:
+		var far := 0.0
+		for p in (s as ConvexPolygonShape3D).points:
+			far = maxf(far, p.length())
+		return Vector3(far, 0.0, 0.0)
+	return Vector3.ONE * 0.4
+
+
+## 0 for something light, 1 for the heaviest thing the exo can swing. It rises early, so a car
+## already feels like a car.
+static func heft(kg: float) -> float:
+	return sqrt(clampf(inverse_lerp(150.0, SWING_MAX, kg), 0.0, 1.0))
+
+
+## Middle of a thing, by the physics. For a part of a robot: of the robot.
+static func middle(body: Node3D) -> Vector3:
+	var rb := heart(body) as RigidBody3D
+	if rb and not rb.freeze:
+		var st := PhysicsServer3D.body_get_direct_state(rb.get_rid())
+		if st:
+			return st.transform.origin + st.center_of_mass
+	return body.global_position
+
+
+static func speed(body: Node3D) -> Vector3:
+	var rb := heart(body) as RigidBody3D
+	if rb:
+		var st := PhysicsServer3D.body_get_direct_state(rb.get_rid())
+		return st.linear_velocity if st else rb.linear_velocity
+	return Phys.velocity_at(body, body.global_position)
+
+
+## Held, tied or steered things must not be cleaned up under our hands. Counts, so a car that is
+## held and tethered stays kept until both let go.
+static func keep(body: Node3D, on: bool) -> void:
+	var rb := body as RigidBody3D
+	if rb == null or not is_instance_valid(rb):
+		return
+	var n: int = maxi(rb.get_meta(&"g_kept", 0) + (1 if on else -1), 0)
+	rb.set_meta(&"g_kept", n)
+	if rb.is_in_group(&"loose"):
+		Wreck.keep(rb, n > 0)
+
+
+## The player moves this now: what it hits is the player's doing.
+static func mine(body: Node3D, exo: Node3D) -> void:
+	if is_instance_valid(body):
+		body.set_meta(&"by", exo)
+		var r := robot_of(body)
+		if r:
+			r.set_meta(&"by", exo)
+
+
+static var _ways := {}
+
+## In which way a thing is dangerous right now (flow/ways.gd counts the different ones), for so
+## many seconds. An unknown way is left out: the plain one still counts.
+static func way(body: Node3D, called: StringName, seconds := 2.0) -> void:
+	if is_instance_valid(body) and Ways.WAYS.has(called):
+		body.set_meta(&"way", called)
+		_ways[body.get_instance_id()] = Engine.get_physics_frames() + int(seconds * Engine.physics_ticks_per_second)
+
+
+## Called by the belt every step: takes the marks away again when their time is up.
+static func forget_ways() -> void:
+	if _ways.is_empty():
+		return
+	var now := Engine.get_physics_frames()
+	for id: int in _ways.keys():
+		if now >= int(_ways[id]):
+			_ways.erase(id)
+			var body := instance_from_id(id)
+			if body:
+				body.remove_meta(&"way")
+
+
+# ------------------------------------------------------------ aiming
+
+static func eye(exo: Node3D) -> Transform3D:
+	var cam: Camera3D = exo.get(&"cam")
+	return cam.global_transform if cam else exo.global_transform.translated(Vector3.UP * 2.15)
+
+
+## What the exo looks at. A thin ray first; when that finds only a wall, or nothing, a fat one
+## looks for something loose or a robot close to the crosshair, so a kite can be caught.
+## `help` is how fat, in metres.
+static func pick(exo: Node3D, reach := 60.0, mask := Layers.WORLD | Layers.LOOSE | Layers.ROBOTS | Layers.SHOTS,
+		help := 0.9, skip: Array[RID] = []) -> Dictionary:
+	var xf := eye(exo)
+	var from := xf.origin
+	var dir := -xf.basis.z
+	var out := skip.duplicate()
+	if exo is CollisionObject3D:
+		out.append((exo as CollisionObject3D).get_rid())
+	var space := exo.get_world_3d().direct_space_state
+	var ray := PhysicsRayQueryParameters3D.create(from, from + dir * reach, mask, out)
+	var hit := space.intersect_ray(ray)
+	if help <= 0.0 or (not hit.is_empty() and moves(hit.collider)):
+		return hit
+	var far := from.distance_to(hit.position) if not hit.is_empty() else reach
+	var ball := SphereShape3D.new()
+	ball.radius = help
+	var q := PhysicsShapeQueryParameters3D.new()
+	q.shape = ball
+	q.transform = Transform3D(Basis.IDENTITY, from + dir * (help + 0.6))
+	q.motion = dir * far
+	q.collision_mask = mask & ~Layers.WORLD
+	q.exclude = out
+	if q.collision_mask == 0:
+		return hit
+	var part := space.cast_motion(q)
+	if part.is_empty() or part[1] >= 1.0:
+		return hit
+	q.transform.origin += q.motion * part[1]
+	q.margin = 0.05
+	var rest := space.get_rest_info(q)
+	if rest.is_empty():
+		return hit
+	var body := instance_from_id(rest.collider_id) as Node3D
+	if body == null:
+		return hit
+	ray.to = rest.point + (rest.point - from).normalized() * 0.3
+	var see := space.intersect_ray(ray)
+	if not see.is_empty() and see.collider != body:
+		return hit
+	return {collider = body, position = rest.point, normal = rest.normal, shape = rest.shape, rid = rest.rid}
+
+
+## The point under the crosshair, however far, for throwing at.
+static func far_point(exo: Node3D, reach := 160.0, skip: Array[RID] = []) -> Vector3:
+	var hit := pick(exo, reach, Layers.WORLD | Layers.LOOSE | Layers.ROBOTS, 1.3, skip)
+	if not hit.is_empty():
+		return hit.position
+	var xf := eye(exo)
+	return xf.origin - xf.basis.z * reach
+
+
+## A loose thing or a robot, not a wall.
+static func moves(n: Object) -> bool:
+	return n is RigidBody3D or robot_of(n) != null
+
+
+## The speed to throw with so that it lands at a point: the low arc, or as far as it goes.
+## `g` is how fast it falls, when that is not the world's gravity.
+static func lob(from: Vector3, to: Vector3, fast: float, g := gravity()) -> Vector3:
+	var d := to - from
+	var x := Vector2(d.x, d.z).length()
+	if x < 0.5:
+		return d.normalized() * fast
+	var v2 := fast * fast
+	var root := v2 * v2 - g * (g * x * x + 2.0 * d.y * v2)
+	var rise := (v2 - sqrt(root)) / (g * x) if root >= 0.0 else 1.0
+	return Vector3(d.x / x, rise, d.z / x).normalized() * fast
