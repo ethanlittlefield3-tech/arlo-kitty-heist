@@ -9,11 +9,19 @@ func run() -> void:
 	await the_pile_reaches_what_it_strikes()
 	await a_hand_that_is_led_lies_exactly_where_it_is_told_and_comes_home_by_itself()
 	await the_plate_is_folded_away_or_a_wall_in_front_of_the_pilot()
+	await every_gadget_leaves_the_hand_in_its_own_way()
+	await a_caught_blow_loads_the_hammer_by_itself()
+	await a_wall_in_front_of_the_chest_pushes_the_arms_back()
+	await a_suit_that_has_taken_too_much_shows_it_and_a_whole_one_does_not()
+	await nobody_who_has_nothing_to_do_stands_quite_still()
 	await whatever_happens_at_once_the_arms_stay_arms()
 	await the_arms_cost_next_to_nothing()
 
 func less(a: float, most: float, rule: String) -> void:
 	check(a < most, "%s (%.3f)" % [rule, a])
+
+func more(a: float, least: float, rule: String) -> void:
+	check(a > least, "%s (%.3f)" % [rule, a])
 
 func wrist(arm: ExoArm) -> Vector3:
 	return arm.wrist_at()
@@ -112,6 +120,94 @@ func the_plate_is_folded_away_or_a_wall_in_front_of_the_pilot() -> void:
 	await ticks(40)
 	less(a._k[5], 0.05, "folded again")
 
+func every_gadget_leaves_the_hand_in_its_own_way() -> void:
+	await start()
+	await ticks(60)
+	var home := wrist(exo.arms.l)
+	var ways: Array[PackedVector3Array] = []
+	for what: StringName in [&"tether", &"puck", &"resonator", &"throw", &"stay", &"flip"]:
+		exo.pose_l(what)
+		await ticks(2)
+		var p := exo.cam.to_local(exo.palm_l.global_position)
+		var edge := tan(deg_to_rad(exo.cam.fov * 0.5))
+		check(p.z < -0.4 and p.y > p.z * edge and absf(p.x) < -p.z * edge * 1.7, "%s: the hand is in the picture as it lets go %s" % [what, p])
+		var way := PackedVector3Array()
+		for i in 12:
+			await ticks(1)
+			way.append(wrist(exo.arms.l))
+			way.append(exo.arms.l.fore.position)
+		ways.append(way)
+		await ticks(105)
+		near(wrist(exo.arms.l).distance_to(home), 0.0, 0.03, "%s: and the arm comes home" % what)
+	for i in 4:
+		for k in i:
+			var apart := 0.0
+			for n in ways[i].size():
+				apart = maxf(apart, ways[i][n].distance_to(ways[k][n]))
+			more(apart, 0.09, "throw %d looks unlike throw %d" % [i, k])
+
+func a_caught_blow_loads_the_hammer_by_itself() -> void:
+	await start()
+	await ticks(40)
+	var a := exo.arms.right
+	var rest := a.ram.position.z
+	exo.pile.gift = exo.tune.gift
+	await ticks(20)
+	more(a.ram.position.z - rest, 0.08, "the hammer has flown back")
+	for i in 3:
+		more(a.gauges[i].emission_energy_multiplier, 1.0, "lamp %d is lit" % (i + 1))
+	exo.pile.gift = 0.0
+	await ticks(60)
+	near(a.ram.position.z, rest, 0.01, "home again when the chance is gone")
+	less(a.gauges[2].emission_energy_multiplier, 0.2, "and the lamps are out")
+
+func a_wall_in_front_of_the_chest_pushes_the_arms_back() -> void:
+	await start()
+	await ticks(60)
+	var home := wrist(exo.arms.r)
+	var wall := box(exo.global_position + Vector3(0, 3, -1.4), Vector3(8, 6, 1))
+	await ticks(60)
+	more(wrist(exo.arms.r).z - home.z, 0.07, "the right arm is drawn in")
+	wall.free()
+	await ticks(60)
+	near(wrist(exo.arms.r).distance_to(home), 0.0, 0.03, "and out again when the wall has gone")
+
+func a_suit_that_has_taken_too_much_shows_it_and_a_whole_one_does_not() -> void:
+	await start()
+	await ticks(60)
+	var most := [0.0, 0.0]
+	for hurt in 2:
+		exo.hull = exo.tune.hull * (0.12 if hurt == 1 else 1.0)
+		exo.arms._glitch_in = 0.3
+		var was_r := wrist(exo.arms.r)
+		var was_l := wrist(exo.arms.l)
+		for i in 90:
+			exo.set(&"_since_hurt", -99.0)
+			await ticks(1)
+			most[hurt] = maxf(most[hurt], maxf(wrist(exo.arms.r).distance_to(was_r), wrist(exo.arms.l).distance_to(was_l)))
+	less(most[0], 0.012, "a whole suit holds its arms still")
+	more(most[1], 0.03, "a broken one drops an arm now and then")
+
+func nobody_who_has_nothing_to_do_stands_quite_still() -> void:
+	await start()
+	await ticks(40)
+	for what in 4:
+		exo.arms._did = what
+		exo.arms.quiet = 60.0
+		var was_r := wrist(exo.arms.r)
+		var was_l := wrist(exo.arms.l)
+		var most := 0.0
+		for i in 50:
+			await ticks(1)
+			most = maxf(most, maxf(wrist(exo.arms.r).distance_to(was_r), wrist(exo.arms.l).distance_to(was_l)))
+		check(exo.arms._doing == what, "it does thing %d" % what)
+		more(most, 0.03, "and one can see it")
+		want.move = Vector2(0, 1)
+		await ticks(8)
+		check(exo.arms._doing == -1, "but any step ends it")
+		want.move = Vector2.ZERO
+		await ticks(50)
+
 func whatever_happens_at_once_the_arms_stay_arms() -> void:
 	await start(Vector3(0, 2, 0))
 	box(Vector3(0, 6, -20), Vector3(20, 12, 2))
@@ -131,7 +227,8 @@ func whatever_happens_at_once_the_arms_stay_arms() -> void:
 		if i % 40 == 0:
 			exo.take_hit(Hit.make(Hit.PILE, 30.0, exo.chest() + Vector3(2, 0, 0), Vector3(-1, 0, 0), null, null, 4000.0))
 		if i % 90 == 0:
-			exo.pose_l(&"throw")
+			exo.pose_l([&"throw", &"tether", &"puck", &"resonator"][(i / 90) % 4])
+			exo.pile.gift = 1.0
 		if i % 300 == 299:
 			exo.respawn(Transform3D(Basis.IDENTITY, Vector3(0, 1, 0)))
 		await ticks(1)
