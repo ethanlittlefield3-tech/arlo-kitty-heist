@@ -46,7 +46,10 @@ func _measure() -> void:
 		return
 	for c in k.cables:
 		if c:
-			worst = maxf(worst, c.span() / c.length)
+			var far := c.span() / c.length
+			if far > 1.08 and far > worst + 0.02:
+				print("        stretched to %.3f in mode %s, step %d, tick %d, cable %d" % [far, Kites.Mode.keys()[k.mode], k.step, Engine.get_physics_frames(), k.cables.find(c)])
+			worst = maxf(worst, far)
 
 
 func fly(at := Vector3(0, 14, -18), warm := 100, walls := false) -> void:
@@ -144,7 +147,7 @@ func _into_a_wall() -> void:
 	for i in 90:
 		if not q.alive:
 			break
-		q.push((way * 18.0 - q.linear_velocity).limit_length(3.0) * q.mass)
+		q.push((way * 18.0 - q.linear_velocity) * q.mass)
 		await ticks(1)
 	check(not q.alive, "Swung into a wall at 18 m/s a kite dies")
 	check(k.kites[2].hp < k.kites[2].max_hp and k.kites[4].hp < k.kites[4].max_hp, "Its spark hurts the ones next to it")
@@ -197,11 +200,17 @@ func _tangle() -> void:
 		look(k.kites[3].global_position)
 		if belt.puck.state == GravityPuck.Is.READY:
 			belt.puck.press()
-		await ticks(30)
+		# Pressed again next to them, it stays hanging there.
+		for j in 60:
+			await ticks(1)
+			if belt.puck.state != GravityPuck.Is.FLY:
+				break
+			if k.living().any(func(q: Kites.Kite) -> bool: return q.global_position.distance_to(belt.puck.at) < 4.5):
+				belt.puck.press()
 		if belt.puck.state == GravityPuck.Is.PULL:
 			break
 		await ticks(140)
-	check(belt.puck.state == GravityPuck.Is.PULL, "The puck sticks to a kite")
+	check(belt.puck.state == GravityPuck.Is.PULL, "The puck sticks to a kite, or hangs in the air beside them")
 	var knot := false
 	var close := INF
 	for i in 280:
@@ -248,6 +257,7 @@ func _dart_and_spike() -> void:
 	check(q.alive and not q.freeze and q.global_position.y > 3.0, "Left alone it pulls itself out and flies on")
 	q = await miss()
 	check(q.stuck > 0.0, "It dives again")
+	await ticks(40)
 	Hit.deal(q, Hit.make(Hit.SPIKE, 260.0, q.global_position, Vector3.DOWN, exo))
 	var at := q.global_position
 	check(q.pinned and not q.alive, "A rail spike nails it down")

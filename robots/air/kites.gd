@@ -10,7 +10,7 @@ extends Flyer
 ## A red cable is hot: it hurts whoever it touches. If the Rebound Plate takes it, the jolt runs
 ## back through the whole line.
 
-enum Mode { SOAR, RING, TRAWL, DART, STRAIN, TANGLED, LOOSE }
+enum Mode { SOAR, RING, TRAWL, DART, STRAIN, TANGLED, DOWN, LOOSE }
 
 const COUNT := 7
 ## Metres of cable between two kites, and of trail from one kite's middle to the next: a little less
@@ -20,6 +20,7 @@ const STEP := 7.0
 const LEADER := 1.35  ## how much bigger the first one is
 const NOSE := Vector3(0, -0.04, -0.93)  ## its tow ring
 const TAIL := Vector3(0, -0.005, 0.90)  ## its cable reel
+const NOSE_OUT := 0.86  ## metres from its middle to the front of its shape
 const G := 12.0
 
 const HP := 40.0
@@ -63,6 +64,9 @@ class Kite extends RobotPart:
 	var flap_r: MeshInstance3D
 	var shine := 1.0
 	var phase := 0.0
+	var floor_y := 0.0
+	var sink := 0.0  ## metres its nose still goes into what it hit
+	var brake := 0.0  ## seconds it still stops as hard as it can
 
 	## Its own weight, not the swarm's: the rest comes along on the cable.
 	func push_mass() -> float:
@@ -103,6 +107,9 @@ var _live: Array[Kite] = []
 ## the grapple holds another one: what swings a robot moves its core.
 var _first: Kite
 var _puck: GravityPuck
+## Just let go by the grapple: for a moment it still drags the rest behind it.
+var _flung: Kite
+var _flung_time := 0.0
 var _heat := 0.0
 var _heat_to := 0.0
 var _touch_wait := 0.0
@@ -254,6 +261,8 @@ func _brain(dt: float) -> void:
 	if hold and mode != Mode.TANGLED and mode != Mode.LOOSE:
 		if mode != Mode.STRAIN:
 			_go(Mode.STRAIN)
+	elif _live.size() <= COUNT - 4 and mode in [Mode.SOAR, Mode.STRAIN, Mode.RING, Mode.TRAWL, Mode.DART]:
+		_go(Mode.DOWN)
 	match mode:
 		Mode.SOAR: _soar(dt)
 		Mode.RING: _ring(dt)
@@ -261,6 +270,7 @@ func _brain(dt: float) -> void:
 		Mode.DART: _dive(dt)
 		Mode.STRAIN: _strain(dt, hold)
 		Mode.TANGLED: _tangled(dt)
+		Mode.DOWN: _down()
 		Mode.LOOSE: _loose(dt)
 	_heat = move_toward(_heat, _heat_to, dt * (1.4 if _heat_to > _heat else 3.0))
 	for c in cables:
@@ -409,6 +419,8 @@ func _hooked(p: RobotPart, by: Node, kind: StringName) -> void:
 		return  # `tethered` and `_look_for_puck` see to those
 	k.on_hook = true
 	core = k
+	# The grapple is stronger than all of them: where this one goes, the chain goes.
+	k.set_meta(&"rope_mass", k.mass * 9.0)
 	_held(k, true)
 
 
@@ -416,6 +428,8 @@ func _unhooked(p: RobotPart, _by: Node, kind: StringName) -> void:
 	var k := p as Kite
 	if k and kind != &"tether" and kind != &"puck":
 		k.on_hook = false
+		_flung = k
+		_flung_time = 1.0
 		if is_instance_valid(_first):
 			core = _first
 
@@ -761,7 +775,7 @@ func _dart_flies(dt: float) -> void:
 			return
 	if v.length() < 9.0 and step_time < 0.35:
 		return
-	var way := _dart_dir * (v.length() * dt + 1.2)
+	var way := _dart_dir * (v.length() * dt + NOSE_OUT * _dart.grown)
 	var hit := Phys.ray(self, from - _dart_dir * 0.4, from + way, Layers.WORLD | Layers.LOOSE, _own())
 	if hit:
 		var body := hit.collider as Node3D
@@ -787,7 +801,12 @@ func _stick(k: Kite, at: Vector3, dir: Vector3, normal: Vector3, into: Node3D) -
 	k.freeze_mode = RigidBody3D.FREEZE_MODE_STATIC
 	k.freeze = true
 	var up := Vector3.UP if absf(dir.y) < 0.95 else core.global_basis.y
-	k.global_transform = Transform3D(Basis.looking_at(dir, up), at - dir * 0.62 * k.grown)
+	# It stops where it would have been anyway, so the cable feels no jump, and digs in from there.
+	k.global_transform = Transform3D(Basis.looking_at(dir, up), at - dir * NOSE_OUT * k.grown)
+	k.sink = 0.26 * k.grown
+	for o in _live:
+		# The rest pull out of the dive.
+		o.brake = 0.8
 	Fx.play(&"kite_snag", at, 1.0, normal)
 	Fx.hit(at, normal, 1.0, into)
 
@@ -883,6 +902,20 @@ func _tangled(_dt: float) -> void:
 			k.apply_central_impulse((k.global_position - center()).normalized() * k.mass * 6.0)
 		_swung = 0.0
 		_go(Mode.SOAR)
+
+
+## Four of them hang dead on the cable: the rest can only just hold themselves up, and jerk at
+## their chain close over the street. Now and then the wire glows once more.
+func _down() -> void:
+	_heat_to = 1.0 if fmod(mode_time, 3.6) > 2.0 else 0.0
+	for k in _live:
+		if (Engine.get_physics_frames() + k.place) % 10 == 0 or mode_time < 0.05:
+			k.floor_y = ground_at(k.global_position)
+		var tug := sin(mode_time * 2.1 + k.phase * 2.0)
+		k.to = Vector3(k.global_position.x, k.floor_y + 2.3 + tug * 0.9, k.global_position.z)
+		k.to_v = Vector3(sin(mode_time * 0.9 + k.phase), 0.0, cos(mode_time * 1.1 + k.phase)) * 3.0
+		k.hurry = 3.0
+		k.push01 = 0.8
 
 
 ## The last two let go of the cable and dive by themselves, one after the other.
@@ -1028,6 +1061,11 @@ func _move(dt: float) -> void:
 	_look_for_puck()
 	if _puck:
 		_feel_puck(dt)
+	if _flung_time > 0.0:
+		_flung_time -= dt
+		if is_instance_valid(_flung) and (_flung_time <= 0.0 or not _flung.alive) and not _flung.on_hook:
+			_flung.remove_meta(&"rope_mass")
+			_flung_time = 0.0
 	var lead_kite := _leader()
 	# While it soars or comes closer the base finds the leader's way round the buildings.
 	var free_way := (mode == Mode.SOAR or mode == Mode.LOOSE or (mode == Mode.STRAIN and mode_time > 3.0 and not lead_kite.held())
@@ -1053,6 +1091,17 @@ func _turn(_dt: float) -> void:
 
 
 func _push_to_goal(k: Kite, dt: float) -> void:
+	if k.sink > 0.0:
+		var in_ := minf(k.sink, 0.05)
+		k.sink -= in_
+		k.global_position -= k.global_basis.z * in_
+	if k.brake > 0.0:
+		k.brake -= dt
+		var pull_up := k.push01
+		k.push01 = 3.6
+		_drive(k, (Vector3.UP * 5.0 - k.linear_velocity) * 9.0, dt)
+		k.push01 = pull_up
+		return
 	var off := k.to - k.global_position
 	var want := k.to_v + (off * 2.6).limit_length(14.0)
 	_drive(k, (want - k.linear_velocity) * k.hurry, dt)
@@ -1066,7 +1115,14 @@ func _drive(k: Kite, accel: Vector3, dt: float) -> void:
 	if k.daze > 0.0:
 		k.daze -= dt
 		power *= 0.25
-	var thrust := (accel + Vector3.UP * G).limit_length(power)
+	var thrust := accel + Vector3.UP * G
+	if thrust.length_squared() > power * power:
+		# Too much asked: holding itself up comes first, what is left goes sideways.
+		var hold := minf(thrust.y, minf(G, power * 0.97))
+		thrust = thrust.limit_length(power)
+		if thrust.y < hold:
+			thrust.y = 0.0
+			thrust = thrust.limit_length(sqrt(power * power - hold * hold)) + Vector3.UP * hold
 	k.apply_central_impulse((thrust + Vector3.DOWN * G) * (k.mass * dt))
 	k.lean = k.lean.lerp(thrust, minf(dt * 9.0, 1.0))
 	var f := k.looks
@@ -1167,7 +1223,7 @@ func _part_hit(part_: RobotPart, other: Node3D, impulse: float, at: Vector3, spe
 		brushes += 1
 	if other.is_in_group(&"loose"):
 		return
-	var slam := pow(maxf(speed - 7.0, 0.0), 2.0) * 0.36
+	var slam := pow(maxf(speed - 7.0, 0.0), 2.0) * 0.4
 	if slam < 1.0:
 		return
 	var by: Node = null

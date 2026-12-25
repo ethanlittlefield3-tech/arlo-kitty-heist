@@ -10,6 +10,9 @@ extends MeshInstance3D
 ## All cables are solved together, late in the tick, by one hidden node (`Solver`): a few rounds
 ## of impulses over plain arrays, then one push for each body. So it does not matter who pulls on
 ## which end: another cable, a hook, the puck or a falling floor.
+##
+## A body with the meta `rope_mass` counts as that heavy here: something strong moves it (the
+## grapple), and what hangs on it has to come along.
 
 signal snapped(cable: AirCable)
 
@@ -315,7 +318,8 @@ class Solver extends Node:
 	var _state: Array[PhysicsDirectBodyState3D] = []
 	var _v := PackedVector3Array()
 	var _w := PackedVector3Array()
-	var _m := PackedFloat32Array()
+	var _m := PackedFloat32Array()  # one over its mass
+	var _s := PackedFloat32Array()  # share of a push that reaches it
 	var _jv := PackedVector3Array()
 	var _jw := PackedVector3Array()
 	var _dirty := true
@@ -361,6 +365,7 @@ class Solver extends Node:
 		_v.resize(n)
 		_w.resize(n)
 		_m.resize(n)
+		_s.resize(n)
 		_jv.resize(n)
 		_jw.resize(n)
 
@@ -393,7 +398,14 @@ class Solver extends Node:
 			_w[i] = st.angular_velocity
 			# A piece a servo holds is as heavy as the robot it belongs to.
 			var p := body as RobotPart
-			_m[i] = 1.0 / (p.robot.mass_total if p and not p.loose and p.hold == RobotPart.Hold.SERVO and p.robot else body.mass)
+			_s[i] = 1.0
+			if p and not p.loose and p.hold == RobotPart.Hold.SERVO and p.robot:
+				_m[i] = 1.0 / p.robot.mass_total
+			elif body.has_meta(&"rope_mass"):
+				_m[i] = 1.0 / float(body.get_meta(&"rope_mass"))
+				_s[i] = _m[i] * body.mass
+			else:
+				_m[i] = 1.0 / body.mass
 		var live: Array[AirCable] = []
 		var space := get_viewport().find_world_3d().direct_space_state
 		var k := 0
@@ -437,9 +449,9 @@ class Solver extends Node:
 				var body := _bodies[i]
 				if body.sleeping:
 					body.sleeping = false
-				body.apply_central_impulse(_jv[i])
+				body.apply_central_impulse(_jv[i] * _s[i])
 				if _jw[i].length_squared() > 0.0001:
-					body.apply_torque_impulse(_jw[i])
+					body.apply_torque_impulse(_jw[i] * _s[i])
 		for c: AirCable in cables.duplicate():
 			if c.tension > c.snap_force:
 				c.snap_now()
@@ -478,14 +490,14 @@ class Solver extends Node:
 		var k := _m[ia]
 		if _m[ia] > 0.0:
 			c._ta = (pa - xa * c.a.center_of_mass).cross(c._na)
-			c._wa = sa.inverse_inertia_tensor * c._ta if sa else Vector3.ZERO
+			c._wa = sa.inverse_inertia_tensor * c._ta * _s[ia] if sa else Vector3.ZERO
 			k += c._ta.dot(c._wa)
 		else:
 			c._ta = Vector3.ZERO
 			c._wa = Vector3.ZERO
 		if ib >= 0 and _m[ib] > 0.0:
 			c._tb = (pb - xb * c.b.center_of_mass).cross(c._nb)
-			c._wb = sb.inverse_inertia_tensor * c._tb if sb else Vector3.ZERO
+			c._wb = sb.inverse_inertia_tensor * c._tb * _s[ib] if sb else Vector3.ZERO
 			k += _m[ib] + c._tb.dot(c._wb)
 		else:
 			c._tb = Vector3.ZERO
@@ -494,6 +506,14 @@ class Solver extends Node:
 			return
 		c._k = 1.0 / k
 		c._bias = over / dt if over < 0.0 else minf(over * SOFT / dt, CATCH_UP)
+		# Ends that go round each other part by going straight on: that is known beforehand.
+		var va := _v[ia]
+		var vb := _v[ib] if ib >= 0 else Vector3.ZERO
+		if nb == 0:
+			va -= vb
+			c._bias += (va.length_squared() - pow(va.dot(c._na), 2.0)) / la * dt * 0.5
+		else:
+			c._bias += ((va.length_squared() - pow(va.dot(c._na), 2.0)) / la + (vb.length_squared() - pow(vb.dot(c._nb), 2.0)) / lb) * dt * 0.5
 		c._live = true
 		# Start from most of what it took last time: the chain settles in fewer rounds.
 		c._j *= 0.85
