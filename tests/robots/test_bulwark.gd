@@ -1,14 +1,13 @@
-extends TestCase
+extends GadgetBench
 ## The Bulwark: a walking gate. From the front nothing gets through; something has to throw it out of
 ## step, or somebody has to get behind it.
 
 var b: Bulwark
-var y: Node3D
 var hits: Array[Hit] = []
 
 
 func run() -> void:
-	y = yard()
+	await set_up()
 	Game.exo.connect(&"hurt", func(h: Hit) -> void:
 		hits.append(h)
 		Game.exo.set(&"hull", 100.0))
@@ -23,6 +22,7 @@ func run() -> void:
 	await _shoots()
 	await _crushed()
 	await _loses_its_shield()
+	await done()
 
 
 ## A new one on the street, doing nothing by itself.
@@ -103,11 +103,11 @@ func _armor() -> void:
 
 func _opens() -> void:
 	await _put(Vector3(0, 0, -8))
-	# What a hook, a hand or a cable does: it drags at the shield.
 	var shield := b.part(&"shield")
-	b.hooked(shield, Game.exo, &"palm")
+	look(shield.global_transform * shield.center_of_mass)
+	Input.action_press(&"palm")
 	var took := await _until(func() -> bool: return b.is_open(), 2.0)
-	b.unhooked(shield, Game.exo, &"palm")
+	Input.action_release(&"palm")
 	check(took >= 0.15 and took < 1.2, "Dragging at its shield pulls it aside (after %.1f s)" % took)
 	await ticks(20)
 	check(absf(b.bearing(shield.global_transform * shield.center_of_mass)) > 0.5, "Then the shield is out of the way")
@@ -115,11 +115,15 @@ func _opens() -> void:
 	_ram(b.core)
 	check(was - b.hull > 300.0, "And one full ram goes right into it (%.0f)" % (was - b.hull))
 	check(not b.is_open(), "One heavy blow for one opening")
+	b.idle = false
+	b.calm = true
 	await ticks(200)
-	check(absf(b.bearing(shield.global_transform * shield.center_of_mass)) < 0.35, "It brings the shield back up")
-	b.hooked(shield, Game.exo, &"palm")
+	b.idle = true
+	check(b.aside <= 0.0 and absf(b.bearing(shield.global_transform * shield.center_of_mass) - b.bearing(exo.global_position)) < 0.25, "It brings the shield back up between the player and itself")
+	look(shield.global_transform * shield.center_of_mass)
+	Input.action_press(&"palm")
 	took = await _until(func() -> bool: return b.is_open(), 1.0)
-	b.unhooked(shield, Game.exo, &"palm")
+	Input.action_release(&"palm")
 	check(took < 0.0, "It holds on tighter for a while after that")
 	await _put(Vector3(0, 0, -5))
 	b.open_up(1.6, &"guard")
@@ -196,15 +200,30 @@ func _charges() -> void:
 	check(b.stun_left > 1.4, "Long enough to get to it (%.1f s)" % b.stun_left)
 	post.queue_free()
 	# Its own way through a house.
-	await _put(Vector3(40, 0, -6), Vector3(40, 0, -60))
+	await _put(Vector3(40, 0, -6), Vector3(40, 0, -48))
 	var house := Breakable.build(ToyBuilding.plan(3, 3, 2, Transform3D(Basis.IDENTITY, Vector3(40, 0, -30))), y)
 	Wreck.prepare()
 	await ticks(20)
-	b.set_target(Game.exo)
+	b.begin_charge()
+	var slowest := INF
+	for i in 330:
+		await ticks(1)
+		if b.global_position.z < -16.0 and b.global_position.z > -36.0:
+			slowest = minf(slowest, b.velocity().length())
+	check(b.global_position.z < -36.0 and slowest > 6.0, "Its charge goes straight through a house (z %.1f, never slower than %.1f m/s)" % [b.global_position.z, slowest])
+	check(not b.dead and b.max_hull - b.hull < 120.0, "What it brings down on itself on the way does not break it (%.0f)" % (b.max_hull - b.hull))
+	house.queue_free()
+	await _put(Vector3(40, 0, -6), Vector3(40, 0, -48))
+	house = Breakable.build(ToyBuilding.plan(3, 3, 2, Transform3D(Basis.IDENTITY, Vector3(40, 0, -30))), y)
+	Wreck.prepare()
+	await ticks(20)
 	b.idle = false
 	b.calm = true
-	var through := await _until(func() -> bool: return b.global_position.z < -38.0, 16.0)
-	check(through > 0.0, "A house in its way it goes straight through (z %.1f)" % b.global_position.z)
+	var side := 0.0
+	for i in 60 * 16:
+		await ticks(1)
+		side = maxf(side, absf(b.global_position.x - 40.0))
+	check(side > 7.0 and b.far(exo.global_position) < 24.0, "At a walk it goes round it (%.1f m to the side)" % side)
 	house.queue_free()
 	await ticks(2)
 
